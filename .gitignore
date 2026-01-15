@@ -1,0 +1,44 @@
+# Sessions mapping file (contains issue -> session ID mappings)
+sessions.json
+
+# Workspace snapshots (copies of repositories for agent sessions)
+workspace-snapshots/
+
+# Backup files
+*.backup
+*.bak
+*~
+
+# Environment files
+.env
+.env.local
+
+# Logs
+*.log
+server.log
+server_output.log
+test_*.log
+
+# Node modules
+node_modules/
+
+# Build outputs
+dist/
+build/
+*.tsbuildinfo
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Project workspaces and databases
+workspaces/
+**/.opencode/
+*.db
+*.db-shm
+*.db-wal
+
+# Temporal data
+temporal-data/
+postgres-data/
+.env.temporal

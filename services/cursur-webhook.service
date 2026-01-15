@@ -1,0 +1,39 @@
+[Unit]
+Description=Cursor Agent GitHub Bridge Webhook
+After=network.target
+
+[Service]
+Type=simple
+User=github
+WorkingDirectory=/home/github/opencode-github-bridge
+
+# Run the webhook using npm exec tsx
+# Load nvm and use npm from nvm
+# Alternative: Use bun if available: ExecStart=/home/github/.bun/bin/bun run cursur-webhook.ts
+ExecStart=/bin/bash -c 'source /home/github/.nvm/nvm.sh && cd /home/github/opencode-github-bridge && npm exec tsx src/webhook.ts'
+
+# Restart automatically if it crashes
+Restart=always
+RestartSec=10
+
+# Standard output and error logging
+StandardOutput=append:/home/github/opencode-github-bridge/webhook.log
+StandardError=append:/home/github/opencode-github-bridge/webhook.log
+
+# Load environment variables from .env file if it exists
+EnvironmentFile=-/home/github/opencode-github-bridge/.env
+
+# Environment variables (can override .env file)
+Environment=PORT=8081
+Environment=WORKSPACE_PATH=/home/github/numrh-platform
+Environment=SNAPSHOTS_DIR=/home/github/opencode-github-bridge/workspace-snapshots
+Environment=SESSIONS_FILE=/home/github/opencode-github-bridge/sessions.json
+Environment=AGENT_CMD=/home/github/.local/bin/agent
+Environment="PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/home/github/.local/bin"
+
+# Security settings
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

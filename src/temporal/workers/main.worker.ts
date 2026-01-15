@@ -1,0 +1,101 @@
+/**
+ * Temporal Worker
+ * Main worker that runs workflows and activities
+ */
+
+import { NativeConnection, Worker } from '@temporalio/worker';
+import { getTemporalConfig } from '../../config/temporal.config';
+
+// Import activities
+import * as githubActivities from '../activities/github.activities';
+import * as agentActivities from '../activities/agent.activities';
+import * as kbActivities from '../activities/knowledge-base.activities';
+import * as validationActivities from '../activities/validation.activities';
+import * as fileActivities from '../activities/file.activities';
+import * as taskActivities from '../activities/task.activities';
+
+// Import workflows
+import { taskLifecycleWorkflow } from '../workflows/task-lifecycle.workflow';
+import { githubSyncWorkflow, githubSyncOnceWorkflow } from '../workflows/github-sync.workflow';
+import { agentCoordinationWorkflow } from '../workflows/agent-coordination.workflow';
+import { dependencyResolutionWorkflow } from '../workflows/dependency-resolution.workflow';
+
+async function run() {
+  const config = getTemporalConfig();
+
+  console.log('🚀 Starting Temporal Worker');
+  console.log(`   Address: ${config.address}`);
+  console.log(`   Namespace: ${config.namespace}`);
+  console.log(`   Task Queue: ${config.taskQueue}`);
+
+  // Connect to Temporal
+  const connection = await NativeConnection.connect({
+    address: config.address,
+  });
+
+  // Create worker
+  // Note: For TypeScript, we need to use workflowPath pointing to the workflows directory
+  // In production, workflows should be compiled and bundled
+  const worker = await Worker.create({
+    connection,
+    namespace: config.namespace,
+    taskQueue: config.taskQueue,
+    workflowsPath: require.resolve('../workflows'),
+    activities: {
+      // GitHub activities
+      fetchProjectItems: githubActivities.fetchProjectItems,
+      updateProjectItemField: githubActivities.updateProjectItemField,
+      createIssueComment: githubActivities.createIssueComment,
+      getIssueDetails: githubActivities.getIssueDetails,
+      syncFromGitHub: githubActivities.syncFromGitHubActivity,
+      getSyncState: githubActivities.getSyncStateActivity,
+      // Agent activities
+      spawnAgent: agentActivities.spawnAgentActivity,
+      getAgentResponse: agentActivities.getAgentResponseActivity,
+      matchAgentToTask: agentActivities.matchAgentToTaskActivity,
+      getAgentByType: agentActivities.getAgentByTypeActivity,
+      // Knowledge Base activities
+      addKnowledgeEntry: kbActivities.addKnowledgeEntryActivity,
+      getKnowledgeEntriesForTask: kbActivities.getKnowledgeEntriesForTaskActivity,
+      getTaskContext: kbActivities.getTaskContextActivity,
+      searchKnowledge: kbActivities.searchKnowledgeActivity,
+      // Validation activities
+      validateTask: validationActivities.validateTaskActivity,
+      validateCode: validationActivities.validateCodeActivity,
+      validateStateTransition: validationActivities.validateStateTransitionActivity,
+      // File activities
+      createWorkspaceSnapshot: fileActivities.createWorkspaceSnapshotActivity,
+      verifyWorkspace: fileActivities.verifyWorkspaceActivity,
+      cleanupWorkspaceSnapshot: fileActivities.cleanupWorkspaceSnapshotActivity,
+      // Task activities
+      updateTaskState: taskActivities.updateTaskStateActivity,
+      assignTask: taskActivities.assignTaskActivity,
+      getTask: taskActivities.getTaskActivity,
+    },
+  });
+
+  console.log('✅ Worker created');
+  console.log('📋 Registered activities:');
+  console.log('   - GitHub activities');
+  console.log('   - Agent activities');
+  console.log('   - Knowledge Base activities');
+  console.log('   - Validation activities');
+  console.log('   - File activities');
+  console.log('   - Task activities');
+  console.log('📋 Registered workflows:');
+  console.log('   - taskLifecycleWorkflow');
+  console.log('   - githubSyncWorkflow');
+  console.log('   - githubSyncOnceWorkflow');
+  console.log('   - agentCoordinationWorkflow');
+  console.log('   - dependencyResolutionWorkflow');
+  console.log('');
+  console.log('⏳ Waiting for work...');
+
+  // Run worker
+  await worker.run();
+}
+
+run().catch((err) => {
+  console.error('❌ Worker failed:', err);
+  process.exit(1);
+});

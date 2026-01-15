@@ -1,0 +1,346 @@
+/**
+ * GitHub service
+ * Handles GitHub API interactions including PR creation
+ */
+
+import { execCommand } from '../utils/shell';
+import { escapeShell } from '../utils/shell';
+
+export interface PullRequestInfo {
+  number: number;
+  url: string;
+  title: string;
+}
+
+export class GitHubService {
+  /**
+   * Post a comment to GitHub issue with error handling
+   */
+  async postComment(repo: string, issueNum: number, body: string): Promise<void> {
+    try {
+      const cmd = `gh issue comment ${issueNum} --repo ${repo} --body ${escapeShell(body)}`;
+      await execCommand(cmd);
+      console.log(`✅ Posted comment to Issue #${issueNum}`);
+    } catch (e: any) {
+      console.error('❌ Error posting GitHub comment:', e);
+      // Log the error but don't throw - we don't want to fail the whole process
+      console.error('Command output:', e.stdout || e.stderr || e.message);
+    }
+  }
+
+  /**
+   * Post a comment to GitHub PR
+   */
+  async postPRComment(repo: string, prNumber: number, body: string): Promise<void> {
+    try {
+      const cmd = `gh pr comment ${prNumber} --repo ${repo} --body ${escapeShell(body)}`;
+      await execCommand(cmd);
+      console.log(`✅ Posted comment to PR #${prNumber}`);
+    } catch (e: any) {
+      console.error('❌ Error posting PR comment:', e);
+      console.error('Command output:', e.stdout || e.stderr || e.message);
+    }
+  }
+
+  /**
+   * Post an error comment to GitHub issue
+   */
+  async postErrorComment(repo: string, issueNum: number, error: Error | string): Promise<void> {
+    const errorMsg = error instanceof Error ? error.message : String(error);
+    const body = `❌ **Error:**\n\n${errorMsg}\n\nPlease check the server logs for more details.`;
+    await this.postComment(repo, issueNum, body);
+  }
+
+  /**
+   * Check if a PR already exists for this issue
+   */
+  async getExistingPR(repo: string, issueNum: number): Promise<PullRequestInfo | null> {
+    try {
+      // Search for PRs that mention this issue
+      const cmd = `gh pr list --repo ${repo} --search "issue:${issueNum}" --json number,url,title --limit 1`;
+      const result = await execCommand(cmd);
+      const prs = JSON.parse(result.stdout);
+      
+      if (prs && prs.length > 0) {
+        return {
+          number: prs[0].number,
+          url: prs[0].url,
+          title: prs[0].title,
+        };
+      }
+      return null;
+    } catch (e: any) {
+      console.warn(`⚠️ Could not check for existing PR: ${e.message}`);
+      return null;
+    }
+  }
+
+  /**
+   * Check if there are uncommitted changes in the workspace
+   */
+  async hasUncommittedChanges(workspacePath: string): Promise<boolean> {
+    try {
+      const cmd = `cd ${escapeShell(workspacePath)} && git status --porcelain`;
+      const result = await execCommand(cmd);
+      return result.stdout.trim().length > 0;
+    } catch (e: any) {
+      console.warn(`⚠️ Could not check git status: ${e.message}`);
+      return false;
+    }
+  }
+
+  /**
+   * Get list of changed files (both staged and unstaged)
+   */
+  async getChangedFiles(workspacePath: string): Promise<string[]> {
+    try {
+      // Get all changed files (staged + unstaged)
+      // git status --porcelain format: XY filename
+      // X = staged, Y = unstaged
+      const cmd = `cd ${escapeShell(workspacePath)} && git status --porcelain`;
+      const result = await execCommand(cmd);
+      const lines = result.stdout.trim().split('\n').filter(line => line.length > 0);
+      
+      // Extract filenames (skip status codes, handle renames)
+      const files: string[] = [];
+      for (const line of lines) {
+        if (line.length < 3) continue;
+        
+        // Handle rename: "R  old -> new"
+        if (line.startsWith('R ')) {
+          const match = line.match(/R\s+.*?->\s+(.+)$/);
+          if (match && match[1]) {
+            files.push(match[1].trim());
+          }
+        } else {
+          // Regular change: "XY filename" or "XY "filename with spaces""
+          const parts = line.substring(3).trim();
+          if (parts.includes(' -> ')) {
+            // Rename in one line
+            const renamed = parts.split(' -> ')[1];
+            files.push(renamed.trim());
+          } else {
+            files.push(parts);
+          }
+        }
+      }
+      
+      // Filter out empty strings and duplicates
+      const uniqueFiles = [...new Set(files.filter(f => f && f.length > 0))];
+      console.log(`📋 Found ${uniqueFiles.length} changed files`);
+      return uniqueFiles;
+    } catch (e: any) {
+      console.warn(`⚠️ Could not get changed files: ${e.message}`);
+      // Fallback: try git diff
+      try {
+        const diffCmd = `cd ${escapeShell(workspacePath)} && git diff --name-only HEAD`;
+        const diffResult = await execCommand(diffCmd);
+        const diffFiles = diffResult.stdout.trim().split('\n').filter(f => f && f.length > 0);
+        console.log(`📋 Found ${diffFiles.length} changed files (via git diff)`);
+        return diffFiles;
+      } catch (fallbackError: any) {
+        console.warn(`⚠️ Fallback also failed: ${fallbackError.message}`);
+        return [];
+      }
+    }
+  }
+
+  /**
+   * Create a draft pull request linked to an issue
+   */
+  async createDraftPullRequest(
+    repo: string,
+    issueNum: number,
+    workspacePath: string,
+    options: {
+      title?: string;
+      body?: string;
+      baseBranch?: string;
+      headBranch?: string;
+    } = {}
+  ): Promise<PullRequestInfo | null> {
+    try {
+      // Check if PR already exists
+      const existingPR = await this.getExistingPR(repo, issueNum);
+      if (existingPR) {
+        console.log(`ℹ️ PR already exists for issue #${issueNum}: ${existingPR.url}`);
+        return existingPR;
+      }
+
+      // Check if there are changes to commit
+      const hasChanges = await this.hasUncommittedChanges(workspacePath);
+      if (!hasChanges) {
+        console.log(`ℹ️ No uncommitted changes found in workspace, skipping PR creation`);
+        return null;
+      }
+
+      // Get changed files for PR description
+      // After commit, use git diff to compare with base branch
+      let changedFiles: string[] = [];
+      try {
+        const baseBranch = options.baseBranch || 'main';
+        const diffCmd = `cd ${escapeShell(workspacePath)} && git diff --name-only ${baseBranch}..HEAD`;
+        const diffResult = await execCommand(diffCmd);
+        changedFiles = diffResult.stdout.trim().split('\n').filter(f => f && f.trim().length > 0);
+        console.log(`📋 Found ${changedFiles.length} changed files (via git diff ${baseBranch}..HEAD)`);
+      } catch (e: any) {
+        console.warn(`⚠️ Could not get changed files from diff: ${e.message}`);
+        // Fallback to uncommitted changes
+        changedFiles = await this.getChangedFiles(workspacePath);
+      }
+      
+      if (changedFiles.length > 0) {
+        console.log(`📋 Sample files: ${changedFiles.slice(0, 5).join(', ')}`);
+      } else {
+        console.warn(`⚠️ No changed files detected for PR`);
+      }
+      
+      // Get current branch name (might already be on a branch)
+      let currentBranch: string;
+      try {
+        const branchResult = await execCommand(`cd ${escapeShell(workspacePath)} && git rev-parse --abbrev-ref HEAD`);
+        currentBranch = branchResult.stdout.trim();
+      } catch {
+        currentBranch = 'main'; // Default fallback
+      }
+
+      // Create branch name from issue number
+      let branchName = options.headBranch || `issue-${issueNum}-${Date.now()}`;
+      
+      // Only create new branch if we're not already on a feature branch
+      if (currentBranch === 'main' || currentBranch === 'master') {
+        console.log(`📝 Creating branch: ${branchName}`);
+        await execCommand(`cd ${escapeShell(workspacePath)} && git checkout -b ${branchName}`);
+      } else if (currentBranch.startsWith('issue-')) {
+        // Already on a feature branch, use it
+        console.log(`ℹ️ Already on feature branch: ${currentBranch}, using it for PR`);
+        branchName = currentBranch;
+      } else {
+        // On some other branch, create new one
+        console.log(`📝 Creating new branch: ${branchName} (was on ${currentBranch})`);
+        await execCommand(`cd ${escapeShell(workspacePath)} && git checkout -b ${branchName}`);
+      }
+      
+      // Stage all changes
+      console.log(`📋 Staging all changes...`);
+      await execCommand(`cd ${escapeShell(workspacePath)} && git add -A`);
+      
+      // Verify there are still changes after staging (in case they were already staged)
+      const statusAfterStage = await execCommand(`cd ${escapeShell(workspacePath)} && git status --porcelain`);
+      if (!statusAfterStage.stdout.trim()) {
+        console.log(`ℹ️ No changes to commit after staging`);
+        return null;
+      }
+      
+      // Commit changes
+      const commitMessage = options.title || `Fix for issue #${issueNum}`;
+      console.log(`💾 Committing changes: ${commitMessage}`);
+      await execCommand(`cd ${escapeShell(workspacePath)} && git commit -m ${escapeShell(commitMessage)}`);
+      
+      // Check if remote is configured
+      let remoteUrl: string;
+      try {
+        const remoteResult = await execCommand(`cd ${escapeShell(workspacePath)} && git remote get-url origin`);
+        remoteUrl = remoteResult.stdout.trim();
+        console.log(`🔗 Remote origin: ${remoteUrl}`);
+      } catch {
+        // Try to set remote from repo name
+        const [owner, repoName] = repo.split('/');
+        remoteUrl = `https://github.com/${owner}/${repoName}.git`;
+        console.log(`⚠️ No remote configured, setting to: ${remoteUrl}`);
+        await execCommand(`cd ${escapeShell(workspacePath)} && git remote add origin ${remoteUrl} || git remote set-url origin ${remoteUrl}`);
+      }
+      
+      // Push branch
+      console.log(`📤 Pushing branch: ${branchName}`);
+      try {
+        await execCommand(`cd ${escapeShell(workspacePath)} && git push -u origin ${branchName}`);
+      } catch (pushError: any) {
+        // If push fails, try to set upstream
+        console.warn(`⚠️ Push failed, trying to set upstream: ${pushError.message}`);
+        await execCommand(`cd ${escapeShell(workspacePath)} && git push --set-upstream origin ${branchName}`);
+      }
+
+      // Create PR body
+      const prBody = options.body || this.generatePRBody(issueNum, changedFiles);
+      
+      // Create draft PR
+      const baseBranch = options.baseBranch || 'main';
+      const prTitle = options.title || `[Draft] Fix for issue #${issueNum}`;
+      
+      const cmd = `gh pr create --repo ${repo} --draft --title ${escapeShell(prTitle)} --body ${escapeShell(prBody)} --base ${baseBranch} --head ${branchName}`;
+      console.log(`🔨 Creating draft PR: ${cmd}`);
+      const result = await execCommand(cmd);
+      
+      // Extract PR number and URL from output
+      const prUrl = result.stdout.trim();
+      const prNumberMatch = prUrl.match(/pull\/(\d+)/);
+      const prNumber = prNumberMatch ? parseInt(prNumberMatch[1], 10) : null;
+      
+      if (!prNumber) {
+        throw new Error('Could not extract PR number from output');
+      }
+
+      // Link PR to issue by commenting
+      const linkComment = `🔗 **Pull Request Created**\n\nThis PR addresses issue #${issueNum}.\n\n**PR:** ${prUrl}\n\n**Changed Files:**\n${changedFiles.map(f => `- \`${f}\``).join('\n')}`;
+      await this.postComment(repo, issueNum, linkComment);
+
+      console.log(`✅ Created draft PR #${prNumber}: ${prUrl}`);
+      
+      return {
+        number: prNumber,
+        url: prUrl,
+        title: prTitle,
+      };
+    } catch (e: any) {
+      console.error('❌ Error creating draft PR:', e);
+      console.error('Command output:', e.stdout || e.stderr || e.message);
+      throw e;
+    }
+  }
+
+  /**
+   * Generate PR body with issue link and changed files
+   */
+  private generatePRBody(issueNum: number, changedFiles: string[]): string {
+    // Filter out empty strings and ensure we have valid file paths
+    const validFiles = changedFiles.filter(f => f && f.trim().length > 0);
+    
+    const filesList = validFiles.length > 0 
+      ? `\n\n### Changed Files (${validFiles.length}):\n${validFiles.map(f => `- \`${f.trim()}\``).join('\n')}`
+      : '\n\n### Changed Files:\n*No file changes detected.*';
+    
+    return `## Description\n\nThis pull request addresses issue #${issueNum}.\n\n**Note:** This is a draft PR created automatically. Please review and mark as ready when appropriate.${filesList}\n\n---\n\n*This PR was created automatically by the OpenCode GitHub Bridge.*`;
+  }
+
+  /**
+   * Check if agent response indicates work completion
+   */
+  shouldCreatePR(responseText: string, userComment?: string): boolean {
+    const text = (responseText + ' ' + (userComment || '')).toLowerCase();
+    
+    // Keywords that indicate completion or PR request
+    const completionKeywords = [
+      'create pull request',
+      'create pr',
+      'open pull request',
+      'open pr',
+      'draft pull request',
+      'draft pr',
+      'ready for review',
+      'work is complete',
+      'task is done',
+      'finished',
+      'completed',
+      'done',
+      'create a pr',
+      'make a pr',
+      'submit pr',
+    ];
+    
+    return completionKeywords.some(keyword => text.includes(keyword));
+  }
+}
+
+// Export singleton instance
+export const githubService = new GitHubService();

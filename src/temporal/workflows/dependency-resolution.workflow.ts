@@ -1,0 +1,97 @@
+/**
+ * Dependency Resolution Workflow
+ * Resolves task dependencies and unblocks tasks
+ */
+
+import { proxyActivities, log, condition } from '@temporalio/workflow';
+import type * as taskActivities from '../activities/task.activities';
+
+const {
+  getTask: getTaskActivity,
+  updateTaskState: updateTaskStateActivity,
+} = proxyActivities<typeof taskActivities>({
+  startToCloseTimeout: '1 minute',
+});
+
+export interface DependencyResolutionInput {
+  workspacePath: string;
+  taskId: string;
+}
+
+/**
+ * Dependency resolution workflow
+ * Checks if task dependencies are resolved and unblocks task if ready
+ */
+export async function dependencyResolutionWorkflow(
+  input: DependencyResolutionInput
+): Promise<{
+  resolved: boolean;
+  unblocked: boolean;
+  remainingDependencies: string[];
+}> {
+  log.info('Starting dependency resolution workflow', { taskId: input.taskId });
+
+  try {
+    // Get task
+    const task = await getTaskActivity(input.workspacePath, input.taskId);
+    if (!task) {
+      return {
+        resolved: false,
+        unblocked: false,
+        remainingDependencies: [],
+      };
+    }
+
+    // If no dependencies, task is already resolved
+    if (!task.dependencies || task.dependencies.length === 0) {
+      return {
+        resolved: true,
+        unblocked: false,
+        remainingDependencies: [],
+      };
+    }
+
+    // Check each dependency
+    const remainingDependencies: string[] = [];
+    for (const depId of task.dependencies) {
+      const depTask = await getTaskActivity(input.workspacePath, depId);
+      
+      if (!depTask) {
+        remainingDependencies.push(depId);
+        continue;
+      }
+
+      // Dependency is resolved if it's in 'done' state
+      if (depTask.state !== 'done') {
+        remainingDependencies.push(depId);
+      }
+    }
+
+    const resolved = remainingDependencies.length === 0;
+
+    // If all dependencies resolved and task is blocked, unblock it
+    if (resolved && task.state === 'blocked') {
+      await updateTaskStateActivity(input.workspacePath, input.taskId, 'ready');
+      log.info('Task unblocked', { taskId: input.taskId });
+      
+      return {
+        resolved: true,
+        unblocked: true,
+        remainingDependencies: [],
+      };
+    }
+
+    return {
+      resolved,
+      unblocked: false,
+      remainingDependencies,
+    };
+  } catch (error: any) {
+    log.error('Dependency resolution failed', { error: error.message, taskId: input.taskId });
+    return {
+      resolved: false,
+      unblocked: false,
+      remainingDependencies: [],
+    };
+  }
+}
