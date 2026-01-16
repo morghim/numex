@@ -6,6 +6,11 @@
 import Database from 'better-sqlite3';
 import { promises as fs } from 'fs';
 import path from 'path';
+import { fileURLToPath } from 'url';
+
+// Get __dirname equivalent in ES modules
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 export class DatabaseManager {
   private db: Database.Database | null = null;
@@ -32,6 +37,42 @@ export class DatabaseManager {
 
       // Enable foreign keys
       this.db.pragma('foreign_keys = ON');
+
+      // Auto-run migrations if tables don't exist
+      // Check for both 'projects' and 'tasks' tables to ensure migrations ran
+      const projectsTable = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='projects'").get();
+      const tasksTable = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='tasks'").get();
+      
+      if (!projectsTable || !tasksTable) {
+        // Try to run migrations automatically
+        const migrationsPaths = [
+          path.join(process.cwd(), 'src', 'database', 'migrations'),
+          path.join(__dirname, 'migrations'),
+          '/app/src/database/migrations', // Docker container path
+        ];
+        
+        let migrationsRun = false;
+        for (const migrationsPath of migrationsPaths) {
+          try {
+            await this.runMigrations(migrationsPath);
+            migrationsRun = true;
+            break;
+          } catch (error: unknown) {
+            // Try next path
+            const errorMessage = error instanceof Error ? error.message : String(error);
+            if (errorMessage.includes('ENOENT')) {
+              // Path doesn't exist, try next
+              continue;
+            }
+            // Other error, log but continue
+            console.warn(`Failed to run migrations from ${migrationsPath}: ${errorMessage}`);
+          }
+        }
+        
+        if (!migrationsRun) {
+          console.warn('⚠️  Could not find migrations directory. Database may not have required tables.');
+        }
+      }
 
       console.log(`✅ Database initialized: ${this.dbPath}`);
     } catch (error: unknown) {

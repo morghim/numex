@@ -13,6 +13,8 @@ import { registerWorkflowCommands } from './commands/workflow.commands';
 import { registerKBCommands } from './commands/kb.commands';
 import { registerSystemCommands } from './commands/system.commands';
 import { registerWorkspaceCommands } from './commands/workspace.commands';
+import { registerBacklogCommands } from './commands/backlog.commands';
+import { registerStatusCommands } from './commands/status.commands';
 import { formatError } from './utils/output';
 
 const program = new Command();
@@ -31,6 +33,8 @@ registerWorkflowCommands(program);
 registerKBCommands(program);
 registerSystemCommands(program);
 registerWorkspaceCommands(program);
+registerBacklogCommands(program);
+registerStatusCommands(program);
 
 // Global error handler
 program.configureOutput({

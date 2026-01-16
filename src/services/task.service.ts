@@ -3,6 +3,7 @@
  * Business logic for task management
  */
 
+import path from 'path';
 import { createProjectDatabase } from '../database/db';
 import { TaskRepository, CreateTaskInput, Task } from '../database/repositories/task.repository';
 import { AgentRepository } from '../database/repositories/agent.repository';
@@ -20,14 +21,18 @@ export class TaskService {
    * Get database manager for a project
    */
   private getDbManager(workspacePath: string) {
-    return createProjectDatabase(workspacePath);
+    // Resolve path to ensure consistency with stored project paths
+    const resolvedPath = path.resolve(workspacePath);
+    return createProjectDatabase(resolvedPath);
   }
 
   /**
    * Create a new task
    */
   async createTask(workspacePath: string, input: CreateTaskInput): Promise<Task> {
-    const dbManager = this.getDbManager(workspacePath);
+    // Resolve path for consistency
+    const resolvedPath = path.resolve(workspacePath);
+    const dbManager = this.getDbManager(resolvedPath);
     await dbManager.initialize();
 
     try {
@@ -43,7 +48,9 @@ export class TaskService {
    * Get task by ID
    */
   async getTask(workspacePath: string, taskId: string): Promise<TaskWithAgent | null> {
-    const dbManager = this.getDbManager(workspacePath);
+    // Resolve path for consistency
+    const resolvedPath = path.resolve(workspacePath);
+    const dbManager = this.getDbManager(resolvedPath);
     await dbManager.initialize();
 
     try {
@@ -80,7 +87,9 @@ export class TaskService {
    * Get tasks by project
    */
   async getTasksByProject(workspacePath: string, state?: string): Promise<TaskWithAgent[]> {
-    const dbManager = this.getDbManager(workspacePath);
+    // Resolve workspace path to ensure consistent matching with stored paths
+    const resolvedWorkspacePath = path.resolve(workspacePath);
+    const dbManager = this.getDbManager(resolvedWorkspacePath);
     await dbManager.initialize();
 
     try {
@@ -89,8 +98,13 @@ export class TaskService {
       const projectRepo = new (await import('../database/repositories/project.repository')).ProjectRepository(dbManager);
 
       // Get project to find project ID
+      // Use resolved path to match with stored project paths
       const projects = projectRepo.getAll();
-      const project = projects.find((p) => p.workspacePath === workspacePath);
+      const project = projects.find((p) => {
+        // Compare resolved paths to handle symlinks and relative paths
+        const storedPath = path.resolve(p.workspacePath);
+        return storedPath === resolvedWorkspacePath;
+      });
       if (!project) {
         return [];
       }
@@ -130,12 +144,30 @@ export class TaskService {
     taskId: string,
     newState: string
   ): Promise<Task | null> {
-    const dbManager = this.getDbManager(workspacePath);
+    // Resolve path for consistency
+    const resolvedPath = path.resolve(workspacePath);
+    const dbManager = this.getDbManager(resolvedPath);
     await dbManager.initialize();
 
     try {
       const taskRepo = new TaskRepository(dbManager);
-      return taskRepo.update(taskId, { state: newState });
+      const updatedTask = taskRepo.update(taskId, { state: newState });
+
+      // Auto-sync to GitHub if task is linked
+      if (updatedTask && updatedTask.githubItemId) {
+        try {
+          const { githubSyncService } = await import('./github-sync.service');
+          // Sync asynchronously (don't wait)
+          githubSyncService.syncTaskStateToGitHub(workspacePath, taskId).catch((error) => {
+            console.warn(`Failed to sync task state to GitHub: ${error}`);
+          });
+        } catch (syncError) {
+          // Ignore sync errors - don't fail the state update
+          console.warn(`Could not sync to GitHub: ${syncError}`);
+        }
+      }
+
+      return updatedTask;
     } finally {
       dbManager.close();
     }
@@ -149,7 +181,9 @@ export class TaskService {
     taskId: string,
     agentId: string
   ): Promise<Task | null> {
-    const dbManager = this.getDbManager(workspacePath);
+    // Resolve path for consistency
+    const resolvedPath = path.resolve(workspacePath);
+    const dbManager = this.getDbManager(resolvedPath);
     await dbManager.initialize();
 
     try {
@@ -168,7 +202,9 @@ export class TaskService {
     taskId: string,
     updates: Partial<CreateTaskInput>
   ): Promise<Task | null> {
-    const dbManager = this.getDbManager(workspacePath);
+    // Resolve path for consistency
+    const resolvedPath = path.resolve(workspacePath);
+    const dbManager = this.getDbManager(resolvedPath);
     await dbManager.initialize();
 
     try {
@@ -183,7 +219,9 @@ export class TaskService {
    * Delete task
    */
   async deleteTask(workspacePath: string, taskId: string): Promise<void> {
-    const dbManager = this.getDbManager(workspacePath);
+    // Resolve path for consistency
+    const resolvedPath = path.resolve(workspacePath);
+    const dbManager = this.getDbManager(resolvedPath);
     await dbManager.initialize();
 
     try {

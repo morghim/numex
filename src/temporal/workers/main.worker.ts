@@ -5,10 +5,12 @@
 
 import { NativeConnection, Worker } from '@temporalio/worker';
 import { getTemporalConfig } from '../../config/temporal.config';
+import { fileURLToPath } from 'node:url';
 
 // Import activities
 import * as githubActivities from '../activities/github.activities';
 import * as agentActivities from '../activities/agent.activities';
+import * as agentWorkspaceActivities from '../activities/agent-workspace.activities';
 import * as kbActivities from '../activities/knowledge-base.activities';
 import * as validationActivities from '../activities/validation.activities';
 import * as fileActivities from '../activities/file.activities';
@@ -36,28 +38,37 @@ async function run() {
   // Create worker
   // Note: For TypeScript, we need to use workflowPath pointing to the workflows directory
   // In production, workflows should be compiled and bundled
+  const workflowsPath = fileURLToPath(new URL('../workflows', import.meta.url));
   const worker = await Worker.create({
     connection,
     namespace: config.namespace,
     taskQueue: config.taskQueue,
-    workflowsPath: require.resolve('../workflows'),
+    workflowsPath,
     activities: {
       // GitHub activities
       fetchProjectItems: githubActivities.fetchProjectItems,
       updateProjectItemField: githubActivities.updateProjectItemField,
       createIssueComment: githubActivities.createIssueComment,
+      createIssueCommentActivity: githubActivities.createIssueCommentActivity,
       getIssueDetails: githubActivities.getIssueDetails,
       syncFromGitHub: githubActivities.syncFromGitHubActivity,
       getSyncState: githubActivities.getSyncStateActivity,
+      createDraftPullRequestActivity: githubActivities.createDraftPullRequestActivity,
+      getProjectRepoActivity: githubActivities.getProjectRepoActivity,
       // Agent activities
       spawnAgent: agentActivities.spawnAgentActivity,
-      getAgentResponse: agentActivities.getAgentResponseActivity,
-      matchAgentToTask: agentActivities.matchAgentToTaskActivity,
-      getAgentByType: agentActivities.getAgentByTypeActivity,
+      getAgentResponseActivity: agentActivities.getAgentResponseActivity,
+      matchAgentToTaskActivity: agentActivities.matchAgentToTaskActivity,
+      getAgentByTypeActivity: agentActivities.getAgentByTypeActivity,
+      // Agent Workspace activities
+      createAgentWorkspaceActivity: agentWorkspaceActivities.createAgentWorkspaceActivity,
+      getAgentWorkspaceActivity: agentWorkspaceActivities.getAgentWorkspaceActivity,
+      cleanupAgentWorkspaceActivity: agentWorkspaceActivities.cleanupAgentWorkspaceActivity,
+      listAgentWorkspacesActivity: agentWorkspaceActivities.listAgentWorkspacesActivity,
       // Knowledge Base activities
-      addKnowledgeEntry: kbActivities.addKnowledgeEntryActivity,
+      addKnowledgeEntryActivity: kbActivities.addKnowledgeEntryActivity,
       getKnowledgeEntriesForTask: kbActivities.getKnowledgeEntriesForTaskActivity,
-      getTaskContext: kbActivities.getTaskContextActivity,
+      getTaskContextActivity: kbActivities.getTaskContextActivity,
       searchKnowledge: kbActivities.searchKnowledgeActivity,
       // Validation activities
       validateTask: validationActivities.validateTaskActivity,
@@ -68,9 +79,9 @@ async function run() {
       verifyWorkspace: fileActivities.verifyWorkspaceActivity,
       cleanupWorkspaceSnapshot: fileActivities.cleanupWorkspaceSnapshotActivity,
       // Task activities
-      updateTaskState: taskActivities.updateTaskStateActivity,
-      assignTask: taskActivities.assignTaskActivity,
-      getTask: taskActivities.getTaskActivity,
+      updateTaskStateActivity: taskActivities.updateTaskStateActivity,
+      assignTaskActivity: taskActivities.assignTaskActivity,
+      getTaskActivity: taskActivities.getTaskActivity,
     },
   });
 
@@ -78,6 +89,7 @@ async function run() {
   console.log('📋 Registered activities:');
   console.log('   - GitHub activities');
   console.log('   - Agent activities');
+  console.log('   - Agent Workspace activities');
   console.log('   - Knowledge Base activities');
   console.log('   - Validation activities');
   console.log('   - File activities');

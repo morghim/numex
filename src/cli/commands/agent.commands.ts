@@ -3,9 +3,12 @@
  */
 
 import { Command } from 'commander';
+import inquirer from 'inquirer';
 import { agentService } from '../../services/agent.service';
 import { formatTable, formatSuccess, formatError, formatInfo, formatSection } from '../utils/output';
 import { selectProject, selectAgent } from '../utils/prompts';
+import { defaultAgentConfigs } from '../../config/agent-defaults.config';
+import type { CreateAgentInput } from '../../database/repositories/agent.repository';
 
 export function registerAgentCommands(program: Command) {
   const agentCmd = program
@@ -178,6 +181,264 @@ export function registerAgentCommands(program: Command) {
 
         await agentService.setAgentEnabled(workspacePath, agentId, false);
         formatSuccess(`Agent ${agentId} disabled`);
+      } catch (error: any) {
+        formatError(error.message);
+        process.exit(1);
+      }
+    });
+
+  // Create agent
+  agentCmd
+    .command('create')
+    .description('Create a new agent (interactive)')
+    .alias('add')
+    .option('--workspace <path>', 'Workspace path')
+    .action(async (options) => {
+      try {
+        const workspacePath = options.workspace || (await selectProject());
+        if (!workspacePath) {
+          formatError('No project selected');
+          process.exit(1);
+        }
+
+        formatSection('Create New Agent');
+        formatInfo('This will guide you through creating a new agent.\n');
+
+        // Step 1: Select agent type or create custom
+        const { agentTypeChoice } = await inquirer.prompt([
+          {
+            type: 'list',
+            name: 'agentTypeChoice',
+            message: 'Select agent type or create custom:',
+            choices: [
+              { name: 'Use predefined type (backend, frontend, qa, etc.)', value: 'predefined' },
+              { name: 'Create custom agent type', value: 'custom' },
+            ],
+          },
+        ]);
+
+        let agentType: string;
+        let defaultConfig: any = null;
+
+        if (agentTypeChoice === 'predefined') {
+          const { selectedType } = await inquirer.prompt([
+            {
+              type: 'list',
+              name: 'selectedType',
+              message: 'Select predefined agent type:',
+              choices: Object.keys(defaultAgentConfigs).map((type) => ({
+                name: `${type} - ${defaultAgentConfigs[type].name}`,
+                value: type,
+              })),
+            },
+          ]);
+          agentType = selectedType;
+          defaultConfig = defaultAgentConfigs[selectedType];
+        } else {
+          const { customType } = await inquirer.prompt([
+            {
+              type: 'input',
+              name: 'customType',
+              message: 'Enter agent type (e.g., "mobile", "ai", "security"):',
+              validate: (input: string) => {
+                if (!input.trim()) {
+                  return 'Agent type is required';
+                }
+                if (!/^[a-z0-9-]+$/.test(input.trim())) {
+                  return 'Agent type must contain only lowercase letters, numbers, and hyphens';
+                }
+                return true;
+              },
+            },
+          ]);
+          agentType = customType.trim();
+        }
+
+        // Step 2: Agent name
+        const { agentName } = await inquirer.prompt([
+          {
+            type: 'input',
+            name: 'agentName',
+            message: 'Agent name:',
+            default: defaultConfig?.name || `${agentType.charAt(0).toUpperCase() + agentType.slice(1)} Agent`,
+            validate: (input: string) => {
+              if (!input.trim()) {
+                return 'Agent name is required';
+              }
+              return true;
+            },
+          },
+        ]);
+
+        // Step 3: Description
+        const { description } = await inquirer.prompt([
+          {
+            type: 'input',
+            name: 'description',
+            message: 'Agent description:',
+            default: defaultConfig?.description || `Agent for ${agentType} tasks`,
+          },
+        ]);
+
+        // Step 4: Specializations
+        const { specializationsInput } = await inquirer.prompt([
+          {
+            type: 'input',
+            name: 'specializationsInput',
+            message: 'Specializations (comma-separated):',
+            default: defaultConfig?.specializations?.join(', ') || agentType,
+            validate: (input: string) => {
+              if (!input.trim()) {
+                return 'At least one specialization is required';
+              }
+              return true;
+            },
+          },
+        ]);
+        const specializations = specializationsInput
+          .split(',')
+          .map((s: string) => s.trim())
+          .filter((s: string) => s.length > 0);
+
+        // Step 5: File patterns
+        const { filePatternsInput } = await inquirer.prompt([
+          {
+            type: 'input',
+            name: 'filePatternsInput',
+            message: 'File patterns (comma-separated, e.g., "**/*.ts", "**/api/**"):',
+            default: defaultConfig?.filePatterns?.join(', ') || '**/*',
+          },
+        ]);
+        const filePatterns = filePatternsInput
+          .split(',')
+          .map((p: string) => p.trim())
+          .filter((p: string) => p.length > 0);
+
+        // Step 6: Labels
+        const { labelsInput } = await inquirer.prompt([
+          {
+            type: 'input',
+            name: 'labelsInput',
+            message: 'Labels (comma-separated):',
+            default: defaultConfig?.labels?.join(', ') || agentType,
+          },
+        ]);
+        const labels = labelsInput
+          .split(',')
+          .map((l: string) => l.trim())
+          .filter((l: string) => l.length > 0);
+
+        // Step 7: Capabilities
+        const { capabilities } = await inquirer.prompt([
+          {
+            type: 'checkbox',
+            name: 'capabilities',
+            message: 'Select capabilities:',
+            choices: [
+              { name: 'Can Read Files', value: 'canRead', checked: defaultConfig?.capabilities?.canRead ?? true },
+              { name: 'Can Write Files', value: 'canWrite', checked: defaultConfig?.capabilities?.canWrite ?? true },
+              { name: 'Can Test', value: 'canTest', checked: defaultConfig?.capabilities?.canTest ?? false },
+              { name: 'Can Review', value: 'canReview', checked: defaultConfig?.capabilities?.canReview ?? false },
+              { name: 'Can Deploy', value: 'canDeploy', checked: defaultConfig?.capabilities?.canDeploy ?? false },
+            ],
+          },
+        ]);
+
+        const capabilitiesObj = {
+          canRead: capabilities.includes('canRead'),
+          canWrite: capabilities.includes('canWrite'),
+          canTest: capabilities.includes('canTest'),
+          canReview: capabilities.includes('canReview'),
+          canDeploy: capabilities.includes('canDeploy'),
+        };
+
+        // Step 8: Limits
+        const { maxConcurrentTasks } = await inquirer.prompt([
+          {
+            type: 'number',
+            name: 'maxConcurrentTasks',
+            message: 'Max concurrent tasks:',
+            default: defaultConfig?.limits?.maxConcurrentTasks || 5,
+            validate: (input: number) => {
+              if (input < 1 || input > 20) {
+                return 'Max concurrent tasks must be between 1 and 20';
+              }
+              return true;
+            },
+          },
+        ]);
+
+        const { timeoutMinutes } = await inquirer.prompt([
+          {
+            type: 'number',
+            name: 'timeoutMinutes',
+            message: 'Timeout (minutes):',
+            default: defaultConfig?.limits?.timeout ? Math.round(defaultConfig.limits.timeout / 60000) : 60,
+            validate: (input: number) => {
+              if (input < 1 || input > 120) {
+                return 'Timeout must be between 1 and 120 minutes';
+              }
+              return true;
+            },
+          },
+        ]);
+
+        // Step 9: Enabled status
+        const { enabled } = await inquirer.prompt([
+          {
+            type: 'confirm',
+            name: 'enabled',
+            message: 'Enable agent immediately?',
+            default: true,
+          },
+        ]);
+
+        // Build prompt config from default or create basic one
+        const promptConfig = defaultConfig?.prompt || {
+          systemPrompt: `You are a ${agentName}. ${description}`,
+          focusInstructions: [`Focus on ${agentType} tasks`, 'Follow best practices'],
+          contextInstructions: ['Review related code', 'Check project structure'],
+        };
+
+        // Build validation config
+        const validationConfig = defaultConfig?.validation || {
+          mustCompile: true,
+          linting: true,
+        };
+
+        // Build limits config
+        const limitsConfig = {
+          maxConcurrentTasks,
+          timeout: timeoutMinutes * 60 * 1000, // Convert to milliseconds
+        };
+
+        // Create agent input
+        const agentInput: CreateAgentInput = {
+          type: agentType,
+          name: agentName.trim(),
+          description: description.trim() || null,
+          enabled,
+          capabilities: capabilitiesObj,
+          specializations,
+          filePatterns,
+          fileMappings: [], // Empty by default, can be added later
+          labels,
+          promptConfig,
+          validationConfig,
+          limitsConfig,
+          projectId: '', // Will be set by service
+        };
+
+        // Create agent
+        formatInfo('\nCreating agent...');
+        const agent = await agentService.createAgent(workspacePath, agentInput);
+
+        formatSuccess(`\n✅ Agent created successfully!`);
+        formatInfo(`   ID: ${agent.id}`);
+        formatInfo(`   Type: ${agent.type}`);
+        formatInfo(`   Name: ${agent.name}`);
+        formatInfo(`   Status: ${agent.enabled ? 'Enabled' : 'Disabled'}`);
+        formatInfo(`\nYou can now use this agent for task assignment.`);
       } catch (error: any) {
         formatError(error.message);
         process.exit(1);

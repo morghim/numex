@@ -45,9 +45,9 @@ export function registerWorkflowCommands(program: Command) {
 
         formatSection('Workflow Status');
         console.log(`ID: ${description.workflowId}`);
-        console.log(`Type: ${description.workflowType.name}`);
-        console.log(`Status: ${description.status.name}`);
-        console.log(`Start Time: ${description.startTime}`);
+        console.log(`Type: ${(description as any).workflowType?.name || (description as any).workflowType || 'Unknown'}`);
+        console.log(`Status: ${description.status?.name || description.status || 'Unknown'}`);
+        console.log(`Start Time: ${description.startTime || 'Unknown'}`);
         if (description.closeTime) {
           console.log(`Close Time: ${description.closeTime}`);
         }

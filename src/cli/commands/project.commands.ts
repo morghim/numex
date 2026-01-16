@@ -87,6 +87,7 @@ export function registerProjectCommands(program: Command) {
         formatSection('Project Details');
         console.log(`Name: ${project.project.name}`);
         console.log(`GitHub Repo: ${project.project.githubRepo}`);
+        console.log(`GitHub Project ID: ${project.project.githubProjectId || 'Not configured'}`);
         console.log(`Workspace: ${project.project.workspacePath}`);
         console.log(`Database: ${project.project.databasePath}`);
         console.log(`Agents: ${project.agents.length}`);
@@ -164,6 +165,118 @@ export function registerProjectCommands(program: Command) {
         console.log(`Last Updated: ${project.project.updatedAt}`);
       } catch (error: any) {
         formatError(error.message);
+        process.exit(1);
+      }
+    });
+
+  // Configure GitHub Project
+  projectCmd
+    .command('configure-github')
+    .description('Add or update GitHub Project ID for workspace')
+    .option('--workspace <path>', 'Workspace path')
+    .option('--project-id <id>', 'GitHub Project ID')
+    .option('--repo <repo>', 'GitHub repository (owner/repo)')
+    .action(async (options) => {
+      try {
+        const workspacePath = options.workspace || (await selectProject());
+        if (!workspacePath) {
+          formatError('No project selected');
+          process.exit(1);
+        }
+
+        const project = await projectService.getProjectByWorkspace(workspacePath);
+        if (!project) {
+          formatError('Project not found. Please run: npm run init');
+          process.exit(1);
+        }
+
+        formatSection('Configure GitHub Project');
+        console.log(`Project: ${project.project.name}`);
+        console.log(`Current GitHub Repo: ${project.project.githubRepo || 'Not set'}`);
+        console.log(`Current GitHub Project ID: ${project.project.githubProjectId || 'Not configured'}\n`);
+
+        // Get GitHub Project ID
+        let githubProjectId = options.projectId;
+        let githubRepo = options.repo || project.project.githubRepo;
+
+        if (!githubProjectId) {
+          // Try to list projects and let user select
+          try {
+            const { githubCLI } = await import('../../services/github-cli.service');
+            
+            if (!githubRepo) {
+              formatError('GitHub repository is required. Use --repo <owner/repo>');
+              process.exit(1);
+            }
+
+            const [owner] = githubRepo.split('/');
+            formatInfo('Fetching GitHub projects...');
+            
+            const projectsData = await githubCLI.listProjects(owner);
+            const projects = Array.isArray(projectsData) ? projectsData : (projectsData.projects || []);
+            
+            if (projects.length === 0) {
+              formatError('No GitHub projects found. Please provide --project-id directly.');
+              process.exit(1);
+            }
+
+            const inquirer = await import('inquirer');
+            const { selectedProject } = await inquirer.default.prompt([
+              {
+                type: 'list',
+                name: 'selectedProject',
+                message: 'Select GitHub Project:',
+                choices: projects.map((p: any) => ({
+                  name: `${p.title || p.name} (${p.number})`,
+                  value: p.id,
+                })),
+              },
+            ]);
+
+            githubProjectId = selectedProject;
+          } catch (error: any) {
+            formatError(`Failed to fetch projects: ${error.message}`);
+            formatInfo('Please provide --project-id directly');
+            process.exit(1);
+          }
+        }
+
+        // Update project
+        const { createProjectDatabase } = await import('../../database/db');
+        const { ProjectRepository } = await import('../../database/repositories/project.repository');
+        
+        const dbManager = createProjectDatabase(workspacePath);
+        await dbManager.initialize();
+
+        try {
+          const projectRepo = new ProjectRepository(dbManager);
+          
+          const updates: any = {
+            githubProjectId,
+          };
+          
+          if (githubRepo && githubRepo !== project.project.githubRepo) {
+            updates.githubRepo = githubRepo;
+          }
+
+          projectRepo.update(project.project.id, updates);
+
+          formatSuccess('✅ GitHub Project configured successfully!');
+          console.log(`   Project ID: ${githubProjectId}`);
+          if (githubRepo) {
+            console.log(`   Repository: ${githubRepo}`);
+          }
+          console.log(`\n📋 You can now:`);
+          console.log(`   - Sync tasks: npm run cli sync now --workspace ${workspacePath}`);
+          console.log(`   - Add to backlog: npm run cli backlog add --workspace ${workspacePath}`);
+        } finally {
+          dbManager.close();
+        }
+      } catch (error: any) {
+        formatError(error.message);
+        if (error.stack) {
+          console.error(error.stack);
+        }
         process.exit(1);
       }
     });

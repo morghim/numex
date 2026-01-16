@@ -50,7 +50,10 @@ export class ProjectService {
     try {
       await dbManager.runMigrations(migrationsPath);
     } catch (error: unknown) {
-      // If migrations fail, try relative path
+      // If migrations fail, try relative path using import.meta.url
+      const { fileURLToPath } = await import('url');
+      const __filename = fileURLToPath(import.meta.url);
+      const __dirname = path.dirname(__filename);
       const altMigrationsPath = path.join(__dirname, '..', 'database', 'migrations');
       try {
         await dbManager.runMigrations(altMigrationsPath);

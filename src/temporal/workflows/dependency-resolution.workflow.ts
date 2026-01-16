@@ -7,8 +7,8 @@ import { proxyActivities, log, condition } from '@temporalio/workflow';
 import type * as taskActivities from '../activities/task.activities';
 
 const {
-  getTask: getTaskActivity,
-  updateTaskState: updateTaskStateActivity,
+  getTaskActivity,
+  updateTaskStateActivity,
 } = proxyActivities<typeof taskActivities>({
   startToCloseTimeout: '1 minute',
 });

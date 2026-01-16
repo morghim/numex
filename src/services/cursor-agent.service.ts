@@ -62,6 +62,9 @@ export class CursorAgentService {
   ): Promise<SpawnAgentResult> {
     await this.verifyAgent();
 
+    // Convert workspace path to absolute path to prevent path resolution issues
+    workspacePath = path.resolve(workspacePath);
+
     // Verify workspace path exists
     try {
       await fs.access(workspacePath);
@@ -157,6 +160,9 @@ export class CursorAgentService {
     }
   ): Promise<string> {
     await this.verifyAgent();
+
+    // Convert workspace path to absolute path to prevent path resolution issues
+    workspacePath = path.resolve(workspacePath);
 
     // Verify workspace path exists
     try {

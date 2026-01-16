@@ -57,6 +57,49 @@ services:
     networks:
       - temporal-network
 
+  temporal-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+    container_name: temporal-worker
+    environment:
+      # Temporal connection
+      - TEMPORAL_ADDRESS=temporal:7233
+      - TEMPORAL_NAMESPACE=default
+      - TEMPORAL_TASK_QUEUE=opencode-tasks
+      # Workspace configuration (mapped path in Docker container)
+      # This is the path inside the container where workspace is mounted
+      - WORKSPACE_PATH=/workspace
+      # Agent command (if available on host, mount it)
+      - AGENT_CMD=${AGENT_CMD:-/usr/local/bin/agent}
+      # Node environment
+      - NODE_ENV=production
+      # Docker environment flag
+      - DOCKER_CONTAINER=true
+    volumes:
+      # Mount workspace path from host
+      # Correct path: workspaces/numrh-platform
+      - ${WORKSPACE_PATH:-./workspaces/numrh-platform}:/workspace:rw
+      # Mount workspaces directory for project databases (if needed)
+      - ./workspaces:/app/workspaces:rw
+      # Mount agent command if available (optional)
+      # - ${AGENT_CMD:-/home/github/.local/bin/agent}:/usr/local/bin/agent:ro
+      # Mount GitHub CLI if available (optional)
+      # - /usr/bin/gh:/usr/bin/gh:ro
+    networks:
+      - temporal-network
+    depends_on:
+      - temporal
+      # Note: Temporarily removed condition: service_healthy due to Postgres disk space issue
+      # Restore after fixing: condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "console.log('Worker is running')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
 volumes:
   temporal-data:
   postgres-data:

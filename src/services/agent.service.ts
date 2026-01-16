@@ -6,6 +6,7 @@
 import { createProjectDatabase } from '../database/db';
 import { AgentRepository, Agent, CreateAgentInput } from '../database/repositories/agent.repository';
 import { TaskRepository, Task } from '../database/repositories/task.repository';
+import { mapWorkspacePath } from '../utils/workspace-path';
 
 export interface AgentMatchResult {
   agent: Agent | null;
@@ -22,6 +23,77 @@ export class AgentService {
   }
 
   /**
+   * Normalize workspace path and find project
+   * Handles path resolution, realpath, and Docker path mapping
+   */
+  private async findProjectByWorkspacePath(
+    projectRepo: any,
+    workspacePath: string
+  ): Promise<any> {
+    const path = await import('path');
+    const fs = await import('fs/promises');
+    
+    // First, apply workspace path mapping (for Docker containers)
+    const mappedPath = mapWorkspacePath(workspacePath);
+    
+    // Resolve to absolute path
+    const resolvedWorkspacePath = path.isAbsolute(mappedPath)
+      ? mappedPath
+      : path.resolve(process.cwd(), mappedPath);
+    
+    // Get real path (resolves symlinks)
+    const normalizedWorkspacePath = await fs.realpath(resolvedWorkspacePath).catch(() => resolvedWorkspacePath);
+    
+    const projects = projectRepo.getAll();
+    
+    // Try exact match first (original, mapped, resolved, normalized)
+    let project = projects.find((p) => 
+      p.workspacePath === workspacePath ||
+      p.workspacePath === mappedPath ||
+      p.workspacePath === resolvedWorkspacePath ||
+      p.workspacePath === normalizedWorkspacePath
+    );
+    
+    // If not found, try matching by resolving each project's path
+    if (!project) {
+      project = projects.find((p) => {
+        try {
+          const resolvedP = path.isAbsolute(p.workspacePath)
+            ? p.workspacePath
+            : path.resolve(process.cwd(), p.workspacePath);
+          const normalizedP = path.normalize(resolvedP);
+          const normalizedInput = path.normalize(normalizedWorkspacePath);
+          return normalizedP === normalizedInput;
+        } catch {
+          return false;
+        }
+      });
+    }
+    
+    // Additional fallback: try Docker path mappings
+    if (!project) {
+      // If workspacePath is /workspace, try common host paths
+      if (mappedPath === '/workspace' || normalizedWorkspacePath === '/workspace') {
+        const commonPaths = [
+          '/home/github/numrh-platform',
+          '/home/github/opencode-github-bridge/workspaces/numrh',
+          '/home/github/opencode-github-bridge/workspaces/numrh-platform',
+        ];
+        for (const commonPath of commonPaths) {
+          project = projects.find((p) => p.workspacePath === commonPath);
+          if (project) break;
+        }
+      }
+      // If workspacePath is a host path, try /workspace
+      else if (normalizedWorkspacePath.includes('/home/github/')) {
+        project = projects.find((p) => p.workspacePath === '/workspace');
+      }
+    }
+    
+    return project;
+  }
+
+  /**
    * Get all agents for a project
    */
   async getAgents(workspacePath: string, enabledOnly = true): Promise<Agent[]> {
@@ -32,9 +104,9 @@ export class AgentService {
       const agentRepo = new AgentRepository(dbManager);
       const projectRepo = new (await import('../database/repositories/project.repository')).ProjectRepository(dbManager);
 
-      // Get project to find project ID
-      const projects = projectRepo.getAll();
-      const project = projects.find((p) => p.workspacePath === workspacePath);
+      // Find project using normalized path matching
+      const project = await this.findProjectByWorkspacePath(projectRepo, workspacePath);
+      
       if (!project) {
         return [];
       }
@@ -71,9 +143,8 @@ export class AgentService {
       const agentRepo = new AgentRepository(dbManager);
       const projectRepo = new (await import('../database/repositories/project.repository')).ProjectRepository(dbManager);
 
-      // Get project to find project ID
-      const projects = projectRepo.getAll();
-      const project = projects.find((p) => p.workspacePath === workspacePath);
+      // Find project using normalized path matching
+      const project = await this.findProjectByWorkspacePath(projectRepo, workspacePath);
       if (!project) {
         return null;
       }
@@ -95,14 +166,21 @@ export class AgentService {
       const agentRepo = new AgentRepository(dbManager);
       const projectRepo = new (await import('../database/repositories/project.repository')).ProjectRepository(dbManager);
 
-      // Get project to find project ID
-      const projects = projectRepo.getAll();
-      const project = projects.find((p) => p.workspacePath === workspacePath);
+      // Find project using normalized path matching
+      const project = await this.findProjectByWorkspacePath(projectRepo, workspacePath);
+      
       if (!project) {
+        // Enhanced error message with diagnostic info
+        const path = await import('path');
+        const mappedPath = mapWorkspacePath(workspacePath);
+        const resolvedPath = path.isAbsolute(mappedPath)
+          ? mappedPath
+          : path.resolve(process.cwd(), mappedPath);
+        
         return {
           agent: null,
           score: 0,
-          reason: 'Project not found',
+          reason: `Project not found for workspace path: ${workspacePath} (mapped: ${mappedPath}, resolved: ${resolvedPath})`,
         };
       }
 
@@ -246,6 +324,42 @@ export class AgentService {
     try {
       const agentRepo = new AgentRepository(dbManager);
       return agentRepo.update(agentId, { enabled });
+    } finally {
+      dbManager.close();
+    }
+  }
+
+  /**
+   * Create a new agent
+   */
+  async createAgent(workspacePath: string, input: CreateAgentInput): Promise<Agent> {
+    const dbManager = this.getDbManager(workspacePath);
+    await dbManager.initialize();
+
+    try {
+      const agentRepo = new AgentRepository(dbManager);
+      const projectRepo = new (await import('../database/repositories/project.repository')).ProjectRepository(dbManager);
+
+      // Find project using normalized path matching
+      const project = await this.findProjectByWorkspacePath(projectRepo, workspacePath);
+      
+      if (!project) {
+        throw new Error(`Project not found for workspace path: ${workspacePath}`);
+      }
+
+      // Check if agent type already exists for this project
+      const existingAgent = agentRepo.getByProjectAndType(project.id, input.type);
+      if (existingAgent) {
+        throw new Error(`Agent with type "${input.type}" already exists for this project`);
+      }
+
+      // Set project ID
+      const agentInput: CreateAgentInput = {
+        ...input,
+        projectId: project.id,
+      };
+
+      return agentRepo.create(agentInput);
     } finally {
       dbManager.close();
     }

@@ -3,6 +3,7 @@
  * Handles synchronization between GitHub Projects and local database
  */
 
+import path from 'path';
 import { createProjectDatabase } from '../database/db';
 import { ProjectRepository } from '../database/repositories/project.repository';
 import { TaskRepository, CreateTaskInput } from '../database/repositories/task.repository';
@@ -36,7 +37,8 @@ export class SyncService {
    * Sync from GitHub Projects to local database
    */
   async syncFromGitHub(workspacePath: string): Promise<SyncResult> {
-    const dbManager = this.getDbManager(workspacePath);
+    const resolvedPath = path.resolve(workspacePath);
+    const dbManager = this.getDbManager(resolvedPath);
     await dbManager.initialize();
 
     const result: SyncResult = {
@@ -53,7 +55,7 @@ export class SyncService {
 
       // Get project
       const projects = projectRepo.getAll();
-      const project = projects.find((p) => p.workspacePath === workspacePath);
+      const project = projects.find((p) => p.workspacePath === resolvedPath);
       if (!project) {
         throw new Error('Project not found');
       }
@@ -68,8 +70,19 @@ export class SyncService {
         lastSyncAt: new Date(),
       });
 
-      // Fetch items from GitHub
-      const items = await githubCLI.listProjectItems(project.githubProjectId);
+      // Fetch items from GitHub (need project number, not ID)
+      // Get project number from project ID
+      const ghProjectsData = await githubCLI.listProjects('morghim');
+      const ghProjects = ghProjectsData.projects || ghProjectsData;
+      const ghProject = ghProjects.find((p: any) => p.id === project.githubProjectId);
+      
+      if (!ghProject) {
+        throw new Error('GitHub Project not found');
+      }
+
+      const projectNumber = ghProject.number;
+      const itemsData = await githubCLI.listProjectItems(projectNumber.toString(), 'morghim');
+      const items = Array.isArray(itemsData) ? itemsData : (itemsData.items || []);
       result.itemsProcessed = items.length;
 
       // Process each item
@@ -96,7 +109,7 @@ export class SyncService {
     } catch (error: unknown) {
       // Update sync state to error
       const projects = new ProjectRepository(dbManager).getAll();
-      const project = projects.find((p) => p.workspacePath === workspacePath);
+      const project = projects.find((p) => p.workspacePath === resolvedPath);
       const errorMessage = error instanceof Error ? error.message : String(error);
       
       if (project) {
@@ -129,28 +142,48 @@ export class SyncService {
     if (!item || !item.id) {
       throw new Error('Invalid GitHub item');
     }
-    // Extract state from field values
-    const stateField = item.fieldValues.find((fv) => fv.field.name.toLowerCase() === 'status');
-    const state = stateField?.value || 'backlog';
+    // Extract state from field values or status field
+    // GitHub CLI v2 returns status directly, v1 returns in fieldValues
+    let state = 'backlog';
+    if ((item as any).status) {
+      // New format: status is direct property
+      state = (item as any).status.toLowerCase();
+    } else if (item.fieldValues && Array.isArray(item.fieldValues)) {
+      // Old format: status in fieldValues
+      const stateField = item.fieldValues.find((fv) => fv.field.name.toLowerCase() === 'status');
+      state = stateField?.value?.toLowerCase() || 'backlog';
+    }
 
     // Extract priority
-    const priorityField = item.fieldValues.find((fv) => fv.field.name.toLowerCase() === 'priority');
-    const priority = priorityField?.value || null;
+    let priority = null;
+    if (item.fieldValues && Array.isArray(item.fieldValues)) {
+      const priorityField = item.fieldValues.find((fv) => fv.field.name.toLowerCase() === 'priority');
+      priority = priorityField?.value || null;
+    }
 
     // Extract assigned agent
-    const agentField = item.fieldValues.find((fv) => fv.field.name.toLowerCase() === 'agent');
-    const assignedAgent = agentField?.value || null;
+    let assignedAgent = null;
+    if (item.fieldValues && Array.isArray(item.fieldValues)) {
+      const agentField = item.fieldValues.find((fv) => fv.field.name.toLowerCase() === 'agent');
+      assignedAgent = agentField?.value || null;
+    }
 
     // Check if task already exists
     const existingTask = taskRepo.getByGitHubItemId(item.id);
 
+    // Handle different content formats
+    const content = item.content || (item as any);
+    const issueNumber = content.number || (item as any).number;
+    const title = content.title || (item as any).title || item.title;
+    const body = content.body || (item as any).body || '';
+
     const taskData: CreateTaskInput = {
       projectId,
       githubItemId: item.id,
-      githubIssueNumber: item.content.number,
-      title: item.content.title,
-      description: item.content.body,
-      state,
+      githubIssueNumber: issueNumber,
+      title: title,
+      description: body,
+      state: state.toUpperCase(),
       priority,
       assignedAgent,
     };
@@ -168,7 +201,8 @@ export class SyncService {
    * Sync to GitHub Projects (update GitHub from local database)
    */
   async syncToGitHub(workspacePath: string, taskId: string): Promise<void> {
-    const dbManager = this.getDbManager(workspacePath);
+    const resolvedPath = path.resolve(workspacePath);
+    const dbManager = this.getDbManager(resolvedPath);
     await dbManager.initialize();
 
     try {
@@ -177,7 +211,7 @@ export class SyncService {
 
       // Get project
       const projects = projectRepo.getAll();
-      const project = projects.find((p) => p.workspacePath === workspacePath);
+      const project = projects.find((p) => p.workspacePath === resolvedPath);
       if (!project || !project.githubProjectId) {
         throw new Error('GitHub Project not configured');
       }
@@ -204,13 +238,14 @@ export class SyncService {
    * Get sync state
    */
   async getSyncState(workspacePath: string): Promise<SyncState | null> {
-    const dbManager = this.getDbManager(workspacePath);
+    const resolvedPath = path.resolve(workspacePath);
+    const dbManager = this.getDbManager(resolvedPath);
     await dbManager.initialize();
 
     try {
       const projectRepo = new ProjectRepository(dbManager);
       const projects = projectRepo.getAll();
-      const project = projects.find((p) => p.workspacePath === workspacePath);
+      const project = projects.find((p) => p.workspacePath === resolvedPath);
       if (!project) {
         return null;
       }

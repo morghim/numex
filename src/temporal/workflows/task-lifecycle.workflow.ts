@@ -14,7 +14,7 @@ const { validateTask, validateStateTransition } = proxyActivities<typeof activit
   },
 });
 
-const { updateTaskState } = proxyActivities<typeof taskActivities>({
+const { updateTaskStateActivity } = proxyActivities<typeof taskActivities>({
   startToCloseTimeout: '1 minute',
   retry: {
     maximumAttempts: 3,
@@ -73,7 +73,7 @@ export async function taskLifecycleWorkflow(
     }
 
     // Update task state
-    await updateTaskState(input.workspacePath, input.taskId, input.newState);
+    await updateTaskStateActivity(input.workspacePath, input.taskId, input.newState);
 
     log.info('Task state updated successfully', { taskId: input.taskId, newState: input.newState });
 

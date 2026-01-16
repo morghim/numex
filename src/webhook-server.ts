@@ -10,6 +10,105 @@ import { workspaceSnapshot } from './services/workspace-snapshot';
 import { githubService } from './services/github';
 import { agentService } from './services/agent';
 import { prReviewer } from './services/pr-reviewer';
+import { createWriteStream } from 'fs';
+import { join } from 'path';
+import { taskService } from './services/task.service';
+import { projectService } from './services/project.service';
+
+// Simple console-to-file logger so webhook output is captured in one place
+const logFilePath = process.env.LOG_FILE || join(process.cwd(), 'webhook.log');
+const logStream = createWriteStream(logFilePath, { flags: 'a' });
+const originalConsole = {
+  log: console.log,
+  info: console.info,
+  warn: console.warn,
+  error: console.error,
+};
+
+const formatArg = (value: any): string => {
+  if (value instanceof Error) {
+    return `${value.message} ${value.stack || ''}`.trim();
+  }
+  if (typeof value === 'object') {
+    try {
+      return JSON.stringify(value);
+    } catch {
+      return String(value);
+    }
+  }
+  return String(value);
+};
+
+const writeLog = (level: 'log' | 'info' | 'warn' | 'error', args: any[]): void => {
+  const timestamp = new Date().toISOString();
+  const line = `[${timestamp}] [${level.toUpperCase()}] ${args.map(formatArg).join(' ')}`;
+  logStream.write(`${line}\n`);
+  (originalConsole[level] || originalConsole.log).apply(console, args);
+};
+
+console.log = (...args: any[]) => writeLog('log', args);
+console.info = (...args: any[]) => writeLog('info', args);
+console.warn = (...args: any[]) => writeLog('warn', args);
+console.error = (...args: any[]) => writeLog('error', args);
+
+/**
+ * Start Temporal agent coordination workflow for a GitHub issue.
+ * Ensures a task exists for the issue, then starts the workflow.
+ */
+async function startAgentWorkflowForIssue(repo: string, issueNum: number, issue: any): Promise<string> {
+  const workspacePath = config.workspacePath;
+
+  const project = await projectService.getProjectByWorkspace(workspacePath);
+  if (!project) {
+    throw new Error(`Project not found for workspace ${workspacePath}`);
+  }
+  if (!project.project.githubRepo) {
+    throw new Error('GitHub repo not configured for this project');
+  }
+
+  // Find existing task by GitHub issue number
+  const tasks = await taskService.getTasksByProject(workspacePath);
+  let task = tasks.find((t) => t.githubIssueNumber === issueNum);
+
+  // Create task if missing
+  if (!task) {
+    task = await taskService.createTask(workspacePath, {
+      projectId: project.project.id,
+      githubIssueNumber: issueNum,
+      title: issue.title || `Issue #${issueNum}`,
+      description: issue.body || '',
+      state: 'BACKLOG',
+      priority: 'MEDIUM',
+      filesToModify: [],
+      filesToRead: [],
+      filesToIgnore: [],
+      dependencies: [],
+      blockers: [],
+    });
+  }
+
+  const { createTemporalClient } = await import('./temporal/client');
+  const { agentCoordinationWorkflow } = await import('./temporal/workflows');
+  const { getTemporalConfig } = await import('./config/temporal.config');
+
+  const temporalClient = await createTemporalClient();
+  const temporalCfg = getTemporalConfig();
+  const workflowId = `issue-${issueNum}-${Date.now()}`;
+
+  await temporalClient.workflow.start(agentCoordinationWorkflow, {
+    taskQueue: temporalCfg.taskQueue,
+    workflowId,
+    args: [
+      {
+        workspacePath,
+        taskId: task.id,
+        prompt: issue.body || issue.title || `Issue #${issueNum}`,
+      },
+    ],
+  });
+
+  return workflowId;
+}
 
 const app = express();
 app.use(express.json());
@@ -607,11 +706,42 @@ app.post('/github/event', async (req: Request, res: Response) => {
 
   // 2. ON NEW ISSUE CREATED
   if (event === 'issues' && action === 'opened') {
-    res.status(202).send('Spawning agent...');
-    // Process asynchronously
-    handleIssueOpened(repo, issueNum, issue).catch((err) => {
-      console.error('❌ Unhandled error in handleIssueOpened:', err);
-    });
+    console.log(`ℹ️ Issue opened ${repo}#${issueNum} - waiting for readiness label (ready/agent:ready/ready:agent).`);
+    res.status(200).send('Issue opened; waiting for readiness label.');
+    return;
+  }
+
+  // 2b. ON ISSUE LABELED (trigger agent when specific label applied)
+  if (event === 'issues' && action === 'labeled') {
+    const labelName = req.body?.label?.name?.toLowerCase() || '';
+    console.log(`🏷️ Issue labeled: ${labelName}`);
+
+    // Define trigger labels
+    const triggerLabels = ['ready', 'agent:ready', 'ready:agent'];
+    const isTrigger = triggerLabels.some((lbl) => labelName === lbl);
+
+    if (!isTrigger) {
+      console.log(`ℹ️ Label ${labelName} is not a trigger label; skipping.`);
+      return res.status(200).send('Label not a trigger.');
+    }
+
+    res.status(202).send('Starting agent workflow from label...');
+    startAgentWorkflowForIssue(repo, issueNum, issue)
+      .then(async (workflowId) => {
+        try {
+          await githubService.postComment(
+            repo,
+            issueNum,
+            `🤖 **Agent Workflow Started**\n\nWorkflow ID: \`${workflowId}\`\nLabel: \`${labelName}\``
+          );
+        } catch (commentError) {
+          console.warn('⚠️ Could not post start comment:', commentError);
+        }
+      })
+      .catch(async (err) => {
+        console.error('❌ Unhandled error starting workflow (labeled):', err);
+        await githubService.postErrorComment(repo, issueNum, err as Error);
+      });
     return;
   }
 

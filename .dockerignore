@@ -1,0 +1,53 @@
+# Dependencies
+node_modules
+npm-debug.log
+yarn-error.log
+
+# Build outputs
+dist
+build
+*.tsbuildinfo
+
+# Environment files
+.env
+.env.local
+.env.*.local
+
+# Git
+.git
+.gitignore
+
+# IDE
+.vscode
+.idea
+*.swp
+*.swo
+
+# Logs
+*.log
+logs
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Snapshots and workspaces (will be mounted)
+workspace-snapshots
+workspaces
+*.db
+*.db-shm
+*.db-wal
+
+# Documentation
+docs
+*.md
+!README.md
+
+# Scripts (not needed in container)
+scripts
+tests
+
+# Docker
+Dockerfile*
+docker-compose*.yml
+.dockerignore

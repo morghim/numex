@@ -110,9 +110,10 @@ export class GitHubCLIService {
   /**
    * List project items
    */
-  async listProjectItems(projectId: string): Promise<GitHubProjectItem[]> {
+  async listProjectItems(projectId: string, owner?: string): Promise<GitHubProjectItem[]> {
     try {
-      return this.execGh(`project item-list ${projectId} --format json`);
+      const ownerFlag = owner ? `--owner ${owner}` : '';
+      return this.execGh(`project item-list ${projectId} ${ownerFlag} --format json`);
     } catch (error: any) {
       throw new Error(`Failed to list items for project ${projectId}: ${error.message}`);
     }
@@ -145,6 +146,104 @@ export class GitHubCLIService {
     } catch (error: any) {
       throw new Error(
         `Failed to update field ${fieldId} for item ${itemId}: ${error.message}`
+      );
+    }
+  }
+
+  /**
+   * Add issue to GitHub Project
+   */
+  async addIssueToProject(
+    projectId: string,
+    issueId: string
+  ): Promise<GitHubProjectItem> {
+    try {
+      // Add issue to project using content ID
+      this.execGhRaw(`project item-add ${projectId} --owner-id ${issueId}`);
+      
+      // Get the newly added item
+      // Note: We need to list items and find the one we just added
+      const items = await this.listProjectItems(projectId);
+      const addedItem = items.find(item => item.content.id === issueId);
+      
+      if (!addedItem) {
+        throw new Error('Failed to find added item in project');
+      }
+      
+      return addedItem;
+    } catch (error: any) {
+      throw new Error(
+        `Failed to add issue ${issueId} to project ${projectId}: ${error.message}`
+      );
+    }
+  }
+
+  /**
+   * Get project fields (to find backlog field)
+   */
+  async getProjectFields(projectId: string): Promise<Array<{
+    id: string;
+    name: string;
+    type: string;
+    options?: Array<{ id: string; name: string }>;
+  }>> {
+    try {
+      return this.execGh(`project view ${projectId} --format json --field fields`);
+    } catch (error: any) {
+      // Fallback: try to get fields from project view
+      try {
+        const project = await this.getProject(projectId);
+        // Fields might be in a different format, try alternative
+        return this.execGh(`project field-list ${projectId} --format json`);
+      } catch (fallbackError: any) {
+        throw new Error(
+          `Failed to get project fields for ${projectId}: ${error.message}`
+        );
+      }
+    }
+  }
+
+  /**
+   * Set project item status to backlog
+   */
+  async setItemToBacklog(
+    projectId: string,
+    itemId: string,
+    statusFieldId?: string,
+    backlogOptionId?: string
+  ): Promise<void> {
+    try {
+      // If field IDs not provided, try to find them
+      if (!statusFieldId || !backlogOptionId) {
+        const fields = await this.getProjectFields(projectId);
+        const statusField = fields.find(f => 
+          f.name.toLowerCase() === 'status' || 
+          f.name.toLowerCase() === 'state' ||
+          f.type === 'single_select'
+        );
+        
+        if (!statusField || !statusField.options) {
+          throw new Error('Could not find status field in project');
+        }
+        
+        const backlogOption = statusField.options.find(opt => 
+          opt.name.toLowerCase() === 'backlog' ||
+          opt.name.toLowerCase() === 'todo'
+        );
+        
+        if (!backlogOption) {
+          throw new Error('Could not find backlog option in status field');
+        }
+        
+        statusFieldId = statusField.id;
+        backlogOptionId = backlogOption.id;
+      }
+      
+      // Update item field to backlog
+      await this.updateItemField(projectId, itemId, statusFieldId, backlogOptionId);
+    } catch (error: any) {
+      throw new Error(
+        `Failed to set item ${itemId} to backlog: ${error.message}`
       );
     }
   }
@@ -193,6 +292,23 @@ export class GitHubCLIService {
       );
     } catch (error: any) {
       throw new Error(`Failed to create PR: ${error.message}`);
+    }
+  }
+
+  /**
+   * List pull requests for a repository
+   */
+  async listPullRequests(
+    repo: string,
+    state: 'open' | 'closed' | 'all' = 'open',
+    limit = 20
+  ): Promise<Array<{ number: number; title: string; url: string; state: string; draft?: boolean; isDraft?: boolean }>> {
+    try {
+      return this.execGh(
+        `pr list --repo ${repo} --state ${state} --limit ${limit} --json number,title,url,state,isDraft,draft`
+      );
+    } catch (error: any) {
+      throw new Error(`Failed to list pull requests for ${repo}: ${error.message}`);
     }
   }
 
