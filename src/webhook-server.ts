@@ -117,6 +117,7 @@ type ParsedCommand = {
     | '/review'
     | '/plan'
     | '/fix'
+    | '/implement'
     | '/status'
     | '/rerun'
     | '/diff-summary'
@@ -127,7 +128,25 @@ type ParsedCommand = {
     | '/explain'
     | '/summarize'
     | '/closeout';
+  force?: boolean;
 } | null;
+
+type MentionCommand =
+  | '/review'
+  | '/plan'
+  | '/fix'
+  | '/implement'
+  | '/impolement'
+  | '/status'
+  | '/rerun'
+  | '/diff-summary'
+  | '/tests'
+  | '/lint'
+  | '/security'
+  | '/scope'
+  | '/explain'
+  | '/summarize'
+  | '/closeout';
 
 function parseMentionCommand(body: string | undefined | null): ParsedCommand {
   const text = (body || '').trim();
@@ -138,11 +157,15 @@ function parseMentionCommand(body: string | undefined | null): ParsedCommand {
 
   // Support one command per comment (first match wins)
   const m = text.match(
-    /(^|\s)(\/review|\/plan|\/fix|\/status|\/rerun|\/diff-summary|\/tests|\/lint|\/security|\/scope|\/explain|\/summarize|\/closeout)(\s|$)/i
+    /(^|\s)(\/review|\/plan|\/fix|\/implement|\/impolement|\/status|\/rerun|\/diff-summary|\/tests|\/lint|\/security|\/scope|\/explain|\/summarize|\/closeout)(\s|$)/i
   );
   if (!m) return null;
-  const cmd = m[2].toLowerCase() as ParsedCommand extends { command: infer C } ? C : never;
-  return { command: cmd };
+  let cmd = m[2].toLowerCase() as MentionCommand;
+  // Common typo alias
+  if (cmd === '/impolement') cmd = '/implement';
+
+  const force = /\bforce\b/i.test(text);
+  return { command: cmd, force };
 }
 
 function isBotUser(comment: any): boolean {
@@ -315,12 +338,16 @@ async function handleMentionCommandFromIssueComment(payload: {
   }
 
   const commandKeyOverride = (parsed as any).__commandKeyOverride as string | undefined;
-  const commandKey = commandKeyOverride || buildCommandKey(repo, targetType, targetNumber, parsed.command);
+  const baseKey = buildCommandKey(repo, targetType, targetNumber, parsed.command);
+  const forceKey = parsed.force ? `${baseKey}:force:${Date.now()}` : undefined;
+  const commandKey = commandKeyOverride || forceKey || baseKey;
 
-  const existing = await commandRunService.getByKey(workspacePath, commandKey);
-  if (existing) {
-    await githubService.postComment(repo, issueNum, formatAlreadyProcessed(existing));
-    return;
+  if (!parsed.force && !commandKeyOverride) {
+    const existing = await commandRunService.getByKey(workspacePath, commandKey);
+    if (existing) {
+      await githubService.postComment(repo, issueNum, formatAlreadyProcessed(existing));
+      return;
+    }
   }
 
   const run = await commandRunService.start(workspacePath, {
@@ -330,7 +357,8 @@ async function handleMentionCommandFromIssueComment(payload: {
     command: parsed.command,
     sourceCommentId: comment.id ? String(comment.id) : null,
     sourceCommentUrl: comment.html_url || null,
-    commandKeyOverride,
+    commandKeyOverride: commandKey,
+    forceNew: !!(parsed.force || commandKeyOverride),
   });
 
   await githubService.postComment(repo, issueNum, formatProcessing({ command: run.command }));
@@ -355,6 +383,47 @@ async function handleMentionCommandFromIssueComment(payload: {
 
       await githubService.postComment(repo, issueNum, plan);
       await commandRunService.markDone(workspacePath, commandKey, { url: null, json: { kind: 'plan' } });
+      return;
+    }
+
+    if (parsed.command === '/implement') {
+      // Implementation plan (agent-generated) for either Issue or PR.
+      // For PRs, we checkout the PR in a snapshot to let the agent see the code context safely.
+      const base = isPR ? `PR #${issueNum}` : `Issue #${issueNum}`;
+      const prompt = [
+        `Create an implementation plan for ${base}.`,
+        '',
+        'Requirements:',
+        '- Provide 6–12 steps, ordered, each with goal + expected output.',
+        '- List files/components to inspect first (best guess).',
+        '- Call out risks (multi-tenancy, auth, data migrations, performance).',
+        '- Provide a test plan (smallest relevant commands).',
+        '- Provide a rollback plan.',
+        '',
+        'Output format:',
+        '## Implementation plan',
+        '## Files to inspect',
+        '## Risks',
+        '## Test plan',
+        '## Rollback',
+      ].join('\n');
+
+      let runPath = workspacePath;
+      if (isPR) {
+        runPath = await createPRCheckoutSnapshot(repo, issueNum);
+      }
+
+      const responseText = await agentService.spawnAgentAndCollectResponse(prompt, runPath, {
+        timeout: 10 * 60 * 1000,
+      });
+
+      if (isPR && runPath && runPath !== workspacePath) {
+        await workspaceSnapshot.cleanup(runPath);
+      }
+
+      const body = `🛠️ **Implementation Plan**\n\n${responseText.substring(0, 50000)}\n\n<!-- numrh-saas:command-run -->`;
+      await githubService.postComment(repo, issueNum, body);
+      await commandRunService.markDone(workspacePath, commandKey, { url: null, json: { kind: 'implement', target: base } });
       return;
     }
 
@@ -727,6 +796,14 @@ async function handleIssueComment(repo: string, issueNum: number, comment: any):
 
   if (isOurComment) {
     console.log(`⏭️ Skipping our own comment (contains agent markers)`);
+    return;
+  }
+
+  // Mention-commands are handled by handleMentionCommandFromIssueComment.
+  // Prevent falling through to the generic agent chat handler (which can treat "/implement" etc as shell tokens).
+  const mentionCmd = parseMentionCommand(comment.body);
+  if (mentionCmd) {
+    console.log(`⏭️ Skipping agent chat; mention-command detected: ${mentionCmd.command}`);
     return;
   }
 

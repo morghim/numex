@@ -73,27 +73,23 @@ export class CursorAgentService {
       throw new Error(`Workspace path does not exist or is not accessible: ${workspacePath}`);
     }
 
-    // Build command with workspace flag
-    const baseCmd = options?.resumeSessionId
-      ? `${this.agentCmd} --workspace ${this.escapeShell(workspacePath)} --resume ${options.resumeSessionId} --print`
-      : `${this.agentCmd} --workspace ${this.escapeShell(workspacePath)} --print`;
-    
-    const fullCmd = `${baseCmd} --output-format stream-json ${this.escapeShell(prompt)}`;
+    // Build args safely (no shell parsing, no string-splitting).
+    const args: string[] = ['--workspace', workspacePath];
+    if (options?.resumeSessionId) {
+      args.push('--resume', options.resumeSessionId);
+    }
+    args.push('--print', '--output-format', 'stream-json', prompt);
 
-    console.log(`🔧 Spawning agent: ${baseCmd}`);
+    console.log(`🔧 Spawning agent: ${this.agentCmd} (args: ${args.slice(0, 6).join(' ')} ...)`);
     console.log(`📂 Working directory: ${workspacePath}`);
-
-    const cmdParts = fullCmd.split(' ');
-    const agentCmd = cmdParts[0];
-    const args = cmdParts.slice(1);
 
     let sessionId: string | null = null;
     let sessionIdFound = false;
 
     // Spawn process with workspace as cwd
-    const child = spawn(agentCmd, args, {
+    const child = spawn(this.agentCmd, args, {
       cwd: workspacePath,
-      shell: true,
+      shell: false,
       stdio: ['ignore', 'pipe', 'pipe'],
       env: {
         ...process.env,
@@ -172,28 +168,24 @@ export class CursorAgentService {
       throw new Error(`Workspace path does not exist or is not accessible: ${workspacePath}`);
     }
 
-    // Build command
-    const baseCmd = options?.resumeSessionId
-      ? `${this.agentCmd} --workspace ${this.escapeShell(workspacePath)} --resume ${options.resumeSessionId} --print`
-      : `${this.agentCmd} --workspace ${this.escapeShell(workspacePath)} --print`;
-    
-    const fullCmd = `${baseCmd} --output-format stream-json ${this.escapeShell(prompt)}`;
+    // Build args safely (no shell parsing, no string-splitting).
+    const args: string[] = ['--workspace', workspacePath];
+    if (options?.resumeSessionId) {
+      args.push('--resume', options.resumeSessionId);
+    }
+    args.push('--print', '--output-format', 'stream-json', prompt);
 
-    console.log(`🔧 Spawning agent: ${baseCmd}`);
+    console.log(`🔧 Spawning agent: ${this.agentCmd} (args: ${args.slice(0, 6).join(' ')} ...)`);
     console.log(`📂 Working directory: ${workspacePath}`);
-
-    const cmdParts = fullCmd.split(' ');
-    const agentCmd = cmdParts[0];
-    const args = cmdParts.slice(1);
 
     let collectedText = '';
     let hasError = false;
     let errorMessage = '';
 
     return new Promise<string>((resolve, reject) => {
-      const child = spawn(agentCmd, args, {
+      const child = spawn(this.agentCmd, args, {
         cwd: workspacePath,
-        shell: true,
+        shell: false,
         stdio: ['ignore', 'pipe', 'pipe'],
         env: {
           ...process.env,

@@ -12,6 +12,7 @@ export type CommandType =
   | '/review'
   | '/plan'
   | '/fix'
+  | '/implement'
   | '/status'
   | '/rerun'
   | '/diff-summary'

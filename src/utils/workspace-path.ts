@@ -3,6 +3,8 @@
  * Maps workspace paths between host and Docker container environments
  */
 
+import { existsSync, accessSync, constants } from 'fs';
+
 /**
  * Map workspace path for Docker container
  * Converts host paths to container paths when running in Docker
@@ -15,6 +17,12 @@ export function mapWorkspacePath(workspacePath: string): string {
   // This is the primary way to configure the workspace path in Docker
   if (process.env.WORKSPACE_PATH) {
     return process.env.WORKSPACE_PATH;
+  }
+
+  // Only apply host->container mappings when actually running in a container.
+  // Otherwise we risk mapping to /workspace on the host and failing permissions.
+  if (!isDockerEnvironment()) {
+    return workspacePath;
   }
   
   // Default Docker mapping for common workspace paths
@@ -49,6 +57,15 @@ export function mapWorkspacePath(workspacePath: string): string {
  * Check if we're running in Docker container
  */
 export function isDockerEnvironment(): boolean {
-  return !!process.env.WORKSPACE_PATH || 
-         (process.env.NODE_ENV === 'production' && process.env.DOCKER_CONTAINER !== 'false');
+  if (process.env.WORKSPACE_PATH) return true;
+  if (process.env.DOCKER_CONTAINER === 'true' || process.env.CONTAINER === 'true') return true;
+  // Standard marker file inside Docker
+  if (existsSync('/.dockerenv')) return true;
+  // If /workspace exists and is writable, we likely run in the container image layout.
+  try {
+    accessSync('/workspace', constants.W_OK);
+    return true;
+  } catch {
+    return false;
+  }
 }
