@@ -3,14 +3,15 @@
  * Coordinates multiple agents working on related tasks
  */
 
-import { proxyActivities, log, condition } from '@temporalio/workflow';
+import { proxyActivities, log } from '@temporalio/workflow';
 import type { Task } from '../../database/repositories/task.repository';
 import type * as agentActivities from '../activities/agent.activities';
 import type * as taskActivities from '../activities/task.activities';
-import type * as kbActivities from '../activities/knowledge-base.activities';
 import type * as fileActivities from '../activities/file.activities';
 import type * as agentWorkspaceActivities from '../activities/agent-workspace.activities';
 import type * as githubActivities from '../activities/github.activities';
+import type * as errorTrackingActivities from '../activities/error-tracking.activities';
+import type * as contextPackActivities from '../activities/context-pack.activities';
 
 const {
   matchAgentToTaskActivity,
@@ -29,13 +30,6 @@ const {
   updateTaskStateActivity,
 } = proxyActivities<typeof taskActivities>({
   startToCloseTimeout: '1 minute',
-});
-
-const {
-  getTaskContextActivity,
-  addKnowledgeEntryActivity,
-} = proxyActivities<typeof kbActivities>({
-  startToCloseTimeout: '2 minutes',
 });
 
 const {
@@ -63,9 +57,64 @@ const {
   },
 });
 
+const {
+  trackErrorActivity,
+} = proxyActivities<typeof errorTrackingActivities>({
+  startToCloseTimeout: '1 minute',
+  retry: {
+    maximumAttempts: 2,
+  },
+});
+
+const {
+  buildContextPackActivity,
+} = proxyActivities<typeof contextPackActivities>({
+  startToCloseTimeout: '2 minutes',
+  retry: {
+    maximumAttempts: 2,
+  },
+});
+
 function truncateText(text: string | null | undefined, max = 220): string {
   if (!text) return '';
   return text.length > max ? `${text.slice(0, max)}...` : text;
+}
+
+/**
+ * Extract error type from error object
+ */
+/**
+ * Extract error type from error object
+ */
+function extractErrorType(error: any): string {
+  if (!error) return 'unknown';
+  
+  const message = (error.message || String(error)).toLowerCase();
+  
+  // Common error patterns
+  if (message.includes('import') || message.includes('require') || message.includes('module')) {
+    return 'import-error';
+  }
+  if (message.includes('syntax') || message.includes('parse')) {
+    return 'syntax-error';
+  }
+  if (message.includes('type') || message.includes('TypeError')) {
+    return 'type-error';
+  }
+  if (message.includes('permission') || message.includes('access') || message.includes('denied')) {
+    return 'permission-error';
+  }
+  if (message.includes('not found') || message.includes('missing') || message.includes('does not exist')) {
+    return 'not-found-error';
+  }
+  if (message.includes('timeout') || message.includes('timed out')) {
+    return 'timeout-error';
+  }
+  if (error.name) {
+    return error.name.toLowerCase().replace('error', '').trim() || 'unknown';
+  }
+  
+  return 'unknown';
 }
 
 function determineIsShortTask(task: Task): boolean {
@@ -204,6 +253,8 @@ export async function agentCoordinationWorkflow(
   let agentName = 'Unknown Agent';
   let agentType = 'unknown';
   let workspaceLabel: string | undefined;
+  let agentId: string | null = null;
+  let taskForError: Task | null = null;
 
   try {
     // Get task details
@@ -222,6 +273,7 @@ export async function agentCoordinationWorkflow(
       title: task.title, 
       state: task.state 
     });
+    taskForError = task as Task;
 
     log.info('📊 Step 2: Analyzing task type', { taskId: input.taskId });
     const isShortTask = determineIsShortTask(task as Task);
@@ -249,7 +301,7 @@ export async function agentCoordinationWorkflow(
     // Match agent to task
     log.info('🤖 Step 3: Matching agent to task', { taskId: input.taskId });
     const matchResult = await matchAgentToTaskActivity(input.workspacePath, task);
-    const agentId = matchResult.agentId || matchResult.agent?.id;
+    agentId = matchResult.agentId || matchResult.agent?.id || null;
     if (!agentId) {
       log.error('❌ No suitable agent found', {
         taskId: input.taskId,
@@ -282,31 +334,35 @@ export async function agentCoordinationWorkflow(
     await updateTaskStateActivity(input.workspacePath, input.taskId, 'in_progress');
     log.info('✅ Task state updated to IN_PROGRESS', { taskId: input.taskId });
 
-    // Get task context from knowledge base
-    log.info('📚 Step 6: Loading knowledge base context', { taskId: input.taskId });
-    const context = await getTaskContextActivity(input.workspacePath, input.taskId);
-    log.info('✅ Context loaded', { 
-      taskId: input.taskId, 
-      contextEntries: context.length 
+    // Build a compact, ranked context pack (prevents prompt bloat)
+    log.info('📦 Step 6: Building ranked context pack', {
+      taskId: input.taskId,
+      agentId: agentId,
+      agentType: matchResult.agent?.type || 'unknown',
     });
-    
-    // Build enhanced prompt with context
-    let enhancedPrompt = input.prompt;
-    if (context.length > 0) {
-      const contextInfo = context
-        .map((entry: any) => {
-          return `[${entry.contentType.toUpperCase()}] ${JSON.stringify(entry.content, null, 2)}`;
-        })
-        .join('\n\n');
-      enhancedPrompt = `${input.prompt}\n\n=== CONTEXT FROM KNOWLEDGE BASE ===\n${contextInfo}`;
-      log.info('✅ Enhanced prompt built with context', { 
-        taskId: input.taskId, 
-        originalLength: input.prompt.length,
-        enhancedLength: enhancedPrompt.length 
-      });
-    } else {
-      log.info('ℹ️ No context found, using original prompt', { taskId: input.taskId });
-    }
+
+    const basePrompt =
+      typeof input.prompt === 'string' && input.prompt.trim().length > 0
+        ? input.prompt
+        : `Task: ${(task as Task).title}\n\n${(task as Task).description || ''}`;
+
+    const contextPackResult = await buildContextPackActivity({
+      workspacePath: input.workspacePath,
+      taskId: input.taskId,
+      agentId: agentId,
+      agentType: matchResult.agent?.type || undefined,
+      agentName: matchResult.agent?.name || undefined,
+      basePrompt,
+    });
+
+    let enhancedPrompt = contextPackResult.prompt;
+    log.info('✅ Context pack built', {
+      taskId: input.taskId,
+      promptLength: enhancedPrompt.length,
+      selectedKnowledgeCount: Array.isArray(contextPackResult.pack?.selectedKnowledgeEntryIds)
+        ? contextPackResult.pack.selectedKnowledgeEntryIds.length
+        : undefined,
+    });
 
     const workflowGuidance: string[] = [
       'Use conventional commits with clear scope and small, reviewable changes.',
@@ -533,6 +589,41 @@ export async function agentCoordinationWorkflow(
       agentName: agentName || 'Unknown',
       agentType: agentType || 'Unknown',
     });
+    
+    // Track the error for future prevention
+    try {
+      // Try to get task info for error context
+      let taskInfo: any = null;
+      try {
+        taskInfo = await getTaskActivity(input.workspacePath, input.taskId);
+      } catch {
+        // Ignore if we can't get task
+      }
+      
+      await trackErrorActivity(input.workspacePath, {
+        agentId: agentId || 'unknown',
+        taskId: input.taskId,
+        errorType: extractErrorType(error),
+        errorMessage: error.message || String(error),
+        errorContext: {
+          taskTitle: taskInfo?.title || taskForError?.title,
+          taskDescription: taskInfo?.description || taskForError?.description,
+          files: [
+            ...((taskInfo?.filesToModify || taskForError?.filesToModify || []) as string[]),
+            ...((taskInfo?.filesToRead || taskForError?.filesToRead || []) as string[]),
+          ],
+          agentType: agentType || 'unknown',
+          workflowStep: 'agent-execution',
+        },
+        resolution: undefined, // Can be added later if error is resolved
+      });
+      log.info('✅ Error tracked for future prevention', { taskId: input.taskId });
+    } catch (trackError: any) {
+      log.warn('⚠️ Failed to track error', {
+        taskId: input.taskId,
+        error: trackError.message,
+      });
+    }
     
     // Update task state to blocked on error
     log.info('🔄 Updating task state to BLOCKED due to error', { taskId: input.taskId });

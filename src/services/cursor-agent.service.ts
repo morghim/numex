@@ -228,7 +228,14 @@ export class CursorAgentService {
             // Check for errors
             if (parsed.type === 'error' || parsed.type === 'message.error') {
               hasError = true;
-              errorMessage = parsed.error?.message || parsed.message || 'Unknown error';
+              const msg =
+                parsed.error?.message ??
+                (typeof parsed.message === 'string'
+                  ? parsed.message
+                  : parsed.message
+                  ? JSON.stringify(parsed.message)
+                  : undefined);
+              errorMessage = msg || 'Unknown error';
             }
           } catch (parseError) {
             // Skip invalid JSON lines

@@ -7,7 +7,7 @@ import { proxyActivities, log } from '@temporalio/workflow';
 import type * as activities from '../activities/validation.activities';
 import type * as taskActivities from '../activities/task.activities';
 
-const { validateTask, validateStateTransition } = proxyActivities<typeof activities>({
+const { validateTaskActivity, validateStateTransitionActivity } = proxyActivities<typeof activities>({
   startToCloseTimeout: '1 minute',
   retry: {
     maximumAttempts: 3,
@@ -44,7 +44,7 @@ export async function taskLifecycleWorkflow(
 
   try {
     // Validate task structure
-    const taskValidation = await validateTask({
+    const taskValidation = await validateTaskActivity({
       id: input.taskId,
       title: 'dummy', // Will be validated in activity
       state: input.currentState,
@@ -59,7 +59,7 @@ export async function taskLifecycleWorkflow(
     }
 
     // Validate state transition
-    const transitionValidation = await validateStateTransition(
+    const transitionValidation = await validateStateTransitionActivity(
       input.currentState,
       input.newState
     );

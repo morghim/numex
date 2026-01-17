@@ -1,0 +1,26 @@
+[Unit]
+Description=Temporal Worker for OpenCode GitHub Bridge
+After=network.target
+
+[Service]
+Type=simple
+User=github
+# CHANGE THIS: Update to the directory where your project is located
+WorkingDirectory=/home/github/opencode-github-bridge
+
+# Run the Temporal worker using tsx
+# Load nvm and use npm from nvm
+ExecStart=/bin/bash -c 'source /home/github/.nvm/nvm.sh && cd /home/github/opencode-github-bridge && npm run worker'
+
+# Restart automatically if it crashes
+Restart=always
+RestartSec=10
+
+# Load environment variables from .env file
+EnvironmentFile=/home/github/opencode-github-bridge/.env
+
+# Environment variables (can override .env file)
+Environment="PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/home/github/.local/bin"
+
+[Install]
+WantedBy=multi-user.target

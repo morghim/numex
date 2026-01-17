@@ -418,7 +418,7 @@ export class PRReviewerService {
     repo: string,
     prNumber: number,
     workspacePath: string
-  ): Promise<void> {
+  ): Promise<string> {
     try {
       console.log(`🚀 Implementing feature from PR #${prNumber}...`);
 
@@ -434,7 +434,7 @@ export class PRReviewerService {
 
       // Use agent to implement
       // This would be called from webhook handler
-      return prompt as any;
+      return prompt;
     } catch (e: any) {
       console.error('❌ Error implementing feature:', e);
       throw e;

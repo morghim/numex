@@ -5,6 +5,9 @@
 
 import { execCommand } from '../utils/shell';
 import { escapeShell } from '../utils/shell';
+import { promises as fs } from 'fs';
+import os from 'os';
+import path from 'path';
 
 export interface PullRequestInfo {
   number: number;
@@ -13,13 +16,35 @@ export interface PullRequestInfo {
 }
 
 export class GitHubService {
+  private async withTempFile(contents: string, prefix: string): Promise<{ filePath: string; cleanup: () => Promise<void> }> {
+    const dir = os.tmpdir();
+    const filePath = path.join(dir, `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 9)}.txt`);
+    await fs.writeFile(filePath, contents, 'utf-8');
+    return {
+      filePath,
+      cleanup: async () => {
+        try {
+          await fs.rm(filePath, { force: true });
+        } catch {
+          // ignore
+        }
+      },
+    };
+  }
+
   /**
    * Post a comment to GitHub issue with error handling
    */
   async postComment(repo: string, issueNum: number, body: string): Promise<void> {
     try {
-      const cmd = `gh issue comment ${issueNum} --repo ${repo} --body ${escapeShell(body)}`;
-      await execCommand(cmd);
+      // Use --body-file to avoid shell expansion on backticks/$/quotes.
+      const tmp = await this.withTempFile(body, `gh-issue-${issueNum}`);
+      try {
+        const cmd = `gh issue comment ${issueNum} --repo ${repo} --body-file ${escapeShell(tmp.filePath)}`;
+        await execCommand(cmd);
+      } finally {
+        await tmp.cleanup();
+      }
       console.log(`✅ Posted comment to Issue #${issueNum}`);
     } catch (e: any) {
       console.error('❌ Error posting GitHub comment:', e);
@@ -33,12 +58,64 @@ export class GitHubService {
    */
   async postPRComment(repo: string, prNumber: number, body: string): Promise<void> {
     try {
-      const cmd = `gh pr comment ${prNumber} --repo ${repo} --body ${escapeShell(body)}`;
-      await execCommand(cmd);
+      // Use --body-file to avoid shell expansion on backticks/$/quotes.
+      const tmp = await this.withTempFile(body, `gh-pr-${prNumber}`);
+      try {
+        const cmd = `gh pr comment ${prNumber} --repo ${repo} --body-file ${escapeShell(tmp.filePath)}`;
+        await execCommand(cmd);
+      } finally {
+        await tmp.cleanup();
+      }
       console.log(`✅ Posted comment to PR #${prNumber}`);
     } catch (e: any) {
       console.error('❌ Error posting PR comment:', e);
       console.error('Command output:', e.stdout || e.stderr || e.message);
+    }
+  }
+
+  /**
+   * Submit a PR review (REQUEST_CHANGES) with a detailed body.
+   * Returns the HTML URL of the created review when available.
+   */
+  async submitRequestChangesReview(
+    repo: string,
+    prNumber: number,
+    body: string,
+    inlineComments?: Array<{ path: string; line: number; body: string; side?: 'RIGHT' | 'LEFT' }>
+  ): Promise<{ url: string | null; id: number | null }> {
+    try {
+      // Use gh api with --input to avoid shell expansion on body content.
+      const payload = JSON.stringify(
+        {
+          event: 'REQUEST_CHANGES',
+          body,
+          comments: (inlineComments || []).map((c) => ({
+            path: c.path,
+            line: c.line,
+            side: c.side || 'RIGHT',
+            body: c.body,
+          })),
+        },
+        null,
+        0
+      );
+      const tmp = await this.withTempFile(payload, `gh-review-${prNumber}`);
+      let result;
+      try {
+        const cmd = `gh api -X POST repos/${repo}/pulls/${prNumber}/reviews --input ${escapeShell(tmp.filePath)}`;
+        result = await execCommand(cmd);
+      } finally {
+        await tmp.cleanup();
+      }
+      const parsed = JSON.parse(result.stdout || '{}');
+      return {
+        url: parsed.html_url || null,
+        id: typeof parsed.id === 'number' ? parsed.id : null,
+      };
+    } catch (e: any) {
+      console.error('❌ Error submitting PR review:', e);
+      console.error('Command output:', e.stdout || e.stderr || e.message);
+      return { url: null, id: null };
     }
   }
 

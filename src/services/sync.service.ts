@@ -72,8 +72,7 @@ export class SyncService {
 
       // Fetch items from GitHub (need project number, not ID)
       // Get project number from project ID
-      const ghProjectsData = await githubCLI.listProjects('morghim');
-      const ghProjects = ghProjectsData.projects || ghProjectsData;
+      const ghProjects = await githubCLI.listProjects('morghim');
       const ghProject = ghProjects.find((p: any) => p.id === project.githubProjectId);
       
       if (!ghProject) {
@@ -81,8 +80,7 @@ export class SyncService {
       }
 
       const projectNumber = ghProject.number;
-      const itemsData = await githubCLI.listProjectItems(projectNumber.toString(), 'morghim');
-      const items = Array.isArray(itemsData) ? itemsData : (itemsData.items || []);
+      const items = await githubCLI.listProjectItems(projectNumber.toString(), 'morghim');
       result.itemsProcessed = items.length;
 
       // Process each item
@@ -174,7 +172,7 @@ export class SyncService {
     // Handle different content formats
     const content = item.content || (item as any);
     const issueNumber = content.number || (item as any).number;
-    const title = content.title || (item as any).title || item.title;
+    const title = content.title || (item as any).title || '';
     const body = content.body || (item as any).body || '';
 
     const taskData: CreateTaskInput = {

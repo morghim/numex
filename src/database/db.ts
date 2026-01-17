@@ -38,12 +38,13 @@ export class DatabaseManager {
       // Enable foreign keys
       this.db.pragma('foreign_keys = ON');
 
-      // Auto-run migrations if tables don't exist
-      // Check for both 'projects' and 'tasks' tables to ensure migrations ran
+      // Auto-run migrations if required tables don't exist.
+      // Note: Existing DBs might already have core tables, but miss newer ones (e.g. command_runs).
       const projectsTable = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='projects'").get();
       const tasksTable = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='tasks'").get();
+      const commandRunsTable = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='command_runs'").get();
       
-      if (!projectsTable || !tasksTable) {
+      if (!projectsTable || !tasksTable || !commandRunsTable) {
         // Try to run migrations automatically
         const migrationsPaths = [
           path.join(process.cwd(), 'src', 'database', 'migrations'),

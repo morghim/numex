@@ -15,12 +15,16 @@ import * as kbActivities from '../activities/knowledge-base.activities';
 import * as validationActivities from '../activities/validation.activities';
 import * as fileActivities from '../activities/file.activities';
 import * as taskActivities from '../activities/task.activities';
+import * as schedulerActivities from '../activities/scheduler.activities';
+import * as errorTrackingActivities from '../activities/error-tracking.activities';
+import * as contextPackActivities from '../activities/context-pack.activities';
 
 // Import workflows
 import { taskLifecycleWorkflow } from '../workflows/task-lifecycle.workflow';
 import { githubSyncWorkflow, githubSyncOnceWorkflow } from '../workflows/github-sync.workflow';
 import { agentCoordinationWorkflow } from '../workflows/agent-coordination.workflow';
 import { dependencyResolutionWorkflow } from '../workflows/dependency-resolution.workflow';
+import { taskSchedulerWorkflow, scheduledTaskSchedulerWorkflow } from '../workflows/task-scheduler.workflow';
 
 async function run() {
   const config = getTemporalConfig();
@@ -82,6 +86,17 @@ async function run() {
       updateTaskStateActivity: taskActivities.updateTaskStateActivity,
       assignTaskActivity: taskActivities.assignTaskActivity,
       getTaskActivity: taskActivities.getTaskActivity,
+      getReadyTasksActivity: taskActivities.getReadyTasksActivity,
+      // Scheduler activities
+      startAgentCoordinationWorkflowActivity: schedulerActivities.startAgentCoordinationWorkflowActivity,
+      getRunningWorkflowsActivity: schedulerActivities.getRunningWorkflowsActivity,
+      // Error tracking activities
+      trackErrorActivity: errorTrackingActivities.trackErrorActivity,
+      getPreventionContextActivity: errorTrackingActivities.getPreventionContextActivity,
+      getAgentErrorsActivity: errorTrackingActivities.getAgentErrorsActivity,
+      getErrorPatternsActivity: errorTrackingActivities.getErrorPatternsActivity,
+      // Context pack activities
+      buildContextPackActivity: contextPackActivities.buildContextPackActivity,
     },
   });
 
@@ -94,12 +109,16 @@ async function run() {
   console.log('   - Validation activities');
   console.log('   - File activities');
   console.log('   - Task activities');
+  console.log('   - Scheduler activities');
+  console.log('   - Error tracking activities');
   console.log('📋 Registered workflows:');
   console.log('   - taskLifecycleWorkflow');
   console.log('   - githubSyncWorkflow');
   console.log('   - githubSyncOnceWorkflow');
   console.log('   - agentCoordinationWorkflow');
   console.log('   - dependencyResolutionWorkflow');
+  console.log('   - taskSchedulerWorkflow');
+  console.log('   - scheduledTaskSchedulerWorkflow');
   console.log('');
   console.log('⏳ Waiting for work...');
 

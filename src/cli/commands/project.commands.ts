@@ -212,8 +212,7 @@ export function registerProjectCommands(program: Command) {
             const [owner] = githubRepo.split('/');
             formatInfo('Fetching GitHub projects...');
             
-            const projectsData = await githubCLI.listProjects(owner);
-            const projects = Array.isArray(projectsData) ? projectsData : (projectsData.projects || []);
+            const projects = await githubCLI.listProjects(owner);
             
             if (projects.length === 0) {
               formatError('No GitHub projects found. Please provide --project-id directly.');

@@ -85,3 +85,33 @@ export async function getTaskActivity(
     throw new Error(`Failed to get task: ${error.message}`);
   }
 }
+
+/**
+ * Get ready tasks (for pull-based scheduling)
+ */
+export async function getReadyTasksActivity(
+  workspacePath: string
+): Promise<any[]> {
+  console.log('📋 [Activity] Getting ready tasks');
+  console.log(`   Workspace: ${workspacePath}`);
+  
+  try {
+    // Map workspace path for Docker container
+    const actualWorkspacePath = mapWorkspacePath(workspacePath);
+    const tasks = await taskService.getTasksByProject(actualWorkspacePath, 'READY');
+    
+    // Filter out tasks that are already assigned to agents (in progress)
+    const readyTasks = tasks.filter(
+      (task) => !task.assignedAgent && task.state === 'READY'
+    );
+    
+    console.log(`✅ [Activity] Found ${readyTasks.length} ready task(s)`);
+    console.log(`   Task IDs: ${readyTasks.map((t) => t.id).join(', ')}`);
+    
+    return readyTasks;
+  } catch (error: any) {
+    console.error('❌ [Activity] Failed to get ready tasks');
+    console.error(`   Error: ${error.message}`);
+    throw new Error(`Failed to get ready tasks: ${error.message}`);
+  }
+}

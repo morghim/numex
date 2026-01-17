@@ -7,8 +7,8 @@ import { proxyActivities, log, sleep } from '@temporalio/workflow';
 import type * as activities from '../activities/github.activities';
 
 const {
-  syncFromGitHub: syncFromGitHubActivity,
-  getSyncState: getSyncStateActivity,
+  syncFromGitHubActivity,
+  getSyncStateActivity,
 } = proxyActivities<typeof activities>({
   startToCloseTimeout: '5 minutes',
   retry: {

@@ -70,7 +70,7 @@ async function addIssuesToProject() {
         // Try to set to backlog status if status field exists
         try {
           // Get project fields to find status field
-          const fieldsResult = await execCommand(`gh project view ${projectId} --format json`);
+          const fieldsResult = await execCommand(`gh project view ${projectNumber} --owner ${owner} --format json`);
           const projectData = JSON.parse(fieldsResult.stdout);
           
           // Try to find backlog option and set it

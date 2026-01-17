@@ -60,8 +60,7 @@ export class GitHubSyncService {
       }
 
       // Get project number (GitHub CLI uses number, not ID)
-      const projectsData = await githubCLI.listProjects('morghim');
-      const projects = projectsData.projects || projectsData;
+      const projects = await githubCLI.listProjects('morghim');
       const ghProject = projects.find((p: any) => p.id === project.project.githubProjectId);
       
       if (!ghProject) {

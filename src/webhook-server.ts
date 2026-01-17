@@ -14,6 +14,8 @@ import { createWriteStream } from 'fs';
 import { join } from 'path';
 import { taskService } from './services/task.service';
 import { projectService } from './services/project.service';
+import { execCommand, escapeShell } from './utils/shell';
+import { commandRunService, buildCommandKey } from './services/command-run.service';
 
 // Simple console-to-file logger so webhook output is captured in one place
 const logFilePath = process.env.LOG_FILE || join(process.cwd(), 'webhook.log');
@@ -108,6 +110,447 @@ async function startAgentWorkflowForIssue(repo: string, issueNum: number, issue:
   });
 
   return workflowId;
+}
+
+type ParsedCommand = {
+  command:
+    | '/review'
+    | '/plan'
+    | '/fix'
+    | '/status'
+    | '/rerun'
+    | '/diff-summary'
+    | '/tests'
+    | '/lint'
+    | '/security'
+    | '/scope'
+    | '/explain'
+    | '/summarize'
+    | '/closeout';
+} | null;
+
+function parseMentionCommand(body: string | undefined | null): ParsedCommand {
+  const text = (body || '').trim();
+  if (!text) return null;
+
+  // Must mention the bot explicitly
+  if (!text.toLowerCase().includes('@numrh-saas')) return null;
+
+  // Support one command per comment (first match wins)
+  const m = text.match(
+    /(^|\s)(\/review|\/plan|\/fix|\/status|\/rerun|\/diff-summary|\/tests|\/lint|\/security|\/scope|\/explain|\/summarize|\/closeout)(\s|$)/i
+  );
+  if (!m) return null;
+  const cmd = m[2].toLowerCase() as ParsedCommand extends { command: infer C } ? C : never;
+  return { command: cmd };
+}
+
+function isBotUser(comment: any): boolean {
+  const userLogin = comment?.user?.login || '';
+  const userType = comment?.user?.type || '';
+  return (
+    userType === 'Bot' ||
+    userLogin.includes('[bot]') ||
+    userLogin.endsWith('[bot]') ||
+    userLogin === 'github-actions[bot]' ||
+    userLogin === 'dependabot[bot]'
+  );
+}
+
+async function createPRCheckoutSnapshot(repo: string, prNumber: number): Promise<string> {
+  const tempSnapshotPath = await workspaceSnapshot.createTempSnapshot(repo, prNumber);
+  // Checkout PR branch into snapshot workspace (safe; original repo never touched)
+  await execCommand(`cd ${escapeShell(tempSnapshotPath)} && gh pr checkout ${prNumber} --repo ${repo}`);
+  return tempSnapshotPath;
+}
+
+function collectRightSideLinesFromPatch(patch: string): Set<number> {
+  const out = new Set<number>();
+  let newLine = 0;
+  for (const raw of (patch || '').split('\n')) {
+    if (raw.startsWith('@@')) {
+      const m = raw.match(/\+(\d+)(?:,\d+)?/);
+      if (m?.[1]) newLine = parseInt(m[1], 10);
+      continue;
+    }
+    if (raw.startsWith('+++') || raw.startsWith('---') || raw.startsWith('diff ') || raw.startsWith('index ')) {
+      continue;
+    }
+    if (raw.startsWith('+')) {
+      out.add(newLine);
+      newLine += 1;
+      continue;
+    }
+    if (raw.startsWith(' ')) {
+      out.add(newLine);
+      newLine += 1;
+      continue;
+    }
+    if (raw.startsWith('-')) {
+      // old-side deletion, doesn't advance newLine
+      continue;
+    }
+  }
+  return out;
+}
+
+async function getPRDiffLineMap(repo: string, prNumber: number): Promise<Map<string, Set<number>>> {
+  const result = await execCommand(`gh api repos/${repo}/pulls/${prNumber}/files --paginate`);
+  const files = JSON.parse(result.stdout || '[]') as Array<{ filename: string; patch?: string | null }>;
+  const map = new Map<string, Set<number>>();
+  for (const f of files) {
+    if (!f?.filename) continue;
+    if (!f.patch) continue; // binary/huge files won't have patch
+    const set = collectRightSideLinesFromPatch(f.patch);
+    if (set.size > 0) map.set(f.filename, set);
+  }
+  return map;
+}
+
+function formatAlreadyProcessed(run: { resultUrl: string | null; command: string; status: string }): string {
+  const link = run.resultUrl ? `\n\nResult: ${run.resultUrl}` : '';
+  return `ℹ️ **Already processed**\n\nCommand: \`${run.command}\`\nStatus: \`${run.status}\`${link}\n\n<!-- numrh-saas:command-run -->`;
+}
+
+function formatProcessing(run: { command: string }): string {
+  return `⏳ **Processing**\n\nCommand: \`${run.command}\`\n\n<!-- numrh-saas:command-run -->`;
+}
+
+function formatStatus(runs: Array<{ command: string; status: string; resultUrl?: string | null; createdAt?: string }>): string {
+  if (!runs.length) {
+    return `ℹ️ **Status**\n\nNo command history found for this target.\n\n<!-- numrh-saas:command-run -->`;
+  }
+  const lines = runs.slice(0, 5).map((r) => {
+    const link = r.resultUrl ? ` — ${r.resultUrl}` : '';
+    const when = r.createdAt ? ` (${r.createdAt})` : '';
+    return `- \`${r.command}\`: **${r.status}**${when}${link}`;
+  });
+  return `ℹ️ **Status**\n\nRecent commands:\n${lines.join('\n')}\n\n<!-- numrh-saas:command-run -->`;
+}
+
+async function getPRFilesSummary(repo: string, prNumber: number): Promise<{
+  totalFiles: number;
+  totalAdditions: number;
+  totalDeletions: number;
+  files: Array<{ filename: string; additions: number; deletions: number; status: string }>;
+}> {
+  const result = await execCommand(`gh api repos/${repo}/pulls/${prNumber}/files --paginate`);
+  const files = JSON.parse(result.stdout || '[]') as Array<any>;
+  const mapped = files
+    .filter((f) => f && f.filename)
+    .map((f) => ({
+      filename: String(f.filename),
+      additions: Number(f.additions || 0),
+      deletions: Number(f.deletions || 0),
+      status: String(f.status || ''),
+    }));
+  return {
+    totalFiles: mapped.length,
+    totalAdditions: mapped.reduce((s, f) => s + f.additions, 0),
+    totalDeletions: mapped.reduce((s, f) => s + f.deletions, 0),
+    files: mapped,
+  };
+}
+
+async function handleMentionCommandFromIssueComment(payload: {
+  repo: string;
+  issue: any;
+  comment: any;
+}): Promise<void> {
+  const { repo, issue, comment } = payload;
+  const issueNum = issue.number;
+
+  if (!comment || isBotUser(comment)) return;
+  const parsed = parseMentionCommand(comment.body);
+  if (!parsed) return;
+  if ((comment.body || '').includes('<!-- numrh-saas:command-run -->')) return;
+
+  const workspacePath = config.workspacePath;
+  const isPR = !!issue.pull_request;
+  const targetType = isPR ? 'pr' : 'issue';
+  const targetNumber = issueNum;
+
+  // /status does not consume idempotency slot; it only reports.
+  if (parsed.command === '/status') {
+    const recent = await commandRunService.getRecentByTarget(workspacePath, { repo, targetType, targetNumber, limit: 5 });
+    await githubService.postComment(
+      repo,
+      issueNum,
+      formatStatus(
+        recent.map((r) => ({
+          command: r.command,
+          status: r.status,
+          resultUrl: r.resultUrl,
+          createdAt: r.createdAt?.toISOString?.() || undefined,
+        }))
+      )
+    );
+    return;
+  }
+
+  // /rerun: re-run the most recent command for this target (overrides idempotency).
+  if (parsed.command === '/rerun') {
+    const recent = await commandRunService.getRecentByTarget(workspacePath, { repo, targetType, targetNumber, limit: 5 });
+    const last = recent.find((r) => r.command !== '/status' && r.command !== '/rerun');
+    if (!last) {
+      await githubService.postComment(repo, issueNum, `⚠️ **Nothing to rerun**\n\nNo previous command found.\n\n<!-- numrh-saas:command-run -->`);
+      return;
+    }
+    const rerunKey = `${buildCommandKey(repo, targetType, targetNumber, last.command)}:rerun:${Date.now()}`;
+    const run = await commandRunService.start(workspacePath, {
+      repo,
+      targetType,
+      targetNumber,
+      command: last.command,
+      sourceCommentId: comment.id ? String(comment.id) : null,
+      sourceCommentUrl: comment.html_url || null,
+      commandKeyOverride: rerunKey,
+      forceNew: true,
+    });
+    await githubService.postComment(repo, issueNum, `🔁 **Rerun started**\n\nCommand: \`${run.command}\`\n\n<!-- numrh-saas:command-run -->`);
+    // continue execution below by setting parsed.command to last.command and commandKey to rerunKey
+    (parsed as any).command = last.command;
+    // fall through using rerunKey
+    (parsed as any).__commandKeyOverride = rerunKey;
+  }
+
+  const commandKeyOverride = (parsed as any).__commandKeyOverride as string | undefined;
+  const commandKey = commandKeyOverride || buildCommandKey(repo, targetType, targetNumber, parsed.command);
+
+  const existing = await commandRunService.getByKey(workspacePath, commandKey);
+  if (existing) {
+    await githubService.postComment(repo, issueNum, formatAlreadyProcessed(existing));
+    return;
+  }
+
+  const run = await commandRunService.start(workspacePath, {
+    repo,
+    targetType,
+    targetNumber,
+    command: parsed.command,
+    sourceCommentId: comment.id ? String(comment.id) : null,
+    sourceCommentUrl: comment.html_url || null,
+    commandKeyOverride,
+  });
+
+  await githubService.postComment(repo, issueNum, formatProcessing({ command: run.command }));
+
+  try {
+    if (parsed.command === '/plan') {
+      const plan = [
+        '## Plan',
+        `- Target: ${isPR ? `PR #${issueNum}` : `Issue #${issueNum}`}`,
+        `- Understand intent: summarize requirements from description/comments`,
+        `- Identify files and components likely impacted`,
+        `- Implement smallest safe change set`,
+        `- Add/adjust tests`,
+        `- Validate locally: \`yarn build\` (and relevant tests)`,
+        '',
+        '## Test plan',
+        '- `yarn build`',
+        '- Run the smallest relevant test subset (or service-specific tests)',
+        '',
+        '<!-- numrh-saas:command-run -->',
+      ].join('\n');
+
+      await githubService.postComment(repo, issueNum, plan);
+      await commandRunService.markDone(workspacePath, commandKey, { url: null, json: { kind: 'plan' } });
+      return;
+    }
+
+    if (parsed.command === '/review') {
+      if (!isPR) {
+        const msg = `⚠️ **/review is for Pull Requests only**\n\nPlease run this command on a PR comment thread.\n\n<!-- numrh-saas:command-run -->`;
+        await githubService.postComment(repo, issueNum, msg);
+        await commandRunService.markDone(workspacePath, commandKey, { url: null, json: { kind: 'review', skipped: true, reason: 'not_a_pr' } });
+        return;
+      }
+
+      const prNumber = issueNum;
+      const snapshotPath = await createPRCheckoutSnapshot(repo, prNumber);
+
+      const review = await prReviewer.reviewPullRequest(repo, prNumber, snapshotPath);
+
+      // Build inline review comments that map to actual PR diff lines (so GitHub shows code snippets).
+      let inlineComments: Array<{ path: string; line: number; body: string; side: 'RIGHT' }> = [];
+      try {
+        const lineMap = await getPRDiffLineMap(repo, prNumber);
+        const candidates = (review.comments || [])
+          .filter((c: any) => c?.path && typeof c.line === 'number' && c.line > 0 && typeof c.body === 'string' && c.body.trim().length > 0)
+          .slice(0, 50);
+
+        inlineComments = candidates
+          .filter((c: any) => {
+            const allowed = lineMap.get(c.path);
+            return allowed ? allowed.has(c.line) : false;
+          })
+          .slice(0, 20)
+          .map((c: any) => ({ path: c.path, line: c.line, body: c.body, side: 'RIGHT' as const }));
+      } catch {
+        // Non-fatal: fallback to body-only review
+      }
+
+      const body = [
+        '## /review — Requested Changes',
+        '',
+        '**Why REQUEST_CHANGES:** This command always submits a `REQUEST_CHANGES` review. Blocking vs non-blocking items are separated below.',
+        '',
+        '### Blocking (must fix)',
+        review.bugsFound?.length || review.comments?.length
+          ? '- Address the errors/high-severity items listed below.'
+          : '- No blockers detected by automated checks (still submitting REQUEST_CHANGES per policy).',
+        '',
+        '### Detailed review',
+        review.summary || '(no summary)',
+        '',
+        '### Non-blocking (optional)',
+        (review.suggestions || []).length ? (review.suggestions || []).map((s: string) => `- ${s}`).join('\n') : '- None.',
+        '',
+        '### Test plan',
+        '- `yarn build`',
+        '- Run relevant tests for changed areas',
+        '',
+        '<!-- numrh-saas:command-run -->',
+      ].join('\n');
+
+      // Try to include inline comments; if GitHub rejects, fallback to body-only.
+      let submitted = await githubService.submitRequestChangesReview(repo, prNumber, body, inlineComments);
+      if (!submitted.url && inlineComments.length > 0) {
+        submitted = await githubService.submitRequestChangesReview(repo, prNumber, body, []);
+      }
+
+      // Cleanup snapshot best-effort
+      await workspaceSnapshot.cleanup(snapshotPath);
+
+      await commandRunService.markDone(workspacePath, commandKey, {
+        url: submitted.url,
+        json: { kind: 'pr_review', prNumber, reviewId: submitted.id, approved: review.approved },
+      });
+
+      if (submitted.url) {
+        await githubService.postComment(repo, issueNum, `✅ **Review submitted (REQUEST_CHANGES)**\n\n${submitted.url}\n\n<!-- numrh-saas:command-run -->`);
+      } else {
+        await githubService.postComment(repo, issueNum, `✅ **Review submitted (REQUEST_CHANGES)**\n\n(Review URL unavailable)\n\n<!-- numrh-saas:command-run -->`);
+      }
+      return;
+    }
+
+    if (parsed.command === '/diff-summary') {
+      if (!isPR) {
+        await githubService.postComment(repo, issueNum, `⚠️ **/diff-summary is for PRs only**\n\n<!-- numrh-saas:command-run -->`);
+        await commandRunService.markDone(workspacePath, commandKey, { url: null, json: { kind: 'diff-summary', skipped: true } });
+        return;
+      }
+      const prNumber = issueNum;
+      const summary = await getPRFilesSummary(repo, prNumber);
+      const top = summary.files.slice(0, 25).map((f) => `- \`${f.filename}\` (${f.status}) +${f.additions} -${f.deletions}`).join('\n');
+      const body = `## Diff summary\n\n- Files: **${summary.totalFiles}**\n- Additions: **${summary.totalAdditions}**\n- Deletions: **${summary.totalDeletions}**\n\n### Files (top)\n${top || '- (none)'}\n\n<!-- numrh-saas:command-run -->`;
+      await githubService.postComment(repo, issueNum, body);
+      await commandRunService.markDone(workspacePath, commandKey, { url: null, json: { kind: 'diff-summary', totals: summary } });
+      return;
+    }
+
+    if (parsed.command === '/tests' || parsed.command === '/lint') {
+      const msg =
+        parsed.command === '/lint'
+          ? `## Lint/Typecheck\n\n- Recommended: \`yarn build\`\n\nNote: repo-wide \`yarn test\` may be heavy depending on workspaces.\n\n<!-- numrh-saas:command-run -->`
+          : `## Tests\n\n- Recommended: \`yarn build\`\n- If PR touches a specific service, run that service’s tests only.\n\nNote: repo-wide \`yarn test\` may be heavy depending on workspaces.\n\n<!-- numrh-saas:command-run -->`;
+      await githubService.postComment(repo, issueNum, msg);
+      await commandRunService.markDone(workspacePath, commandKey, { url: null, json: { kind: parsed.command.slice(1) } });
+      return;
+    }
+
+    if (parsed.command === '/security') {
+      if (!isPR) {
+        await githubService.postComment(repo, issueNum, `⚠️ **/security is for PRs only**\n\n<!-- numrh-saas:command-run -->`);
+        await commandRunService.markDone(workspacePath, commandKey, { url: null, json: { kind: 'security', skipped: true } });
+        return;
+      }
+      const prNumber = issueNum;
+      const snapshotPath = await createPRCheckoutSnapshot(repo, prNumber);
+      const review = await prReviewer.reviewPullRequest(repo, prNumber, snapshotPath);
+      await workspaceSnapshot.cleanup(snapshotPath);
+      const body = `## Security review (REQUEST_CHANGES)\n\n${review.summary || '(no summary)'}\n\n<!-- numrh-saas:command-run -->`;
+      const submitted = await githubService.submitRequestChangesReview(repo, prNumber, body, []);
+      await commandRunService.markDone(workspacePath, commandKey, { url: submitted.url, json: { kind: 'security_review', prNumber } });
+      await githubService.postComment(repo, issueNum, `✅ **Security review submitted**\n\n${submitted.url || '(URL unavailable)'}\n\n<!-- numrh-saas:command-run -->`);
+      return;
+    }
+
+    if (parsed.command === '/scope' || parsed.command === '/explain' || parsed.command === '/summarize' || parsed.command === '/closeout') {
+      // Use the agent to generate rich natural-language output.
+      const prompt = (() => {
+        if (parsed.command === '/scope') return `Provide the minimal change scope for ${isPR ? `PR #${issueNum}` : `Issue #${issueNum}`}. List impacted files/areas and a rollback strategy.`;
+        if (parsed.command === '/explain') return `Explain how the current implementation works for ${isPR ? `PR #${issueNum}` : `Issue #${issueNum}`}. Reference key modules and flows briefly.`;
+        if (parsed.command === '/summarize') return `Summarize the thread for ${isPR ? `PR #${issueNum}` : `Issue #${issueNum}`} into requirements, acceptance criteria, and open questions.`;
+        return `Write closeout notes for ${isPR ? `PR #${issueNum}` : `Issue #${issueNum}`}: summary, risk, and verification checklist.`;
+      })();
+
+      // Always run agent in snapshot workspace
+      let runPath = workspacePath;
+      if (isPR) {
+        runPath = await createPRCheckoutSnapshot(repo, issueNum);
+      }
+
+      const responseText = await agentService.spawnAgentAndCollectResponse(prompt, runPath, {
+        timeout: 10 * 60 * 1000,
+      });
+
+      if (isPR && runPath && runPath !== workspacePath) {
+        await workspaceSnapshot.cleanup(runPath);
+      }
+
+      await githubService.postComment(repo, issueNum, `${responseText.substring(0, 50000)}\n\n<!-- numrh-saas:command-run -->`);
+      await commandRunService.markDone(workspacePath, commandKey, { url: null, json: { kind: parsed.command.slice(1) } });
+      return;
+    }
+
+    if (parsed.command === '/fix') {
+      // If this is a PR, try to find linked issue number from PR body; otherwise start workflow for this issue.
+      if (isPR) {
+        const prNumber = issueNum;
+        const prView = await execCommand(`gh pr view ${prNumber} --repo ${repo} --json body,title,number,url`);
+        const prInfo = JSON.parse(prView.stdout || '{}');
+        const prBody = String(prInfo.body || '');
+        const issueMatch = prBody.match(/(?:fixes|closes|resolves|issue)\s*#(\d+)/i);
+        const linkedIssue = issueMatch ? parseInt(issueMatch[1], 10) : null;
+
+        if (linkedIssue) {
+          const issueView = await execCommand(`gh issue view ${linkedIssue} --repo ${repo} --json title,body,number,url`);
+          const issueInfo = JSON.parse(issueView.stdout || '{}');
+          const workflowId = await startAgentWorkflowForIssue(repo, linkedIssue, issueInfo);
+          await githubService.postComment(
+            repo,
+            issueNum,
+            `🤖 **Fix started**\n\nLinked Issue: #${linkedIssue}\nWorkflow ID: \`${workflowId}\`\n\n<!-- numrh-saas:command-run -->`
+          );
+          await commandRunService.markDone(workspacePath, commandKey, { url: null, json: { kind: 'fix', workflowId, linkedIssue } });
+          return;
+        }
+
+        await githubService.postComment(
+          repo,
+          issueNum,
+          `⚠️ **Fix requested**\n\nI couldn't find a linked issue in the PR body (e.g., "Fixes #123"). Please add one, or run \`@numrh-saas /fix\` on the issue.\n\n<!-- numrh-saas:command-run -->`
+        );
+        await commandRunService.markDone(workspacePath, commandKey, { url: null, json: { kind: 'fix', skipped: true, reason: 'no_linked_issue' } });
+        return;
+      }
+
+      const workflowId = await startAgentWorkflowForIssue(repo, issueNum, issue);
+      await githubService.postComment(repo, issueNum, `🤖 **Fix started**\n\nWorkflow ID: \`${workflowId}\`\n\n<!-- numrh-saas:command-run -->`);
+      await commandRunService.markDone(workspacePath, commandKey, { url: null, json: { kind: 'fix', workflowId } });
+      return;
+    }
+  } catch (err: any) {
+    const message = err instanceof Error ? err.message : String(err);
+    await commandRunService.markFailed(workspacePath, commandKey, { message });
+    await githubService.postComment(
+      repo,
+      issueNum,
+      `❌ **Command failed**\n\nCommand: \`${parsed.command}\`\nError: ${message}\n\n<!-- numrh-saas:command-run -->`
+    );
+  }
 }
 
 const app = express();
@@ -297,10 +740,8 @@ async function handleIssueComment(repo: string, issueNum: number, comment: any):
                            commentText.includes('make pr') ||
                            commentText.includes('open pr');
   
-  // Check for review request
-  const reviewRequest = commentText.includes('review pr') ||
-                        commentText.includes('review pull request') ||
-                        commentText.includes('please review');
+  // Legacy keyword-based PR review is disabled.
+  // Reviews should be triggered only via explicit mention commands: @numrh-saas /review
   
   // Check for feature implementation request
   const implementRequest = commentText.includes('implement') ||
@@ -324,15 +765,16 @@ async function handleIssueComment(repo: string, issueNum: number, comment: any):
       console.log(`✅ Found session ${sessionInfo.sessionId} for ${repo}#${issueNum}`);
     }
 
-    // Get snapshot workspace path for this session (if exists)
-    const workspacePath = sessionInfo?.snapshotWorkspacePath || config.workspacePath;
-
-    if (sessionInfo?.snapshotWorkspacePath) {
-      console.log(`📸 Using snapshot workspace: ${sessionInfo.snapshotWorkspacePath}`);
+    // Always run agent work in a snapshot workspace (never the original repo).
+    let workspacePath = sessionInfo?.snapshotWorkspacePath || null;
+    if (workspacePath) {
+      console.log(`📸 Using snapshot workspace: ${workspacePath}`);
       console.log(`✅ Original repo is protected - all changes happen in snapshot`);
     } else {
-      console.log(`⚠️ No snapshot found, using original workspace: ${config.workspacePath}`);
-      console.log(`⚠️ Note: Changes will affect the original repository!`);
+      console.log(`📸 No snapshot found; creating a temporary snapshot for safety...`);
+      const tempSnapshotPath = await workspaceSnapshot.createTempSnapshot(repo, issueNum);
+      workspacePath = tempSnapshotPath;
+      console.log(`✅ Temporary snapshot created: ${workspacePath}`);
     }
 
     // Handle explicit PR creation request
@@ -381,25 +823,7 @@ async function handleIssueComment(repo: string, issueNum: number, comment: any):
       }
     }
 
-    // Handle review request
-    if (reviewRequest && sessionInfo?.snapshotWorkspacePath) {
-      // Get PR number from comment or find associated PR
-      const prMatch = comment.body?.match(/PR\s*#?(\d+)|pull\s*request\s*#?(\d+)/i);
-      if (prMatch) {
-        const prNumber = parseInt(prMatch[1] || prMatch[2], 10);
-        console.log(`🔍 Reviewing PR #${prNumber}...`);
-        
-        const review = await prReviewer.reviewPullRequest(repo, prNumber, sessionInfo.snapshotWorkspacePath);
-        await prReviewer.postReviewComments(repo, prNumber, review);
-        
-        await githubService.postComment(
-          repo,
-          issueNum,
-          `✅ **PR Review Completed**\n\nReviewed PR #${prNumber}. ${review.approved ? 'Approved' : 'Needs changes'}.`
-        );
-        return;
-      }
-    }
+    // NOTE: PR reviews are handled by handleMentionCommandFromIssueComment (mention commands).
 
     // Handle feature implementation request
     if (implementRequest && sessionInfo?.snapshotWorkspacePath) {
@@ -538,26 +962,8 @@ async function handlePullRequest(repo: string, pr: any, action: string): Promise
     const sessionInfo = issueNum ? await sessionManager.getSessionInfo(repo, issueNum) : null;
     const workspacePath = sessionInfo?.snapshotWorkspacePath || config.workspacePath;
 
-    // Handle different PR actions
-    if (action === 'opened' || action === 'synchronize') {
-      // Check if review is requested
-      const commentBody = pr.body || '';
-      const reviewRequested = commentBody.toLowerCase().includes('review') ||
-                             commentBody.toLowerCase().includes('please review') ||
-                             commentBody.toLowerCase().includes('@opencode');
-
-      if (reviewRequested || action === 'opened') {
-        console.log(`🔍 Review requested for PR #${pr.number}`);
-        
-        // Perform intelligent PR review
-        const review = await prReviewer.reviewPullRequest(repo, pr.number, workspacePath);
-        
-        // Post review comments
-        await prReviewer.postReviewComments(repo, pr.number, review);
-        
-        console.log(`✅ PR review completed for #${pr.number}`);
-      }
-    }
+    // NOTE: Automatic/keyword-based PR reviews are disabled.
+    // Reviews should be triggered only via explicit mention commands: @numrh-saas /review
 
     // Handle feature implementation request
     if (action === 'opened' && pr.body?.toLowerCase().includes('implement')) {
@@ -647,7 +1053,8 @@ async function handlePRReview(repo: string, pr: any, reviewData: any): Promise<v
  */
 app.post('/github/event', async (req: Request, res: Response) => {
   try {
-    const event = req.headers['x-github-event'] || req.headers['X-GitHub-Event'];
+    const eventHeader = req.headers['x-github-event'] || req.headers['X-GitHub-Event'];
+    const event = Array.isArray(eventHeader) ? eventHeader[0] : eventHeader;
     const { action, issue, comment, repository } = req.body || {};
 
     console.log(`📥 Received webhook event: ${event || '(none)'}`);
@@ -688,6 +1095,12 @@ app.post('/github/event', async (req: Request, res: Response) => {
     res.status(202).send('Processing PR review...');
     
     if (pullRequest && repo) {
+      // Also allow explicit mention-commands from review comments (prefer issue_comment for PR conversation)
+      const reviewComment = req.body?.comment || req.body?.review || req.body;
+      handleMentionCommandFromIssueComment({ repo, issue: { number: pullRequest.number, pull_request: {} }, comment: reviewComment }).catch((err) => {
+        console.error('❌ Unhandled error in mention-command handler (PR review event):', err);
+      });
+
       handlePRReview(repo, pullRequest, req.body).catch((err) => {
         console.error('❌ Unhandled error in handlePRReview:', err);
       });
@@ -750,6 +1163,10 @@ app.post('/github/event', async (req: Request, res: Response) => {
     console.log(`📨 Received issue_comment event: ${action} for ${repo}#${issueNum}`);
     res.status(202).send('Updating agent...');
     // Process asynchronously
+    handleMentionCommandFromIssueComment({ repo, issue, comment }).catch((err) => {
+      console.error('❌ Unhandled error in mention-command handler (issue_comment):', err);
+    });
+
     handleIssueComment(repo, issueNum, comment).catch((err) => {
       console.error('❌ Unhandled error in handleIssueComment:', err);
       console.error('Error stack:', err.stack);

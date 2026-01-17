@@ -33,24 +33,20 @@ async function testMatch() {
     const match = await agentService.matchAgentToTask(workspacePath, task);
 
     console.log('📊 Match Result:');
-    console.log(`   Agent ID: ${match.agentId || 'NONE'}`);
+    console.log(`   Agent ID: ${match.agent?.id || 'NONE'}`);
     console.log(`   Agent Name: ${match.agent?.name || 'NONE'}`);
     console.log(`   Agent Type: ${match.agent?.type || 'NONE'}`);
     console.log(`   Agent Object: ${JSON.stringify(match.agent ? {id: match.agent.id, name: match.agent.name, type: match.agent.type} : null, null, 2)}`);
     console.log(`   Score: ${match.score}`);
     console.log(`   Reason: ${match.reason}\n`);
 
-    if (!match.agentId && !match.agent?.id) {
+    if (!match.agent?.id) {
       console.log('❌ No agent matched!');
       console.log(`   Reason: ${match.reason}`);
       process.exit(1);
     }
     
-    // Use agent.id if agentId is missing
-    const finalAgentId = match.agentId || match.agent?.id;
-    if (finalAgentId) {
-      console.log(`✅ Agent ID to use: ${finalAgentId}`);
-    }
+    console.log(`✅ Agent ID to use: ${match.agent.id}`);
 
     console.log('✅ Agent matched successfully!');
   } catch (error: unknown) {

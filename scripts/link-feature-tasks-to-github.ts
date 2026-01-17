@@ -41,8 +41,7 @@ async function linkFeatureTasks() {
   // Get GitHub project items (use project number, not ID)
   console.log('🔍 Fetching GitHub project items...\n');
   // Get project number from project ID
-  const projectsData = await githubCLI.listProjects('morghim');
-  const projects = projectsData.projects || projectsData;
+  const projects = await githubCLI.listProjects('morghim');
   const ghProject = projects.find((p: any) => p.id === projectId);
   
   if (!ghProject) {
@@ -53,8 +52,7 @@ async function linkFeatureTasks() {
   const projectNumber = ghProject.number;
   console.log(`   Project Number: ${projectNumber}\n`);
   
-  const projectItemsData = await githubCLI.listProjectItems(projectNumber.toString(), 'morghim');
-  const projectItems = Array.isArray(projectItemsData) ? projectItemsData : (projectItemsData.items || []);
+  const projectItems = await githubCLI.listProjectItems(projectNumber.toString(), 'morghim');
 
   // Get tasks
   const dbManager = createProjectDatabase(workspacePath);
@@ -73,7 +71,7 @@ async function linkFeatureTasks() {
       const issueNumber = parseInt(issueNum, 10);
       
       // Find GitHub item
-      const githubItem = projectItems.find(item => item.content.number === issueNumber);
+      const githubItem = projectItems.find((item: any) => item.content.number === issueNumber);
       
       if (!githubItem) {
         console.log(`⚠️  Issue #${issueNumber} not found in project`);

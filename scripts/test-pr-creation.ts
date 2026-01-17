@@ -36,6 +36,7 @@ async function testPRCreation() {
     
     // Create a test task
     const testTask = await taskService.createTask(workspacePath, {
+      projectId: project.project.id,
       title: 'Test PR Creation',
       description: 'Test automatic PR creation',
       state: 'IN_PROGRESS',
