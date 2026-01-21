@@ -16,6 +16,7 @@ import { taskService } from './services/task.service';
 import { projectService } from './services/project.service';
 import { execCommand, escapeShell } from './utils/shell';
 import { commandRunService, buildCommandKey } from './services/command-run.service';
+import { todoService } from './services/todo.service';
 
 // Simple console-to-file logger so webhook output is captured in one place
 const logFilePath = process.env.LOG_FILE || join(process.cwd(), 'webhook.log');
@@ -57,7 +58,13 @@ console.error = (...args: any[]) => writeLog('error', args);
  * Start Temporal agent coordination workflow for a GitHub issue.
  * Ensures a task exists for the issue, then starts the workflow.
  */
-async function startAgentWorkflowForIssue(repo: string, issueNum: number, issue: any): Promise<string> {
+async function startAgentWorkflowForIssue(
+  repo: string,
+  issueNum: number,
+  issue: any,
+  promptOverride?: string,
+  triggerCommand?: string
+): Promise<string> {
   const workspacePath = config.workspacePath;
 
   const project = await projectService.getProjectByWorkspace(workspacePath);
@@ -90,13 +97,20 @@ async function startAgentWorkflowForIssue(repo: string, issueNum: number, issue:
   }
 
   const { createTemporalClient } = await import('./temporal/client');
-  const { agentCoordinationWorkflow } = await import('./temporal/workflows');
-  const { getTemporalConfig } = await import('./config/temporal.config');
+  const { agentCoordinationWorkflow, todoLoopWorkflow } = await import('./temporal/workflows');
+  const { getTemporalConfig, getTemporalTimeoutConfig } = await import('./config/temporal.config');
 
   const temporalClient = await createTemporalClient();
   const temporalCfg = getTemporalConfig();
+  const temporalTimeouts = getTemporalTimeoutConfig();
   const workflowId = `issue-${issueNum}-${Date.now()}`;
 
+  const prompt =
+    typeof promptOverride === 'string' && promptOverride.trim().length > 0
+      ? promptOverride.trim()
+      : issue.body || issue.title || `Issue #${issueNum}`;
+
+  // Start agent coordination workflow
   await temporalClient.workflow.start(agentCoordinationWorkflow, {
     taskQueue: temporalCfg.taskQueue,
     workflowId,
@@ -104,10 +118,34 @@ async function startAgentWorkflowForIssue(repo: string, issueNum: number, issue:
       {
         workspacePath,
         taskId: task.id,
-        prompt: issue.body || issue.title || `Issue #${issueNum}`,
+        prompt,
+        triggerCommand,
+        agentActivityTimeoutMs: temporalTimeouts.agentActivityTimeoutMs,
+        agentProcessTimeoutMs: temporalTimeouts.agentProcessTimeoutMs,
       },
     ],
   });
+
+  // Start todo loop workflow
+  try {
+    const todoLoopWorkflowId = `todo-loop-${task.id}-${Date.now()}`;
+    await temporalClient.workflow.start(todoLoopWorkflow, {
+      taskQueue: temporalCfg.taskQueue,
+      workflowId: todoLoopWorkflowId,
+      args: [
+        {
+          workspacePath,
+          taskId: task.id,
+          maxIterations: 50,
+          checkIntervalMs: 5000,
+        },
+      ],
+    });
+    console.log(`✅ Started todo loop workflow: ${todoLoopWorkflowId}`);
+  } catch (error: any) {
+    // Don't fail if todo loop workflow start fails - just log and continue
+    console.warn(`Failed to start todo loop workflow: ${error.message}`);
+  }
 
   return workflowId;
 }
@@ -118,10 +156,13 @@ type ParsedCommand = {
     | '/plan'
     | '/fix'
     | '/implement'
+    | '/continue'
     | '/status'
     | '/rerun'
     | '/diff-summary'
     | '/tests'
+    | '/check'
+    | '/refactor'
     | '/lint'
     | '/security'
     | '/scope'
@@ -137,10 +178,13 @@ type MentionCommand =
   | '/fix'
   | '/implement'
   | '/impolement'
+  | '/continue'
   | '/status'
   | '/rerun'
   | '/diff-summary'
   | '/tests'
+  | '/check'
+  | '/refactor'
   | '/lint'
   | '/security'
   | '/scope'
@@ -157,7 +201,7 @@ function parseMentionCommand(body: string | undefined | null): ParsedCommand {
 
   // Support one command per comment (first match wins)
   const m = text.match(
-    /(^|\s)(\/review|\/plan|\/fix|\/implement|\/impolement|\/status|\/rerun|\/diff-summary|\/tests|\/lint|\/security|\/scope|\/explain|\/summarize|\/closeout)(\s|$)/i
+    /(^|\s)(\/review|\/plan|\/fix|\/implement|\/impolement|\/continue|\/status|\/rerun|\/diff-summary|\/tests|\/check|\/refactor|\/lint|\/security|\/scope|\/explain|\/summarize|\/closeout)(\s|$)/i
   );
   if (!m) return null;
   let cmd = m[2].toLowerCase() as MentionCommand;
@@ -166,6 +210,60 @@ function parseMentionCommand(body: string | undefined | null): ParsedCommand {
 
   const force = /\bforce\b/i.test(text);
   return { command: cmd, force };
+}
+
+function stripMentionAndCommand(body: string): string {
+  // Remove mention + first command token + optional "force" token; keep the rest as extra instructions.
+  const text = (body || '').trim();
+  // Remove mention
+  let out = text.replace(/@numrh-saas/gi, '').trim();
+  // Remove first command occurrence
+  out = out.replace(
+    /(^|\s)(\/review|\/plan|\/fix|\/implement|\/impolement|\/continue|\/status|\/rerun|\/diff-summary|\/tests|\/check|\/refactor|\/lint|\/security|\/scope|\/explain|\/summarize|\/closeout)(\s|$)/i,
+    ' '
+  );
+  // Remove force token
+  out = out.replace(/\bforce\b/i, ' ');
+  return out.replace(/\s+/g, ' ').trim();
+}
+
+function truncateForGitHub(text: string, maxLength = 50000): string {
+  const t = String(text || '').trim();
+  if (t.length <= maxLength) return t;
+  return `${t.slice(0, maxLength)}\n\n... (truncated, ${t.length - maxLength} more characters)`;
+}
+
+async function runWithTimeout<T>(p: Promise<T>, timeoutMs: number, label: string): Promise<T> {
+  let t: NodeJS.Timeout | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    t = setTimeout(() => reject(new Error(`${label} timed out after ${timeoutMs}ms`)), timeoutMs);
+  });
+  try {
+    return await Promise.race([p, timeout]);
+  } finally {
+    if (t) clearTimeout(t);
+  }
+}
+
+async function resolveSnapshotWorkspaceForIssue(repo: string, issueNum: number): Promise<{
+  workspacePath: string;
+  sessionId: string | null;
+  cleanupWorkspace: boolean;
+}> {
+  // Use Temporal activity function directly
+  const { resolveSnapshotWorkspaceForIssueActivity } = await import('./temporal/activities/file.activities');
+  return resolveSnapshotWorkspaceForIssueActivity(repo, issueNum);
+}
+
+async function runAllowlistedChecks(input: {
+  cwd: string;
+  mode: 'check' | 'tests-default' | 'tests-full';
+  timeoutMs: number;
+}): Promise<{ ok: boolean; steps: Array<{ label: string; ok: boolean; stdout: string; stderr: string }> }> {
+  // Use Temporal activity function directly (activities are regular async functions)
+  // They get retry/timeout benefits when called from workflows, but can be called directly too
+  const { runBuildChecksActivity } = await import('./temporal/activities/build.activities');
+  return runBuildChecksActivity({ workspacePath: input.cwd, mode: input.mode, timeoutMs: input.timeoutMs });
 }
 
 function isBotUser(comment: any): boolean {
@@ -181,10 +279,10 @@ function isBotUser(comment: any): boolean {
 }
 
 async function createPRCheckoutSnapshot(repo: string, prNumber: number): Promise<string> {
-  const tempSnapshotPath = await workspaceSnapshot.createTempSnapshot(repo, prNumber);
-  // Checkout PR branch into snapshot workspace (safe; original repo never touched)
-  await execCommand(`cd ${escapeShell(tempSnapshotPath)} && gh pr checkout ${prNumber} --repo ${repo}`);
-  return tempSnapshotPath;
+  // Use Temporal activity function directly (activities are regular async functions)
+  // They get retry/timeout benefits when called from workflows, but can be called directly too
+  const { createPRCheckoutWorktreeActivity } = await import('./temporal/activities/github.activities');
+  return createPRCheckoutWorktreeActivity(repo, prNumber);
 }
 
 function collectRightSideLinesFromPatch(patch: string): Set<number> {
@@ -218,16 +316,9 @@ function collectRightSideLinesFromPatch(patch: string): Set<number> {
 }
 
 async function getPRDiffLineMap(repo: string, prNumber: number): Promise<Map<string, Set<number>>> {
-  const result = await execCommand(`gh api repos/${repo}/pulls/${prNumber}/files --paginate`);
-  const files = JSON.parse(result.stdout || '[]') as Array<{ filename: string; patch?: string | null }>;
-  const map = new Map<string, Set<number>>();
-  for (const f of files) {
-    if (!f?.filename) continue;
-    if (!f.patch) continue; // binary/huge files won't have patch
-    const set = collectRightSideLinesFromPatch(f.patch);
-    if (set.size > 0) map.set(f.filename, set);
-  }
-  return map;
+  // Use Temporal activity function directly (activities are regular async functions)
+  const { getPRDiffLineMapActivity } = await import('./temporal/activities/github.activities');
+  return getPRDiffLineMapActivity(repo, prNumber);
 }
 
 function formatAlreadyProcessed(run: { resultUrl: string | null; command: string; status: string }): string {
@@ -257,22 +348,21 @@ async function getPRFilesSummary(repo: string, prNumber: number): Promise<{
   totalDeletions: number;
   files: Array<{ filename: string; additions: number; deletions: number; status: string }>;
 }> {
-  const result = await execCommand(`gh api repos/${repo}/pulls/${prNumber}/files --paginate`);
-  const files = JSON.parse(result.stdout || '[]') as Array<any>;
-  const mapped = files
-    .filter((f) => f && f.filename)
-    .map((f) => ({
-      filename: String(f.filename),
-      additions: Number(f.additions || 0),
-      deletions: Number(f.deletions || 0),
-      status: String(f.status || ''),
-    }));
-  return {
-    totalFiles: mapped.length,
-    totalAdditions: mapped.reduce((s, f) => s + f.additions, 0),
-    totalDeletions: mapped.reduce((s, f) => s + f.deletions, 0),
-    files: mapped,
-  };
+  // Use Temporal activity function directly (activities are regular async functions)
+  const { getPRFilesSummaryActivity } = await import('./temporal/activities/github.activities');
+  return getPRFilesSummaryActivity(repo, prNumber);
+}
+
+async function getIssueDetailsForPrompt(repo: string, issueNumber: number): Promise<{ title: string; body: string; url?: string }> {
+  // Use Temporal activity function directly
+  const { getIssueDetailsForPromptActivity } = await import('./temporal/activities/github.activities');
+  return getIssueDetailsForPromptActivity(repo, issueNumber);
+}
+
+async function getPRDetailsForPrompt(repo: string, prNumber: number): Promise<{ title: string; body: string; url?: string }> {
+  // Use Temporal activity function directly (activities are regular async functions)
+  const { getPRDetailsActivity } = await import('./temporal/activities/github.activities');
+  return getPRDetailsActivity(repo, prNumber);
 }
 
 async function handleMentionCommandFromIssueComment(payload: {
@@ -365,65 +455,317 @@ async function handleMentionCommandFromIssueComment(payload: {
 
   try {
     if (parsed.command === '/plan') {
-      const plan = [
-        '## Plan',
-        `- Target: ${isPR ? `PR #${issueNum}` : `Issue #${issueNum}`}`,
-        `- Understand intent: summarize requirements from description/comments`,
-        `- Identify files and components likely impacted`,
-        `- Implement smallest safe change set`,
-        `- Add/adjust tests`,
-        `- Validate locally: \`yarn build\` (and relevant tests)`,
-        '',
-        '## Test plan',
-        '- `yarn build`',
-        '- Run the smallest relevant test subset (or service-specific tests)',
-        '',
-        '<!-- numrh-saas:command-run -->',
-      ].join('\n');
+      const extra = stripMentionAndCommand(comment.body || '');
+      const targetLabel = isPR ? `PR #${issueNum}` : `Issue #${issueNum}`;
 
-      await githubService.postComment(repo, issueNum, plan);
-      await commandRunService.markDone(workspacePath, commandKey, { url: null, json: { kind: 'plan' } });
-      return;
-    }
+      const details = isPR
+        ? await getPRDetailsForPrompt(repo, issueNum)
+        : await getIssueDetailsForPrompt(repo, issueNum);
 
-    if (parsed.command === '/implement') {
-      // Implementation plan (agent-generated) for either Issue or PR.
-      // For PRs, we checkout the PR in a snapshot to let the agent see the code context safely.
-      const base = isPR ? `PR #${issueNum}` : `Issue #${issueNum}`;
+      const filesSummary = isPR ? await getPRFilesSummary(repo, issueNum) : null;
+      const topFiles =
+        filesSummary?.files?.slice(0, 15).map((f) => `- ${f.filename} (+${f.additions} -${f.deletions})`).join('\n') || '';
+
       const prompt = [
-        `Create an implementation plan for ${base}.`,
+        `Create a practical execution plan for ${targetLabel}.`,
         '',
-        'Requirements:',
-        '- Provide 6–12 steps, ordered, each with goal + expected output.',
-        '- List files/components to inspect first (best guess).',
-        '- Call out risks (multi-tenancy, auth, data migrations, performance).',
-        '- Provide a test plan (smallest relevant commands).',
-        '- Provide a rollback plan.',
+        'Context:',
+        `Title: ${details.title}`,
+        details.url ? `URL: ${details.url}` : '',
+        details.body ? `Description:\n${details.body}` : 'Description: (empty)',
+        extra ? `Extra instructions from user comment:\n${extra}` : '',
+        filesSummary ? `Changed files (top):\n${topFiles || '(none)'}` : '',
         '',
-        'Output format:',
-        '## Implementation plan',
+        'Output format (use these headings):',
+        '## Plan',
         '## Files to inspect',
         '## Risks',
         '## Test plan',
         '## Rollback',
-      ].join('\n');
+      ]
+        .filter(Boolean)
+        .join('\n');
 
+      // For PRs, run agent in a snapshot checked out to the PR for accurate context.
       let runPath = workspacePath;
-      if (isPR) {
-        runPath = await createPRCheckoutSnapshot(repo, issueNum);
-      }
+      if (isPR) runPath = await createPRCheckoutSnapshot(repo, issueNum);
 
       const responseText = await agentService.spawnAgentAndCollectResponse(prompt, runPath, {
         timeout: 10 * 60 * 1000,
+        mode: 'plan',
       });
 
       if (isPR && runPath && runPath !== workspacePath) {
         await workspaceSnapshot.cleanup(runPath);
       }
 
-      const body = `🛠️ **Implementation Plan**\n\n${responseText.substring(0, 50000)}\n\n<!-- numrh-saas:command-run -->`;
-      await githubService.postComment(repo, issueNum, body);
-      await commandRunService.markDone(workspacePath, commandKey, { url: null, json: { kind: 'implement', target: base } });
+      // Extract and create todos from plan
+      let todosInfo = '';
+      try {
+        // Get or create task for this issue/PR
+        const project = await projectService.getProjectByWorkspace(workspacePath);
+        if (project) {
+          const tasks = await taskService.getTasksByProject(workspacePath);
+          let task = tasks.find((t) => t.githubIssueNumber === issueNum);
+          
+          if (!task) {
+            // Create task if it doesn't exist
+            const issueDetails = isPR
+              ? await getPRDetailsForPrompt(repo, issueNum)
+              : await getIssueDetailsForPrompt(repo, issueNum);
+            
+            task = await taskService.createTask(workspacePath, {
+              projectId: project.project.id,
+              githubIssueNumber: issueNum,
+              title: issueDetails.title || `${isPR ? 'PR' : 'Issue'} #${issueNum}`,
+              description: issueDetails.body || '',
+              state: 'BACKLOG',
+              priority: 'MEDIUM',
+              filesToModify: [],
+              filesToRead: [],
+              filesToIgnore: [],
+              dependencies: [],
+              blockers: [],
+            });
+          }
+
+          // Extract and create todos from plan
+          const todos = await todoService.createTodosFromPlan(workspacePath, task.id, responseText);
+          
+          if (todos.length > 0) {
+            const todosList = todos
+              .map((todo, idx) => {
+                const priorityEmoji = {
+                  critical: '🔴',
+                  high: '🟠',
+                  medium: '🟡',
+                  low: '🟢',
+                }[todo.priority] || '⚪';
+                return `${idx + 1}. ${priorityEmoji} **${todo.priority.toUpperCase()}**: ${todo.title}`;
+              })
+              .join('\n');
+            
+            todosInfo = `\n\n### 📋 Todos Extracted (${todos.length})\n\n${todosList}`;
+          }
+        }
+      } catch (error: any) {
+        // Don't fail if todo creation fails - just log and continue
+        console.warn(`Failed to create todos from plan: ${error.message}`);
+      }
+
+      await githubService.postComment(
+        repo,
+        issueNum,
+        `🧭 **Plan**\n\n${(responseText || '').substring(0, 50000)}${todosInfo}\n\n<!-- numrh-saas:command-run -->`
+      );
+      await commandRunService.markDone(workspacePath, commandKey, { url: null, json: { kind: 'plan', target: targetLabel } });
+      return;
+    }
+
+    if (parsed.command === '/continue') {
+      const extra = stripMentionAndCommand(comment.body || '');
+
+      // PR: continue work and push updates to the PR branch.
+      if (isPR) {
+        const prNumber = issueNum;
+        const prView = await execCommand(`gh pr view ${prNumber} --repo ${repo} --json body,title,number,url`);
+        const prInfo = JSON.parse(prView.stdout || '{}');
+        const prBody = String(prInfo.body || '');
+        const issueMatch = prBody.match(/(?:fixes|closes|resolves|issue)\s*#(\d+)/i);
+        const linkedIssue = issueMatch ? parseInt(issueMatch[1], 10) : null;
+
+        // Prefer resuming from an existing linked-issue session if available.
+        let runPath = workspacePath;
+        let cleanup = false;
+        let resumeSessionId: string | undefined;
+        if (linkedIssue) {
+          const sessionInfo = await sessionManager.getSessionInfo(repo, linkedIssue);
+          if (sessionInfo?.snapshotWorkspacePath) {
+            runPath = sessionInfo.snapshotWorkspacePath;
+            resumeSessionId = sessionInfo.sessionId || undefined;
+          }
+        }
+
+        // Fallback: run directly in a PR checkout snapshot (no session resume).
+        if (runPath === workspacePath) {
+          runPath = await createPRCheckoutSnapshot(repo, prNumber);
+          cleanup = true;
+        }
+
+        try {
+          const prompt = [
+            'Continue the previous work.',
+            extra ? `Extra instructions from user comment:\n${extra}` : '',
+          ]
+            .filter(Boolean)
+            .join('\n');
+
+          const responseText = await agentService.spawnAgentAndCollectResponse(prompt, runPath, {
+            resumeSessionId,
+            timeout: 10 * 60 * 1000,
+          });
+
+          // Update the existing PR by committing/pushing to its head branch.
+          const prUpdate = await githubService.updatePullRequestFromWorkspace(
+            repo,
+            prNumber,
+            runPath,
+            linkedIssue ? `Continue work (PR #${prNumber}, issue #${linkedIssue})` : `Continue work (PR #${prNumber})`
+          );
+
+          const prLine = prUpdate?.url ? `\n\nPR updated: ${prUpdate.url}` : '';
+          await githubService.postComment(
+            repo,
+            issueNum,
+            `▶️ **Continue**\n\n${truncateForGitHub(responseText)}${prLine}\n\n<!-- numrh-saas:command-run -->`
+          );
+          await commandRunService.markDone(workspacePath, commandKey, {
+            url: prUpdate?.url || null,
+            json: { kind: 'continue', prNumber, linkedIssue: linkedIssue || null, updatedPR: !!prUpdate },
+          });
+          return;
+        } finally {
+          if (cleanup && runPath && runPath !== workspacePath) {
+            await workspaceSnapshot.cleanup(runPath);
+          }
+        }
+      }
+
+      // Issue: resume if session exists, else start workflow.
+      const sessionInfo = await sessionManager.getSessionInfo(repo, issueNum);
+      if (sessionInfo?.snapshotWorkspacePath) {
+        const prompt = [
+          'Continue the previous work.',
+          extra ? `Extra instructions from user comment:\n${extra}` : '',
+        ]
+          .filter(Boolean)
+          .join('\n');
+
+        const responseText = await agentService.spawnAgentAndCollectResponse(prompt, sessionInfo.snapshotWorkspacePath, {
+          resumeSessionId: sessionInfo.sessionId,
+          timeout: 10 * 60 * 1000,
+        });
+
+        // Option 2: If a draft PR exists, update it by pushing new commits to the same branch.
+        // If no PR exists, create a new draft PR.
+        const prInfo = await githubService.createDraftPullRequest(repo, issueNum, sessionInfo.snapshotWorkspacePath, {
+          title: `[Draft] Continue - Issue #${issueNum}`,
+          commitMessage: `Continue work for issue #${issueNum}`,
+        });
+
+        const prLine = prInfo?.url ? `\n\nPR: ${prInfo.url}` : '';
+        await githubService.postComment(
+          repo,
+          issueNum,
+          `▶️ **Continue**\n\n${truncateForGitHub(responseText)}${prLine}\n\n<!-- numrh-saas:command-run -->`
+        );
+        await commandRunService.markDone(workspacePath, commandKey, {
+          url: prInfo?.url || null,
+          json: { kind: 'continue', resumed: true, issueNumber: issueNum, prCreatedOrUpdated: !!prInfo },
+        });
+        return;
+      }
+
+      const details = await getIssueDetailsForPrompt(repo, issueNum);
+      const prompt = [
+        `Continue work for Issue #${issueNum}.`,
+        '',
+        `Title: ${details.title}`,
+        details.url ? `URL: ${details.url}` : '',
+        details.body ? `Description:\n${details.body}` : 'Description: (empty)',
+        extra ? `Extra instructions from user comment:\n${extra}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      const workflowId = await startAgentWorkflowForIssue(repo, issueNum, issue, prompt, '/continue');
+      await githubService.postComment(
+        repo,
+        issueNum,
+        `🤖 **Continue started**\n\nWorkflow ID: \`${workflowId}\`\n\n<!-- numrh-saas:command-run -->`
+      );
+      await commandRunService.markDone(workspacePath, commandKey, { url: null, json: { kind: 'continue', workflowId, issueNumber: issueNum } });
+      return;
+    }
+
+    if (parsed.command === '/implement') {
+      const extra = stripMentionAndCommand(comment.body || '');
+
+      // /implement: starts the actual agent coordination workflow (writes code, may create draft PR for longer tasks).
+      // For PRs, we attempt to find a linked issue (e.g., "Fixes #123") and start work on that issue.
+
+      if (isPR) {
+        const prNumber = issueNum;
+        const prView = await execCommand(`gh pr view ${prNumber} --repo ${repo} --json body,title,number,url`);
+        const prInfo = JSON.parse(prView.stdout || '{}');
+        const prBody = String(prInfo.body || '');
+        const prTitle = String(prInfo.title || `PR #${prNumber}`);
+        const issueMatch = prBody.match(/(?:fixes|closes|resolves|issue)\s*#(\d+)/i);
+        const linkedIssue = issueMatch ? parseInt(issueMatch[1], 10) : null;
+
+        if (!linkedIssue) {
+          await githubService.postComment(
+            repo,
+            issueNum,
+            `⚠️ **/implement needs a linked issue**\n\nI couldn't find a linked issue in the PR body (e.g., "Fixes #123"). Please add one, or run \`@numrh-saas /implement\` on the issue.\n\n<!-- numrh-saas:command-run -->`
+          );
+          await commandRunService.markDone(workspacePath, commandKey, {
+            url: null,
+            json: { kind: 'implement', skipped: true, reason: 'no_linked_issue', prNumber },
+          });
+          return;
+        }
+
+        const issueView = await execCommand(`gh issue view ${linkedIssue} --repo ${repo} --json title,body,number,url`);
+        const issueInfo = JSON.parse(issueView.stdout || '{}');
+
+        const prompt = [
+          `Implement the requested work for Issue #${linkedIssue} (triggered from PR #${prNumber}).`,
+          '',
+          `PR Title: ${prTitle}`,
+          prInfo.url ? `PR URL: ${String(prInfo.url)}` : '',
+          extra ? `Extra instructions from user comment:\n${extra}` : '',
+          '',
+          `Issue Title: ${String(issueInfo.title || `Issue #${linkedIssue}`)}`,
+          issueInfo.url ? `Issue URL: ${String(issueInfo.url)}` : '',
+          issueInfo.body ? `Issue Description:\n${String(issueInfo.body)}` : 'Issue Description: (empty)',
+        ]
+          .filter(Boolean)
+          .join('\n');
+
+        const workflowId = await startAgentWorkflowForIssue(repo, linkedIssue, issueInfo, prompt, '/implement');
+        await githubService.postComment(
+          repo,
+          issueNum,
+          `🤖 **Implementation started**\n\nLinked Issue: #${linkedIssue}\nWorkflow ID: \`${workflowId}\`\n\n<!-- numrh-saas:command-run -->`
+        );
+        await commandRunService.markDone(workspacePath, commandKey, {
+          url: null,
+          json: { kind: 'implement', workflowId, linkedIssue, prNumber },
+        });
+        return;
+      }
+
+      // Issue: start workflow directly for this issue.
+      const issueDetails = await getIssueDetailsForPrompt(repo, issueNum);
+      const issuePrompt = [
+        `Implement the requested work for Issue #${issueNum}.`,
+        '',
+        `Title: ${issueDetails.title}`,
+        issueDetails.url ? `URL: ${issueDetails.url}` : '',
+        issueDetails.body ? `Description:\n${issueDetails.body}` : 'Description: (empty)',
+        extra ? `Extra instructions from user comment:\n${extra}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      const workflowId = await startAgentWorkflowForIssue(repo, issueNum, issue, issuePrompt, '/implement');
+      await githubService.postComment(
+        repo,
+        issueNum,
+        `🤖 **Implementation started**\n\nWorkflow ID: \`${workflowId}\`\n\n<!-- numrh-saas:command-run -->`
+      );
+      await commandRunService.markDone(workspacePath, commandKey, { url: null, json: { kind: 'implement', workflowId, issueNumber: issueNum } });
       return;
     }
 
@@ -519,13 +861,249 @@ async function handleMentionCommandFromIssueComment(payload: {
       return;
     }
 
-    if (parsed.command === '/tests' || parsed.command === '/lint') {
-      const msg =
-        parsed.command === '/lint'
-          ? `## Lint/Typecheck\n\n- Recommended: \`yarn build\`\n\nNote: repo-wide \`yarn test\` may be heavy depending on workspaces.\n\n<!-- numrh-saas:command-run -->`
-          : `## Tests\n\n- Recommended: \`yarn build\`\n- If PR touches a specific service, run that service’s tests only.\n\nNote: repo-wide \`yarn test\` may be heavy depending on workspaces.\n\n<!-- numrh-saas:command-run -->`;
+    if (parsed.command === '/check' || parsed.command === '/tests') {
+      const extra = stripMentionAndCommand(comment.body || '');
+      const wantsFull = /\bfull\b/i.test(extra);
+      const mode =
+        parsed.command === '/check' ? 'check' : wantsFull ? ('tests-full' as const) : ('tests-default' as const);
+
+      let runPath = workspacePath;
+      let cleanup = false;
+      try {
+        if (isPR) {
+          runPath = await createPRCheckoutSnapshot(repo, issueNum);
+          cleanup = true;
+        } else {
+          const resolved = await resolveSnapshotWorkspaceForIssue(repo, issueNum);
+          runPath = resolved.workspacePath;
+          cleanup = resolved.cleanupWorkspace;
+        }
+
+        const startedAt = Date.now();
+        const result = await runAllowlistedChecks({
+          cwd: runPath,
+          mode,
+          timeoutMs: 10 * 60 * 1000,
+        });
+        const durationMs = Date.now() - startedAt;
+
+        const lines = [
+          result.ok ? '✅ **Checks passed**' : '❌ **Checks failed**',
+          '',
+          `Command: \`${parsed.command}\`${parsed.command === '/tests' ? (wantsFull ? ' (full)' : ' (default)') : ''}`,
+          `Workspace: \`${runPath.split('/').pop() || runPath}\``,
+          `Duration: ${Math.round(durationMs / 1000)}s`,
+          '',
+          '### Output (truncated)',
+          ...result.steps.flatMap((s) => [
+            `#### ${s.ok ? '✅' : '❌'} ${s.label}`,
+            '```',
+            truncateForGitHub([s.stdout, s.stderr].filter(Boolean).join('\n\n'), 12000),
+            '```',
+          ]),
+          '',
+          '<!-- numrh-saas:command-run -->',
+        ];
+
+        await githubService.postComment(repo, issueNum, truncateForGitHub(lines.join('\n')));
+        if (result.ok) {
+          await commandRunService.markDone(workspacePath, commandKey, {
+            url: null,
+            json: { kind: parsed.command.slice(1), ok: true, mode, durationMs },
+          });
+        } else {
+          await commandRunService.markFailed(workspacePath, commandKey, { message: `${parsed.command} failed`, details: { mode, durationMs } });
+        }
+        return;
+      } finally {
+        if (cleanup && runPath && runPath !== workspacePath) {
+          await workspaceSnapshot.cleanup(runPath);
+        }
+      }
+    }
+
+    if (parsed.command === '/refactor') {
+      const extra = stripMentionAndCommand(comment.body || '');
+
+      // PR: resolve linked issue for session resume / workflow start.
+      if (isPR) {
+        const prNumber = issueNum;
+        const prView = await execCommand(`gh pr view ${prNumber} --repo ${repo} --json body,title,number,url`);
+        const prInfo = JSON.parse(prView.stdout || '{}');
+        const prBody = String(prInfo.body || '');
+        const issueMatch = prBody.match(/(?:fixes|closes|resolves|issue)\s*#(\d+)/i);
+        const linkedIssue = issueMatch ? parseInt(issueMatch[1], 10) : null;
+
+        if (!linkedIssue) {
+          await githubService.postComment(
+            repo,
+            issueNum,
+            `⚠️ **/refactor needs a linked issue**\n\nI couldn't find a linked issue in the PR body (e.g., "Fixes #123"). Please add one, or run \`@numrh-saas /refactor\` on the issue.\n\n<!-- numrh-saas:command-run -->`
+          );
+          await commandRunService.markDone(workspacePath, commandKey, {
+            url: null,
+            json: { kind: 'refactor', skipped: true, reason: 'no_linked_issue', prNumber },
+          });
+          return;
+        }
+
+        const sessionInfo = await sessionManager.getSessionInfo(repo, linkedIssue);
+        if (sessionInfo?.snapshotWorkspacePath) {
+          const prompt = [
+            'Refactor the code to improve quality and maintainability.',
+            'Do not change behavior unless necessary.',
+            extra ? `Extra instructions from user comment:\n${extra}` : '',
+          ]
+            .filter(Boolean)
+            .join('\n');
+
+          const responseText = await agentService.spawnAgentAndCollectResponse(prompt, sessionInfo.snapshotWorkspacePath, {
+            resumeSessionId: sessionInfo.sessionId,
+            timeout: 10 * 60 * 1000,
+          });
+
+          const startedAt = Date.now();
+          const check = await runAllowlistedChecks({
+            cwd: sessionInfo.snapshotWorkspacePath,
+            mode: 'check',
+            timeoutMs: 10 * 60 * 1000,
+          });
+          const durationMs = Date.now() - startedAt;
+
+          const body = [
+            '🧹 **Refactor**',
+            '',
+            truncateForGitHub(responseText, 20000),
+            '',
+            check.ok ? '✅ **Post-refactor check passed (`yarn build`)**' : '❌ **Post-refactor check failed (`yarn build`)**',
+            '',
+            '```',
+            truncateForGitHub(
+              check.steps.map((s) => `[${s.ok ? 'OK' : 'FAIL'}] ${s.label}\n${[s.stdout, s.stderr].filter(Boolean).join('\n\n')}`).join('\n\n'),
+              12000
+            ),
+            '```',
+            '',
+            '<!-- numrh-saas:command-run -->',
+          ].join('\n');
+
+          await githubService.postComment(repo, issueNum, truncateForGitHub(body));
+          if (check.ok) {
+            await commandRunService.markDone(workspacePath, commandKey, {
+              url: null,
+              json: { kind: 'refactor', ok: true, linkedIssue, prNumber, durationMs },
+            });
+          } else {
+            await commandRunService.markFailed(workspacePath, commandKey, { message: '/refactor check failed', details: { linkedIssue, prNumber, durationMs } });
+          }
+          return;
+        }
+
+        const issueView = await execCommand(`gh issue view ${linkedIssue} --repo ${repo} --json title,body,number,url`);
+        const issueInfo = JSON.parse(issueView.stdout || '{}');
+        const prompt = [
+          `Refactor and improve code quality for Issue #${linkedIssue} (triggered from PR #${prNumber}).`,
+          '',
+          `Issue Title: ${String(issueInfo.title || `Issue #${linkedIssue}`)}`,
+          issueInfo.url ? `Issue URL: ${String(issueInfo.url)}` : '',
+          issueInfo.body ? `Issue Description:\n${String(issueInfo.body)}` : 'Issue Description: (empty)',
+          extra ? `Extra instructions from user comment:\n${extra}` : '',
+          '',
+          'After making changes, run `yarn build`.',
+        ]
+          .filter(Boolean)
+          .join('\n');
+
+        const workflowId = await startAgentWorkflowForIssue(repo, linkedIssue, issueInfo, prompt, '/refactor');
+        await githubService.postComment(
+          repo,
+          issueNum,
+          `🤖 **Refactor started**\n\nLinked Issue: #${linkedIssue}\nWorkflow ID: \`${workflowId}\`\n\n<!-- numrh-saas:command-run -->`
+        );
+        await commandRunService.markDone(workspacePath, commandKey, {
+          url: null,
+          json: { kind: 'refactor', workflowId, linkedIssue, prNumber },
+        });
+        return;
+      }
+
+      const sessionInfo = await sessionManager.getSessionInfo(repo, issueNum);
+      if (sessionInfo?.snapshotWorkspacePath) {
+        const prompt = [
+          'Refactor the code to improve quality and maintainability.',
+          'Do not change behavior unless necessary.',
+          extra ? `Extra instructions from user comment:\n${extra}` : '',
+        ]
+          .filter(Boolean)
+          .join('\n');
+
+        const responseText = await agentService.spawnAgentAndCollectResponse(prompt, sessionInfo.snapshotWorkspacePath, {
+          resumeSessionId: sessionInfo.sessionId,
+          timeout: 10 * 60 * 1000,
+        });
+
+        const startedAt = Date.now();
+        const check = await runAllowlistedChecks({
+          cwd: sessionInfo.snapshotWorkspacePath,
+          mode: 'check',
+          timeoutMs: 10 * 60 * 1000,
+        });
+        const durationMs = Date.now() - startedAt;
+
+        const body = [
+          '🧹 **Refactor**',
+          '',
+          truncateForGitHub(responseText, 20000),
+          '',
+          check.ok ? '✅ **Post-refactor check passed (`yarn build`)**' : '❌ **Post-refactor check failed (`yarn build`)**',
+          '',
+          '```',
+          truncateForGitHub(
+            check.steps.map((s) => `[${s.ok ? 'OK' : 'FAIL'}] ${s.label}\n${[s.stdout, s.stderr].filter(Boolean).join('\n\n')}`).join('\n\n'),
+            12000
+          ),
+          '```',
+          '',
+          '<!-- numrh-saas:command-run -->',
+        ].join('\n');
+
+        await githubService.postComment(repo, issueNum, truncateForGitHub(body));
+        if (check.ok) {
+          await commandRunService.markDone(workspacePath, commandKey, { url: null, json: { kind: 'refactor', ok: true, durationMs } });
+        } else {
+          await commandRunService.markFailed(workspacePath, commandKey, { message: '/refactor check failed', details: { durationMs } });
+        }
+        return;
+      }
+
+      const details = await getIssueDetailsForPrompt(repo, issueNum);
+      const prompt = [
+        `Refactor and improve code quality for Issue #${issueNum}.`,
+        '',
+        `Title: ${details.title}`,
+        details.url ? `URL: ${details.url}` : '',
+        details.body ? `Description:\n${details.body}` : 'Description: (empty)',
+        extra ? `Extra instructions from user comment:\n${extra}` : '',
+        '',
+        'After making changes, run `yarn build`.',
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      const workflowId = await startAgentWorkflowForIssue(repo, issueNum, issue, prompt, '/refactor');
+      await githubService.postComment(
+        repo,
+        issueNum,
+        `🤖 **Refactor started**\n\nWorkflow ID: \`${workflowId}\`\n\n<!-- numrh-saas:command-run -->`
+      );
+      await commandRunService.markDone(workspacePath, commandKey, { url: null, json: { kind: 'refactor', workflowId, issueNumber: issueNum } });
+      return;
+    }
+
+    if (parsed.command === '/lint') {
+      const msg = `## Lint/Typecheck\n\n- Recommended: \`yarn build\`\n\nNote: repo-wide \`yarn test\` may be heavy depending on workspaces.\n\n<!-- numrh-saas:command-run -->`;
       await githubService.postComment(repo, issueNum, msg);
-      await commandRunService.markDone(workspacePath, commandKey, { url: null, json: { kind: parsed.command.slice(1) } });
+      await commandRunService.markDone(workspacePath, commandKey, { url: null, json: { kind: 'lint' } });
       return;
     }
 
@@ -587,7 +1165,7 @@ async function handleMentionCommandFromIssueComment(payload: {
         if (linkedIssue) {
           const issueView = await execCommand(`gh issue view ${linkedIssue} --repo ${repo} --json title,body,number,url`);
           const issueInfo = JSON.parse(issueView.stdout || '{}');
-          const workflowId = await startAgentWorkflowForIssue(repo, linkedIssue, issueInfo);
+          const workflowId = await startAgentWorkflowForIssue(repo, linkedIssue, issueInfo, undefined, '/fix');
           await githubService.postComment(
             repo,
             issueNum,
@@ -606,7 +1184,7 @@ async function handleMentionCommandFromIssueComment(payload: {
         return;
       }
 
-      const workflowId = await startAgentWorkflowForIssue(repo, issueNum, issue);
+      const workflowId = await startAgentWorkflowForIssue(repo, issueNum, issue, undefined, '/fix');
       await githubService.postComment(repo, issueNum, `🤖 **Fix started**\n\nWorkflow ID: \`${workflowId}\`\n\n<!-- numrh-saas:command-run -->`);
       await commandRunService.markDone(workspacePath, commandKey, { url: null, json: { kind: 'fix', workflowId } });
       return;
@@ -777,10 +1355,19 @@ async function handleIssueComment(repo: string, issueNum: number, comment: any):
   
   // Also skip our own comments with session IDs (more specific)
   const commentBody = comment.body || '';
+  // Hard stop: any comment with our command-run marker is a system comment and must never be re-processed.
+  // This prevents feedback loops where markdown like `Command: \`/fix\`` is sent back into shell execution.
+  if (commentBody.includes('<!-- numrh-saas:command-run -->')) {
+    console.log(`⏭️ Skipping our own comment (command-run marker)`);
+    return;
+  }
+
   const isOurComment = commentBody.includes('CURSOR_SID:') ||
                        (commentBody.includes('Session ID:') && commentBody.includes('Agent Started')) ||
                        (commentBody.includes('Agent Started') && commentBody.includes('snapshot workspace')) ||
                        (commentBody.includes('Agent Update:') && commentBody.includes('🤖')) ||
+                       commentBody.startsWith('⏳ **Processing**') ||
+                       commentBody.startsWith('ℹ️ **Already processed**') ||
                        (commentBody.includes('Pull Request Created!') && commentBody.includes('Draft PR')) ||
                        commentBody.includes('⚠️ **Cannot create PR') ||
                        commentBody.includes('✅ **Pull Request Created!') ||
@@ -858,21 +1445,11 @@ async function handleIssueComment(repo: string, issueNum: number, comment: any):
     if (explicitPRRequest) {
       console.log(`🔍 Explicit PR creation requested. Creating draft PR...`);
       
-      // If no snapshot exists, we can't create PR from original repo (protected)
-      if (!sessionInfo?.snapshotWorkspacePath) {
-        await githubService.postComment(
-          repo,
-          issueNum,
-          `⚠️ **Cannot create PR**\n\nNo snapshot workspace found for this issue. Please start working on the issue first, then request a PR.`
-        );
-        return;
-      }
-      
       try {
         const prInfo = await githubService.createDraftPullRequest(
           repo,
           issueNum,
-          sessionInfo.snapshotWorkspacePath,
+          workspacePath,
           {
             title: `[Draft] Fix for issue #${issueNum}`,
           }

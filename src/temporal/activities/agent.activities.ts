@@ -16,6 +16,7 @@ export async function spawnAgentActivity(
   workspacePath: string,
   options?: {
     resumeSessionId?: string;
+    mode?: 'plan' | 'ask';
   }
 ): Promise<{
   sessionId: string | null;
@@ -24,6 +25,7 @@ export async function spawnAgentActivity(
   try {
     const result = await cursorAgentService.spawnAgent(prompt, workspacePath, {
       resumeSessionId: options?.resumeSessionId,
+      mode: options?.mode,
     });
 
     return {
@@ -44,6 +46,8 @@ export async function getAgentResponseActivity(
   options?: {
     resumeSessionId?: string;
     timeout?: number;
+    mode?: 'plan' | 'ask';
+    taskId?: string;
   }
 ): Promise<string> {
   const startTime = Date.now();
@@ -62,7 +66,10 @@ export async function getAgentResponseActivity(
     const response = await cursorAgentService.spawnAgentAndCollectResponse(
       prompt,
       workspacePath,
-      options
+      {
+        ...options,
+        taskId: options?.taskId,
+      }
     );
     
     const duration = Date.now() - startTime;

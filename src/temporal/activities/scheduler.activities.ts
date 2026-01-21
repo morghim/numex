@@ -4,7 +4,7 @@
  */
 
 import { createTemporalClient } from '../client';
-import { getTemporalConfig } from '../../config/temporal.config';
+import { getTemporalConfig, getTemporalTimeoutConfig } from '../../config/temporal.config';
 import { agentCoordinationWorkflow } from '../workflows/agent-coordination.workflow';
 
 export interface StartWorkflowInput {
@@ -25,6 +25,7 @@ export async function startAgentCoordinationWorkflowActivity(
   try {
     const client = await createTemporalClient();
     const config = getTemporalConfig();
+    const timeouts = getTemporalTimeoutConfig();
 
     // Sanitize workflow ID
     const sanitizedTaskId = input.taskId.replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -39,6 +40,8 @@ export async function startAgentCoordinationWorkflowActivity(
           taskId: input.taskId,
           // Keep workflow input type-safe; workflow will generate/fallback prompt if empty.
           prompt: '',
+          agentActivityTimeoutMs: timeouts.agentActivityTimeoutMs,
+          agentProcessTimeoutMs: timeouts.agentProcessTimeoutMs,
         },
       ],
     });

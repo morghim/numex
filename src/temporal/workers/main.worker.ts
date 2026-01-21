@@ -18,6 +18,8 @@ import * as taskActivities from '../activities/task.activities';
 import * as schedulerActivities from '../activities/scheduler.activities';
 import * as errorTrackingActivities from '../activities/error-tracking.activities';
 import * as contextPackActivities from '../activities/context-pack.activities';
+import * as buildActivities from '../activities/build.activities';
+import * as todoActivities from '../activities/todo.activities';
 
 // Import workflows
 import { taskLifecycleWorkflow } from '../workflows/task-lifecycle.workflow';
@@ -25,6 +27,9 @@ import { githubSyncWorkflow, githubSyncOnceWorkflow } from '../workflows/github-
 import { agentCoordinationWorkflow } from '../workflows/agent-coordination.workflow';
 import { dependencyResolutionWorkflow } from '../workflows/dependency-resolution.workflow';
 import { taskSchedulerWorkflow, scheduledTaskSchedulerWorkflow } from '../workflows/task-scheduler.workflow';
+import { issueOpenedWorkflow } from '../workflows/issue-opened.workflow';
+import { prCheckoutBuildWorkflow } from '../workflows/pr-checkout-build.workflow';
+import { prReviewWorkflow } from '../workflows/pr-review.workflow';
 
 async function run() {
   const config = getTemporalConfig();
@@ -59,6 +64,11 @@ async function run() {
       getSyncState: githubActivities.getSyncStateActivity,
       createDraftPullRequestActivity: githubActivities.createDraftPullRequestActivity,
       getProjectRepoActivity: githubActivities.getProjectRepoActivity,
+      createPRCheckoutWorktreeActivity: githubActivities.createPRCheckoutWorktreeActivity,
+      getPRDiffLineMapActivity: githubActivities.getPRDiffLineMapActivity,
+      getPRFilesSummaryActivity: githubActivities.getPRFilesSummaryActivity,
+      getPRDetailsActivity: githubActivities.getPRDetailsActivity,
+      getIssueDetailsForPromptActivity: githubActivities.getIssueDetailsForPromptActivity,
       // Agent activities
       spawnAgent: agentActivities.spawnAgentActivity,
       getAgentResponseActivity: agentActivities.getAgentResponseActivity,
@@ -82,6 +92,7 @@ async function run() {
       createWorkspaceSnapshot: fileActivities.createWorkspaceSnapshotActivity,
       verifyWorkspace: fileActivities.verifyWorkspaceActivity,
       cleanupWorkspaceSnapshot: fileActivities.cleanupWorkspaceSnapshotActivity,
+      resolveSnapshotWorkspaceForIssueActivity: fileActivities.resolveSnapshotWorkspaceForIssueActivity,
       // Task activities
       updateTaskStateActivity: taskActivities.updateTaskStateActivity,
       assignTaskActivity: taskActivities.assignTaskActivity,
@@ -97,6 +108,13 @@ async function run() {
       getErrorPatternsActivity: errorTrackingActivities.getErrorPatternsActivity,
       // Context pack activities
       buildContextPackActivity: contextPackActivities.buildContextPackActivity,
+      // Build activities
+      runBuildChecksActivity: buildActivities.runBuildChecksActivity,
+      // Todo activities
+      createTodosFromPlanActivity: todoActivities.createTodosFromPlanActivity,
+      getPendingTodosActivity: todoActivities.getPendingTodosActivity,
+      updateTodoStatusActivity: todoActivities.updateTodoStatusActivity,
+      checkTodosCompletionActivity: todoActivities.checkTodosCompletionActivity,
     },
   });
 
@@ -111,6 +129,7 @@ async function run() {
   console.log('   - Task activities');
   console.log('   - Scheduler activities');
   console.log('   - Error tracking activities');
+  console.log('   - Todo activities');
   console.log('📋 Registered workflows:');
   console.log('   - taskLifecycleWorkflow');
   console.log('   - githubSyncWorkflow');
@@ -119,6 +138,9 @@ async function run() {
   console.log('   - dependencyResolutionWorkflow');
   console.log('   - taskSchedulerWorkflow');
   console.log('   - scheduledTaskSchedulerWorkflow');
+  console.log('   - issueOpenedWorkflow');
+  console.log('   - prCheckoutBuildWorkflow');
+  console.log('   - prReviewWorkflow');
   console.log('');
   console.log('⏳ Waiting for work...');
 

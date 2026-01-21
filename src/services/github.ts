@@ -15,6 +15,11 @@ export interface PullRequestInfo {
   title: string;
 }
 
+export interface PullRequestDetails extends PullRequestInfo {
+  headRefName: string;
+  baseRefName?: string;
+}
+
 export class GitHubService {
   private async withTempFile(contents: string, prefix: string): Promise<{ filePath: string; cleanup: () => Promise<void> }> {
     const dir = os.tmpdir();
@@ -152,6 +157,122 @@ export class GitHubService {
     }
   }
 
+  async getPullRequestDetails(repo: string, prNumber: number): Promise<PullRequestDetails | null> {
+    try {
+      const cmd = `gh pr view ${prNumber} --repo ${repo} --json number,url,title,headRefName,baseRefName`;
+      const result = await execCommand(cmd);
+      const pr = JSON.parse(result.stdout || '{}');
+      if (!pr?.number || !pr?.url || !pr?.title || !pr?.headRefName) return null;
+      return {
+        number: Number(pr.number),
+        url: String(pr.url),
+        title: String(pr.title),
+        headRefName: String(pr.headRefName),
+        baseRefName: pr.baseRefName ? String(pr.baseRefName) : undefined,
+      };
+    } catch (e: any) {
+      console.warn(`⚠️ Could not get PR details: ${e.message}`);
+      return null;
+    }
+  }
+
+  async getExistingPRDetailsByIssue(repo: string, issueNum: number): Promise<PullRequestDetails | null> {
+    try {
+      // First find a PR via issue search, then fetch full details (including headRefName).
+      const cmd = `gh pr list --repo ${repo} --search "issue:${issueNum}" --json number --limit 1`;
+      const result = await execCommand(cmd);
+      const prs = JSON.parse(result.stdout || '[]');
+      const prNumber = Array.isArray(prs) && prs[0]?.number ? Number(prs[0].number) : null;
+      if (!prNumber) return null;
+      return await this.getPullRequestDetails(repo, prNumber);
+    } catch (e: any) {
+      console.warn(`⚠️ Could not check for existing PR details: ${e.message}`);
+      return null;
+    }
+  }
+
+  private async ensureOriginRemote(repo: string, workspacePath: string): Promise<void> {
+    try {
+      const remoteResult = await execCommand(`cd ${escapeShell(workspacePath)} && git remote get-url origin`);
+      const remoteUrl = remoteResult.stdout.trim();
+      if (remoteUrl) console.log(`🔗 Remote origin: ${remoteUrl}`);
+      return;
+    } catch {
+      const [owner, repoName] = repo.split('/');
+      const remoteUrl = `https://github.com/${owner}/${repoName}.git`;
+      console.log(`⚠️ No remote configured, setting to: ${remoteUrl}`);
+      await execCommand(
+        `cd ${escapeShell(workspacePath)} && git remote add origin ${remoteUrl} || git remote set-url origin ${remoteUrl}`
+      );
+    }
+  }
+
+  private async checkoutRemoteBranch(workspacePath: string, branchName: string): Promise<void> {
+    // Fetch the branch and make sure we are on it locally.
+    await execCommand(`cd ${escapeShell(workspacePath)} && git fetch origin ${escapeShell(branchName)}`);
+    try {
+      await execCommand(`cd ${escapeShell(workspacePath)} && git checkout ${escapeShell(branchName)}`);
+    } catch {
+      await execCommand(
+        `cd ${escapeShell(workspacePath)} && git checkout -b ${escapeShell(branchName)} ${escapeShell(`origin/${branchName}`)}`
+      );
+    }
+
+    // Keep branch up to date to avoid non-fast-forward pushes.
+    try {
+      await execCommand(`cd ${escapeShell(workspacePath)} && git pull --rebase origin ${escapeShell(branchName)}`);
+    } catch (e: any) {
+      console.warn(`⚠️ Could not rebase from origin/${branchName}: ${e.message}`);
+      // Let the caller decide how to handle push failure; keep going.
+    }
+  }
+
+  async updatePullRequestFromWorkspace(
+    repo: string,
+    prNumber: number,
+    workspacePath: string,
+    commitMessage: string
+  ): Promise<PullRequestInfo | null> {
+    const pr = await this.getPullRequestDetails(repo, prNumber);
+    if (!pr) return null;
+
+    const hasChanges = await this.hasUncommittedChanges(workspacePath);
+    if (!hasChanges) {
+      console.log(`ℹ️ No uncommitted changes found; nothing to push for PR #${prNumber}`);
+      return { number: pr.number, url: pr.url, title: pr.title };
+    }
+
+    await this.ensureOriginRemote(repo, workspacePath);
+    await this.checkoutRemoteBranch(workspacePath, pr.headRefName);
+
+    console.log(`📋 Staging all changes for PR #${prNumber}...`);
+    await execCommand(`cd ${escapeShell(workspacePath)} && git add -A`);
+    const statusAfterStage = await execCommand(`cd ${escapeShell(workspacePath)} && git status --porcelain`);
+    if (!statusAfterStage.stdout.trim()) {
+      console.log(`ℹ️ No changes to commit after staging (PR update)`);
+      return { number: pr.number, url: pr.url, title: pr.title };
+    }
+
+    console.log(`💾 Committing PR update: ${commitMessage}`);
+    await execCommand(`cd ${escapeShell(workspacePath)} && git commit -m ${escapeShell(commitMessage)}`);
+
+    console.log(`📤 Pushing PR updates to branch: ${pr.headRefName}`);
+    await execCommand(`cd ${escapeShell(workspacePath)} && git push -u origin ${escapeShell(pr.headRefName)}`);
+
+    // Best-effort: comment on PR
+    try {
+      await this.postPRComment(
+        repo,
+        prNumber,
+        `♻️ **Draft PR updated**\n\nBranch: \`${pr.headRefName}\`\n\n<!-- numrh-saas:command-run -->`
+      );
+    } catch {
+      // ignore
+    }
+
+    return { number: pr.number, url: pr.url, title: pr.title };
+  }
+
   /**
    * Check if there are uncommitted changes in the workspace
    */
@@ -234,14 +355,52 @@ export class GitHubService {
       body?: string;
       baseBranch?: string;
       headBranch?: string;
+      commitMessage?: string;
     } = {}
   ): Promise<PullRequestInfo | null> {
     try {
-      // Check if PR already exists
-      const existingPR = await this.getExistingPR(repo, issueNum);
-      if (existingPR) {
-        console.log(`ℹ️ PR already exists for issue #${issueNum}: ${existingPR.url}`);
-        return existingPR;
+      // If a PR already exists for this issue, update its head branch with new commits (if any).
+      const existing = await this.getExistingPRDetailsByIssue(repo, issueNum);
+      if (existing) {
+        console.log(`ℹ️ PR already exists for issue #${issueNum}: ${existing.url}`);
+
+        const hasChanges = await this.hasUncommittedChanges(workspacePath);
+        if (!hasChanges) {
+          console.log(`ℹ️ No uncommitted changes found in workspace; nothing to push to existing PR`);
+          return { number: existing.number, url: existing.url, title: existing.title };
+        }
+
+        await this.ensureOriginRemote(repo, workspacePath);
+        await this.checkoutRemoteBranch(workspacePath, existing.headRefName);
+
+        // Stage + commit + push to the existing PR branch
+        console.log(`📋 Staging all changes for existing PR...`);
+        await execCommand(`cd ${escapeShell(workspacePath)} && git add -A`);
+        const statusAfterStage = await execCommand(`cd ${escapeShell(workspacePath)} && git status --porcelain`);
+        if (!statusAfterStage.stdout.trim()) {
+          console.log(`ℹ️ No changes to commit after staging (existing PR update)`);
+          return { number: existing.number, url: existing.url, title: existing.title };
+        }
+
+        const commitMessage = options.commitMessage || `Update for issue #${issueNum}`;
+        console.log(`💾 Committing changes to existing PR branch: ${commitMessage}`);
+        await execCommand(`cd ${escapeShell(workspacePath)} && git commit -m ${escapeShell(commitMessage)}`);
+
+        console.log(`📤 Pushing updates to existing PR branch: ${existing.headRefName}`);
+        await execCommand(`cd ${escapeShell(workspacePath)} && git push -u origin ${escapeShell(existing.headRefName)}`);
+
+        // Best-effort: comment on issue with update info
+        try {
+          await this.postComment(
+            repo,
+            issueNum,
+            `♻️ **Draft PR updated**\n\nPR: ${existing.url}\nBranch: \`${existing.headRefName}\`\n\n<!-- numrh-saas:command-run -->`
+          );
+        } catch {
+          // ignore
+        }
+
+        return { number: existing.number, url: existing.url, title: existing.title };
       }
 
       // Check if there are changes to commit
@@ -310,23 +469,11 @@ export class GitHubService {
       }
       
       // Commit changes
-      const commitMessage = options.title || `Fix for issue #${issueNum}`;
+      const commitMessage = options.commitMessage || options.title || `Fix for issue #${issueNum}`;
       console.log(`💾 Committing changes: ${commitMessage}`);
       await execCommand(`cd ${escapeShell(workspacePath)} && git commit -m ${escapeShell(commitMessage)}`);
       
-      // Check if remote is configured
-      let remoteUrl: string;
-      try {
-        const remoteResult = await execCommand(`cd ${escapeShell(workspacePath)} && git remote get-url origin`);
-        remoteUrl = remoteResult.stdout.trim();
-        console.log(`🔗 Remote origin: ${remoteUrl}`);
-      } catch {
-        // Try to set remote from repo name
-        const [owner, repoName] = repo.split('/');
-        remoteUrl = `https://github.com/${owner}/${repoName}.git`;
-        console.log(`⚠️ No remote configured, setting to: ${remoteUrl}`);
-        await execCommand(`cd ${escapeShell(workspacePath)} && git remote add origin ${remoteUrl} || git remote set-url origin ${remoteUrl}`);
-      }
+      await this.ensureOriginRemote(repo, workspacePath);
       
       // Push branch
       console.log(`📤 Pushing branch: ${branchName}`);

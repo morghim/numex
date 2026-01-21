@@ -252,11 +252,12 @@ export function registerTaskCommands(program: Command) {
         // Start workflow via Temporal
         const { createTemporalClient } = await import('../../temporal/client');
         const { agentCoordinationWorkflow } = await import('../../temporal/workflows/agent-coordination.workflow');
-        const { getTemporalConfig } = await import('../../config/temporal.config');
+        const { getTemporalConfig, getTemporalTimeoutConfig } = await import('../../config/temporal.config');
 
         formatInfo('Connecting to Temporal...');
         const client = await createTemporalClient();
         const temporalCfg = getTemporalConfig();
+        const temporalTimeouts = getTemporalTimeoutConfig();
         
         // Sanitize workflow ID: remove special characters that might cause issues
         const sanitizedTaskId = taskId.replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -271,6 +272,8 @@ export function registerTaskCommands(program: Command) {
               workspacePath,
               taskId: task.id,
               prompt,
+              agentActivityTimeoutMs: temporalTimeouts.agentActivityTimeoutMs,
+              agentProcessTimeoutMs: temporalTimeouts.agentProcessTimeoutMs,
             },
           ],
         });
@@ -718,11 +721,12 @@ export function registerTaskCommands(program: Command) {
         // Start workflows
         const { createTemporalClient } = await import('../../temporal/client');
         const { agentCoordinationWorkflow } = await import('../../temporal/workflows/agent-coordination.workflow');
-        const { getTemporalConfig } = await import('../../config/temporal.config');
+        const { getTemporalConfig, getTemporalTimeoutConfig } = await import('../../config/temporal.config');
 
         formatInfo('Connecting to Temporal...');
         const client = await createTemporalClient();
         const temporalCfg = getTemporalConfig();
+        const temporalTimeouts = getTemporalTimeoutConfig();
 
         const startedWorkflows: Array<{ taskId: string; workflowId: string; title: string }> = [];
 
@@ -746,6 +750,8 @@ export function registerTaskCommands(program: Command) {
                   workspacePath,
                   taskId: task.id,
                   prompt,
+                  agentActivityTimeoutMs: temporalTimeouts.agentActivityTimeoutMs,
+                  agentProcessTimeoutMs: temporalTimeouts.agentProcessTimeoutMs,
                 },
               ],
             });

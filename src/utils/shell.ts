@@ -6,7 +6,11 @@
  * Escape string for shell execution
  */
 export function escapeShell(str: string): string {
-  return `"${str.replace(/"/g, '\\"')}"`;
+  // Use POSIX-safe single-quote escaping to prevent command substitution (backticks),
+  // variable expansion ($FOO), and other shell metacharacter evaluation.
+  //
+  // Example: abc'def -> 'abc'"'"'def'
+  return `'${String(str).replace(/'/g, `'\"'\"'`)}'`;
 }
 
 /**

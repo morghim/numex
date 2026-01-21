@@ -47,6 +47,7 @@ export class AgentService {
     workspacePath: string,
     options?: {
       resumeSessionId?: string;
+      mode?: 'plan' | 'ask';
       onSessionId?: (sessionId: string) => void;
       onError?: (error: Error) => void;
     }
@@ -62,28 +63,24 @@ export class AgentService {
       throw new Error(`Workspace path does not exist or is not accessible: ${workspacePath}`);
     }
 
-    // CRITICAL: Use --workspace flag to explicitly tell agent which workspace to use
-    // This ensures agent uses snapshot workspace, not original repo
-    const baseCmd = options?.resumeSessionId
-      ? `${this.agentCmd} --workspace ${this.escapeShell(workspacePath)} --resume ${options.resumeSessionId} --print`
-      : `${this.agentCmd} --workspace ${this.escapeShell(workspacePath)} --print`;
-    const fullCmd = `${baseCmd} --output-format stream-json ${this.escapeShell(prompt)}`;
+    // Build args safely (no shell parsing). This prevents markdown backticks
+    // in prompts from triggering shell command substitution (e.g. `/fix`).
+    const args: string[] = ['--workspace', workspacePath];
+    if (options?.resumeSessionId) args.push('--resume', options.resumeSessionId);
+    if (options?.mode) args.push('--mode', options.mode);
+    args.push('--print', '--output-format', 'stream-json', prompt);
 
-    console.log(`🔧 Spawning agent: ${baseCmd}`);
+    console.log(`🔧 Spawning agent: ${this.agentCmd} (args: ${args.slice(0, 6).join(' ')} ...)`);
     console.log(`📂 Working directory: ${workspacePath}`);
     console.log(`🔐 Using --workspace flag: ${workspacePath}`);
     
-    const cmdParts = fullCmd.split(' ');
-    const agentCmd = cmdParts[0];
-    const args = cmdParts.slice(1);
-
     let sessionId: string | null = null;
     let sessionIdFound = false;
 
     // IMPORTANT: Set cwd to workspacePath to ensure agent runs in snapshot, not original repo
-    const child = spawn(agentCmd, args, {
+    const child = spawn(this.agentCmd, args, {
       cwd: workspacePath, // This ensures agent runs in snapshot workspace, not original repo
-      shell: true,
+      shell: false,
       stdio: ['ignore', 'pipe', 'pipe'],
       env: {
         ...process.env,
@@ -150,6 +147,7 @@ export class AgentService {
     options?: {
       resumeSessionId?: string;
       timeout?: number;
+      mode?: 'plan' | 'ask';
     }
   ): Promise<string> {
     await this.verifyAgent();
@@ -163,21 +161,16 @@ export class AgentService {
       throw new Error(`Workspace path does not exist or is not accessible: ${workspacePath}`);
     }
 
-    // CRITICAL: Use --workspace flag to explicitly tell agent which workspace to use
-    // This ensures agent uses snapshot workspace, not original repo
-    const baseCmd = options?.resumeSessionId
-      ? `${this.agentCmd} --workspace ${this.escapeShell(workspacePath)} --resume ${options.resumeSessionId} --print`
-      : `${this.agentCmd} --workspace ${this.escapeShell(workspacePath)} --print`;
-    const fullCmd = `${baseCmd} --output-format stream-json ${this.escapeShell(prompt)}`;
+    // Build args safely (no shell parsing).
+    const args: string[] = ['--workspace', workspacePath];
+    if (options?.resumeSessionId) args.push('--resume', options.resumeSessionId);
+    if (options?.mode) args.push('--mode', options.mode);
+    args.push('--print', '--output-format', 'stream-json', prompt);
 
-    console.log(`🔧 Spawning agent: ${baseCmd}`);
+    console.log(`🔧 Spawning agent: ${this.agentCmd} (args: ${args.slice(0, 6).join(' ')} ...)`);
     console.log(`📂 Working directory: ${workspacePath}`);
     console.log(`🔐 Using --workspace flag: ${workspacePath}`);
     console.log(`🔐 Agent will ONLY work in: ${workspacePath}`);
-
-    const cmdParts = fullCmd.split(' ');
-    const agentCmd = cmdParts[0];
-    const args = cmdParts.slice(1);
 
     let collectedText = '';
     let hasError = false;
@@ -185,9 +178,9 @@ export class AgentService {
 
     return new Promise<string>((resolve, reject) => {
       // IMPORTANT: Set cwd to workspacePath to ensure agent runs in snapshot, not original repo
-      const child = spawn(agentCmd, args, {
+      const child = spawn(this.agentCmd, args, {
         cwd: workspacePath, // This ensures agent runs in snapshot workspace, not original repo
-        shell: true,
+        shell: false,
         stdio: ['ignore', 'pipe', 'pipe'],
         env: {
           ...process.env,
@@ -267,10 +260,6 @@ export class AgentService {
         }
       });
     });
-  }
-
-  private escapeShell(str: string): string {
-    return `"${str.replace(/"/g, '\\"')}"`;
   }
 }
 

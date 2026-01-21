@@ -11,6 +11,19 @@ export interface TemporalConfig {
   taskQueue: string;
 }
 
+export interface TemporalTimeoutConfig {
+  agentActivityTimeoutMs: number;
+  agentProcessTimeoutMs: number;
+}
+
+const DEFAULT_AGENT_ACTIVITY_TIMEOUT_MS = 10 * 60 * 1000;
+const DEFAULT_AGENT_PROCESS_TIMEOUT_MS = 10 * 60 * 1000;
+
+function parseTimeoutMs(value: string | undefined, fallback: number): number {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+
 /**
  * Get Temporal configuration from environment variables
  */
@@ -19,6 +32,22 @@ export function getTemporalConfig(): TemporalConfig {
     address: process.env.TEMPORAL_ADDRESS || 'localhost:7233',
     namespace: process.env.TEMPORAL_NAMESPACE || 'default',
     taskQueue: process.env.TEMPORAL_TASK_QUEUE || 'opencode-tasks',
+  };
+}
+
+/**
+ * Get Temporal timeouts from environment variables
+ */
+export function getTemporalTimeoutConfig(): TemporalTimeoutConfig {
+  return {
+    agentActivityTimeoutMs: parseTimeoutMs(
+      process.env.TEMPORAL_AGENT_ACTIVITY_TIMEOUT_MS,
+      DEFAULT_AGENT_ACTIVITY_TIMEOUT_MS
+    ),
+    agentProcessTimeoutMs: parseTimeoutMs(
+      process.env.TEMPORAL_AGENT_PROCESS_TIMEOUT_MS,
+      DEFAULT_AGENT_PROCESS_TIMEOUT_MS
+    ),
   };
 }
 

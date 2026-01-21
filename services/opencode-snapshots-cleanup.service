@@ -1,0 +1,25 @@
+[Unit]
+Description=OpenCode Snapshot Cleanup
+After=network.target
+
+[Service]
+Type=oneshot
+User=github
+# CHANGE THIS: Update to the directory where your project is located
+WorkingDirectory=/home/github/opencode-github-bridge
+
+# Run snapshot cleanup using tsx
+# Load nvm and use npm from nvm
+ExecStart=/bin/bash -c 'source /home/github/.nvm/nvm.sh && cd /home/github/opencode-github-bridge && npm run cleanup:snapshots'
+
+# Load environment variables from .env file
+EnvironmentFile=/home/github/opencode-github-bridge/.env
+
+# Environment variables (can override .env file)
+Environment=SNAPSHOT_RETENTION_DAYS=7
+Environment=SNAPSHOT_KEEP_LATEST=3
+Environment=SNAPSHOT_CLEAN_AGENT_WORKSPACES=true
+Environment="PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/home/github/.local/bin"
+
+[Install]
+WantedBy=multi-user.target

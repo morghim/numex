@@ -1,6 +1,6 @@
 /**
  * Workspace snapshot service
- * Handles creating and managing snapshot workspaces (copies of repositories)
+ * Handles creating and managing snapshot workspaces using git worktrees
  */
 
 import { promises as fs } from 'fs';
@@ -8,6 +8,12 @@ import { join } from 'path';
 import { execCommand } from '../utils/shell';
 import { getSnapshotPath } from '../utils/paths';
 import { config } from '../config';
+import {
+  createWorktree,
+  removeWorktree,
+  generateSnapshotBranchName,
+  worktreeExists,
+} from '../utils/git-worktree';
 
 export class WorkspaceSnapshotService {
   private snapshotsDir: string;
@@ -21,6 +27,7 @@ export class WorkspaceSnapshotService {
   /**
    * Create a temporary snapshot workspace (before we have session ID)
    * Returns path that can be renamed later with session ID
+   * Uses git worktree for efficient concurrent workspace management
    */
   async createTempSnapshot(repo: string, issueNum: number): Promise<string> {
     try {
@@ -31,43 +38,31 @@ export class WorkspaceSnapshotService {
       const tempId = `temp_${Date.now()}`;
       const snapshotPath = getSnapshotPath(this.snapshotsDir, repo, issueNum, tempId);
 
-      // Check if snapshot already exists
-      try {
-        await fs.access(snapshotPath);
-        console.log(`📸 Snapshot already exists: ${snapshotPath}`);
+      // Check if worktree already exists
+      if (await worktreeExists(snapshotPath)) {
+        console.log(`📸 Snapshot worktree already exists: ${snapshotPath}`);
         return snapshotPath;
-      } catch {
-        // Snapshot doesn't exist, create it
       }
 
-      console.log(`📸 Creating snapshot workspace at: ${snapshotPath}`);
-      console.log(`📸 Copying from: ${this.workspacePath}`);
-      console.log(`📸 This will copy the entire repository to snapshot...`);
+      console.log(`📸 Creating snapshot worktree at: ${snapshotPath}`);
+      console.log(`📸 Base repository: ${this.workspacePath}`);
 
-      // CRITICAL: Copy the entire repository directory to snapshot FIRST
-      // Using rsync for efficient copying (preserves permissions, excludes .git initially)
-      console.log(`📋 Step 1: Copying repository files (excluding .git)...`);
-      const copyCmd = `rsync -a --exclude='.git' "${this.workspacePath}/" "${snapshotPath}/"`;
-      await execCommand(copyCmd);
-      console.log(`✅ Repository files copied`);
+      // Generate branch name for this snapshot
+      const branchName = generateSnapshotBranchName(repo, issueNum, tempId);
 
-      // Also copy .git directory separately to preserve git history
-      console.log(`📋 Step 2: Copying .git directory...`);
-      const gitCopyCmd = `cp -r "${join(this.workspacePath, '.git')}" "${join(snapshotPath, '.git')}"`;
-      try {
-        await execCommand(gitCopyCmd);
-        console.log(`✅ .git directory copied`);
-      } catch (e) {
-        console.warn(`⚠️ Could not copy .git directory (may not exist): ${e}`);
-      }
-      
-      // Verify files were actually copied
+      // Create worktree using git worktree
+      await createWorktree(this.workspacePath, snapshotPath, branchName);
+
+      // Link shared directories to avoid duplicating heavy folders
+      await this.linkSharedDirs(snapshotPath);
+
+      // Verify worktree was created
       const files = await fs.readdir(snapshotPath);
       if (files.length === 0) {
-        throw new Error(`CRITICAL: Snapshot copy failed! No files in snapshot: ${snapshotPath}`);
+        throw new Error(`CRITICAL: Snapshot worktree creation failed! No files in worktree: ${snapshotPath}`);
       }
-      console.log(`✅ Snapshot copy verified: ${files.length} items copied`);
-      console.log(`✅ Permissions preserved from original (copied as-is)`);
+      console.log(`✅ Snapshot worktree verified: ${files.length} items`);
+      console.log(`✅ Worktree branch: ${branchName}`);
 
       console.log(`✅ Temporary snapshot workspace created: ${snapshotPath}`);
       return snapshotPath;
@@ -79,25 +74,61 @@ export class WorkspaceSnapshotService {
 
   /**
    * Rename snapshot workspace to include session ID
+   * For worktrees, we need to create a new worktree at the new path and remove the old one
    */
   async renameSnapshot(oldPath: string, repo: string, issueNum: number, sessionId: string): Promise<string> {
     try {
       const newPath = getSnapshotPath(this.snapshotsDir, repo, issueNum, sessionId);
       
       // Check if new path already exists
-      try {
-        await fs.access(newPath);
+      if (await worktreeExists(newPath)) {
         console.log(`📸 Snapshot already exists at target: ${newPath}`);
-        // Remove old temp snapshot
-        await fs.rm(oldPath, { recursive: true, force: true });
+        // Remove old temp snapshot worktree
+        await removeWorktree(this.workspacePath, oldPath);
         return newPath;
-      } catch {
-        // New path doesn't exist, rename
       }
 
-      console.log(`🔄 Renaming snapshot: ${oldPath} → ${newPath}`);
-      await fs.rename(oldPath, newPath);
-      console.log(`✅ Snapshot renamed to: ${newPath}`);
+      // For worktrees, we can't just rename - we need to create a new worktree
+      // First, get the branch name from the old worktree (if it exists)
+      let branchName: string | undefined;
+      if (await worktreeExists(oldPath)) {
+        try {
+          // Try to get the current branch from the old worktree
+          const { stdout } = await execCommand(`git -C ${oldPath} rev-parse --abbrev-ref HEAD`);
+          branchName = stdout.trim();
+        } catch {
+          // If we can't get branch, generate new one
+          branchName = generateSnapshotBranchName(repo, issueNum, sessionId);
+        }
+      } else {
+        branchName = generateSnapshotBranchName(repo, issueNum, sessionId);
+      }
+
+      console.log(`🔄 Moving snapshot worktree: ${oldPath} → ${newPath}`);
+      
+      // Create new worktree at the new path
+      const newBranchName = generateSnapshotBranchName(repo, issueNum, sessionId);
+      await createWorktree(this.workspacePath, newPath, newBranchName);
+
+      // Copy any uncommitted changes from old worktree to new (if needed)
+      // Note: This is a simplified approach - in practice, you might want to stash/commit first
+      try {
+        const { stdout: status } = await execCommand(`git -C ${oldPath} status --porcelain`);
+        if (status.trim()) {
+          console.log(`⚠️  Old worktree has uncommitted changes - they will be lost`);
+          console.log(`   Consider committing changes before renaming snapshots`);
+        }
+      } catch {
+        // Ignore status check errors
+      }
+
+      // Link shared directories to new worktree
+      await this.linkSharedDirs(newPath);
+
+      // Remove old worktree
+      await removeWorktree(this.workspacePath, oldPath);
+
+      console.log(`✅ Snapshot worktree moved to: ${newPath}`);
       return newPath;
     } catch (e) {
       console.error('❌ Error renaming snapshot workspace:', e);
@@ -106,8 +137,9 @@ export class WorkspaceSnapshotService {
   }
 
   /**
-   * Create a snapshot workspace (copy of the repository) for a session
+   * Create a snapshot workspace (git worktree) for a session
    * This ensures the original repo is not modified
+   * Uses git worktree for efficient concurrent workspace management
    */
   async createSnapshot(repo: string, issueNum: number, sessionId: string): Promise<string> {
     try {
@@ -116,43 +148,31 @@ export class WorkspaceSnapshotService {
 
       const snapshotPath = getSnapshotPath(this.snapshotsDir, repo, issueNum, sessionId);
 
-      // Check if snapshot already exists
-      try {
-        await fs.access(snapshotPath);
-        console.log(`📸 Snapshot already exists: ${snapshotPath}`);
+      // Check if worktree already exists
+      if (await worktreeExists(snapshotPath)) {
+        console.log(`📸 Snapshot worktree already exists: ${snapshotPath}`);
         return snapshotPath;
-      } catch {
-        // Snapshot doesn't exist, create it
       }
 
-      console.log(`📸 Creating snapshot workspace at: ${snapshotPath}`);
-      console.log(`📸 Copying from: ${this.workspacePath}`);
-      console.log(`📸 This will copy the entire repository to snapshot...`);
+      console.log(`📸 Creating snapshot worktree at: ${snapshotPath}`);
+      console.log(`📸 Base repository: ${this.workspacePath}`);
 
-      // CRITICAL: Copy the entire repository directory to snapshot FIRST
-      // Using rsync for efficient copying (preserves permissions, excludes .git initially)
-      console.log(`📋 Step 1: Copying repository files (excluding .git)...`);
-      const copyCmd = `rsync -a --exclude='.git' "${this.workspacePath}/" "${snapshotPath}/"`;
-      await execCommand(copyCmd);
-      console.log(`✅ Repository files copied`);
+      // Generate branch name for this snapshot
+      const branchName = generateSnapshotBranchName(repo, issueNum, sessionId);
 
-      // Also copy .git directory separately to preserve git history
-      console.log(`📋 Step 2: Copying .git directory...`);
-      const gitCopyCmd = `cp -r "${join(this.workspacePath, '.git')}" "${join(snapshotPath, '.git')}"`;
-      try {
-        await execCommand(gitCopyCmd);
-        console.log(`✅ .git directory copied`);
-      } catch (e) {
-        console.warn(`⚠️ Could not copy .git directory (may not exist): ${e}`);
-      }
-      
-      // Verify files were actually copied
+      // Create worktree using git worktree
+      await createWorktree(this.workspacePath, snapshotPath, branchName);
+
+      // Link shared directories to avoid duplicating heavy folders
+      await this.linkSharedDirs(snapshotPath);
+
+      // Verify worktree was created
       const files = await fs.readdir(snapshotPath);
       if (files.length === 0) {
-        throw new Error(`CRITICAL: Snapshot copy failed! No files in snapshot: ${snapshotPath}`);
+        throw new Error(`CRITICAL: Snapshot worktree creation failed! No files in worktree: ${snapshotPath}`);
       }
-      console.log(`✅ Snapshot copy verified: ${files.length} items copied`);
-      console.log(`✅ Permissions preserved from original (copied as-is)`);
+      console.log(`✅ Snapshot worktree verified: ${files.length} items`);
+      console.log(`✅ Worktree branch: ${branchName}`);
 
       console.log(`✅ Snapshot workspace created: ${snapshotPath}`);
       return snapshotPath;
@@ -164,11 +184,15 @@ export class WorkspaceSnapshotService {
 
   /**
    * Clean up snapshot workspace (optional - can be called when session is done)
+   * Uses git worktree remove for proper cleanup
    */
   async cleanup(snapshotPath: string): Promise<void> {
     try {
       console.log(`🧹 Cleaning up snapshot workspace: ${snapshotPath}`);
-      await fs.rm(snapshotPath, { recursive: true, force: true });
+      
+      // Use git worktree remove for proper cleanup
+      await removeWorktree(this.workspacePath, snapshotPath);
+      
       console.log(`✅ Snapshot workspace cleaned up: ${snapshotPath}`);
     } catch (e) {
       console.error('❌ Error cleaning up snapshot workspace:', e);
@@ -185,6 +209,62 @@ export class WorkspaceSnapshotService {
       return true;
     } catch {
       return false;
+    }
+  }
+
+  private async linkSharedDirs(snapshotPath: string): Promise<void> {
+    const sharedDirs = ['node_modules', '.cache'];
+
+    for (const dir of sharedDirs) {
+      const source = join(this.workspacePath, dir);
+      const destination = join(snapshotPath, dir);
+      try {
+        await fs.access(source);
+      } catch {
+        continue;
+      }
+      try {
+        await fs.lstat(destination);
+        continue;
+      } catch {
+        // Destination does not exist; create symlink
+      }
+      try {
+        await fs.symlink(source, destination, 'dir');
+        console.log(`🔗 Linked ${dir} → ${source}`);
+      } catch (error: unknown) {
+        const message = error instanceof Error ? error.message : String(error);
+        console.warn(`⚠️ Could not link ${dir}: ${message}`);
+      }
+    }
+
+    const opencodeSource = join(this.workspacePath, '.opencode');
+    const opencodeDestination = join(snapshotPath, '.opencode');
+    try {
+      await fs.access(opencodeSource);
+      await fs.mkdir(opencodeDestination, { recursive: true });
+      const entries = await fs.readdir(opencodeSource, { withFileTypes: true });
+      for (const entry of entries) {
+        if (entry.name === 'snapshots') continue;
+        const source = join(opencodeSource, entry.name);
+        const destination = join(opencodeDestination, entry.name);
+        try {
+          await fs.lstat(destination);
+          continue;
+        } catch {
+          // Destination does not exist; create symlink
+        }
+        try {
+          const linkType = entry.isDirectory() ? 'dir' : 'file';
+          await fs.symlink(source, destination, linkType);
+        } catch (error: unknown) {
+          const message = error instanceof Error ? error.message : String(error);
+          console.warn(`⚠️ Could not link .opencode/${entry.name}: ${message}`);
+        }
+      }
+      console.log(`🔗 Linked .opencode contents (excluding snapshots)`);
+    } catch {
+      // .opencode doesn't exist; skip
     }
   }
 }

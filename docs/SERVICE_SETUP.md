@@ -12,7 +12,9 @@ This guide explains how to install and manage the Cursor Agent GitHub Bridge web
 
 1. **`cursur-webhook.service`** - Webhook server systemd service file
 2. **`gh-webhook-forward.service`** - GitHub webhook forward systemd service file
-3. **`install-service.sh`** - Installation script (installs both services)
+3. **`opencode-snapshots-cleanup.service`** - Snapshot cleanup systemd service (oneshot)
+4. **`opencode-snapshots-cleanup.timer`** - Daily snapshot cleanup timer
+5. **`install-service.sh`** - Installation script (installs webhook services)
 
 ---
 
@@ -39,8 +41,8 @@ This script will:
 
 ```bash
 # 1. Copy service files
-sudo cp /home/github/opencode-github-bridge/cursur-webhook.service /etc/systemd/system/
-sudo cp /home/github/opencode-github-bridge/gh-webhook-forward.service /etc/systemd/system/
+sudo cp /home/github/opencode-github-bridge/services/cursur-webhook.service /etc/systemd/system/
+sudo cp /home/github/opencode-github-bridge/services/gh-webhook-forward.service /etc/systemd/system/
 
 # 2. Reload systemd
 sudo systemctl daemon-reload
@@ -58,6 +60,24 @@ sudo systemctl status cursur-webhook.service
 sudo systemctl status gh-webhook-forward.service
 ```
 
+### Snapshot Cleanup Timer (Recommended)
+
+```bash
+# 1. Copy cleanup service + timer
+sudo cp /home/github/opencode-github-bridge/services/opencode-snapshots-cleanup.service /etc/systemd/system/
+sudo cp /home/github/opencode-github-bridge/services/opencode-snapshots-cleanup.timer /etc/systemd/system/
+
+# 2. Reload systemd
+sudo systemctl daemon-reload
+
+# 3. Enable and start timer
+sudo systemctl enable opencode-snapshots-cleanup.timer
+sudo systemctl start opencode-snapshots-cleanup.timer
+
+# 4. Check timer status
+sudo systemctl status opencode-snapshots-cleanup.timer
+```
+
 ---
 
 ## Service Management Commands / أوامر إدارة الخدمة
@@ -69,6 +89,9 @@ sudo systemctl status cursur-webhook
 
 # GitHub webhook forward
 sudo systemctl status gh-webhook-forward
+
+# Snapshot cleanup timer
+sudo systemctl status opencode-snapshots-cleanup.timer
 
 # Both services
 sudo systemctl status cursur-webhook gh-webhook-forward
@@ -100,6 +123,9 @@ sudo journalctl -u cursur-webhook -f
 # GitHub forward logs
 sudo journalctl -u gh-webhook-forward -f
 
+# Snapshot cleanup logs
+sudo journalctl -u opencode-snapshots-cleanup -f
+
 # Both services
 sudo journalctl -u cursur-webhook -u gh-webhook-forward -f
 ```
@@ -108,18 +134,21 @@ sudo journalctl -u cursur-webhook -u gh-webhook-forward -f
 ```bash
 sudo journalctl -u cursur-webhook -n 100
 sudo journalctl -u gh-webhook-forward -n 100
+sudo journalctl -u opencode-snapshots-cleanup -n 100
 ```
 
 ### Disable Auto-start on Boot
 ```bash
 sudo systemctl disable cursur-webhook
 sudo systemctl disable gh-webhook-forward
+sudo systemctl disable opencode-snapshots-cleanup.timer
 ```
 
 ### Enable Auto-start on Boot
 ```bash
 sudo systemctl enable cursur-webhook
 sudo systemctl enable gh-webhook-forward
+sudo systemctl enable opencode-snapshots-cleanup.timer
 ```
 
 ---
@@ -133,6 +162,8 @@ The service uses these environment variables (set in the service file):
 - `PORT=8081` - Webhook server port
 - `WORKSPACE_PATH=/home/github/numrh-platform` - Agent workspace directory
 - `SESSIONS_FILE=/home/github/opencode-github-bridge/sessions.json` - Sessions storage file
+- `SNAPSHOT_RETENTION_DAYS=7` - Delete snapshots older than N days
+- `SNAPSHOT_KEEP_LATEST=3` - Keep newest N snapshots
 
 ### Customizing Configuration
 
@@ -162,6 +193,9 @@ Add variables like:
 PORT=8081
 WORKSPACE_PATH=/home/github/numrh-platform
 SESSIONS_FILE=/home/github/opencode-github-bridge/sessions.json
+SNAPSHOT_RETENTION_DAYS=7
+SNAPSHOT_KEEP_LATEST=3
+SNAPSHOT_CLEAN_AGENT_WORKSPACES=true
 ```
 
 The service will automatically load this file if it exists.
@@ -272,12 +306,20 @@ The `gh-webhook-forward` service depends on `cursur-webhook`:
 ## Service File Locations / مواقع ملفات الخدمة
 
 ### Cursur Webhook Service
-- **Source:** `/home/github/opencode-github-bridge/cursur-webhook.service`
+- **Source:** `/home/github/opencode-github-bridge/services/cursur-webhook.service`
 - **Installed:** `/etc/systemd/system/cursur-webhook.service`
 
 ### GitHub Webhook Forward Service
-- **Source:** `/home/github/opencode-github-bridge/gh-webhook-forward.service`
+- **Source:** `/home/github/opencode-github-bridge/services/gh-webhook-forward.service`
 - **Installed:** `/etc/systemd/system/gh-webhook-forward.service`
+
+### Snapshot Cleanup Service
+- **Source:** `/home/github/opencode-github-bridge/services/opencode-snapshots-cleanup.service`
+- **Installed:** `/etc/systemd/system/opencode-snapshots-cleanup.service`
+
+### Snapshot Cleanup Timer
+- **Source:** `/home/github/opencode-github-bridge/services/opencode-snapshots-cleanup.timer`
+- **Installed:** `/etc/systemd/system/opencode-snapshots-cleanup.timer`
 
 ---
 

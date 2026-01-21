@@ -3,6 +3,19 @@
 
 ## Common Commands / الأوامر الشائعة
 
+### GitHub Mention Commands / أوامر المنشن في GitHub
+
+Use these in **Issue/PR comments** by mentioning the bot: `@numrh-saas`.
+
+- **`@numrh-saas /continue`**: Resume existing session for this repo+issue (if available) and continue with any extra instructions. If no session exists, starts the workflow for the issue.
+- **`@numrh-saas /check`**: Runs a safe allowlist check in the snapshot workspace (default: `yarn build`).
+- **`@numrh-saas /tests`**: Runs safe checks by default (default: `yarn build`). Add the keyword `full` to also run `yarn test`.
+- **`@numrh-saas /refactor`**: Asks the agent to refactor/improve code quality in the snapshot workspace, then runs `/check`.
+
+Idempotency / منع التكرار:
+- Repeating the exact same command on the same target returns “Already processed”.
+- Use **`@numrh-saas /rerun`** to re-run the most recent command, or add the keyword **`force`** to create a new run.
+
 ### Setup / الإعداد
 
 ```bash

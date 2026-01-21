@@ -8,6 +8,8 @@ import { spawn, ChildProcess } from 'child_process';
 import { promises as fs } from 'fs';
 import path from 'path';
 import { config } from '../config';
+import { enhancePromptWithMCPTodo } from '../utils/prompt-mcp';
+import { todoService } from './todo.service';
 
 export interface AgentStreamEvent {
   type: string;
@@ -22,6 +24,7 @@ export interface AgentStreamEvent {
 
 export interface SpawnAgentOptions {
   resumeSessionId?: string;
+  mode?: 'plan' | 'ask';
   onSessionId?: (sessionId: string) => void;
   onError?: (error: Error) => void;
 }
@@ -77,6 +80,9 @@ export class CursorAgentService {
     const args: string[] = ['--workspace', workspacePath];
     if (options?.resumeSessionId) {
       args.push('--resume', options.resumeSessionId);
+    }
+    if (options?.mode) {
+      args.push('--mode', options.mode);
     }
     args.push('--print', '--output-format', 'stream-json', prompt);
 
@@ -153,12 +159,30 @@ export class CursorAgentService {
     options?: {
       resumeSessionId?: string;
       timeout?: number;
+      mode?: 'plan' | 'ask';
+      taskId?: string;
     }
   ): Promise<string> {
     await this.verifyAgent();
 
     // Convert workspace path to absolute path to prevent path resolution issues
     workspacePath = path.resolve(workspacePath);
+
+    // Load todos if taskId provided and enhance prompt with MCP todo instructions
+    let enhancedPrompt = prompt;
+    if (options?.taskId) {
+      try {
+        const todos = await todoService.getTodosByTask(workspacePath, options.taskId);
+        enhancedPrompt = enhancePromptWithMCPTodo(prompt, todos);
+      } catch (error: any) {
+        // If todo loading fails, still enhance with MCP instructions (without todos)
+        console.warn(`Failed to load todos for task ${options.taskId}: ${error.message}`);
+        enhancedPrompt = enhancePromptWithMCPTodo(prompt);
+      }
+    } else {
+      // Enhance prompt with MCP instructions even without taskId
+      enhancedPrompt = enhancePromptWithMCPTodo(prompt);
+    }
 
     // Verify workspace path exists
     try {
@@ -172,6 +196,9 @@ export class CursorAgentService {
     const args: string[] = ['--workspace', workspacePath];
     if (options?.resumeSessionId) {
       args.push('--resume', options.resumeSessionId);
+    }
+    if (options?.mode) {
+      args.push('--mode', options.mode);
     }
     args.push('--print', '--output-format', 'stream-json', prompt);
 

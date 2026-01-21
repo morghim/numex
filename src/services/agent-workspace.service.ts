@@ -1,13 +1,19 @@
 /**
  * Agent Workspace Service
- * Manages agent-specific workspace snapshots
+ * Manages agent-specific workspace snapshots using git worktrees
  * Each agent gets its own isolated workspace
  */
 
 import { promises as fs } from 'fs';
 import path from 'path';
 import { execCommand } from '../utils/shell';
-import { workspaceSnapshot } from './workspace-snapshot';
+import { config } from '../config';
+import {
+  createWorktree,
+  removeWorktree,
+  generateAgentBranchName,
+  worktreeExists,
+} from '../utils/git-worktree';
 
 export interface AgentWorkspace {
   agentId: string;
@@ -19,8 +25,22 @@ export interface AgentWorkspace {
 }
 
 export class AgentWorkspaceService {
+  private getSnapshotsBaseDir(projectWorkspacePath: string): string {
+    const resolvedProjectPath = path.resolve(projectWorkspacePath);
+    const resolvedSnapshotsDir = path.resolve(config.snapshotsDir);
+    const snapshotsRoot = resolvedSnapshotsDir.endsWith(path.sep)
+      ? resolvedSnapshotsDir
+      : `${resolvedSnapshotsDir}${path.sep}`;
+
+    if (resolvedProjectPath.startsWith(snapshotsRoot)) {
+      return path.join(config.snapshotsDir, 'agent-workspaces');
+    }
+
+    return path.join(projectWorkspacePath, '.opencode', 'snapshots');
+  }
+
   /**
-   * Create agent-specific workspace snapshot
+   * Create agent-specific workspace snapshot using git worktree
    */
   async createAgentWorkspace(
     originalWorkspacePath: string,
@@ -30,7 +50,7 @@ export class AgentWorkspaceService {
     sessionId?: string
   ): Promise<string> {
     // Create agent-specific snapshot directory
-    const snapshotsBaseDir = path.join(originalWorkspacePath, '.opencode', 'snapshots');
+    const snapshotsBaseDir = this.getSnapshotsBaseDir(originalWorkspacePath);
     await fs.mkdir(snapshotsBaseDir, { recursive: true });
 
     // Generate workspace path: {repo}_agent_{agentId}_{taskId}_{sessionId}
@@ -40,36 +60,52 @@ export class AgentWorkspaceService {
     const workspaceName = `${repoName}_agent_${agentType}_${agentId.slice(-8)}_${taskId.slice(-8)}${sessionPart}_${timestamp}`;
     const agentWorkspacePath = path.join(snapshotsBaseDir, workspaceName);
 
-    // Check if workspace already exists
-    try {
-      await fs.access(agentWorkspacePath);
-      console.log(`📸 Agent workspace already exists: ${agentWorkspacePath}`);
+    // Check if worktree already exists
+    if (await worktreeExists(agentWorkspacePath)) {
+      console.log(`📸 Agent workspace worktree already exists: ${agentWorkspacePath}`);
       return agentWorkspacePath;
-    } catch {
-      // Workspace doesn't exist, create it
     }
 
+    if (snapshotsBaseDir.includes(path.join(config.snapshotsDir, 'agent-workspaces'))) {
+      console.log(`⚠️  Workspace is already a snapshot; using shared agent-workspaces directory`);
+    }
     console.log(`📸 Creating agent-specific workspace for ${agentType} agent...`);
     console.log(`   Agent ID: ${agentId}`);
     console.log(`   Task ID: ${taskId}`);
     console.log(`   Workspace: ${agentWorkspacePath}`);
 
-    // Copy original workspace to agent workspace
-    console.log(`📋 Copying workspace files...`);
-    const copyCmd = `rsync -a --exclude='.git' --exclude='node_modules' --exclude='.opencode' "${originalWorkspacePath}/" "${agentWorkspacePath}/"`;
-    await execCommand(copyCmd);
-    console.log(`✅ Workspace files copied`);
-
-    // Copy .git directory if it exists
-    const gitPath = path.join(originalWorkspacePath, '.git');
+    // Determine base repo path
+    // If originalWorkspacePath is already a worktree, we need to find the main repo
+    let baseRepoPath = originalWorkspacePath;
     try {
-      await fs.access(gitPath);
-      const gitCopyCmd = `cp -r "${gitPath}" "${path.join(agentWorkspacePath, '.git')}"`;
-      await execCommand(gitCopyCmd);
-      console.log(`✅ .git directory copied`);
+      // Check if this is a worktree (has .git as a file)
+      const gitPath = path.join(originalWorkspacePath, '.git');
+      const gitStats = await fs.stat(gitPath);
+      if (gitStats.isFile()) {
+        // This is a worktree, read the gitdir to find main repo
+        const gitdirContent = await fs.readFile(gitPath, 'utf-8');
+        const gitdirMatch = gitdirContent.match(/^gitdir:\s*(.+)$/m);
+        if (gitdirMatch) {
+          // Extract main repo path from gitdir (format: /path/to/main/.git/worktrees/worktree-name)
+          const worktreeGitDir = gitdirMatch[1].trim();
+          const mainGitDir = path.dirname(path.dirname(worktreeGitDir));
+          baseRepoPath = path.dirname(mainGitDir);
+          console.log(`   Detected worktree, using base repo: ${baseRepoPath}`);
+        }
+      }
     } catch {
-      console.log(`ℹ️  No .git directory to copy`);
+      // Not a worktree or can't determine, use original path as base
     }
+
+    // Generate branch name for this agent workspace
+    const branchName = generateAgentBranchName(repoName, agentType, agentId, taskId, timestamp);
+
+    // Create worktree using git worktree
+    console.log(`📋 Creating git worktree...`);
+    await createWorktree(baseRepoPath, agentWorkspacePath, branchName);
+
+    // Link shared directories to avoid duplicating heavy folders
+    await this.linkSharedDirs(originalWorkspacePath, agentWorkspacePath);
 
     // Verify workspace was created
     const files = await fs.readdir(agentWorkspacePath);
@@ -79,6 +115,7 @@ export class AgentWorkspaceService {
 
     console.log(`✅ Agent workspace created: ${agentWorkspacePath}`);
     console.log(`   Files: ${files.length} items`);
+    console.log(`   Worktree branch: ${branchName}`);
     console.log(`   Isolated workspace for agent: ${agentType}`);
 
     return agentWorkspacePath;
@@ -92,7 +129,7 @@ export class AgentWorkspaceService {
     agentId: string,
     taskId: string
   ): Promise<string | null> {
-    const snapshotsDir = path.join(projectWorkspacePath, '.opencode', 'snapshots');
+    const snapshotsDir = this.getSnapshotsBaseDir(projectWorkspacePath);
     
     try {
       const snapshots = await fs.readdir(snapshotsDir);
@@ -112,11 +149,40 @@ export class AgentWorkspaceService {
 
   /**
    * Cleanup agent workspace
+   * Uses git worktree remove for proper cleanup
    */
   async cleanupAgentWorkspace(workspacePath: string): Promise<void> {
     try {
       console.log(`🧹 Cleaning up agent workspace: ${workspacePath}`);
-      await fs.rm(workspacePath, { recursive: true, force: true });
+      
+      // Determine base repo path
+      let baseRepoPath = workspacePath;
+      try {
+        // Check if this is a worktree (has .git as a file)
+        const gitPath = path.join(workspacePath, '.git');
+        const gitStats = await fs.stat(gitPath);
+        if (gitStats.isFile()) {
+          // This is a worktree, read the gitdir to find main repo
+          const gitdirContent = await fs.readFile(gitPath, 'utf-8');
+          const gitdirMatch = gitdirContent.match(/^gitdir:\s*(.+)$/m);
+          if (gitdirMatch) {
+            // Extract main repo path from gitdir
+            const worktreeGitDir = gitdirMatch[1].trim();
+            const mainGitDir = path.dirname(path.dirname(worktreeGitDir));
+            baseRepoPath = path.dirname(mainGitDir);
+          }
+        } else {
+          // Not a worktree, use config workspace path
+          baseRepoPath = config.workspacePath;
+        }
+      } catch {
+        // Fallback to config workspace path
+        baseRepoPath = config.workspacePath;
+      }
+
+      // Use git worktree remove for proper cleanup
+      await removeWorktree(baseRepoPath, workspacePath);
+      
       console.log(`✅ Agent workspace cleaned up`);
     } catch (error: unknown) {
       const errorMessage = error instanceof Error ? error.message : String(error);
@@ -129,7 +195,7 @@ export class AgentWorkspaceService {
    * List all agent workspaces for a project
    */
   async listAgentWorkspaces(projectWorkspacePath: string): Promise<string[]> {
-    const snapshotsDir = path.join(projectWorkspacePath, '.opencode', 'snapshots');
+    const snapshotsDir = this.getSnapshotsBaseDir(projectWorkspacePath);
     
     try {
       const snapshots = await fs.readdir(snapshotsDir);
@@ -188,6 +254,62 @@ export class AgentWorkspaceService {
         fileCount: 0,
         size: 0,
       };
+    }
+  }
+
+  private async linkSharedDirs(originalWorkspacePath: string, agentWorkspacePath: string): Promise<void> {
+    const sharedDirs = ['node_modules', '.cache'];
+
+    for (const dir of sharedDirs) {
+      const source = path.join(originalWorkspacePath, dir);
+      const destination = path.join(agentWorkspacePath, dir);
+      try {
+        await fs.access(source);
+      } catch {
+        continue;
+      }
+      try {
+        await fs.lstat(destination);
+        continue;
+      } catch {
+        // Destination does not exist; create symlink
+      }
+      try {
+        await fs.symlink(source, destination, 'dir');
+        console.log(`🔗 Linked ${dir} → ${source}`);
+      } catch (error: unknown) {
+        const message = error instanceof Error ? error.message : String(error);
+        console.warn(`⚠️  Failed to link ${dir}: ${message}`);
+      }
+    }
+
+    const opencodeSource = path.join(originalWorkspacePath, '.opencode');
+    const opencodeDestination = path.join(agentWorkspacePath, '.opencode');
+    try {
+      await fs.access(opencodeSource);
+      await fs.mkdir(opencodeDestination, { recursive: true });
+      const entries = await fs.readdir(opencodeSource, { withFileTypes: true });
+      for (const entry of entries) {
+        if (entry.name === 'snapshots') continue;
+        const source = path.join(opencodeSource, entry.name);
+        const destination = path.join(opencodeDestination, entry.name);
+        try {
+          await fs.lstat(destination);
+          continue;
+        } catch {
+          // Destination does not exist; create symlink
+        }
+        try {
+          const linkType = entry.isDirectory() ? 'dir' : 'file';
+          await fs.symlink(source, destination, linkType);
+        } catch (error: unknown) {
+          const message = error instanceof Error ? error.message : String(error);
+          console.warn(`⚠️  Failed to link .opencode/${entry.name}: ${message}`);
+        }
+      }
+      console.log(`🔗 Linked .opencode contents (excluding snapshots)`);
+    } catch {
+      // .opencode doesn't exist; skip
     }
   }
 }

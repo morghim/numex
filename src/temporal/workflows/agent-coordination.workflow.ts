@@ -13,16 +13,19 @@ import type * as githubActivities from '../activities/github.activities';
 import type * as errorTrackingActivities from '../activities/error-tracking.activities';
 import type * as contextPackActivities from '../activities/context-pack.activities';
 
-const {
-  matchAgentToTaskActivity,
-  getAgentResponseActivity,
-  getAgentByTypeActivity,
-} = proxyActivities<typeof agentActivities>({
-  startToCloseTimeout: '10 minutes',
-  retry: {
-    maximumAttempts: 2,
-  },
-});
+const DEFAULT_AGENT_ACTIVITY_TIMEOUT_MS = 10 * 60 * 1000;
+const DEFAULT_AGENT_PROCESS_TIMEOUT_MS = 10 * 60 * 1000;
+
+function resolveTimeoutMs(value: number | undefined, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0
+    ? value
+    : fallback;
+}
+
+function formatTimeoutMs(ms: number): string {
+  const seconds = Math.max(1, Math.round(ms / 1000));
+  return seconds % 60 === 0 ? `${seconds / 60} minutes` : `${seconds} seconds`;
+}
 
 const {
   getTaskActivity,
@@ -225,6 +228,13 @@ export interface AgentCoordinationInput {
   workspacePath: string;
   taskId: string;
   prompt: string;
+  /**
+   * Optional command that triggered this workflow (e.g. "/fix").
+   * Used for workflow policy overrides (like forcing PR creation).
+   */
+  triggerCommand?: string;
+  agentActivityTimeoutMs?: number;
+  agentProcessTimeoutMs?: number;
 }
 
 export interface AgentCoordinationOutput {
@@ -247,6 +257,30 @@ export async function agentCoordinationWorkflow(
   input: AgentCoordinationInput
 ): Promise<AgentCoordinationOutput> {
   log.info('Starting agent coordination workflow', { taskId: input.taskId });
+
+  const agentActivityTimeoutMs = resolveTimeoutMs(
+    input.agentActivityTimeoutMs,
+    DEFAULT_AGENT_ACTIVITY_TIMEOUT_MS
+  );
+  const agentProcessTimeoutMs = resolveTimeoutMs(
+    input.agentProcessTimeoutMs,
+    DEFAULT_AGENT_PROCESS_TIMEOUT_MS
+  );
+  const {
+    matchAgentToTaskActivity,
+    getAgentResponseActivity,
+    getAgentByTypeActivity,
+  } = proxyActivities<typeof agentActivities>({
+    startToCloseTimeout: agentActivityTimeoutMs,
+    retry: {
+      maximumAttempts: 2,
+    },
+  });
+
+  log.info('Timeout configuration', {
+    agentActivityTimeoutMs,
+    agentProcessTimeoutMs,
+  });
 
   let githubRepo: string | null = null;
   let githubIssueNumber: number | null = null;
@@ -276,11 +310,15 @@ export async function agentCoordinationWorkflow(
     taskForError = task as Task;
 
     log.info('📊 Step 2: Analyzing task type', { taskId: input.taskId });
-    const isShortTask = determineIsShortTask(task as Task);
+    // Policy override: /fix should always create a PR, so treat it as "long".
+    const forceLongTask = input.triggerCommand === '/fix';
+    const isShortTask = forceLongTask ? false : determineIsShortTask(task as Task);
     const planLines = buildPlanLines(task as Task, isShortTask);
     log.info('✅ Task classified', { 
       taskId: input.taskId, 
-      isShortTask, 
+      isShortTask,
+      triggerCommand: input.triggerCommand || null,
+      forceLongTask,
       taskType: isShortTask ? 'SHORT (commit only)' : 'LONG (will create PR)' 
     });
 
@@ -452,7 +490,7 @@ export async function agentCoordinationWorkflow(
       agentType: agentType,
       workspacePath: agentWorkspacePath,
       isShortTask,
-      timeout: '10 minutes',
+      timeout: formatTimeoutMs(agentProcessTimeoutMs),
     });
     log.info('⏳ Agent is now running...', { 
       taskId: input.taskId,
@@ -462,7 +500,8 @@ export async function agentCoordinationWorkflow(
     
     const response = await getAgentResponseActivity(enhancedPrompt, agentWorkspacePath, {
       resumeSessionId: task.sessionId || undefined,
-      timeout: 10 * 60 * 1000, // 10 minutes
+      timeout: agentProcessTimeoutMs,
+      taskId: input.taskId,
     });
 
     log.info('✅ Agent execution completed', {
@@ -478,19 +517,22 @@ export async function agentCoordinationWorkflow(
     await updateTaskStateActivity(input.workspacePath, input.taskId, 'testing');
     log.info('✅ Task state updated to TESTING', { taskId: input.taskId });
 
-    // Create draft pull request after agent completes work (only for longer tasks)
+    // Create or update draft pull request after agent completes work.
     log.info('🔀 Step 10: Checking PR creation requirements', { 
       taskId: input.taskId,
       isShortTask,
       hasGitHubIssue: !!task.githubIssueNumber,
+      triggerCommand: input.triggerCommand || null,
     });
     let prInfo: { number: number; url: string; title: string } | null = null;
-    if (!isShortTask && task.githubIssueNumber) {
+    const shouldCreateOrUpdatePR = !!task.githubIssueNumber && (!isShortTask || input.triggerCommand === '/continue');
+    if (shouldCreateOrUpdatePR) {
       try {
         log.info('📝 PR creation conditions met, proceeding...', {
           taskId: input.taskId,
-          isShortTask: false,
+          isShortTask,
           githubIssueNumber: task.githubIssueNumber,
+          triggerCommand: input.triggerCommand || null,
         });
         
         // Get repo via Activity (workflow-safe)
@@ -511,6 +553,10 @@ export async function agentCoordinationWorkflow(
             {
               title: `[Draft] ${agentType} - ${task.title}`,
               body: `This PR addresses issue #${task.githubIssueNumber}.\n\n**Agent:** ${agentName} (${agentType})\n**Task:** ${task.title}\n\n**Note:** This is a draft PR created automatically. Please review and mark as ready when appropriate.`,
+              commitMessage:
+                input.triggerCommand === '/continue'
+                  ? `Continue work for issue #${task.githubIssueNumber}`
+                  : `Update for issue #${task.githubIssueNumber}`,
             }
           );
 
@@ -542,7 +588,7 @@ export async function agentCoordinationWorkflow(
         });
       }
     } else {
-      const reason = isShortTask ? 'short_task_commit_only' : 'no_github_issue_number';
+      const reason = !task.githubIssueNumber ? 'no_github_issue_number' : 'short_task_commit_only';
       log.info('⏭️ Skipping PR creation', {
         taskId: input.taskId,
         reason: reason,
