@@ -20,6 +20,7 @@ export const config = {
   
   // GitHub configuration
   githubToken: process.env.TOKEN,
+  githubWebhookSecret: process.env.GITHUB_WEBHOOK_SECRET,
   shareUrl: process.env.SHARE_URL || (process.env.NODE_ENV === 'development' ? 'https://dev.opencode.ai' : 'https://opencode.ai'),
   
   // OpenCode configuration

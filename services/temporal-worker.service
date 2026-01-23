@@ -16,6 +16,10 @@ ExecStart=/bin/bash -c 'source /home/github/.nvm/nvm.sh && cd /home/github/openc
 Restart=always
 RestartSec=10
 
+StandardOutput=append:/home/github/opencode-github-bridge/worker.log
+StandardError=append:/home/github/opencode-github-bridge/worker.log
+
+
 # Load environment variables from .env file
 EnvironmentFile=/home/github/opencode-github-bridge/.env
 

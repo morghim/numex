@@ -88,6 +88,58 @@ export async function createWorktree(
       return;
     }
 
+    // Check if directory exists but is not a valid worktree
+    let directoryExists = false;
+    try {
+      await fs.access(worktreePath);
+      directoryExists = true;
+    } catch {
+      // Directory doesn't exist, which is fine - proceed with creation
+      directoryExists = false;
+    }
+
+    // If directory exists but is not a valid worktree, clean it up
+    if (directoryExists) {
+      console.log(`⚠️  Directory exists but is not a valid worktree: ${worktreePath}`);
+      console.log(`🧹 Cleaning up stale directory...`);
+      
+      // Try to remove from git worktree list first (if registered)
+      try {
+        await execCommand(
+          `git -C ${escapeShell(baseRepoPath)} worktree remove --force ${escapeShell(worktreePath)}`,
+          { cwd: baseRepoPath }
+        );
+        console.log(`✅ Removed from git worktree list`);
+      } catch (error) {
+        // Not registered in git, that's okay - just remove the directory
+        const errorMessage = error instanceof Error ? error.message : String(error);
+        console.log(`ℹ️  Not registered in git worktree list: ${errorMessage}`);
+      }
+      
+      // Remove the directory
+      try {
+        await fs.rm(worktreePath, { recursive: true, force: true });
+        console.log(`✅ Stale directory cleaned up`);
+        
+        // Verify the directory is actually gone
+        try {
+          await fs.access(worktreePath);
+          // Directory still exists after cleanup - this is a problem
+          throw new Error(`Failed to remove stale directory: ${worktreePath} still exists after cleanup`);
+        } catch (verifyError: any) {
+          // If access fails, that means the directory is gone - success!
+          if (verifyError.code !== 'ENOENT') {
+            // Some other error occurred during verification
+            throw verifyError;
+          }
+        }
+      } catch (cleanupError) {
+        const errorMessage = cleanupError instanceof Error ? cleanupError.message : String(cleanupError);
+        console.error(`❌ Failed to cleanup stale directory: ${errorMessage}`);
+        throw new Error(`Failed to cleanup stale directory at ${worktreePath}: ${errorMessage}`);
+      }
+    }
+
     // Ensure parent directory exists
     const parentDir = path.dirname(worktreePath);
     await fs.mkdir(parentDir, { recursive: true });
@@ -219,6 +271,121 @@ export async function removeWorktree(baseRepoPath: string, worktreePath: string)
     const errorMessage = error instanceof Error ? error.message : String(error);
     console.error(`❌ Error removing worktree: ${errorMessage}`);
     // Don't throw - cleanup failures shouldn't break the flow
+  }
+}
+
+/**
+ * Create a git worktree directly on a remote branch
+ * This is more efficient than creating on base branch then checking out
+ * @param baseRepoPath - Path to the main repository
+ * @param worktreePath - Path where the worktree should be created
+ * @param remoteBranch - Remote branch to checkout (e.g., 'origin/feature-branch')
+ * @param localBranchName - Optional local branch name (defaults to remote branch name without origin/)
+ */
+export async function createWorktreeOnRemoteBranch(
+  baseRepoPath: string,
+  worktreePath: string,
+  remoteBranch: string,
+  localBranchName?: string
+): Promise<void> {
+  try {
+    // Ensure base repo exists
+    await fs.access(baseRepoPath);
+    
+    // Check if worktree already exists
+    if (await worktreeExists(worktreePath)) {
+      console.log(`📸 Worktree already exists: ${worktreePath}`);
+      return;
+    }
+
+    // Ensure parent directory exists
+    const parentDir = path.dirname(worktreePath);
+    await fs.mkdir(parentDir, { recursive: true });
+
+    // Fetch the remote branch first
+    console.log(`📥 Fetching remote branch: ${remoteBranch}...`);
+    const remoteParts = remoteBranch.split('/');
+    const remoteName = remoteParts[0] || 'origin';
+    const branchName = remoteParts.slice(1).join('/');
+    
+    await execCommand(
+      `git -C ${escapeShell(baseRepoPath)} fetch ${escapeShell(remoteName)} ${escapeShell(branchName)}`,
+      { cwd: baseRepoPath }
+    );
+
+    // Use provided local branch name or derive from remote
+    const actualLocalBranchName = localBranchName || branchName;
+
+    // Check if local branch already exists (same pattern as createWorktree)
+    let branchExists = false;
+    try {
+      await execCommand(
+        `git -C ${escapeShell(baseRepoPath)} show-ref --verify --quiet refs/heads/${escapeShell(actualLocalBranchName)}`,
+        { cwd: baseRepoPath }
+      );
+      branchExists = true;
+      console.log(`ℹ️  Local branch ${actualLocalBranchName} already exists`);
+    } catch {
+      // Branch doesn't exist, will create it
+      branchExists = false;
+    }
+
+    // Create worktree with branch
+    try {
+      if (branchExists) {
+        // Branch exists, just add worktree pointing to it (without -b)
+        console.log(`📸 Creating worktree at ${worktreePath} for existing branch ${actualLocalBranchName}...`);
+        await execCommand(
+          `git -C ${escapeShell(baseRepoPath)} worktree add ${escapeShell(worktreePath)} ${escapeShell(actualLocalBranchName)}`,
+          { cwd: baseRepoPath }
+        );
+        console.log(`✅ Worktree created for existing branch ${actualLocalBranchName}`);
+      } else {
+        // Create new branch and worktree
+        console.log(`📸 Creating worktree at ${worktreePath} on remote branch ${remoteBranch} with new branch ${actualLocalBranchName}...`);
+        await execCommand(
+          `git -C ${escapeShell(baseRepoPath)} worktree add -b ${escapeShell(actualLocalBranchName)} ${escapeShell(worktreePath)} ${escapeShell(remoteBranch)}`,
+          { cwd: baseRepoPath }
+        );
+        console.log(`✅ Worktree created directly on ${remoteBranch}`);
+      }
+    } catch (error: unknown) {
+      const errorMessage = error instanceof Error ? error.message : String(error);
+      
+      // If branch already exists error (race condition), try without -b
+      if (errorMessage.includes('already exists') && !branchExists) {
+        console.warn(`⚠️  Branch ${actualLocalBranchName} already exists (race condition), trying to use existing branch...`);
+        try {
+          await execCommand(
+            `git -C ${escapeShell(baseRepoPath)} worktree add ${escapeShell(worktreePath)} ${escapeShell(actualLocalBranchName)}`,
+            { cwd: baseRepoPath }
+          );
+          console.log(`✅ Worktree created using existing branch ${actualLocalBranchName}`);
+          return;
+        } catch (retryError: unknown) {
+          const retryErrorMessage = retryError instanceof Error ? retryError.message : String(retryError);
+          console.error(`❌ Failed to use existing branch: ${retryErrorMessage}`);
+          throw retryError;
+        }
+      }
+      
+      // If branch is already checked out, throw to allow fallback
+      if (
+        errorMessage.includes('already checked out') ||
+        errorMessage.includes('branch.*is already checked out') ||
+        errorMessage.includes('is already checked out')
+      ) {
+        console.warn(`⚠️  Branch ${actualLocalBranchName} is already checked out in another worktree`);
+        throw new Error(`BRANCH_ALREADY_CHECKED_OUT: ${errorMessage}`);
+      }
+      
+      // Re-throw other errors
+      throw error;
+    }
+  } catch (error: unknown) {
+    const errorMessage = error instanceof Error ? error.message : String(error);
+    console.error(`❌ Error creating worktree on remote branch: ${errorMessage}`);
+    throw error;
   }
 }
 

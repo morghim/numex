@@ -10,6 +10,7 @@ import { workspaceSnapshot } from './services/workspace-snapshot';
 import { githubService } from './services/github';
 import { agentService } from './services/agent';
 import { prReviewer } from './services/pr-reviewer';
+import { enhancedPRReviewer } from './services/pr-reviewer-enhanced';
 import { createWriteStream } from 'fs';
 import { join } from 'path';
 import { taskService } from './services/task.service';
@@ -17,6 +18,7 @@ import { projectService } from './services/project.service';
 import { execCommand, escapeShell } from './utils/shell';
 import { commandRunService, buildCommandKey } from './services/command-run.service';
 import { todoService } from './services/todo.service';
+import { verifyGitHubWebhook } from './utils/webhook-verification';
 
 // Simple console-to-file logger so webhook output is captured in one place
 const logFilePath = process.env.LOG_FILE || join(process.cwd(), 'webhook.log');
@@ -126,22 +128,29 @@ async function startAgentWorkflowForIssue(
     ],
   });
 
-  // Start todo loop workflow
+  // Start todo loop workflow only if todos exist
   try {
-    const todoLoopWorkflowId = `todo-loop-${task.id}-${Date.now()}`;
-    await temporalClient.workflow.start(todoLoopWorkflow, {
-      taskQueue: temporalCfg.taskQueue,
-      workflowId: todoLoopWorkflowId,
-      args: [
-        {
-          workspacePath,
-          taskId: task.id,
-          maxIterations: 50,
-          checkIntervalMs: 5000,
-        },
-      ],
-    });
-    console.log(`✅ Started todo loop workflow: ${todoLoopWorkflowId}`);
+    // Check if there are any todos for this task (pending, in_progress, or completed)
+    const todos = await todoService.getTodosByTask(workspacePath, task.id);
+    
+    if (todos.length > 0) {
+      const todoLoopWorkflowId = `todo-loop-${task.id}-${Date.now()}`;
+      await temporalClient.workflow.start(todoLoopWorkflow, {
+        taskQueue: temporalCfg.taskQueue,
+        workflowId: todoLoopWorkflowId,
+        args: [
+          {
+            workspacePath,
+            taskId: task.id,
+            maxIterations: 50,
+            checkIntervalMs: 5000,
+          },
+        ],
+      });
+      console.log(`✅ Started todo loop workflow: ${todoLoopWorkflowId} (${todos.length} todos found)`);
+    } else {
+      console.log(`ℹ️  Skipping todo loop workflow: No todos found for task ${task.id}`);
+    }
   } catch (error: any) {
     // Don't fail if todo loop workflow start fails - just log and continue
     console.warn(`Failed to start todo loop workflow: ${error.message}`);
@@ -168,7 +177,8 @@ type ParsedCommand = {
     | '/scope'
     | '/explain'
     | '/summarize'
-    | '/closeout';
+    | '/closeout'
+    | '/commit-push';
   force?: boolean;
 } | null;
 
@@ -190,7 +200,8 @@ type MentionCommand =
   | '/scope'
   | '/explain'
   | '/summarize'
-  | '/closeout';
+  | '/closeout'
+  | '/commit-push';
 
 function parseMentionCommand(body: string | undefined | null): ParsedCommand {
   const text = (body || '').trim();
@@ -201,7 +212,7 @@ function parseMentionCommand(body: string | undefined | null): ParsedCommand {
 
   // Support one command per comment (first match wins)
   const m = text.match(
-    /(^|\s)(\/review|\/plan|\/fix|\/implement|\/impolement|\/continue|\/status|\/rerun|\/diff-summary|\/tests|\/check|\/refactor|\/lint|\/security|\/scope|\/explain|\/summarize|\/closeout)(\s|$)/i
+    /(^|\s)(\/review|\/plan|\/fix|\/implement|\/impolement|\/continue|\/status|\/rerun|\/diff-summary|\/tests|\/check|\/refactor|\/lint|\/security|\/scope|\/explain|\/summarize|\/closeout|\/commit-push)(\s|$)/i
   );
   if (!m) return null;
   let cmd = m[2].toLowerCase() as MentionCommand;
@@ -219,7 +230,7 @@ function stripMentionAndCommand(body: string): string {
   let out = text.replace(/@numrh-saas/gi, '').trim();
   // Remove first command occurrence
   out = out.replace(
-    /(^|\s)(\/review|\/plan|\/fix|\/implement|\/impolement|\/continue|\/status|\/rerun|\/diff-summary|\/tests|\/check|\/refactor|\/lint|\/security|\/scope|\/explain|\/summarize|\/closeout)(\s|$)/i,
+    /(^|\s)(\/review|\/plan|\/fix|\/implement|\/impolement|\/continue|\/status|\/rerun|\/diff-summary|\/tests|\/check|\/refactor|\/lint|\/security|\/scope|\/explain|\/summarize|\/closeout|\/commit-push)(\s|$)/i,
     ' '
   );
   // Remove force token
@@ -242,6 +253,111 @@ async function runWithTimeout<T>(p: Promise<T>, timeoutMs: number, label: string
     return await Promise.race([p, timeout]);
   } finally {
     if (t) clearTimeout(t);
+  }
+}
+
+/**
+ * Verify if agent submitted a PR review via GitHub MCP
+ * @param repo - Repository name (owner/repo)
+ * @param prNumber - Pull request number
+ * @param agentStartTime - Timestamp when agent started (to check reviews submitted after this time)
+ * @returns Verification result with submission status, review URL, and event type
+ */
+async function verifyAgentReviewSubmission(
+  repo: string,
+  prNumber: number,
+  agentStartTime: number
+): Promise<{
+  submitted: boolean;
+  reviewUrl: string | null;
+  reviewId: number | null;
+  reviewEvent: string | null;
+}> {
+  try {
+    // Wait a bit longer for review to be submitted by agent
+    await new Promise(resolve => setTimeout(resolve, 5000));
+    
+    // Get bot username to verify review author
+    let botUsername: string | null = null;
+    try {
+      const userResult = await execCommand('gh api user --jq .login');
+      botUsername = userResult.stdout.trim(); // --jq .login returns just the username string, not JSON
+      console.log(`🔍 Verifying review submission by bot: ${botUsername}`);
+    } catch (e: any) {
+      console.warn(`⚠️ Could not get bot username: ${e.message}`);
+    }
+    
+    // Get all recent reviews (last 10, sorted by submission time)
+    const reviewsResult = await execCommand(
+      `gh api repos/${repo}/pulls/${prNumber}/reviews --jq 'sort_by(.submitted_at) | reverse | .[0:10]'`
+    );
+    const recentReviews = JSON.parse(reviewsResult.stdout || '[]');
+    
+    if (!Array.isArray(recentReviews) || recentReviews.length === 0) {
+      console.log(`ℹ️  No reviews found for PR #${prNumber}`);
+      return { submitted: false, reviewUrl: null, reviewId: null, reviewEvent: null };
+    }
+    
+    // Find review submitted by bot after agent started
+    const now = Date.now();
+    const maxAge = 10 * 60 * 1000; // 10 minutes max age
+    
+    for (const review of recentReviews) {
+      if (!review.submitted_at || !review.user || review.state === 'PENDING') {
+        continue;
+      }
+      
+      const reviewTime = new Date(review.submitted_at).getTime();
+      const isAfterStart = reviewTime >= agentStartTime;
+      const isFromBot = botUsername ? review.user.login === botUsername : true; // If we can't get bot username, accept any recent review
+      const isRecent = (now - reviewTime) < maxAge;
+      const isSubmitted = review.state !== 'PENDING' && review.state !== 'DISMISSED';
+      
+      if (isAfterStart && isFromBot && isRecent && isSubmitted) {
+        // Additional verification: check if review body contains expected content
+        const hasExpectedContent = 
+          review.body?.includes('Business Logic Review') ||
+          review.body?.includes('Code Quality Review') ||
+          review.body?.includes('Security Review') ||
+          review.body?.includes('Technical Review') ||
+          review.body?.includes('Comprehensive Review') ||
+          review.body?.includes('Todo Coverage');
+        
+        if (hasExpectedContent || !botUsername) {
+          // Map GitHub review state to event type
+          const reviewEvent = review.state === 'APPROVED' ? 'APPROVE' : 
+                             review.state === 'CHANGES_REQUESTED' ? 'REQUEST_CHANGES' : 
+                             review.state === 'COMMENTED' ? 'COMMENT' : null;
+          
+          console.log(`✅ Verified review submitted by agent:`);
+          console.log(`   Review ID: ${review.id}`);
+          console.log(`   URL: ${review.html_url}`);
+          console.log(`   State: ${review.state}`);
+          console.log(`   Submitted at: ${review.submitted_at}`);
+          console.log(`   Author: ${review.user.login}`);
+          
+          return {
+            submitted: true,
+            reviewUrl: review.html_url,
+            reviewId: review.id,
+            reviewEvent
+          };
+        }
+      }
+    }
+    
+    console.log(`⚠️  Could not find review submitted by agent after ${agentStartTime}`);
+    console.log(`   Checked ${recentReviews.length} recent reviews`);
+    if (botUsername) {
+      console.log(`   Looking for reviews by: ${botUsername}`);
+    }
+    
+    return { submitted: false, reviewUrl: null, reviewId: null, reviewEvent: null };
+  } catch (e: any) {
+    console.warn(`⚠️ Could not verify review submission: ${e.message}`);
+    console.warn(`   Stack: ${e.stack}`);
+    // Continue anyway - agent may have submitted it
+    return { submitted: false, reviewUrl: null, reviewId: null, reviewEvent: null };
   }
 }
 
@@ -319,6 +435,55 @@ async function getPRDiffLineMap(repo: string, prNumber: number): Promise<Map<str
   // Use Temporal activity function directly (activities are regular async functions)
   const { getPRDiffLineMapActivity } = await import('./temporal/activities/github.activities');
   return getPRDiffLineMapActivity(repo, prNumber);
+}
+
+/**
+ * Format comment with before/after code snippets
+ */
+function formatCommentWithCodeSnippets(
+  description: string,
+  beforeCode?: string,
+  afterCode?: string,
+  contextBefore: string[] = [],
+  contextAfter: string[] = []
+): string {
+  const parts: string[] = [description];
+  
+  if (beforeCode || afterCode) {
+    parts.push('\n\n**Code Change:**\n');
+    
+    if (beforeCode) {
+      parts.push('**Before:**\n');
+      parts.push('```typescript\n');
+      if (contextBefore.length > 0) {
+        parts.push(contextBefore.join('\n'));
+        parts.push('\n');
+      }
+      parts.push(`- ${beforeCode}`);
+      if (contextAfter.length > 0) {
+        parts.push('\n');
+        parts.push(contextAfter.join('\n'));
+      }
+      parts.push('\n```\n');
+    }
+    
+    if (afterCode) {
+      parts.push('**After (Suggested):**\n');
+      parts.push('```typescript\n');
+      if (contextBefore.length > 0) {
+        parts.push(contextBefore.join('\n'));
+        parts.push('\n');
+      }
+      parts.push(`+ ${afterCode}`);
+      if (contextAfter.length > 0) {
+        parts.push('\n');
+        parts.push(contextAfter.join('\n'));
+      }
+      parts.push('\n```\n');
+    }
+  }
+  
+  return parts.join('');
 }
 
 function formatAlreadyProcessed(run: { resultUrl: string | null; command: string; status: string }): string {
@@ -780,68 +945,326 @@ async function handleMentionCommandFromIssueComment(payload: {
       const prNumber = issueNum;
       const snapshotPath = await createPRCheckoutSnapshot(repo, prNumber);
 
-      const review = await prReviewer.reviewPullRequest(repo, prNumber, snapshotPath);
-
-      // Build inline review comments that map to actual PR diff lines (so GitHub shows code snippets).
-      let inlineComments: Array<{ path: string; line: number; body: string; side: 'RIGHT' }> = [];
       try {
-        const lineMap = await getPRDiffLineMap(repo, prNumber);
-        const candidates = (review.comments || [])
-          .filter((c: any) => c?.path && typeof c.line === 'number' && c.line > 0 && typeof c.body === 'string' && c.body.trim().length > 0)
-          .slice(0, 50);
+        // Get PR diff with context for code snippets
+        let diffWithContext: Map<string, Array<{
+          line: number;
+          oldLine?: string;
+          newLine?: string;
+          oldLineNumber?: number;
+          newLineNumber: number;
+          contextBefore: string[];
+          contextAfter: string[];
+          changeType: 'added' | 'deleted' | 'modified';
+        }>> = new Map();
+        
+        try {
+          const { getPRDiffWithContextActivity } = await import('./temporal/activities/github.activities');
+          diffWithContext = await getPRDiffWithContextActivity(repo, prNumber, 3);
+          console.log(`📋 Got PR diff with context: ${diffWithContext.size} files`);
+        } catch (e: any) {
+          console.warn(`⚠️ Could not get PR diff with context: ${e.message}`);
+          // Continue without diff context
+        }
 
-        inlineComments = candidates
-          .filter((c: any) => {
-            const allowed = lineMap.get(c.path);
-            return allowed ? allowed.has(c.line) : false;
-          })
-          .slice(0, 20)
-          .map((c: any) => ({ path: c.path, line: c.line, body: c.body, side: 'RIGHT' as const }));
-      } catch {
-        // Non-fatal: fallback to body-only review
-      }
+        // Use enhanced reviewer with agent and GitHub MCP
+        console.log(`🤖 Using enhanced review agent with GitHub MCP for PR #${prNumber}`);
+        // Record agent start time for verification
+        const agentStartTime = Date.now();
+        const review = await enhancedPRReviewer.reviewPullRequestWithAgent(repo, prNumber, snapshotPath);
 
-      const body = [
-        '## /review — Requested Changes',
-        '',
-        '**Why REQUEST_CHANGES:** This command always submits a `REQUEST_CHANGES` review. Blocking vs non-blocking items are separated below.',
-        '',
-        '### Blocking (must fix)',
-        review.bugsFound?.length || review.comments?.length
-          ? '- Address the errors/high-severity items listed below.'
-          : '- No blockers detected by automated checks (still submitting REQUEST_CHANGES per policy).',
-        '',
-        '### Detailed review',
-        review.summary || '(no summary)',
-        '',
-        '### Non-blocking (optional)',
-        (review.suggestions || []).length ? (review.suggestions || []).map((s: string) => `- ${s}`).join('\n') : '- None.',
-        '',
-        '### Test plan',
-        '- `yarn build`',
-        '- Run relevant tests for changed areas',
-        '',
-        '<!-- numrh-saas:command-run -->',
-      ].join('\n');
+        // Use inline comments from agent if available, otherwise build from review
+        let inlineComments: Array<{ path: string; line: number; body: string; side: 'RIGHT' }> = [];
+        
+        if (review.inlineComments && review.inlineComments.length > 0) {
+          // Use agent-provided inline comments and enhance with code snippets if available
+          inlineComments = review.inlineComments.slice(0, 20).map(c => {
+            let body = c.body;
+            
+            // If comment doesn't have code blocks, try to enhance it with diff context
+            if (!body.includes('```') && diffWithContext.size > 0) {
+              const fileChanges = diffWithContext.get(c.path);
+              if (fileChanges) {
+                const change = fileChanges.find(ch => ch.newLineNumber === c.line);
+                if (change) {
+                  body = formatCommentWithCodeSnippets(
+                    body,
+                    change.oldLine,
+                    change.newLine,
+                    change.contextBefore,
+                    change.contextAfter
+                  );
+                }
+              }
+            }
+            
+            // If comment already has beforeCode/afterCode from agent, use those
+            if (c.beforeCode || c.afterCode) {
+              body = formatCommentWithCodeSnippets(
+                body,
+                c.beforeCode,
+                c.afterCode,
+                c.contextBefore || [],
+                c.contextAfter || []
+              );
+            }
+            
+            return {
+              path: c.path,
+              line: c.line,
+              body: body,
+              side: (c.side || 'RIGHT') as 'RIGHT',
+            };
+          });
+        } else {
+          // Fallback to building inline comments from review results
+          try {
+            const lineMap = await getPRDiffLineMap(repo, prNumber);
+            const candidates = (review.comments || [])
+              .filter((c: any) => c?.path && typeof c.line === 'number' && c.line > 0 && typeof c.body === 'string' && c.body.trim().length > 0)
+              .slice(0, 50);
 
-      // Try to include inline comments; if GitHub rejects, fallback to body-only.
-      let submitted = await githubService.submitRequestChangesReview(repo, prNumber, body, inlineComments);
-      if (!submitted.url && inlineComments.length > 0) {
-        submitted = await githubService.submitRequestChangesReview(repo, prNumber, body, []);
-      }
+            inlineComments = candidates
+              .filter((c: any) => {
+                const allowed = lineMap.get(c.path);
+                return allowed ? allowed.has(c.line) : false;
+              })
+              .slice(0, 20)
+              .map((c: any) => {
+                let body = c.body;
+                
+                // Try to enhance with diff context
+                if (diffWithContext.size > 0) {
+                  const fileChanges = diffWithContext.get(c.path);
+                  if (fileChanges) {
+                    const change = fileChanges.find(ch => ch.newLineNumber === c.line);
+                    if (change) {
+                      body = formatCommentWithCodeSnippets(
+                        body,
+                        change.oldLine,
+                        change.newLine,
+                        change.contextBefore,
+                        change.contextAfter
+                      );
+                    }
+                  }
+                }
+                
+                return { path: c.path, line: c.line, body: body, side: 'RIGHT' as const };
+              });
+          } catch {
+            // Non-fatal: fallback to body-only review
+          }
+        }
 
-      // Cleanup snapshot best-effort
-      await workspaceSnapshot.cleanup(snapshotPath);
+        // Build comprehensive review body
+        const bodyParts = [
+          '## /review — Comprehensive Review',
+          '',
+          review.summary || '',
+          '',
+        ];
 
-      await commandRunService.markDone(workspacePath, commandKey, {
-        url: submitted.url,
-        json: { kind: 'pr_review', prNumber, reviewId: submitted.id, approved: review.approved },
-      });
+        // Add Todo Coverage section if available
+        if (review.todoCoverage && review.todoCoverage.totalTodos > 0) {
+          bodyParts.push('### Todo Coverage', '');
+          bodyParts.push(`**Status:** ${review.todoCoverage.coveredTodos}/${review.todoCoverage.totalTodos} todos covered (${Math.round((review.todoCoverage.coveredTodos / review.todoCoverage.totalTodos) * 100)}%)`, '');
+          
+          if (review.todoCoverage.coveredTodosList.length > 0) {
+            bodyParts.push('#### ✅ Covered Todos:', '');
+            review.todoCoverage.coveredTodosList.forEach(todo => {
+              bodyParts.push(`- **[${todo.priority.toUpperCase()}]** ${todo.title}`);
+            });
+            bodyParts.push('');
+          }
+          
+          if (review.todoCoverage.missingTodos.length > 0) {
+            bodyParts.push('#### ❌ Missing Todos:', '');
+            review.todoCoverage.missingTodos.forEach(todo => {
+              bodyParts.push(`- **[${todo.priority.toUpperCase()}]** ${todo.title}`);
+              bodyParts.push(`  - **Reason:** ${todo.reason}`);
+              if (todo.suggestedFiles && todo.suggestedFiles.length > 0) {
+                bodyParts.push(`  - **Files to check:** ${todo.suggestedFiles.join(', ')}`);
+              }
+              if (todo.description) {
+                bodyParts.push(`  - **Description:** ${todo.description.substring(0, 200)}${todo.description.length > 200 ? '...' : ''}`);
+              }
+            });
+            bodyParts.push('');
+          }
+        }
 
-      if (submitted.url) {
-        await githubService.postComment(repo, issueNum, `✅ **Review submitted (REQUEST_CHANGES)**\n\n${submitted.url}\n\n<!-- numrh-saas:command-run -->`);
-      } else {
-        await githubService.postComment(repo, issueNum, `✅ **Review submitted (REQUEST_CHANGES)**\n\n(Review URL unavailable)\n\n<!-- numrh-saas:command-run -->`);
+        // Add review sections
+        bodyParts.push(
+          '### Business Logic Review',
+          review.businessLogicIssues.length > 0
+            ? review.businessLogicIssues.map(issue => `- **${issue.severity.toUpperCase()}** in \`${issue.file}\` (line ${issue.line}): ${issue.description}`).join('\n')
+            : '- ✅ No business logic issues found',
+          '',
+          '### Code Quality Review',
+          review.codeQualityIssues.length > 0
+            ? review.codeQualityIssues.map(issue => `- **${issue.severity.toUpperCase()}** in \`${issue.file}\` (line ${issue.line}): ${issue.description}`).join('\n')
+            : '- ✅ Code quality is good',
+          '',
+          '### Security Review',
+          review.securityIssues.length > 0
+            ? review.securityIssues.map(issue => `- **${issue.severity.toUpperCase()}** in \`${issue.file}\` (line ${issue.line}): ${issue.description}`).join('\n')
+            : '- ✅ No security issues found',
+          '',
+          '### Technical Review',
+          review.technicalIssues.length > 0
+            ? review.technicalIssues.map(issue => `- **${issue.severity.toUpperCase()}** in \`${issue.file}\` (line ${issue.line}): ${issue.description}`).join('\n')
+            : '- ✅ No technical issues found',
+          '',
+          '### Recommendations',
+          review.approved
+            ? '- ✅ **Approved**: This PR looks good and can be merged.'
+            : '- ⚠️ **Changes Requested**: Please address the issues above before merging.',
+          '',
+          '<!-- numrh-saas:command-run -->',
+        );
+
+        const body = review.reviewBody || bodyParts.join('\n');
+
+        // Determine review event based on approval
+        const reviewEvent = review.approved ? 'APPROVE' : 'REQUEST_CHANGES';
+
+        // Agent should have submitted the review via GitHub MCP
+        // Verify review was submitted by checking PR reviews
+        const verificationResult = await verifyAgentReviewSubmission(
+          repo,
+          prNumber,
+          agentStartTime
+        );
+        
+        let reviewSubmitted = verificationResult.submitted;
+        let reviewUrl = verificationResult.reviewUrl;
+        let verifiedReviewEvent = verificationResult.reviewEvent || reviewEvent;
+
+        // Fallback: If agent didn't submit review via MCP, submit it ourselves
+        if (!reviewSubmitted) {
+          console.warn(`⚠️  Agent did not submit review via MCP, submitting as fallback...`);
+          console.warn(`   Diagnostic Information:`);
+          console.warn(`   - Review verification: ${verificationResult.submitted ? 'submitted' : 'not submitted'}`);
+          console.warn(`   - Review URL: ${verificationResult.reviewUrl || 'none'}`);
+          console.warn(`   - Review event: ${verificationResult.reviewEvent || 'none'}`);
+          console.warn(`   Possible causes:`);
+          console.warn(`   1. MCP server not available to agent`);
+          console.warn(`   2. Agent did not call pull_request_review_write MCP tool`);
+          console.warn(`   3. Agent called tool but submission failed`);
+          console.warn(`   4. Tool name mismatch between prompt and available tools`);
+          console.warn(`   Recommendation: Run 'agent check-mcp' to verify MCP tool availability`);
+          try {
+            const fallbackResult = await githubService.submitPRReview(
+              repo,
+              prNumber,
+              review.reviewBody || body,
+              reviewEvent,
+              inlineComments
+            );
+            
+            if (fallbackResult.url) {
+              reviewUrl = fallbackResult.url;
+              reviewSubmitted = true;
+              verifiedReviewEvent = reviewEvent;
+              console.log(`✅ Fallback review submitted successfully: ${fallbackResult.url}`);
+              console.log(`   Review ID: ${fallbackResult.id || 'unknown'}`);
+            } else {
+              console.error(`❌ Failed to submit fallback review - no URL returned`);
+            }
+          } catch (fallbackError: any) {
+            console.error(`❌ Failed to submit fallback review: ${fallbackError.message}`);
+            console.error(`   Stack: ${fallbackError.stack}`);
+            // Continue anyway - we'll notify user that review wasn't submitted
+          }
+        }
+
+        // Cleanup snapshot best-effort
+        await workspaceSnapshot.cleanup(snapshotPath);
+
+        await commandRunService.markDone(workspacePath, commandKey, {
+          url: reviewUrl,
+          json: { 
+            kind: 'pr_review', 
+            prNumber, 
+            reviewId: verificationResult.reviewId || (reviewSubmitted ? 'submitted_by_agent' : null), 
+            approved: review.approved,
+            submittedByAgent: reviewSubmitted
+          },
+        });
+
+        if (reviewSubmitted && reviewUrl) {
+          const submissionMethod = verificationResult.submitted ? 'by agent via GitHub MCP' : 'via fallback mechanism';
+          await githubService.postComment(repo, issueNum, `✅ **Comprehensive review submitted (${verifiedReviewEvent})**\n\nSubmitted ${submissionMethod}.\n\n${reviewUrl}\n\n<!-- numrh-saas:command-run -->`);
+        } else {
+          await githubService.postComment(repo, issueNum, `⚠️ **Review completed but not submitted**\n\nThe agent has performed the review, but the review was not submitted to GitHub. Please check the logs for details.\n\n<!-- numrh-saas:command-run -->`);
+        }
+      } catch (error: any) {
+        console.error('❌ Error in enhanced review, falling back to basic review:', error);
+        // Fallback to basic review
+        const review = await prReviewer.reviewPullRequest(repo, prNumber, snapshotPath);
+
+        // Build inline review comments that map to actual PR diff lines
+        let inlineComments: Array<{ path: string; line: number; body: string; side: 'RIGHT' }> = [];
+        try {
+          const lineMap = await getPRDiffLineMap(repo, prNumber);
+          const candidates = (review.comments || [])
+            .filter((c: any) => c?.path && typeof c.line === 'number' && c.line > 0 && typeof c.body === 'string' && c.body.trim().length > 0)
+            .slice(0, 50);
+
+          inlineComments = candidates
+            .filter((c: any) => {
+              const allowed = lineMap.get(c.path);
+              return allowed ? allowed.has(c.line) : false;
+            })
+            .slice(0, 20)
+            .map((c: any) => ({ path: c.path, line: c.line, body: c.body, side: 'RIGHT' as const }));
+        } catch {
+          // Non-fatal: fallback to body-only review
+        }
+
+        const body = [
+          '## /review — Requested Changes',
+          '',
+          '**Why REQUEST_CHANGES:** This command always submits a `REQUEST_CHANGES` review. Blocking vs non-blocking items are separated below.',
+          '',
+          '### Blocking (must fix)',
+          review.bugsFound?.length || review.comments?.length
+            ? '- Address the errors/high-severity items listed below.'
+            : '- No blockers detected by automated checks (still submitting REQUEST_CHANGES per policy).',
+          '',
+          '### Detailed review',
+          review.summary || '(no summary)',
+          '',
+          '### Non-blocking (optional)',
+          (review.suggestions || []).length ? (review.suggestions || []).map((s: string) => `- ${s}`).join('\n') : '- None.',
+          '',
+          '### Test plan',
+          '- `yarn build`',
+          '- Run relevant tests for changed areas',
+          '',
+          '<!-- numrh-saas:command-run -->',
+        ].join('\n');
+
+        // Try to include inline comments; if GitHub rejects, fallback to body-only.
+        let submitted = await githubService.submitRequestChangesReview(repo, prNumber, body, inlineComments);
+        if (!submitted.url && inlineComments.length > 0) {
+          submitted = await githubService.submitRequestChangesReview(repo, prNumber, body, []);
+        }
+
+        // Cleanup snapshot best-effort
+        await workspaceSnapshot.cleanup(snapshotPath);
+
+        await commandRunService.markDone(workspacePath, commandKey, {
+          url: submitted.url,
+          json: { kind: 'pr_review', prNumber, reviewId: submitted.id, approved: review.approved },
+        });
+
+        if (submitted.url) {
+          await githubService.postComment(repo, issueNum, `✅ **Review submitted (REQUEST_CHANGES)**\n\n${submitted.url}\n\n<!-- numrh-saas:command-run -->`);
+        } else {
+          await githubService.postComment(repo, issueNum, `✅ **Review submitted (REQUEST_CHANGES)**\n\n(Review URL unavailable)\n\n<!-- numrh-saas:command-run -->`);
+        }
       }
       return;
     }
@@ -1189,6 +1612,176 @@ async function handleMentionCommandFromIssueComment(payload: {
       await commandRunService.markDone(workspacePath, commandKey, { url: null, json: { kind: 'fix', workflowId } });
       return;
     }
+
+    if (parsed.command === '/commit-push') {
+      const commitMessage = stripMentionAndCommand(comment.body || '').trim();
+      
+      if (!commitMessage) {
+        await githubService.postComment(
+          repo,
+          issueNum,
+          `⚠️ **Commit message required**\n\nPlease provide a commit message after the command:\n\`@numrh-saas /commit-push Your commit message here\`\n\n<!-- numrh-saas:command-run -->`
+        );
+        await commandRunService.markDone(workspacePath, commandKey, {
+          url: null,
+          json: { kind: 'commit-push', skipped: true, reason: 'no_commit_message' },
+        });
+        return;
+      }
+
+      // Determine workspace path
+      let runPath = workspacePath;
+      let cleanup = false;
+
+      if (isPR) {
+        // For PRs: use PR checkout snapshot or session snapshot
+        const prNumber = issueNum;
+        const prView = await execCommand(`gh pr view ${prNumber} --repo ${repo} --json body,title,number,url,headRefName`);
+        const prInfo = JSON.parse(prView.stdout || '{}');
+        const prBody = String(prInfo.body || '');
+        const issueMatch = prBody.match(/(?:fixes|closes|resolves|issue)\s*#(\d+)/i);
+        const linkedIssue = issueMatch ? parseInt(issueMatch[1], 10) : null;
+
+        // Prefer resuming from an existing linked-issue session if available
+        if (linkedIssue) {
+          const sessionInfo = await sessionManager.getSessionInfo(repo, linkedIssue);
+          if (sessionInfo?.snapshotWorkspacePath) {
+            runPath = sessionInfo.snapshotWorkspacePath;
+          }
+        }
+
+        // Fallback: use PR checkout snapshot
+        if (runPath === workspacePath) {
+          runPath = await createPRCheckoutSnapshot(repo, prNumber);
+          cleanup = true;
+        }
+      } else {
+        // For Issues: use session snapshot or create temporary snapshot
+        const sessionInfo = await sessionManager.getSessionInfo(repo, issueNum);
+        if (sessionInfo?.snapshotWorkspacePath) {
+          runPath = sessionInfo.snapshotWorkspacePath;
+        } else {
+          // Create temporary snapshot for issue
+          const resolved = await resolveSnapshotWorkspaceForIssue(repo, issueNum);
+          runPath = resolved.workspacePath;
+          cleanup = resolved.cleanupWorkspace;
+        }
+      }
+
+      try {
+        // Check if directory is a git repository
+        try {
+          await execCommand(`cd ${escapeShell(runPath)} && git rev-parse --git-dir > /dev/null 2>&1`);
+        } catch {
+          await githubService.postComment(
+            repo,
+            issueNum,
+            `❌ **Not a git repository**\n\nThe workspace path is not a git repository: \`${runPath}\`\n\n<!-- numrh-saas:command-run -->`
+          );
+          await commandRunService.markFailed(workspacePath, commandKey, {
+            message: 'Not a git repository',
+            details: { runPath },
+          });
+          return;
+        }
+
+        // Check if there are changes to commit
+        const statusResult = await execCommand(`cd ${escapeShell(runPath)} && git status --porcelain`);
+        if (!statusResult.stdout.trim()) {
+          await githubService.postComment(
+            repo,
+            issueNum,
+            `ℹ️ **No changes to commit**\n\nThere are no uncommitted changes in the workspace.\n\n<!-- numrh-saas:command-run -->`
+          );
+          await commandRunService.markDone(workspacePath, commandKey, {
+            url: null,
+            json: { kind: 'commit-push', skipped: true, reason: 'no_changes' },
+          });
+          return;
+        }
+
+        // Stage all changes
+        console.log(`📋 Staging all changes in ${runPath}...`);
+        await execCommand(`cd ${escapeShell(runPath)} && git add -A`);
+
+        // Verify there are changes after staging
+        const statusAfterStage = await execCommand(`cd ${escapeShell(runPath)} && git status --porcelain`);
+        if (!statusAfterStage.stdout.trim()) {
+          await githubService.postComment(
+            repo,
+            issueNum,
+            `ℹ️ **No changes to commit**\n\nNo changes were staged for commit.\n\n<!-- numrh-saas:command-run -->`
+          );
+          await commandRunService.markDone(workspacePath, commandKey, {
+            url: null,
+            json: { kind: 'commit-push', skipped: true, reason: 'no_changes_after_stage' },
+          });
+          return;
+        }
+
+        // Commit with message
+        console.log(`💾 Committing changes: ${commitMessage}`);
+        await execCommand(`cd ${escapeShell(runPath)} && git commit -m ${escapeShell(commitMessage)}`);
+
+        // Get current branch name
+        const branchResult = await execCommand(`cd ${escapeShell(runPath)} && git rev-parse --abbrev-ref HEAD`);
+        const branchName = branchResult.stdout.trim();
+
+        if (!branchName) {
+          throw new Error('Could not determine current branch name');
+        }
+
+        // Ensure origin remote is configured
+        try {
+          await execCommand(`cd ${escapeShell(runPath)} && git remote get-url origin`);
+        } catch {
+          // Set origin if not configured
+          await execCommand(`cd ${escapeShell(runPath)} && git remote add origin https://github.com/${repo}.git`);
+        }
+
+        // Push to origin
+        console.log(`📤 Pushing to origin/${branchName}...`);
+        try {
+          await execCommand(`cd ${escapeShell(runPath)} && git push origin ${escapeShell(branchName)}`);
+        } catch (pushError: any) {
+          const pushErrorMsg = pushError instanceof Error ? pushError.message : String(pushError);
+          await githubService.postComment(
+            repo,
+            issueNum,
+            `❌ **Push failed**\n\nError: ${pushErrorMsg}\n\nBranch: \`${branchName}\`\n\nThis could be due to:\n- Authentication issues\n- Branch conflicts\n- Network problems\n\n<!-- numrh-saas:command-run -->`
+          );
+          await commandRunService.markFailed(workspacePath, commandKey, {
+            message: 'Push failed',
+            details: { branchName, error: pushErrorMsg },
+          });
+          return;
+        }
+
+        // Success - post comment
+        const successMessage = `✅ **Commit and push successful**\n\n- **Commit message:** \`${commitMessage}\`\n- **Branch:** \`${branchName}\`\n- **Workspace:** \`${runPath.split('/').pop() || runPath}\``;
+        await githubService.postComment(repo, issueNum, `${successMessage}\n\n<!-- numrh-saas:command-run -->`);
+        await commandRunService.markDone(workspacePath, commandKey, {
+          url: null,
+          json: { kind: 'commit-push', branchName, commitMessage, success: true },
+        });
+      } catch (err: any) {
+        const errorMsg = err instanceof Error ? err.message : String(err);
+        await githubService.postComment(
+          repo,
+          issueNum,
+          `❌ **Commit-push failed**\n\nError: ${errorMsg}\n\nWorkspace: \`${runPath}\`\n\n<!-- numrh-saas:command-run -->`
+        );
+        await commandRunService.markFailed(workspacePath, commandKey, {
+          message: errorMsg,
+          details: { runPath },
+        });
+      } finally {
+        if (cleanup && runPath && runPath !== workspacePath) {
+          await workspaceSnapshot.cleanup(runPath);
+        }
+      }
+      return;
+    }
   } catch (err: any) {
     const message = err instanceof Error ? err.message : String(err);
     await commandRunService.markFailed(workspacePath, commandKey, { message });
@@ -1201,7 +1794,17 @@ async function handleMentionCommandFromIssueComment(payload: {
 }
 
 const app = express();
-app.use(express.json());
+
+// Parse JSON for all routes except webhook (webhook needs raw body for signature verification)
+app.use((req, res, next) => {
+  if (req.path === '/github/event' || req.path === '/event/github') {
+    // For webhook endpoint, use raw body for signature verification
+    express.raw({ type: 'application/json' })(req, res, next);
+  } else {
+    // For other routes, use JSON parser
+    express.json()(req, res, next);
+  }
+});
 
 /**
  * Handle new issue opened event
@@ -1707,9 +2310,39 @@ async function handlePRReview(repo: string, pr: any, reviewData: any): Promise<v
  */
 app.post('/github/event', async (req: Request, res: Response) => {
   try {
+    // Verify webhook signature
+    const signature = req.headers['x-hub-signature-256'] || req.headers['X-Hub-Signature-256'];
+    const rawBody = req.body; // This is a Buffer from express.raw()
+    
+    const isValid = verifyGitHubWebhook(
+      rawBody,
+      signature,
+      config.githubWebhookSecret
+    );
+
+    if (!isValid) {
+      console.error('❌ Webhook signature verification failed - rejecting request');
+      return res.status(401).json({
+        error: 'Invalid webhook signature',
+        message: 'Request signature does not match expected signature. Please verify GITHUB_WEBHOOK_SECRET is set correctly.',
+      });
+    }
+
+    // Parse JSON body after verification
+    let body: any;
+    try {
+      body = JSON.parse(rawBody.toString('utf8'));
+    } catch (parseError) {
+      console.error('❌ Failed to parse webhook body as JSON:', parseError);
+      return res.status(400).json({
+        error: 'Invalid JSON payload',
+        message: 'Request body is not valid JSON',
+      });
+    }
+
     const eventHeader = req.headers['x-github-event'] || req.headers['X-GitHub-Event'];
     const event = Array.isArray(eventHeader) ? eventHeader[0] : eventHeader;
-    const { action, issue, comment, repository } = req.body || {};
+    const { action, issue, comment, repository } = body || {};
 
     console.log(`📥 Received webhook event: ${event || '(none)'}`);
     console.log(`📥 Action: ${action || '(none)'}`);
@@ -1728,7 +2361,10 @@ app.post('/github/event', async (req: Request, res: Response) => {
     }
 
   const repo = repository?.full_name;
-  const pullRequest = req.body?.pull_request;
+  const pullRequest = body?.pull_request;
+
+  // Update req.body for compatibility with existing code
+  req.body = body;
 
   // Handle pull request events
   if (event === 'pull_request') {
@@ -1750,12 +2386,12 @@ app.post('/github/event', async (req: Request, res: Response) => {
     
     if (pullRequest && repo) {
       // Also allow explicit mention-commands from review comments (prefer issue_comment for PR conversation)
-      const reviewComment = req.body?.comment || req.body?.review || req.body;
+      const reviewComment = body?.comment || body?.review || body;
       handleMentionCommandFromIssueComment({ repo, issue: { number: pullRequest.number, pull_request: {} }, comment: reviewComment }).catch((err) => {
         console.error('❌ Unhandled error in mention-command handler (PR review event):', err);
       });
 
-      handlePRReview(repo, pullRequest, req.body).catch((err) => {
+      handlePRReview(repo, pullRequest, body).catch((err) => {
         console.error('❌ Unhandled error in handlePRReview:', err);
       });
     }
@@ -1780,7 +2416,7 @@ app.post('/github/event', async (req: Request, res: Response) => {
 
   // 2b. ON ISSUE LABELED (trigger agent when specific label applied)
   if (event === 'issues' && action === 'labeled') {
-    const labelName = req.body?.label?.name?.toLowerCase() || '';
+    const labelName = body?.label?.name?.toLowerCase() || '';
     console.log(`🏷️ Issue labeled: ${labelName}`);
 
     // Define trigger labels
@@ -1834,6 +2470,186 @@ app.post('/github/event', async (req: Request, res: Response) => {
   } catch (error: any) {
     console.error('❌ Error handling webhook:', error);
     res.status(500).json({ error: 'Internal server error', message: error.message });
+  }
+});
+
+// Alias route for /event/github (handles path rewriting by proxies/Cloudflare)
+// This supports cases where the path gets reversed by reverse proxies
+app.post('/event/github', async (req: Request, res: Response) => {
+  console.log('📥 Received webhook on /event/github (alias for /github/event)');
+  // Forward to main handler by temporarily changing the path
+  const originalPath = req.path;
+  const originalUrl = req.url;
+  
+  try {
+    // Change path to match main route
+    req.path = '/github/event';
+    req.url = '/github/event';
+    
+    // Verify webhook signature
+    const signature = req.headers['x-hub-signature-256'] || req.headers['X-Hub-Signature-256'];
+    const rawBody = req.body; // This is a Buffer from express.raw()
+    
+    const isValid = verifyGitHubWebhook(
+      rawBody,
+      signature,
+      config.githubWebhookSecret
+    );
+
+    if (!isValid) {
+      console.error('❌ Webhook signature verification failed - rejecting request');
+      return res.status(401).json({
+        error: 'Invalid webhook signature',
+        message: 'Request signature does not match expected signature. Please verify GITHUB_WEBHOOK_SECRET is set correctly.',
+      });
+    }
+
+    // Parse JSON body after verification
+    let body: any;
+    try {
+      body = JSON.parse(rawBody.toString('utf8'));
+    } catch (parseError) {
+      console.error('❌ Failed to parse webhook body as JSON:', parseError);
+      return res.status(400).json({
+        error: 'Invalid JSON payload',
+        message: 'Request body is not valid JSON',
+      });
+    }
+
+    const eventHeader = req.headers['x-github-event'] || req.headers['X-GitHub-Event'];
+    const event = Array.isArray(eventHeader) ? eventHeader[0] : eventHeader;
+    const { action, issue, comment, repository } = body || {};
+
+    console.log(`📥 Received webhook event: ${event || '(none)'}`);
+    console.log(`📥 Action: ${action || '(none)'}`);
+    console.log(`📥 Repository: ${repository?.full_name || '(none)'}`);
+    console.log(`📥 Issue number: ${issue?.number || '(none)'}`);
+
+    // 1. Handle GitHub Ping
+    if (event === 'ping' || event?.toLowerCase() === 'ping') {
+      const deliveryId = req.headers['x-github-delivery'] || req.headers['X-GitHub-Delivery'];
+      const hookId = req.headers['x-github-hook-id'] || req.headers['X-GitHub-Hook-ID'];
+      console.log('✅ GitHub connection verified.');
+      console.log(`📦 Delivery ID: ${deliveryId || '(none)'}`);
+      console.log(`🔗 Hook ID: ${hookId || '(none)'}`);
+      res.status(200).send('pong');
+      return;
+    }
+
+    const repo = repository?.full_name;
+    const pullRequest = body?.pull_request;
+
+    // Update req.body for compatibility with existing code
+    req.body = body;
+
+    // Handle pull request events
+    if (event === 'pull_request') {
+      console.log(`📥 Received pull_request event: ${action}`);
+      res.status(202).send('Processing PR event...');
+      
+      if (pullRequest && repo) {
+        handlePullRequest(repo, pullRequest, action).catch((err) => {
+          console.error('❌ Unhandled error in handlePullRequest:', err);
+        });
+      }
+      return;
+    }
+
+    // Handle PR review comments
+    if (event === 'pull_request_review_comment' || event === 'pull_request_review') {
+      console.log(`📥 Received PR review event: ${action}`);
+      res.status(202).send('Processing PR review...');
+      
+      if (pullRequest && repo) {
+        // Also allow explicit mention-commands from review comments (prefer issue_comment for PR conversation)
+        const reviewComment = body?.comment || body?.review || body;
+        handleMentionCommandFromIssueComment({ repo, issue: { number: pullRequest.number, pull_request: {} }, comment: reviewComment }).catch((err) => {
+          console.error('❌ Unhandled error in mention-command handler (PR review event):', err);
+        });
+
+        handlePRReview(repo, pullRequest, body).catch((err) => {
+          console.error('❌ Unhandled error in handlePRReview:', err);
+        });
+      }
+      return;
+    }
+
+    // Defensive check: Ensure we have the minimum required data for issue events
+    if (!repository || !issue) {
+      console.log(`⚠️ Event ignored: missing repository (${!!repository}) or issue (${!!issue})`);
+      return res.status(200).send('Event ignored (missing repository/issue data).');
+    }
+
+    const issueNum = issue.number;
+    console.log(`✅ Processing event for ${repo}#${issueNum}`);
+
+    // 2. ON NEW ISSUE CREATED
+    if (event === 'issues' && action === 'opened') {
+      console.log(`ℹ️ Issue opened ${repo}#${issueNum} - waiting for readiness label (ready/agent:ready/ready:agent).`);
+      res.status(200).send('Issue opened; waiting for readiness label.');
+      return;
+    }
+
+    // 2b. ON ISSUE LABELED (trigger agent when specific label applied)
+    if (event === 'issues' && action === 'labeled') {
+      const labelName = body?.label?.name?.toLowerCase() || '';
+      console.log(`🏷️ Issue labeled: ${labelName}`);
+
+      // Define trigger labels
+      const triggerLabels = ['ready', 'agent:ready', 'ready:agent'];
+      const isTrigger = triggerLabels.some((lbl) => labelName === lbl);
+
+      if (!isTrigger) {
+        console.log(`ℹ️ Label ${labelName} is not a trigger label; skipping.`);
+        return res.status(200).send('Label not a trigger.');
+      }
+
+      res.status(202).send('Starting agent workflow from label...');
+      startAgentWorkflowForIssue(repo, issueNum, issue)
+        .then(async (workflowId) => {
+          try {
+            await githubService.postComment(
+              repo,
+              issueNum,
+              `🤖 **Agent Workflow Started**\n\nWorkflow ID: \`${workflowId}\`\nLabel: \`${labelName}\``
+            );
+          } catch (commentError) {
+            console.warn('⚠️ Could not post start comment:', commentError);
+          }
+        })
+        .catch(async (err) => {
+          console.error('❌ Unhandled error starting workflow (labeled):', err);
+          await githubService.postErrorComment(repo, issueNum, err as Error);
+        });
+      return;
+    }
+
+    // 3. ON NEW COMMENT ADDED
+    if (event === 'issue_comment' && action === 'created') {
+      console.log(`📨 Received issue_comment event: ${action} for ${repo}#${issueNum}`);
+      res.status(202).send('Updating agent...');
+      // Process asynchronously
+      handleMentionCommandFromIssueComment({ repo, issue, comment }).catch((err) => {
+        console.error('❌ Unhandled error in mention-command handler (issue_comment):', err);
+      });
+
+      handleIssueComment(repo, issueNum, comment).catch((err) => {
+        console.error('❌ Unhandled error in handleIssueComment:', err);
+        console.error('Error stack:', err.stack);
+      });
+      return;
+    }
+
+    // Unknown event type
+    console.log(`⚠️ Unknown event type: ${event}`);
+    res.status(200).send('Event type not handled.');
+  } catch (error: any) {
+    console.error('❌ Error handling webhook:', error);
+    res.status(500).json({ error: 'Internal server error', message: error.message });
+  } finally {
+    // Restore original path (though not strictly necessary)
+    req.path = originalPath;
+    req.url = originalUrl;
   }
 });
 

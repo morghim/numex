@@ -39,12 +39,14 @@ export class DatabaseManager {
       this.db.pragma('foreign_keys = ON');
 
       // Auto-run migrations if required tables don't exist.
-      // Note: Existing DBs might already have core tables, but miss newer ones (e.g. command_runs).
+      // Note: Existing DBs might already have core tables, but miss newer ones (e.g. command_runs, todos).
       const projectsTable = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='projects'").get();
       const tasksTable = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='tasks'").get();
       const commandRunsTable = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='command_runs'").get();
+      const todosTable = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='todos'").get();
+      const todoDependenciesTable = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='todo_dependencies'").get();
       
-      if (!projectsTable || !tasksTable || !commandRunsTable) {
+      if (!projectsTable || !tasksTable || !commandRunsTable || !todosTable || !todoDependenciesTable) {
         // Try to run migrations automatically
         const migrationsPaths = [
           path.join(process.cwd(), 'src', 'database', 'migrations'),
@@ -53,6 +55,7 @@ export class DatabaseManager {
         ];
         
         let migrationsRun = false;
+        let lastError: Error | null = null;
         for (const migrationsPath of migrationsPaths) {
           try {
             await this.runMigrations(migrationsPath);
@@ -65,13 +68,34 @@ export class DatabaseManager {
               // Path doesn't exist, try next
               continue;
             }
-            // Other error, log but continue
+            // Store error for later reporting
+            lastError = error instanceof Error ? error : new Error(String(error));
             console.warn(`Failed to run migrations from ${migrationsPath}: ${errorMessage}`);
           }
         }
         
         if (!migrationsRun) {
-          console.warn('⚠️  Could not find migrations directory. Database may not have required tables.');
+          const errorMsg = lastError 
+            ? `Could not run migrations: ${lastError.message}`
+            : 'Could not find migrations directory';
+          throw new Error(`${errorMsg}. Database may not have required tables.`);
+        }
+        
+        // Verify tables were created after migrations
+        const projectsTableAfter = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='projects'").get();
+        const tasksTableAfter = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='tasks'").get();
+        const commandRunsTableAfter = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='command_runs'").get();
+        const todosTableAfter = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='todos'").get();
+        const todoDependenciesTableAfter = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='todo_dependencies'").get();
+        
+        if (!projectsTableAfter || !tasksTableAfter || !commandRunsTableAfter || !todosTableAfter || !todoDependenciesTableAfter) {
+          const missingTables: string[] = [];
+          if (!projectsTableAfter) missingTables.push('projects');
+          if (!tasksTableAfter) missingTables.push('tasks');
+          if (!commandRunsTableAfter) missingTables.push('command_runs');
+          if (!todosTableAfter) missingTables.push('todos');
+          if (!todoDependenciesTableAfter) missingTables.push('todo_dependencies');
+          throw new Error(`Migrations ran but required tables are still missing: ${missingTables.join(', ')}`);
         }
       }
 

@@ -183,6 +183,40 @@ export class TodoRepository {
   }
 
   /**
+   * Get todos by agent ID
+   */
+  getByAgentId(agentId: string, status?: TodoStatus): Todo[] {
+    if (!agentId || typeof agentId !== 'string') {
+      throw new Error('Invalid agent ID');
+    }
+
+    let query = 'SELECT * FROM todos WHERE assigned_agent = ?';
+    const params: (string | number)[] = [agentId];
+
+    if (status) {
+      query += ' AND status = ?';
+      params.push(status);
+    }
+
+    query += `
+      ORDER BY
+        CASE priority
+          WHEN 'critical' THEN 1
+          WHEN 'high' THEN 2
+          WHEN 'medium' THEN 3
+          WHEN 'low' THEN 4
+        END,
+        order_index ASC,
+        created_at ASC
+    `;
+
+    const stmt = this.db.prepare(query);
+    const rows = stmt.all(...params) as DatabaseRow[];
+
+    return rows.map((row) => this.mapRow(row));
+  }
+
+  /**
    * Get pending todos ordered by priority
    */
   getPendingTodos(taskId?: string): Todo[] {
@@ -240,7 +274,8 @@ export class TodoRepository {
       // Auto-set completed_at when status is completed
       if (updates.status === 'completed') {
         fields.push('completed_at = CURRENT_TIMESTAMP');
-      } else if (updates.status !== 'completed') {
+      } else {
+        // Clear completed_at for any non-completed status
         fields.push('completed_at = NULL');
       }
     }
@@ -333,5 +368,150 @@ export class TodoRepository {
       updatedAt: new Date(row.updated_at),
       completedAt: row.completed_at ? new Date(row.completed_at) : null,
     };
+  }
+
+  /**
+   * Add a dependency between two todos
+   */
+  addDependency(todoId: string, dependsOnTodoId: string): void {
+    if (todoId === dependsOnTodoId) {
+      throw new Error('Todo cannot depend on itself');
+    }
+
+    // Check if dependency already exists
+    const existing = this.db
+      .prepare('SELECT id FROM todo_dependencies WHERE todo_id = ? AND depends_on_todo_id = ?')
+      .get(todoId, dependsOnTodoId);
+
+    if (existing) {
+      return; // Dependency already exists
+    }
+
+    // Check for circular dependencies
+    if (this.wouldCreateCycle(todoId, dependsOnTodoId)) {
+      throw new Error('Adding this dependency would create a circular dependency');
+    }
+
+    const id = `dep-${Date.now()}-${Math.random().toString(36).substring(2, 11)}`;
+    const stmt = this.db.prepare(
+      'INSERT INTO todo_dependencies (id, todo_id, depends_on_todo_id) VALUES (?, ?, ?)'
+    );
+    stmt.run(id, todoId, dependsOnTodoId);
+  }
+
+  /**
+   * Remove a dependency between two todos
+   */
+  removeDependency(todoId: string, dependsOnTodoId: string): void {
+    const stmt = this.db.prepare(
+      'DELETE FROM todo_dependencies WHERE todo_id = ? AND depends_on_todo_id = ?'
+    );
+    stmt.run(todoId, dependsOnTodoId);
+  }
+
+  /**
+   * Get all dependencies for a todo (todos this todo depends on)
+   */
+  getDependencies(todoId: string): Todo[] {
+    const stmt = this.db.prepare(`
+      SELECT t.* FROM todos t
+      INNER JOIN todo_dependencies td ON t.id = td.depends_on_todo_id
+      WHERE td.todo_id = ?
+    `);
+    const rows = stmt.all(todoId) as DatabaseRow[];
+    return rows.map((row) => this.mapRow(row));
+  }
+
+  /**
+   * Get all dependents of a todo (todos that depend on this todo)
+   */
+  getDependents(todoId: string): Todo[] {
+    const stmt = this.db.prepare(`
+      SELECT t.* FROM todos t
+      INNER JOIN todo_dependencies td ON t.id = td.todo_id
+      WHERE td.depends_on_todo_id = ?
+    `);
+    const rows = stmt.all(todoId) as DatabaseRow[];
+    return rows.map((row) => this.mapRow(row));
+  }
+
+  /**
+   * Check if a todo has all its dependencies completed
+   */
+  hasAllDependenciesCompleted(todoId: string): boolean {
+    const dependencies = this.getDependencies(todoId);
+    if (dependencies.length === 0) {
+      return true; // No dependencies, so all are "completed"
+    }
+    return dependencies.every((dep) => dep.status === 'completed');
+  }
+
+  /**
+   * Get todos that are ready to work on (pending with all dependencies completed)
+   */
+  getReadyTodos(taskId?: string): Todo[] {
+    let query = `
+      SELECT DISTINCT t.* FROM todos t
+      WHERE t.status = 'pending'
+        AND NOT EXISTS (
+          SELECT 1 FROM todo_dependencies td
+          INNER JOIN todos dep ON dep.id = td.depends_on_todo_id
+          WHERE td.todo_id = t.id
+            AND dep.status != 'completed'
+        )
+    `;
+    const params: (string | number)[] = [];
+
+    if (taskId) {
+      query += ' AND t.task_id = ?';
+      params.push(taskId);
+    }
+
+    query += `
+      ORDER BY
+        CASE t.priority
+          WHEN 'critical' THEN 1
+          WHEN 'high' THEN 2
+          WHEN 'medium' THEN 3
+          WHEN 'low' THEN 4
+        END,
+        t.order_index ASC,
+        t.created_at ASC
+    `;
+
+    const stmt = this.db.prepare(query);
+    const rows = stmt.all(...params) as DatabaseRow[];
+    return rows.map((row) => this.mapRow(row));
+  }
+
+  /**
+   * Check if adding a dependency would create a cycle
+   */
+  private wouldCreateCycle(todoId: string, dependsOnTodoId: string): boolean {
+    // Use DFS to check if dependsOnTodoId can reach todoId (which would create a cycle)
+    const visited = new Set<string>();
+    const stack: string[] = [dependsOnTodoId];
+
+    while (stack.length > 0) {
+      const current = stack.pop()!;
+      if (current === todoId) {
+        return true; // Cycle detected
+      }
+      if (visited.has(current)) {
+        continue;
+      }
+      visited.add(current);
+
+      // Get todos that current depends on
+      const deps = this.db
+        .prepare('SELECT depends_on_todo_id FROM todo_dependencies WHERE todo_id = ?')
+        .all(current) as Array<{ depends_on_todo_id: string }>;
+
+      for (const dep of deps) {
+        stack.push(dep.depends_on_todo_id);
+      }
+    }
+
+    return false; // No cycle
   }
 }

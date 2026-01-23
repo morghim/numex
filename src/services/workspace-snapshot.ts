@@ -201,6 +201,101 @@ export class WorkspaceSnapshotService {
   }
 
   /**
+   * Create a PR snapshot workspace optimized for PR checkout
+   * Tries to create worktree directly on PR branch (most efficient)
+   * Falls back to base branch + checkout if PR branch is already checked out
+   */
+  async createPRSnapshot(
+    repo: string,
+    prNumber: number,
+    prBranchName: string,
+    prRemote: string = 'origin'
+  ): Promise<string> {
+    try {
+      // Ensure snapshots directory exists
+      await fs.mkdir(this.snapshotsDir, { recursive: true });
+
+      // Create temp snapshot with timestamp
+      const tempId = `temp_${Date.now()}`;
+      const snapshotPath = getSnapshotPath(this.snapshotsDir, repo, prNumber, tempId);
+
+      // Check if worktree already exists
+      if (await worktreeExists(snapshotPath)) {
+        console.log(`📸 PR snapshot worktree already exists: ${snapshotPath}`);
+        return snapshotPath;
+      }
+
+      console.log(`📸 Creating optimized PR snapshot worktree at: ${snapshotPath}`);
+      console.log(`📸 PR branch: ${prBranchName} from ${prRemote}`);
+
+      // Import optimized function
+      const { createWorktreeOnRemoteBranch } = await import('../utils/git-worktree');
+      const { execCommand, escapeShell } = await import('../utils/shell');
+
+      // Try to create worktree directly on PR branch (OPTIMIZED PATH)
+      try {
+        const remoteBranch = `${prRemote}/${prBranchName}`;
+        await createWorktreeOnRemoteBranch(
+          this.workspacePath,
+          snapshotPath,
+          remoteBranch,
+          prBranchName
+        );
+        console.log(`✅ Worktree created directly on PR branch: ${prBranchName}`);
+      } catch (error: unknown) {
+        const errorMessage = error instanceof Error ? error.message : String(error);
+        
+        // If branch is already checked out, fall back to base branch + checkout
+        if (errorMessage.includes('BRANCH_ALREADY_CHECKED_OUT') || 
+            errorMessage.includes('already checked out')) {
+          console.warn(`⚠️  PR branch ${prBranchName} already checked out, using fallback method...`);
+          
+          // Fallback: Create on base branch, then checkout PR branch
+          const branchName = generateSnapshotBranchName(repo, prNumber, tempId);
+          await createWorktree(this.workspacePath, snapshotPath, branchName);
+          
+          // Fetch and checkout PR branch
+          await execCommand(
+            `cd ${escapeShell(snapshotPath)} && git fetch ${escapeShell(prRemote)} ${escapeShell(prBranchName)}`
+          );
+          
+          try {
+            await execCommand(
+              `cd ${escapeShell(snapshotPath)} && git checkout ${escapeShell(prBranchName)}`
+            );
+          } catch {
+            // Create tracking branch if it doesn't exist locally
+            await execCommand(
+              `cd ${escapeShell(snapshotPath)} && git checkout -b ${escapeShell(prBranchName)} ${escapeShell(prRemote)}/${escapeShell(prBranchName)}`
+            );
+          }
+          
+          console.log(`✅ Fallback: Worktree created on base branch, then checked out PR branch`);
+        } else {
+          // Re-throw other errors
+          throw error;
+        }
+      }
+
+      // Link shared directories to avoid duplicating heavy folders
+      await this.linkSharedDirs(snapshotPath);
+
+      // Verify worktree was created
+      const files = await fs.readdir(snapshotPath);
+      if (files.length === 0) {
+        throw new Error(`CRITICAL: PR snapshot worktree creation failed! No files in worktree: ${snapshotPath}`);
+      }
+      console.log(`✅ PR snapshot worktree verified: ${files.length} items`);
+
+      console.log(`✅ Optimized PR snapshot workspace created: ${snapshotPath}`);
+      return snapshotPath;
+    } catch (e) {
+      console.error('❌ Error creating PR snapshot workspace:', e);
+      throw e;
+    }
+  }
+
+  /**
    * Verify workspace path exists
    */
   async verifyWorkspacePath(): Promise<boolean> {

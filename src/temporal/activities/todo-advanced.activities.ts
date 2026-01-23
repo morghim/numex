@@ -1,0 +1,124 @@
+/**
+ * Advanced Todo Activities
+ * Activities for parallel processing, visualization, and dynamic creation
+ */
+
+import { todoParallelService } from '../../services/todo-parallel.service';
+import { todoVisualizationService } from '../../services/todo-visualization.service';
+import { todoService } from '../../services/todo.service';
+import { mapWorkspacePath } from '../../utils/workspace-path';
+
+/**
+ * Group todos into independent sets for parallel processing
+ */
+export async function groupIndependentTodosActivity(
+  workspacePath: string,
+  taskId: string
+): Promise<Array<{
+  todos: Array<{ id: string; title: string; priority: string }>;
+  canProcessInParallel: boolean;
+  reason: string;
+}>> {
+  try {
+    const actualWorkspacePath = mapWorkspacePath(workspacePath);
+    const groups = await todoParallelService.groupIndependentTodos(
+      actualWorkspacePath,
+      taskId
+    );
+
+    return groups.map((group) => ({
+      todos: group.todos.map((todo) => ({
+        id: todo.id,
+        title: todo.title,
+        priority: todo.priority,
+      })),
+      canProcessInParallel: group.canProcessInParallel,
+      reason: group.reason,
+    }));
+  } catch (error: any) {
+    throw new Error(`Failed to group independent todos: ${error.message}`);
+  }
+}
+
+/**
+ * Check if two todos can be processed in parallel
+ */
+export async function canProcessTodosInParallelActivity(
+  workspacePath: string,
+  todoId1: string,
+  todoId2: string
+): Promise<{ canProcessInParallel: boolean }> {
+  try {
+    const actualWorkspacePath = mapWorkspacePath(workspacePath);
+    const canParallel = await todoParallelService.canProcessInParallel(
+      actualWorkspacePath,
+      todoId1,
+      todoId2
+    );
+
+    return { canProcessInParallel: canParallel };
+  } catch (error: any) {
+    throw new Error(`Failed to check parallel processing: ${error.message}`);
+  }
+}
+
+/**
+ * Generate dependency visualization
+ */
+export async function generateTodoVisualizationActivity(
+  workspacePath: string,
+  taskId: string,
+  format: 'mermaid' | 'dot' | 'json' | 'all' = 'all'
+): Promise<{
+  mermaid?: string;
+  dot?: string;
+  json?: string;
+}> {
+  try {
+    const actualWorkspacePath = mapWorkspacePath(workspacePath);
+    const visualizations = await todoVisualizationService.generateVisualizations(
+      actualWorkspacePath,
+      taskId
+    );
+
+    if (format === 'all') {
+      return visualizations;
+    }
+
+    return {
+      [format]: visualizations[format],
+    };
+  } catch (error: any) {
+    throw new Error(`Failed to generate visualization: ${error.message}`);
+  }
+}
+
+/**
+ * Create todo dynamically during execution
+ */
+export async function createTodoDynamicallyActivity(
+  workspacePath: string,
+  taskId: string,
+  title: string,
+  description?: string,
+  priority?: 'critical' | 'high' | 'medium' | 'low'
+): Promise<{ id: string; title: string; priority: string }> {
+  try {
+    const actualWorkspacePath = mapWorkspacePath(workspacePath);
+    const todo = await todoService.createTodo(
+      actualWorkspacePath,
+      taskId,
+      title,
+      description,
+      priority
+    );
+
+    return {
+      id: todo.id,
+      title: todo.title,
+      priority: todo.priority,
+    };
+  } catch (error: any) {
+    throw new Error(`Failed to create todo dynamically: ${error.message}`);
+  }
+}

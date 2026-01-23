@@ -5,10 +5,12 @@
 import { Command } from 'commander';
 import inquirer from 'inquirer';
 import { agentService } from '../../services/agent.service';
+import { todoService } from '../../services/todo.service';
 import { formatTable, formatSuccess, formatError, formatInfo, formatSection } from '../utils/output';
 import { selectProject, selectAgent } from '../utils/prompts';
 import { defaultAgentConfigs } from '../../config/agent-defaults.config';
 import type { CreateAgentInput } from '../../database/repositories/agent.repository';
+import type { TodoStatus } from '../../database/repositories/todo.repository';
 
 export function registerAgentCommands(program: Command) {
   const agentCmd = program
@@ -67,6 +69,7 @@ export function registerAgentCommands(program: Command) {
     .argument('[agent-id]', 'Agent ID or type')
     .option('--workspace <path>', 'Workspace path')
     .option('--json', 'Output as JSON')
+    .option('--with-todos', 'Show todos assigned to agent')
     .action(async (agentId, options) => {
       try {
         const workspacePath = options.workspace || (await selectProject());
@@ -95,8 +98,17 @@ export function registerAgentCommands(program: Command) {
           process.exit(1);
         }
 
+        // Get todo stats
+        const todoStats = await todoService.getAgentTodoStats(workspacePath, agent.id);
+
         if (options.json) {
-          console.log(JSON.stringify(agent, null, 2));
+          const output: any = { ...agent };
+          if (options.withTodos) {
+            const todos = await todoService.getTodosByAgent(workspacePath, agent.id);
+            output.todos = todos;
+          }
+          output.todoStats = todoStats;
+          console.log(JSON.stringify(output, null, 2));
           return;
         }
 
@@ -112,6 +124,98 @@ export function registerAgentCommands(program: Command) {
         console.log(`File Mappings: ${agent.fileMappings.length}`);
         console.log(`Max Concurrent Tasks: ${agent.limitsConfig.maxConcurrentTasks}`);
         console.log(`Timeout: ${agent.limitsConfig.timeout / 1000}s`);
+        
+        // Show todo summary
+        formatSection('Todo Summary');
+        console.log(`Pending: ${todoStats.pending}`);
+        console.log(`In Progress: ${todoStats.in_progress}`);
+        console.log(`Completed: ${todoStats.completed}`);
+        console.log(`Blocked: ${todoStats.blocked}`);
+
+        // Show todos if requested
+        if (options.withTodos) {
+          const todos = await todoService.getTodosByAgent(workspacePath, agent.id);
+          if (todos.length === 0) {
+            formatInfo('\nNo todos assigned to this agent');
+          } else {
+            formatSection('Todos');
+            const tableData = todos.map((todo) => ({
+              ID: todo.id.length > 12 ? todo.id.substring(0, 12) + '...' : todo.id,
+              Title: (todo.title || '').length > 40 ? (todo.title || '').substring(0, 40) + '...' : (todo.title || ''),
+              Status: todo.status,
+              Priority: todo.priority,
+              Task: todo.taskId.length > 12 ? todo.taskId.substring(0, 12) + '...' : todo.taskId,
+            }));
+            formatTable(tableData, ['ID', 'Title', 'Status', 'Priority', 'Task']);
+          }
+        }
+      } catch (error: any) {
+        formatError(error.message);
+        process.exit(1);
+      }
+    });
+
+  // List agent todos
+  agentCmd
+    .command('todos')
+    .description('List todos assigned to an agent')
+    .argument('<agent-id>', 'Agent ID or type')
+    .option('--workspace <path>', 'Workspace path')
+    .option('--status <status>', 'Filter by status (pending, in_progress, completed, blocked)')
+    .option('--json', 'Output as JSON')
+    .action(async (agentId, options) => {
+      try {
+        const workspacePath = options.workspace || (await selectProject());
+        if (!workspacePath) {
+          formatError('No project selected');
+          process.exit(1);
+        }
+
+        // Get agent
+        let agent = await agentService.getAgent(workspacePath, agentId);
+        if (!agent) {
+          agent = await agentService.getAgentByType(workspacePath, agentId);
+        }
+
+        if (!agent) {
+          formatError('Agent not found');
+          process.exit(1);
+        }
+
+        // Validate status filter if provided
+        let statusFilter: TodoStatus | undefined;
+        if (options.status) {
+          const validStatuses: TodoStatus[] = ['pending', 'in_progress', 'completed', 'blocked'];
+          if (!validStatuses.includes(options.status as TodoStatus)) {
+            formatError(`Invalid status: ${options.status}. Must be one of: ${validStatuses.join(', ')}`);
+            process.exit(1);
+          }
+          statusFilter = options.status as TodoStatus;
+        }
+
+        // Get todos
+        const todos = await todoService.getTodosByAgent(workspacePath, agent.id, statusFilter);
+
+        if (options.json) {
+          console.log(JSON.stringify(todos, null, 2));
+          return;
+        }
+
+        formatSection(`Todos for ${agent.name} (${agent.id})`);
+        if (todos.length === 0) {
+          formatInfo('No todos found');
+          return;
+        }
+
+        const tableData = todos.map((todo) => ({
+          ID: todo.id.length > 12 ? todo.id.substring(0, 12) + '...' : todo.id,
+          Title: (todo.title || '').length > 40 ? (todo.title || '').substring(0, 40) + '...' : (todo.title || ''),
+          Status: todo.status,
+          Priority: todo.priority,
+          Task: todo.taskId.length > 12 ? todo.taskId.substring(0, 12) + '...' : todo.taskId,
+        }));
+
+        formatTable(tableData, ['ID', 'Title', 'Status', 'Priority', 'Task']);
       } catch (error: any) {
         formatError(error.message);
         process.exit(1);
@@ -181,6 +285,120 @@ export function registerAgentCommands(program: Command) {
 
         await agentService.setAgentEnabled(workspacePath, agentId, false);
         formatSuccess(`Agent ${agentId} disabled`);
+      } catch (error: any) {
+        formatError(error.message);
+        process.exit(1);
+      }
+    });
+
+  // Check MCP tool availability
+  agentCmd
+    .command('check-mcp')
+    .description('Check MCP tool availability for agents')
+    .option('--workspace <path>', 'Workspace path')
+    .option('--server <name>', 'MCP server name (e.g., github)', 'github')
+    .option('--json', 'Output as JSON')
+    .action(async (options) => {
+      try {
+        const workspacePath = options.workspace || (await selectProject());
+        if (!workspacePath) {
+          formatError('No project selected');
+          process.exit(1);
+        }
+
+        const { verifyGitHubMCPTools } = await import('../../services/mcp-verification.service');
+        
+        formatSection('MCP Tool Availability Check');
+        formatInfo(`Server: ${options.server}`);
+        formatInfo(`Workspace: ${workspacePath}\n`);
+
+        const result = await verifyGitHubMCPTools(workspacePath);
+
+        if (options.json) {
+          formatJSON(result);
+          return;
+        }
+
+        // Display status
+        if (result.available) {
+          formatSuccess('All required MCP tools are available');
+        } else {
+          formatError('Some required MCP tools are missing');
+        }
+
+        console.log('');
+
+        // Display required tools
+        formatSection('Required Tools');
+        const requiredTools = [
+          'mcp_github_pull_request_read',
+          'mcp_github_pull_request_review_write',
+          'mcp_github_add_comment_to_pending_review',
+        ];
+
+        const toolStatus = requiredTools.map(tool => {
+          const isAvailable = result.availableTools.includes(tool) || 
+                              !result.missingTools.includes(tool);
+          return {
+            Tool: tool,
+            Status: isAvailable ? '✅ Available' : '❌ Missing',
+          };
+        });
+
+        formatTable(toolStatus, ['Tool', 'Status']);
+
+        // Display available tools
+        if (result.availableTools.length > 0) {
+          console.log('');
+          formatSection('Available Tools');
+          result.availableTools.forEach(tool => {
+            formatInfo(`  ✅ ${tool}`);
+          });
+        }
+
+        // Display missing tools
+        if (result.missingTools.length > 0) {
+          console.log('');
+          formatSection('Missing Tools');
+          result.missingTools.forEach(tool => {
+            formatError(`  ❌ ${tool}`);
+          });
+        }
+
+        // Display error if any
+        if (result.error) {
+          console.log('');
+          formatSection('Error');
+          formatError(result.error);
+        }
+
+        // Display details
+        if (result.details) {
+          console.log('');
+          formatSection('Details');
+          console.log(`  Server: ${result.details.serverName}`);
+          console.log(`  Available Tools: ${result.details.toolCount}/${result.details.requiredToolCount}`);
+        }
+
+        // Display recommendations
+        console.log('');
+        formatSection('Recommendations');
+        if (result.available) {
+          formatSuccess('All required tools are available. Agents can submit PR reviews via MCP.');
+        } else {
+          formatWarning('Some required tools are missing. Agents will fall back to manual submission.');
+          console.log('');
+          console.log('To fix:');
+          console.log('  1. Ensure GitHub CLI is installed: gh --version');
+          console.log('  2. Authenticate GitHub CLI: gh auth login');
+          console.log('  3. Verify Cursor has MCP servers configured');
+          console.log('  4. Check that agent has access to MCP tools');
+        }
+
+        // Exit with appropriate code
+        if (!result.available) {
+          process.exit(1);
+        }
       } catch (error: any) {
         formatError(error.message);
         process.exit(1);

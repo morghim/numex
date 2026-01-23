@@ -14,7 +14,7 @@ ExecStart=/usr/bin/gh webhook forward --repo="morghim/numrh-platform" --events="
 
 # Restart automatically if it crashes
 Restart=always
-RestartSec=10
+RestartSec=20
 
 # Standard output and error logging
 StandardOutput=append:/home/github/opencode-github-bridge/gh-webhook-forward.log

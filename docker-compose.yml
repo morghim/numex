@@ -61,7 +61,6 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.worker
-    container_name: temporal-worker
     environment:
       # Temporal connection
       - TEMPORAL_ADDRESS=temporal:7233
@@ -76,6 +75,7 @@ services:
       - NODE_ENV=production
       # Docker environment flag
       - DOCKER_CONTAINER=true
+      - GH_TOKEN=${GITHUB_TOKEN:-inv}
     volumes:
       # Mount workspace path from host
       # Correct path: workspaces/numrh-platform
@@ -85,7 +85,7 @@ services:
       # Mount agent command if available (optional)
       # - ${AGENT_CMD:-/home/github/.local/bin/agent}:/usr/local/bin/agent:ro
       # Mount GitHub CLI if available (optional)
-      # - /usr/bin/gh:/usr/bin/gh:ro
+      - /usr/bin/gh:/usr/bin/gh:ro
     networks:
       - temporal-network
     depends_on:

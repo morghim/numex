@@ -20,6 +20,9 @@ import * as errorTrackingActivities from '../activities/error-tracking.activitie
 import * as contextPackActivities from '../activities/context-pack.activities';
 import * as buildActivities from '../activities/build.activities';
 import * as todoActivities from '../activities/todo.activities';
+import * as todoVerificationActivities from '../activities/todo-verification.activities';
+import * as mcpTodoSyncActivities from '../activities/mcp-todo-sync.activities';
+import * as todoAdvancedActivities from '../activities/todo-advanced.activities';
 
 // Import workflows
 import { taskLifecycleWorkflow } from '../workflows/task-lifecycle.workflow';
@@ -68,6 +71,7 @@ async function run() {
       getPRDiffLineMapActivity: githubActivities.getPRDiffLineMapActivity,
       getPRFilesSummaryActivity: githubActivities.getPRFilesSummaryActivity,
       getPRDetailsActivity: githubActivities.getPRDetailsActivity,
+      getPRDiffWithContextActivity: githubActivities.getPRDiffWithContextActivity,
       getIssueDetailsForPromptActivity: githubActivities.getIssueDetailsForPromptActivity,
       // Agent activities
       spawnAgent: agentActivities.spawnAgentActivity,
@@ -113,8 +117,23 @@ async function run() {
       // Todo activities
       createTodosFromPlanActivity: todoActivities.createTodosFromPlanActivity,
       getPendingTodosActivity: todoActivities.getPendingTodosActivity,
+      getReadyTodosActivity: todoActivities.getReadyTodosActivity,
       updateTodoStatusActivity: todoActivities.updateTodoStatusActivity,
       checkTodosCompletionActivity: todoActivities.checkTodosCompletionActivity,
+      checkTodoDependenciesActivity: todoActivities.checkTodoDependenciesActivity,
+      getTodosByTaskActivity: todoActivities.getTodosByTaskActivity,
+      // Todo verification activities
+      verifyTodoCompletionActivity: todoVerificationActivities.verifyTodoCompletionActivity,
+      getTodoByIdActivity: todoVerificationActivities.getTodoByIdActivity,
+      // MCP todo sync activities
+      syncMCPTodoOperationActivity: mcpTodoSyncActivities.syncMCPTodoOperationActivity,
+      getTodosForMCPActivity: mcpTodoSyncActivities.getTodosForMCPActivity,
+      checkMCPUpdatesActivity: mcpTodoSyncActivities.checkMCPUpdatesActivity,
+      // Advanced todo activities
+      groupIndependentTodosActivity: todoAdvancedActivities.groupIndependentTodosActivity,
+      canProcessTodosInParallelActivity: todoAdvancedActivities.canProcessTodosInParallelActivity,
+      generateTodoVisualizationActivity: todoAdvancedActivities.generateTodoVisualizationActivity,
+      createTodoDynamicallyActivity: todoAdvancedActivities.createTodoDynamicallyActivity,
     },
   });
 
@@ -130,6 +149,9 @@ async function run() {
   console.log('   - Scheduler activities');
   console.log('   - Error tracking activities');
   console.log('   - Todo activities');
+  console.log('   - Todo verification activities');
+  console.log('   - MCP todo sync activities');
+  console.log('   - Advanced todo activities');
   console.log('📋 Registered workflows:');
   console.log('   - taskLifecycleWorkflow');
   console.log('   - githubSyncWorkflow');

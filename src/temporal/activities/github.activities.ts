@@ -213,14 +213,15 @@ export async function getProjectRepoActivity(workspacePath: string): Promise<str
 }
 
 /**
- * Create PR checkout worktree
- * Creates a worktree and checks out the PR branch
+ * Create PR checkout worktree (OPTIMIZED)
+ * Uses optimized PR snapshot creation that tries to create worktree directly on PR branch
+ * Falls back to base branch + checkout only if PR branch is already checked out elsewhere
  */
 export async function createPRCheckoutWorktreeActivity(
   repo: string,
   prNumber: number
 ): Promise<string> {
-  console.log(`🔨 [Activity] Creating PR checkout worktree`);
+  console.log(`🔨 [Activity] Creating optimized PR checkout worktree`);
   console.log(`   Repo: ${repo}`);
   console.log(`   PR #: ${prNumber}`);
   
@@ -228,66 +229,29 @@ export async function createPRCheckoutWorktreeActivity(
     const { workspaceSnapshot } = await import('../../services/workspace-snapshot');
     const { execCommand, escapeShell } = await import('../../utils/shell');
     
-    const tempSnapshotPath = await workspaceSnapshot.createTempSnapshot(repo, prNumber);
+    // Get PR branch information first
+    console.log(`📋 Fetching PR branch information...`);
+    const { stdout: prInfoJson } = await execCommand(
+      `gh pr view ${prNumber} --repo ${repo} --json headRefName,headRepository`
+    );
+    const prInfo = JSON.parse(prInfoJson);
+    const branchName = prInfo.headRefName;
+    const headRepo = prInfo.headRepository?.nameWithOwner || repo;
+    const prRemote = headRepo === repo ? 'origin' : headRepo.split('/')[0] || 'origin';
     
-    try {
-      // Checkout PR branch into snapshot workspace (worktree can switch branches)
-      // Note: Worktrees can switch branches, but if the PR branch is already checked out
-      // in another worktree, gh pr checkout will fail. We handle this case below.
-      await execCommand(`cd ${escapeShell(tempSnapshotPath)} && gh pr checkout ${prNumber} --repo ${repo}`);
-    } catch (error: unknown) {
-      const errorMessage = error instanceof Error ? error.message : String(error);
-      
-      // If PR branch is already checked out in another worktree, fetch and checkout manually
-      if (
-        errorMessage.includes('already checked out') ||
-        errorMessage.includes('branch.*is already checked out') ||
-        errorMessage.includes('is already checked out')
-      ) {
-        console.warn(`⚠️  PR branch may be checked out elsewhere, attempting manual checkout...`);
-        
-        try {
-          // Get PR branch information
-          const { stdout: prInfoJson } = await execCommand(
-            `gh pr view ${prNumber} --repo ${repo} --json headRefName,headRepository`
-          );
-          const prInfo = JSON.parse(prInfoJson);
-          const branchName = prInfo.headRefName;
-          const headRepo = prInfo.headRepository?.nameWithOwner || repo;
-          
-          console.log(`📋 Fetching PR branch: ${branchName} from ${headRepo}`);
-          
-          // Fetch the PR branch
-          await execCommand(
-            `cd ${escapeShell(tempSnapshotPath)} && git fetch origin ${escapeShell(branchName)}`
-          );
-          
-          // Try to checkout the branch (worktree can switch branches)
-          try {
-            await execCommand(
-              `cd ${escapeShell(tempSnapshotPath)} && git checkout ${escapeShell(branchName)}`
-            );
-          } catch {
-            // If branch doesn't exist locally, create it from remote
-            await execCommand(
-              `cd ${escapeShell(tempSnapshotPath)} && git checkout -b ${escapeShell(branchName)} origin/${escapeShell(branchName)}`
-            );
-          }
-          
-          console.log(`✅ Successfully checked out PR branch: ${branchName}`);
-        } catch (manualError: unknown) {
-          const manualErrorMessage = manualError instanceof Error ? manualError.message : String(manualError);
-          console.error(`❌ Failed to manually checkout PR branch: ${manualErrorMessage}`);
-          // Re-throw original error if manual checkout also fails
-          throw error;
-        }
-      } else {
-        // Re-throw if it's a different error
-        throw error;
-      }
-    }
+    console.log(`📋 PR branch: ${branchName} from ${headRepo} (remote: ${prRemote})`);
     
-    console.log(`✅ [Activity] PR checkout worktree created: ${tempSnapshotPath}`);
+    // Use optimized PR snapshot creation
+    // This tries to create worktree directly on PR branch (one operation)
+    // Falls back to base branch + checkout only if needed (two operations)
+    const tempSnapshotPath = await workspaceSnapshot.createPRSnapshot(
+      repo,
+      prNumber,
+      branchName,
+      prRemote
+    );
+    
+    console.log(`✅ [Activity] Optimized PR checkout worktree created: ${tempSnapshotPath}`);
     return tempSnapshotPath;
   } catch (error: unknown) {
     const errorMessage = error instanceof Error ? error.message : String(error);
@@ -437,5 +401,228 @@ export async function getPRDetailsActivity(
     const errorMessage = error instanceof Error ? error.message : String(error);
     console.warn(`⚠️  [Activity] Failed to get PR details, using defaults: ${errorMessage}`);
     return { title: `PR #${prNumber}`, body: '' };
+  }
+}
+
+/**
+ * Get PR diff with before/after code snippets for each changed line
+ * Returns map of filename -> array of line changes with context
+ * Example: Before: `let c = 5` (invalid) -> After: `let c = 7` (valid)
+ */
+export async function getPRDiffWithContextActivity(
+  repo: string,
+  prNumber: number,
+  contextLines: number = 3
+): Promise<Map<string, Array<{
+  line: number;
+  oldLine?: string;
+  newLine?: string;
+  oldLineNumber?: number;
+  newLineNumber: number;
+  contextBefore: string[];
+  contextAfter: string[];
+  changeType: 'added' | 'deleted' | 'modified';
+}>>> {
+  console.log(`🔨 [Activity] Getting PR diff with context`);
+  console.log(`   Repo: ${repo}`);
+  console.log(`   PR #: ${prNumber}`);
+  console.log(`   Context lines: ${contextLines}`);
+  
+  try {
+    const { execCommand } = await import('../../utils/shell');
+    
+    const result = await execCommand(`gh api repos/${repo}/pulls/${prNumber}/files --paginate`);
+    const files = JSON.parse(result.stdout || '[]') as Array<{
+      filename: string;
+      patch?: string | null;
+      additions: number;
+      deletions: number;
+    }>;
+    
+    const diffMap = new Map<string, Array<{
+      line: number;
+      oldLine?: string;
+      newLine?: string;
+      oldLineNumber?: number;
+      newLineNumber: number;
+      contextBefore: string[];
+      contextAfter: string[];
+      changeType: 'added' | 'deleted' | 'modified';
+    }>>();
+    
+    for (const file of files) {
+      if (!file?.filename || !file.patch) continue;
+      
+      const changes: Array<{
+        line: number;
+        oldLine?: string;
+        newLine?: string;
+        oldLineNumber?: number;
+        newLineNumber: number;
+        contextBefore: string[];
+        contextAfter: string[];
+        changeType: 'added' | 'deleted' | 'modified';
+      }> = [];
+      
+      const lines = file.patch.split('\n');
+      let oldLineNum = 0;
+      let newLineNum = 0;
+      let inHunk = false;
+      let hunkOldStart = 0;
+      let hunkNewStart = 0;
+      const contextBuffer: Array<{ type: 'old' | 'new' | 'both'; content: string }> = [];
+      
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        
+        // Skip header lines
+        if (line.startsWith('diff ') || line.startsWith('index ') || 
+            line.startsWith('---') || line.startsWith('+++')) {
+          continue;
+        }
+        
+        // Detect hunk header: @@ -oldStart,oldCount +newStart,newCount @@
+        if (line.startsWith('@@')) {
+          const match = line.match(/@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/);
+          if (match) {
+            hunkOldStart = parseInt(match[1], 10);
+            hunkNewStart = parseInt(match[3], 10);
+            oldLineNum = hunkOldStart;
+            newLineNum = hunkNewStart;
+            inHunk = true;
+            contextBuffer.length = 0;
+            continue;
+          }
+        }
+        
+        if (!inHunk) continue;
+        
+        // Track deletions (old code) - lines starting with '-'
+        if (line.startsWith('-') && !line.startsWith('---')) {
+          const oldContent = line.substring(1);
+          
+          // Look ahead to see if there's a corresponding addition
+          let foundNew = false;
+          let newContent = '';
+          
+          // Check next few lines for corresponding addition
+          for (let j = i + 1; j < Math.min(i + 5, lines.length); j++) {
+            if (lines[j].startsWith('+') && !lines[j].startsWith('+++')) {
+              newContent = lines[j].substring(1);
+              foundNew = true;
+              break;
+            } else if (lines[j].startsWith('-') || lines[j].startsWith('@@')) {
+              break;
+            }
+          }
+          
+          // Collect context before
+          const contextBefore: string[] = [];
+          for (let k = Math.max(0, contextBuffer.length - contextLines); k < contextBuffer.length; k++) {
+            if (contextBuffer[k]?.type === 'both') {
+              contextBefore.push(contextBuffer[k].content);
+            }
+          }
+          
+          // Collect context after (will be updated as we process more lines)
+          const contextAfter: string[] = [];
+          
+          if (foundNew) {
+            // Modified line
+            changes.push({
+              line: newLineNum,
+              oldLine: oldContent,
+              newLine: newContent,
+              oldLineNumber: oldLineNum,
+              newLineNumber: newLineNum,
+              contextBefore,
+              contextAfter,
+              changeType: 'modified',
+            });
+            newLineNum++;
+          } else {
+            // Deleted line
+            changes.push({
+              line: oldLineNum,
+              oldLine: oldContent,
+              newLine: undefined,
+              oldLineNumber: oldLineNum,
+              newLineNumber: newLineNum,
+              contextBefore,
+              contextAfter,
+              changeType: 'deleted',
+            });
+          }
+          
+          oldLineNum++;
+          contextBuffer.push({ type: 'old', content: oldContent });
+        }
+        // Track additions (new code) - lines starting with '+'
+        else if (line.startsWith('+') && !line.startsWith('+++')) {
+          const newContent = line.substring(1);
+          
+          // Check if this is part of a modification (preceded by deletion)
+          const isModification = i > 0 && lines[i - 1].startsWith('-') && 
+                                 !lines[i - 1].startsWith('---');
+          
+          if (!isModification) {
+            // New line addition
+            const contextBefore: string[] = [];
+            for (let k = Math.max(0, contextBuffer.length - contextLines); k < contextBuffer.length; k++) {
+              if (contextBuffer[k]?.type === 'both') {
+                contextBefore.push(contextBuffer[k].content);
+              }
+            }
+            
+            changes.push({
+              line: newLineNum,
+              oldLine: undefined,
+              newLine: newContent,
+              oldLineNumber: undefined,
+              newLineNumber: newLineNum,
+              contextBefore,
+              contextAfter: [],
+              changeType: 'added',
+            });
+          }
+          
+          newLineNum++;
+          contextBuffer.push({ type: 'new', content: newContent });
+        }
+        // Track unchanged lines (context) - lines starting with ' '
+        else if (line.startsWith(' ')) {
+          const contextContent = line.substring(1);
+          oldLineNum++;
+          newLineNum++;
+          contextBuffer.push({ type: 'both', content: contextContent });
+          
+          // Update contextAfter for previous changes
+          if (contextBuffer.length > 0) {
+            for (let changeIdx = changes.length - 1; changeIdx >= 0; changeIdx--) {
+              const change = changes[changeIdx];
+              if (change.contextAfter.length < contextLines) {
+                change.contextAfter.push(contextContent);
+              } else {
+                break; // Stop updating once we have enough context
+              }
+            }
+          }
+        }
+      }
+      
+      if (changes.length > 0) {
+        diffMap.set(file.filename, changes);
+      }
+    }
+    
+    console.log(`✅ [Activity] PR diff with context created: ${diffMap.size} files, ${Array.from(diffMap.values()).reduce((sum, arr) => sum + arr.length, 0)} changes`);
+    return diffMap;
+  } catch (error: unknown) {
+    const errorMessage = error instanceof Error ? error.message : String(error);
+    console.error(`❌ [Activity] Failed to get PR diff with context`);
+    console.error(`   Repo: ${repo}`);
+    console.error(`   PR #: ${prNumber}`);
+    console.error(`   Error: ${errorMessage}`);
+    throw new Error(`Failed to get PR diff with context: ${errorMessage}`);
   }
 }

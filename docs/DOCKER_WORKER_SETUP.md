@@ -200,10 +200,48 @@ docker compose exec temporal-worker npm run cli task list
    docker compose ps
    ```
 
-4. **Multiple Workers**: Scale workers:
-   ```bash
-   docker compose up -d --scale temporal-worker=3
-   ```
+4. **Multiple Workers**: Scale workers (see Scaling Workers section below)
+
+---
+
+## Scaling Workers / توسيع نطاق العمال
+
+To run multiple worker instances for better throughput:
+
+لتشغيل عدة مثيلات من العمال لتحسين الإنتاجية:
+
+```bash
+# Scale to 3 workers
+./scripts/scale-workers.sh 3
+
+# Or use docker compose directly
+docker compose up -d --scale temporal-worker=3
+
+# Check status
+docker compose ps temporal-worker
+
+# View logs from all workers
+docker compose logs -f temporal-worker
+
+# View logs from specific worker
+docker compose logs -f temporal-worker-1
+```
+
+All workers connect to the same task queue (`opencode-tasks`) and automatically distribute work.
+
+جميع العمال يتصلون بنفس قائمة المهام (`opencode-tasks`) ويوزعون العمل تلقائياً.
+
+**Notes / ملاحظات:**
+- All scaled workers use the same configuration (task queue, namespace, etc.)
+- Workers automatically load-balance tasks from the shared queue
+- Container names will be auto-generated: `temporal-worker-1`, `temporal-worker-2`, etc.
+- To scale down, use: `docker compose up -d --scale temporal-worker=1`
+
+**ملاحظات:**
+- جميع العمال المقيّمة تستخدم نفس التكوين (قائمة المهام، النطاق، إلخ)
+- العمال يوازنون المهام تلقائياً من قائمة الانتظار المشتركة
+- أسماء الحاويات ستُولّد تلقائياً: `temporal-worker-1`, `temporal-worker-2`, إلخ
+- للتقليل من العدد، استخدم: `docker compose up -d --scale temporal-worker=1`
 
 ---
 

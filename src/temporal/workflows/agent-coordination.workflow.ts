@@ -12,6 +12,7 @@ import type * as agentWorkspaceActivities from '../activities/agent-workspace.ac
 import type * as githubActivities from '../activities/github.activities';
 import type * as errorTrackingActivities from '../activities/error-tracking.activities';
 import type * as contextPackActivities from '../activities/context-pack.activities';
+import type * as todoActivities from '../activities/todo.activities';
 
 const DEFAULT_AGENT_ACTIVITY_TIMEOUT_MS = 10 * 60 * 1000;
 const DEFAULT_AGENT_PROCESS_TIMEOUT_MS = 10 * 60 * 1000;
@@ -73,6 +74,18 @@ const {
   buildContextPackActivity,
 } = proxyActivities<typeof contextPackActivities>({
   startToCloseTimeout: '2 minutes',
+  retry: {
+    maximumAttempts: 2,
+  },
+});
+
+const {
+  createTodosFromPlanActivity,
+  getPendingTodosActivity,
+  checkTodosCompletionActivity,
+  getTodosByTaskActivity,
+} = proxyActivities<typeof todoActivities>({
+  startToCloseTimeout: '1 minute',
   retry: {
     maximumAttempts: 2,
   },
@@ -402,6 +415,46 @@ export async function agentCoordinationWorkflow(
         : undefined,
     });
 
+    // Load or create todos for this task
+    log.info('📋 Step 6.5: Loading todos for task', { taskId: input.taskId });
+    let todosInfo = '';
+    try {
+      // First, check if todos already exist
+      const existingTodos = await getPendingTodosActivity(input.workspacePath, input.taskId);
+      
+      if (existingTodos.length === 0) {
+        // No todos exist, try to create from plan if we have one
+        // For now, we'll just note that todos can be created via MCP
+        log.info('ℹ️  No existing todos found, agent can create via MCP', { taskId: input.taskId });
+        todosInfo = '\n\n=== TODOS ===\nNo todos defined yet. You can create todos using the MCP todo server as you identify work items.';
+      } else {
+        // Todos exist, include them in prompt
+        const todosList = existingTodos
+          .map((todo, idx) => {
+            const priorityEmoji = {
+              critical: '🔴',
+              high: '🟠',
+              medium: '🟡',
+              low: '🟢',
+            }[todo.priority] || '⚪';
+            return `${idx + 1}. ${priorityEmoji} **${todo.title}** (${todo.priority} priority)`;
+          })
+          .join('\n');
+        
+        todosInfo = `\n\n=== TODOS (${existingTodos.length} pending) ===\n${todosList}\n\nWork on these todos. Use the MCP todo server to update their status as you progress.`;
+        log.info(`✅ Loaded ${existingTodos.length} existing todos`, { 
+          taskId: input.taskId,
+          todoCount: existingTodos.length 
+        });
+      }
+    } catch (error: any) {
+      log.warn('⚠️  Failed to load todos, continuing without them', {
+        taskId: input.taskId,
+        error: error.message,
+      });
+      todosInfo = '\n\n=== TODOS ===\nYou can create and manage todos using the MCP todo server.';
+    }
+
     const workflowGuidance: string[] = [
       'Use conventional commits with clear scope and small, reviewable changes.',
       isShortTask
@@ -411,7 +464,7 @@ export async function agentCoordinationWorkflow(
     if (githubIssueNumber) {
       workflowGuidance.push(`Reference issue #${githubIssueNumber} in commits and PR title/body.`);
     }
-    enhancedPrompt = `${enhancedPrompt}\n\n=== WORKFLOW RULES ===\n${workflowGuidance.join('\n')}`;
+    enhancedPrompt = `${enhancedPrompt}${todosInfo}\n\n=== WORKFLOW RULES ===\n${workflowGuidance.join('\n')}`;
 
     // Get agent details - we need to get agent by ID, not by type
     // Since we have agentId from match, we'll get the agent from the task after assignment
@@ -512,13 +565,69 @@ export async function agentCoordinationWorkflow(
       endTime: new Date().toISOString(),
     });
 
-    // Update task state to testing (or done if no testing needed)
-    log.info('🔄 Step 9: Updating task state to TESTING', { taskId: input.taskId });
-    await updateTaskStateActivity(input.workspacePath, input.taskId, 'testing');
-    log.info('✅ Task state updated to TESTING', { taskId: input.taskId });
+    // Check todo completion status
+    log.info('📋 Step 9: Checking todo completion status', { taskId: input.taskId });
+    let allTodosCompleted = false;
+    let totalTodosCount = 0;
+    try {
+      // Get all todos to check if any exist
+      const allTodos = await getTodosByTaskActivity(input.workspacePath, input.taskId);
+      totalTodosCount = allTodos.length;
+      
+      if (totalTodosCount === 0) {
+        // No todos exist - consider it completed
+        allTodosCompleted = true;
+        log.info('✅ No todos found for task, considering completed', {
+          taskId: input.taskId,
+        });
+      } else {
+        // Check if all existing todos are completed
+        allTodosCompleted = await checkTodosCompletionActivity(input.workspacePath, input.taskId);
+        log.info('✅ Todo completion check done', {
+          taskId: input.taskId,
+          allTodosCompleted,
+          totalTodos: totalTodosCount,
+          completedCount: allTodos.filter(t => t.status === 'completed').length,
+        });
+      }
+    } catch (error: any) {
+      log.warn('⚠️  Failed to check todo completion, continuing', {
+        taskId: input.taskId,
+        error: error.message,
+      });
+      // On error, assume not completed to be safe
+      allTodosCompleted = false;
+    }
+
+    // Update task state based on todo completion
+    // If todos exist and are all completed, move to testing
+    // If no todos exist, also move to testing (agent completed the task)
+    log.info('🔄 Step 10: Updating task state', { 
+      taskId: input.taskId,
+      allTodosCompleted,
+      totalTodos: totalTodosCount,
+    });
+    
+    if (allTodosCompleted) {
+      // All todos completed or no todos - move to testing
+      await updateTaskStateActivity(input.workspacePath, input.taskId, 'testing');
+      log.info('✅ Task state updated to TESTING', { 
+        taskId: input.taskId,
+        reason: totalTodosCount === 0 ? 'No todos defined' : 'All todos completed',
+        totalTodos: totalTodosCount,
+      });
+    } else {
+      // Todos exist but not all completed - keep in progress
+      const pendingTodos = await getPendingTodosActivity(input.workspacePath, input.taskId);
+      log.info('⏳ Task has incomplete todos, keeping state as IN_PROGRESS', { 
+        taskId: input.taskId,
+        pendingCount: pendingTodos.length,
+        totalTodos: totalTodosCount,
+      });
+    }
 
     // Create or update draft pull request after agent completes work.
-    log.info('🔀 Step 10: Checking PR creation requirements', { 
+    log.info('🔀 Step 11: Checking PR creation requirements', { 
       taskId: input.taskId,
       isShortTask,
       hasGitHubIssue: !!task.githubIssueNumber,

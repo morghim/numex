@@ -79,20 +79,21 @@ export class GitHubService {
   }
 
   /**
-   * Submit a PR review (REQUEST_CHANGES) with a detailed body.
+   * Submit a PR review with a detailed body.
    * Returns the HTML URL of the created review when available.
    */
-  async submitRequestChangesReview(
+  async submitPRReview(
     repo: string,
     prNumber: number,
     body: string,
+    event: 'APPROVE' | 'REQUEST_CHANGES' | 'COMMENT' = 'REQUEST_CHANGES',
     inlineComments?: Array<{ path: string; line: number; body: string; side?: 'RIGHT' | 'LEFT' }>
   ): Promise<{ url: string | null; id: number | null }> {
     try {
       // Use gh api with --input to avoid shell expansion on body content.
       const payload = JSON.stringify(
         {
-          event: 'REQUEST_CHANGES',
+          event,
           body,
           comments: (inlineComments || []).map((c) => ({
             path: c.path,
@@ -122,6 +123,20 @@ export class GitHubService {
       console.error('Command output:', e.stdout || e.stderr || e.message);
       return { url: null, id: null };
     }
+  }
+
+  /**
+   * Submit a PR review (REQUEST_CHANGES) with a detailed body.
+   * Returns the HTML URL of the created review when available.
+   * @deprecated Use submitPRReview instead
+   */
+  async submitRequestChangesReview(
+    repo: string,
+    prNumber: number,
+    body: string,
+    inlineComments?: Array<{ path: string; line: number; body: string; side?: 'RIGHT' | 'LEFT' }>
+  ): Promise<{ url: string | null; id: number | null }> {
+    return this.submitPRReview(repo, prNumber, body, 'REQUEST_CHANGES', inlineComments);
   }
 
   /**
