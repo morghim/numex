@@ -7,6 +7,7 @@ import path from 'path';
 import { createProjectDatabase } from '../database/db';
 import { TaskRepository, CreateTaskInput, Task } from '../database/repositories/task.repository';
 import { AgentRepository } from '../database/repositories/agent.repository';
+import { taskAnalysisService, TaskAnalysis } from './task-analysis.service';
 
 export interface TaskWithAgent extends Task {
   agent?: {
@@ -37,8 +38,73 @@ export class TaskService {
 
     try {
       const taskRepo = new TaskRepository(dbManager);
+      
+      // Analyze task if description provided
+      if (input.description) {
+        const tempTask: Task = {
+          id: input.id || 'temp',
+          projectId: input.projectId,
+          githubItemId: input.githubItemId || null,
+          githubIssueNumber: input.githubIssueNumber || null,
+          title: input.title,
+          description: input.description,
+          state: input.state || 'pending',
+          priority: input.priority || null,
+          assignedAgent: null,
+          workspacePath: null,
+          sessionId: null,
+          filesToModify: input.filesToModify || [],
+          filesToRead: input.filesToRead || [],
+          filesToIgnore: input.filesToIgnore || [],
+          dependencies: input.dependencies || [],
+          blockers: input.blockers || [],
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        };
+
+        const analysis = taskAnalysisService.analyzeTask(tempTask);
+        
+        // Auto-set priority if not provided
+        if (!input.priority) {
+          input.priority = analysis.suggestedPriority;
+        }
+
+        // Auto-detect dependencies if not provided
+        if (!input.dependencies || input.dependencies.length === 0) {
+          const allTasks = taskRepo.getByProject(input.projectId);
+          const detectedDeps = taskAnalysisService.detectDependencies(tempTask, allTasks);
+          input.dependencies = detectedDeps
+            .filter((d) => d.type === 'depends-on')
+            .map((d) => d.taskId);
+        }
+      }
+
       const task = taskRepo.create(input);
       return task;
+    } finally {
+      dbManager.close();
+    }
+  }
+
+  /**
+   * Analyze task
+   */
+  async analyzeTask(workspacePath: string, taskId: string): Promise<TaskAnalysis> {
+    const dbManager = this.getDbManager(workspacePath);
+    await dbManager.initialize();
+
+    try {
+      const taskRepo = new TaskRepository(dbManager);
+      const task = taskRepo.getById(taskId);
+
+      if (!task) {
+        throw new Error(`Task ${taskId} not found`);
+      }
+
+      // Get all tasks for dependency detection
+      const allTasks = taskRepo.getByProject(task.projectId);
+
+      return taskAnalysisService.analyzeTask(task, allTasks);
     } finally {
       dbManager.close();
     }

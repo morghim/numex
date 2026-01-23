@@ -72,14 +72,16 @@ export async function getAgentResponseActivity(
       }
     );
     
+    const responseText = typeof response === 'string' ? response : response.text;
+    
     const duration = Date.now() - startTime;
     console.log('✅ [Activity] Agent execution completed successfully');
     console.log(`   Status: AGENT_COMPLETED`);
     console.log(`   End time: ${new Date().toISOString()}`);
     console.log(`   Duration: ${Math.round(duration / 1000)}s`);
-    console.log(`   Response length: ${response?.length || 0} characters`);
+    console.log(`   Response length: ${responseText?.length || 0} characters`);
     
-    return response;
+    return responseText;
   } catch (error: any) {
     const duration = Date.now() - startTime;
     console.error('❌ [Activity] Agent execution failed');

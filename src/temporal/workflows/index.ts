@@ -12,3 +12,4 @@ export { issueOpenedWorkflow } from './issue-opened.workflow';
 export { prCheckoutBuildWorkflow } from './pr-checkout-build.workflow';
 export { prReviewWorkflow } from './pr-review.workflow';
 export { todoLoopWorkflow } from './todo-loop.workflow';
+export { subagentOrchestrationWorkflow } from './subagent.workflow';

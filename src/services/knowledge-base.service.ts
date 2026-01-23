@@ -211,6 +211,152 @@ export class KnowledgeBaseService {
       dbManager.close();
     }
   }
+
+  /**
+   * Share knowledge between agents (real-time update)
+   */
+  async shareKnowledgeWithAgents(
+    workspacePath: string,
+    fromAgentId: string,
+    toAgentIds: string[],
+    knowledge: CreateKnowledgeBaseInput
+  ): Promise<KnowledgeBaseEntry> {
+    // Add entry to knowledge base
+    const entry = await this.addEntry(workspacePath, {
+      ...knowledge,
+      agentId: fromAgentId,
+      metadata: {
+        ...knowledge.metadata,
+        sharedWith: toAgentIds,
+        sharedAt: new Date().toISOString(),
+      },
+    });
+
+    console.log(`📤 Knowledge shared from agent ${fromAgentId} to ${toAgentIds.length} agent(s)`);
+    return entry;
+  }
+
+  /**
+   * Get knowledge shared with an agent
+   */
+  async getSharedKnowledge(
+    workspacePath: string,
+    agentId: string
+  ): Promise<KnowledgeBaseEntry[]> {
+    const dbManager = this.getDbManager(workspacePath);
+    await dbManager.initialize();
+
+    try {
+      const kbRepo = new KnowledgeBaseRepository(dbManager);
+      const projectRepo = new (await import('../database/repositories/project.repository')).ProjectRepository(dbManager);
+
+      // Get project to find project ID
+      const projects = projectRepo.getAll();
+      const project = projects.find((p) => p.workspacePath === workspacePath);
+      if (!project) {
+        return [];
+      }
+
+      // Get all entries for this project
+      const allEntries = kbRepo.getByProject(project.id);
+
+      // Filter entries shared with this agent
+      return allEntries.filter((entry: KnowledgeBaseEntry) => {
+        const metadata = entry.metadata as any;
+        return (
+          metadata?.sharedWith?.includes(agentId) ||
+          entry.agentId === agentId // Also include own entries
+        );
+      });
+    } finally {
+      dbManager.close();
+    }
+  }
+
+  /**
+   * Resolve knowledge conflicts (versioning)
+   */
+  async resolveKnowledgeConflict(
+    workspacePath: string,
+    entryId1: string,
+    entryId2: string,
+    resolution: 'keep-newer' | 'merge' | 'keep-both'
+  ): Promise<KnowledgeBaseEntry[]> {
+    const dbManager = this.getDbManager(workspacePath);
+    await dbManager.initialize();
+
+    try {
+      const kbRepo = new KnowledgeBaseRepository(dbManager);
+      const entry1 = kbRepo.getById(entryId1);
+      const entry2 = kbRepo.getById(entryId2);
+
+      if (!entry1 || !entry2) {
+        throw new Error('One or both entries not found');
+      }
+
+      switch (resolution) {
+        case 'keep-newer':
+          const newer = entry1.createdAt > entry2.createdAt ? entry1 : entry2;
+          const older = entry1.createdAt > entry2.createdAt ? entry2 : entry1;
+          kbRepo.delete(older.id);
+          return [newer];
+        case 'merge':
+          // Merge content (simplified - in production, use proper merge logic)
+          const merged = kbRepo.create({
+            projectId: entry1.projectId,
+            agentId: entry1.agentId,
+            taskId: entry1.taskId,
+            contentType: entry1.contentType,
+            content: {
+              ...(entry1.content as any),
+              ...(entry2.content as any),
+              merged: true,
+              sources: [entry1.id, entry2.id],
+            },
+            metadata: {
+              ...(entry1.metadata as any),
+              mergedAt: new Date().toISOString(),
+            },
+          });
+          kbRepo.delete(entry1.id);
+          kbRepo.delete(entry2.id);
+          return [merged];
+        case 'keep-both':
+          // Mark both as versions by recreating with updated metadata
+          kbRepo.delete(entry1.id);
+          kbRepo.delete(entry2.id);
+          const updated1 = kbRepo.create({
+            projectId: entry1.projectId,
+            agentId: entry1.agentId,
+            taskId: entry1.taskId,
+            contentType: entry1.contentType,
+            content: entry1.content,
+            metadata: {
+              ...(entry1.metadata as any),
+              version: 1,
+              conflictResolved: true,
+            },
+          });
+          const updated2 = kbRepo.create({
+            projectId: entry2.projectId,
+            agentId: entry2.agentId,
+            taskId: entry2.taskId,
+            contentType: entry2.contentType,
+            content: entry2.content,
+            metadata: {
+              ...(entry2.metadata as any),
+              version: 2,
+              conflictResolved: true,
+            },
+          });
+          return [updated1, updated2];
+        default:
+          throw new Error(`Unknown resolution strategy: ${resolution}`);
+      }
+    } finally {
+      dbManager.close();
+    }
+  }
 }
 
 export const knowledgeBaseService = new KnowledgeBaseService();

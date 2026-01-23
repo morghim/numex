@@ -13,6 +13,9 @@ import type * as githubActivities from '../activities/github.activities';
 import type * as errorTrackingActivities from '../activities/error-tracking.activities';
 import type * as contextPackActivities from '../activities/context-pack.activities';
 import type * as todoActivities from '../activities/todo.activities';
+import type * as subagentActivities from '../activities/subagent.activities';
+import type * as skillActivities from '../activities/skill.activities';
+import { subagentOrchestrationWorkflow } from './subagent.workflow';
 
 const DEFAULT_AGENT_ACTIVITY_TIMEOUT_MS = 10 * 60 * 1000;
 const DEFAULT_AGENT_PROCESS_TIMEOUT_MS = 10 * 60 * 1000;
@@ -86,6 +89,24 @@ const {
   getTodosByTaskActivity,
 } = proxyActivities<typeof todoActivities>({
   startToCloseTimeout: '1 minute',
+  retry: {
+    maximumAttempts: 2,
+  },
+});
+
+const {
+  createSubagentsActivity,
+} = proxyActivities<typeof subagentActivities>({
+  startToCloseTimeout: '2 minutes',
+  retry: {
+    maximumAttempts: 2,
+  },
+});
+
+const {
+  applySkillsToPromptActivity,
+} = proxyActivities<typeof skillActivities>({
+  startToCloseTimeout: '2 minutes',
   retry: {
     maximumAttempts: 2,
   },
@@ -385,6 +406,35 @@ export async function agentCoordinationWorkflow(
     await updateTaskStateActivity(input.workspacePath, input.taskId, 'in_progress');
     log.info('✅ Task state updated to IN_PROGRESS', { taskId: input.taskId });
 
+    // Check if task should use subagents
+    log.info('🤖 Step 5.5: Checking if task should use subagents', { taskId: input.taskId });
+    const subagentConfig = await createSubagentsActivity({
+      workspacePath: input.workspacePath,
+      task: task as Task,
+      complexityThreshold: parseInt(process.env.SUBAGENT_COMPLEXITY_THRESHOLD || '5', 10),
+    });
+
+    const shouldUseSubagents = subagentConfig.shouldUseSubagents && 
+                               subagentConfig.subagentConfigs.length > 0 &&
+                               process.env.ENABLE_SUBAGENTS !== 'false';
+
+    if (shouldUseSubagents) {
+      log.info('✅ Task will use subagents', {
+        taskId: input.taskId,
+        subagentCount: subagentConfig.subagentConfigs.length,
+        subagentNames: subagentConfig.subagentConfigs.map((c) => c.name),
+      });
+    } else {
+      log.info('ℹ️  Task will not use subagents', {
+        taskId: input.taskId,
+        reason: !subagentConfig.shouldUseSubagents 
+          ? 'complexity below threshold' 
+          : subagentConfig.subagentConfigs.length === 0
+          ? 'no subagent configs created'
+          : 'subagents disabled',
+      });
+    }
+
     // Build a compact, ranked context pack (prevents prompt bloat)
     log.info('📦 Step 6: Building ranked context pack', {
       taskId: input.taskId,
@@ -414,6 +464,22 @@ export async function agentCoordinationWorkflow(
         ? contextPackResult.pack.selectedKnowledgeEntryIds.length
         : undefined,
     });
+
+    // Apply skills to prompt
+    log.info('🎯 Step 6.5: Applying skills to prompt', { taskId: input.taskId });
+    try {
+      enhancedPrompt = await applySkillsToPromptActivity(
+        input.workspacePath,
+        enhancedPrompt,
+        task as Task
+      );
+      log.info('✅ Skills applied to prompt', { taskId: input.taskId });
+    } catch (error: any) {
+      log.warn('⚠️  Failed to apply skills, continuing without them', {
+        taskId: input.taskId,
+        error: error.message,
+      });
+    }
 
     // Load or create todos for this task
     log.info('📋 Step 6.5: Loading todos for task', { taskId: input.taskId });
@@ -544,6 +610,7 @@ export async function agentCoordinationWorkflow(
       workspacePath: agentWorkspacePath,
       isShortTask,
       timeout: formatTimeoutMs(agentProcessTimeoutMs),
+      usingSubagents: shouldUseSubagents,
     });
     log.info('⏳ Agent is now running...', { 
       taskId: input.taskId,
@@ -551,11 +618,48 @@ export async function agentCoordinationWorkflow(
       startTime: new Date().toISOString(),
     });
     
-    const response = await getAgentResponseActivity(enhancedPrompt, agentWorkspacePath, {
-      resumeSessionId: task.sessionId || undefined,
-      timeout: agentProcessTimeoutMs,
-      taskId: input.taskId,
-    });
+    let response: string;
+    if (shouldUseSubagents) {
+      // Use subagent orchestration workflow
+      log.info('🔄 Executing with subagent orchestration', {
+        taskId: input.taskId,
+        subagentCount: subagentConfig.subagentConfigs.length,
+      });
+      
+      const subagentResult = await subagentOrchestrationWorkflow({
+        workspacePath: agentWorkspacePath,
+        task: task as Task,
+        basePrompt: enhancedPrompt,
+        complexityThreshold: parseInt(process.env.SUBAGENT_COMPLEXITY_THRESHOLD || '5', 10),
+      });
+
+      if (subagentResult.success) {
+        response = subagentResult.mergedOutput;
+        log.info('✅ Subagent orchestration completed', {
+          taskId: input.taskId,
+          mainOutputLength: subagentResult.mainAgentOutput.length,
+          subagentResultsCount: subagentResult.subagentResults.length,
+        });
+      } else {
+        // Fallback to regular execution if subagent workflow fails
+        log.warn('⚠️  Subagent orchestration failed, falling back to regular execution', {
+          taskId: input.taskId,
+          error: subagentResult.error,
+        });
+        response = await getAgentResponseActivity(enhancedPrompt, agentWorkspacePath, {
+          resumeSessionId: task.sessionId || undefined,
+          timeout: agentProcessTimeoutMs,
+          taskId: input.taskId,
+        });
+      }
+    } else {
+      // Regular agent execution
+      response = await getAgentResponseActivity(enhancedPrompt, agentWorkspacePath, {
+        resumeSessionId: task.sessionId || undefined,
+        timeout: agentProcessTimeoutMs,
+        taskId: input.taskId,
+      });
+    }
 
     log.info('✅ Agent execution completed', {
       taskId: input.taskId,

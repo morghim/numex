@@ -5,6 +5,7 @@
 
 import { CodebaseAnalysis } from './codebase-analysis.service';
 import { defaultAgentConfigs, AgentConfig } from '../config/agent-defaults.config';
+import { skillService } from './skill.service';
 
 export interface AgentSetup {
   type: string;
@@ -20,6 +21,7 @@ export interface AgentSetup {
   knowledge: AgentConfig['knowledge'];
   validation: AgentConfig['validation'];
   limits: AgentConfig['limits'];
+  skills?: string[]; // Skill names/references
 }
 
 /**
@@ -31,6 +33,10 @@ export async function setupAgents(
   analysis: CodebaseAnalysis
 ): Promise<AgentSetup[]> {
   const agents: AgentSetup[] = [];
+
+  // Discover skills in workspace
+  const discoveredSkills = await skillService.discoverSkills(workspacePath);
+  console.log(`✅ Discovered ${discoveredSkills.length} skill(s) during agent setup`);
 
   // Create orchestrator agent (always)
   const orchestratorConfig = defaultAgentConfigs.orchestrator;
@@ -75,6 +81,16 @@ export async function setupAgents(
     // Remove duplicate patterns
     const uniquePatterns = [...new Set(filePatterns)];
 
+    // Match skills to agent type
+    const matchedSkills = skillService.matchSkillsToTask(
+      discoveredSkills,
+      agentType,
+      defaultConfig.description
+    );
+    const skillNames = matchedSkills
+      .filter((m) => m.score >= 5)
+      .map((m) => m.skill.name);
+
     const agent: AgentSetup = {
       type: agentType,
       name: defaultConfig.name,
@@ -93,6 +109,7 @@ export async function setupAgents(
       knowledge: defaultConfig.knowledge,
       validation: defaultConfig.validation,
       limits: defaultConfig.limits,
+      skills: skillNames,
     };
 
     agents.push(agent);

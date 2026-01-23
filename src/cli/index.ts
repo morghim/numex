@@ -15,6 +15,8 @@ import { registerSystemCommands } from './commands/system.commands';
 import { registerWorkspaceCommands } from './commands/workspace.commands';
 import { registerBacklogCommands } from './commands/backlog.commands';
 import { registerStatusCommands } from './commands/status.commands';
+import { registerSkillCommands } from './commands/skill.commands';
+import { registerMetricsCommands } from './commands/metrics.commands';
 import { formatError } from './utils/output';
 
 const program = new Command();
@@ -35,6 +37,8 @@ registerSystemCommands(program);
 registerWorkspaceCommands(program);
 registerBacklogCommands(program);
 registerStatusCommands(program);
+registerSkillCommands(program);
+registerMetricsCommands(program);
 
 // Global error handler
 program.configureOutput({

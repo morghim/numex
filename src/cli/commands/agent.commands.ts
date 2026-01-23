@@ -6,7 +6,7 @@ import { Command } from 'commander';
 import inquirer from 'inquirer';
 import { agentService } from '../../services/agent.service';
 import { todoService } from '../../services/todo.service';
-import { formatTable, formatSuccess, formatError, formatInfo, formatSection } from '../utils/output';
+import { formatTable, formatSuccess, formatError, formatInfo, formatSection, formatJSON, formatWarning } from '../utils/output';
 import { selectProject, selectAgent } from '../utils/prompts';
 import { defaultAgentConfigs } from '../../config/agent-defaults.config';
 import type { CreateAgentInput } from '../../database/repositories/agent.repository';

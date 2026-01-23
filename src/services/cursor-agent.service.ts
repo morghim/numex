@@ -10,6 +10,7 @@ import path from 'path';
 import { config } from '../config';
 import { enhancePromptWithMCPTodo } from '../utils/prompt-mcp';
 import { todoService } from './todo.service';
+import { subagentService, SubagentConfig } from './subagent.service';
 
 export interface AgentStreamEvent {
   type: string;
@@ -172,6 +173,7 @@ export class CursorAgentService {
       mode?: 'plan' | 'ask';
       taskId?: string;
       returnToolCallInfo?: boolean; // If true, return AgentResponse instead of string
+      subagentConfigs?: SubagentConfig[]; // Subagent configurations for parallel execution
     }
   ): Promise<string | AgentResponse> {
     await this.verifyAgent();
@@ -185,8 +187,17 @@ export class CursorAgentService {
                          prompt.includes('pull_request_review_write') ||
                          prompt.includes('MUST Submit review using GitHub MCP');
 
-    // Load todos if taskId provided and enhance prompt with MCP todo instructions
+    // Enhance prompt with subagent instructions if provided
     let enhancedPrompt = prompt;
+    if (options?.subagentConfigs && options.subagentConfigs.length > 0) {
+      enhancedPrompt = subagentService.buildPromptWithSubagents(
+        enhancedPrompt,
+        options.subagentConfigs
+      );
+      console.log(`✅ Enhanced prompt with ${options.subagentConfigs.length} subagent(s)`);
+    }
+
+    // Load todos if taskId provided and enhance prompt with MCP todo instructions
     if (options?.taskId) {
       try {
         const todos = await todoService.getTodosByTask(workspacePath, options.taskId);
@@ -195,16 +206,16 @@ export class CursorAgentService {
           const todoInstructions = enhancePromptWithMCPTodo('', todos);
           // Extract just the MCP instructions part (skip the empty base prompt)
           const todoMCPPart = todoInstructions.replace(/^## MCP Todo Server Integration/, '## Additional: MCP Todo Server Integration');
-          enhancedPrompt = `${prompt}\n\n${todoMCPPart}`;
+          enhancedPrompt = `${enhancedPrompt}\n\n${todoMCPPart}`;
           console.log(`ℹ️  Prompt has GitHub MCP, appending TODO MCP instructions`);
         } else {
-          enhancedPrompt = enhancePromptWithMCPTodo(prompt, todos);
+          enhancedPrompt = enhancePromptWithMCPTodo(enhancedPrompt, todos);
         }
       } catch (error: any) {
         // If todo loading fails, still enhance with MCP instructions (without todos)
         console.warn(`Failed to load todos for task ${options.taskId}: ${error.message}`);
         if (!hasGitHubMCP) {
-          enhancedPrompt = enhancePromptWithMCPTodo(prompt);
+          enhancedPrompt = enhancePromptWithMCPTodo(enhancedPrompt);
         } else {
           console.log(`ℹ️  Prompt has GitHub MCP, skipping TODO MCP enhancement`);
         }
@@ -212,7 +223,7 @@ export class CursorAgentService {
     } else {
       // Only enhance with TODO MCP if prompt doesn't already have GitHub MCP
       if (!hasGitHubMCP) {
-        enhancedPrompt = enhancePromptWithMCPTodo(prompt);
+        enhancedPrompt = enhancePromptWithMCPTodo(enhancedPrompt);
       } else {
         console.log(`ℹ️  Prompt already has GitHub MCP instructions, preserving them`);
       }
@@ -251,7 +262,7 @@ export class CursorAgentService {
     let prReviewToolCalled = false;
 
     // Helper function to validate if a name is an actual MCP tool
-    const isValidMCPToolName = (name: string): boolean => {
+    const isValidMCPToolName = (name: string | null | undefined): boolean => {
       if (!name || typeof name !== 'string') return false;
       
       // Must start with mcp_ to be an MCP tool
@@ -297,6 +308,8 @@ export class CursorAgentService {
       if (knownGitHubMCPTools.some(pattern => lowerName.includes(pattern.toLowerCase()))) {
         return true;
       }
+      
+      return false;
     };
 
     // Helper function to normalize tool name to standard format

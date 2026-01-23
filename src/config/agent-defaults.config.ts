@@ -13,6 +13,7 @@ export interface AgentConfig {
     canTest: boolean;
     canReview: boolean;
     canDeploy: boolean;
+    canGenerateImages?: boolean;
   };
   specializations: string[];
   filePatterns: string[];
@@ -150,6 +151,7 @@ export const defaultAgentConfigs: Record<string, AgentConfig> = {
       canTest: true,
       canReview: true,
       canDeploy: false,
+      canGenerateImages: true, // Frontend agents can generate images for UI
     },
     specializations: ['ui-development', 'components', 'client-side', 'user-interface'],
     filePatterns: [

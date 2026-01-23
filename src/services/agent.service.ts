@@ -7,6 +7,7 @@ import { createProjectDatabase } from '../database/db';
 import { AgentRepository, Agent, CreateAgentInput } from '../database/repositories/agent.repository';
 import { TaskRepository, Task } from '../database/repositories/task.repository';
 import { mapWorkspacePath } from '../utils/workspace-path';
+import { subagentService } from './subagent.service';
 
 export interface AgentMatchResult {
   agent: Agent | null;
@@ -153,6 +154,13 @@ export class AgentService {
     } finally {
       dbManager.close();
     }
+  }
+
+  /**
+   * Determine if task should use subagents
+   */
+  shouldUseSubagents(task: Task, complexityThreshold: number = 5): boolean {
+    return subagentService.shouldUseSubagents(task, complexityThreshold);
   }
 
   /**

@@ -39,14 +39,18 @@ export class DatabaseManager {
       this.db.pragma('foreign_keys = ON');
 
       // Auto-run migrations if required tables don't exist.
-      // Note: Existing DBs might already have core tables, but miss newer ones (e.g. command_runs, todos).
+      // Note: Existing DBs might already have core tables, but miss newer ones (e.g. command_runs, todos, subagents, skills, metrics).
       const projectsTable = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='projects'").get();
       const tasksTable = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='tasks'").get();
       const commandRunsTable = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='command_runs'").get();
       const todosTable = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='todos'").get();
       const todoDependenciesTable = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='todo_dependencies'").get();
+      const subagentsTable = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='subagents'").get();
+      const skillsTable = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='skills'").get();
+      const agentMetricsTable = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='agent_metrics'").get();
       
-      if (!projectsTable || !tasksTable || !commandRunsTable || !todosTable || !todoDependenciesTable) {
+      if (!projectsTable || !tasksTable || !commandRunsTable || !todosTable || !todoDependenciesTable || 
+          !subagentsTable || !skillsTable || !agentMetricsTable) {
         // Try to run migrations automatically
         const migrationsPaths = [
           path.join(process.cwd(), 'src', 'database', 'migrations'),
@@ -87,14 +91,21 @@ export class DatabaseManager {
         const commandRunsTableAfter = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='command_runs'").get();
         const todosTableAfter = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='todos'").get();
         const todoDependenciesTableAfter = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='todo_dependencies'").get();
+        const subagentsTableAfter = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='subagents'").get();
+        const skillsTableAfter = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='skills'").get();
+        const agentMetricsTableAfter = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='agent_metrics'").get();
         
-        if (!projectsTableAfter || !tasksTableAfter || !commandRunsTableAfter || !todosTableAfter || !todoDependenciesTableAfter) {
+        if (!projectsTableAfter || !tasksTableAfter || !commandRunsTableAfter || !todosTableAfter || !todoDependenciesTableAfter ||
+            !subagentsTableAfter || !skillsTableAfter || !agentMetricsTableAfter) {
           const missingTables: string[] = [];
           if (!projectsTableAfter) missingTables.push('projects');
           if (!tasksTableAfter) missingTables.push('tasks');
           if (!commandRunsTableAfter) missingTables.push('command_runs');
           if (!todosTableAfter) missingTables.push('todos');
           if (!todoDependenciesTableAfter) missingTables.push('todo_dependencies');
+          if (!subagentsTableAfter) missingTables.push('subagents');
+          if (!skillsTableAfter) missingTables.push('skills');
+          if (!agentMetricsTableAfter) missingTables.push('agent_metrics');
           throw new Error(`Migrations ran but required tables are still missing: ${missingTables.join(', ')}`);
         }
       }

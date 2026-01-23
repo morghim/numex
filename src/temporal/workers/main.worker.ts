@@ -23,6 +23,9 @@ import * as todoActivities from '../activities/todo.activities';
 import * as todoVerificationActivities from '../activities/todo-verification.activities';
 import * as mcpTodoSyncActivities from '../activities/mcp-todo-sync.activities';
 import * as todoAdvancedActivities from '../activities/todo-advanced.activities';
+import * as subagentActivities from '../activities/subagent.activities';
+import * as skillActivities from '../activities/skill.activities';
+import * as taskIntelligenceActivities from '../activities/task-intelligence.activities';
 
 // Import workflows
 import { taskLifecycleWorkflow } from '../workflows/task-lifecycle.workflow';
@@ -33,6 +36,7 @@ import { taskSchedulerWorkflow, scheduledTaskSchedulerWorkflow } from '../workfl
 import { issueOpenedWorkflow } from '../workflows/issue-opened.workflow';
 import { prCheckoutBuildWorkflow } from '../workflows/pr-checkout-build.workflow';
 import { prReviewWorkflow } from '../workflows/pr-review.workflow';
+import { subagentOrchestrationWorkflow } from '../workflows/subagent.workflow';
 
 async function run() {
   const config = getTemporalConfig();
@@ -134,6 +138,18 @@ async function run() {
       canProcessTodosInParallelActivity: todoAdvancedActivities.canProcessTodosInParallelActivity,
       generateTodoVisualizationActivity: todoAdvancedActivities.generateTodoVisualizationActivity,
       createTodoDynamicallyActivity: todoAdvancedActivities.createTodoDynamicallyActivity,
+      // Subagent activities
+      createSubagentsActivity: subagentActivities.createSubagentsActivity,
+      executeSubagentsActivity: subagentActivities.executeSubagentsActivity,
+      collectSubagentResultsActivity: subagentActivities.collectSubagentResultsActivity,
+      // Skill activities
+      discoverSkillsActivity: skillActivities.discoverSkillsActivity,
+      matchSkillsToTaskActivity: skillActivities.matchSkillsToTaskActivity,
+      applySkillsToPromptActivity: skillActivities.applySkillsToPromptActivity,
+      // Task intelligence activities
+      analyzeTaskActivity: taskIntelligenceActivities.analyzeTaskActivity,
+      decomposeTaskActivity: taskIntelligenceActivities.decomposeTaskActivity,
+      detectDependenciesActivity: taskIntelligenceActivities.detectDependenciesActivity,
     },
   });
 
@@ -152,6 +168,9 @@ async function run() {
   console.log('   - Todo verification activities');
   console.log('   - MCP todo sync activities');
   console.log('   - Advanced todo activities');
+  console.log('   - Subagent activities');
+  console.log('   - Skill activities');
+  console.log('   - Task intelligence activities');
   console.log('📋 Registered workflows:');
   console.log('   - taskLifecycleWorkflow');
   console.log('   - githubSyncWorkflow');
@@ -163,6 +182,7 @@ async function run() {
   console.log('   - issueOpenedWorkflow');
   console.log('   - prCheckoutBuildWorkflow');
   console.log('   - prReviewWorkflow');
+  console.log('   - subagentOrchestrationWorkflow');
   console.log('');
   console.log('⏳ Waiting for work...');
 

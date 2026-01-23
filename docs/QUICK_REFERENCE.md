@@ -32,7 +32,7 @@ npm run init
 ### Daily Operations / العمليات اليومية
 
 ```bash
-# Start worker
+# Start worker (required for workflows)
 npm run worker
 
 # Sync from GitHub
@@ -40,12 +40,77 @@ npm run cli sync now --workspace ./workspaces/my-project
 
 # List tasks
 npm run cli task list --workspace ./workspaces/my-project
+npm run cli task list --workspace ./workspaces/my-project --state in_progress
 
-# Assign task
+# Start a task
+npm run cli task start <task-id> --workspace ./workspaces/my-project
+
+# Assign task to agent
 npm run cli task assign <task-id> <agent-id> --workspace ./workspaces/my-project
 
-# Move task
+# Move task to new state
 npm run cli task move <task-id> ready --workspace ./workspaces/my-project
+npm run cli task move <task-id> done --workspace ./workspaces/my-project
+
+# View task details
+npm run cli task show <task-id> --workspace ./workspaces/my-project
+```
+
+### Project Management / إدارة المشاريع
+
+```bash
+# List projects
+npm run cli project list
+
+# Show project details
+npm run cli project show <name> --workspace ./workspaces/my-project
+
+# Add new project
+npm run cli project add <name> <owner/repo> <workspace-path>
+```
+
+### Agent Management / إدارة الوكلاء
+
+```bash
+# List agents
+npm run cli agent list --workspace ./workspaces/my-project
+npm run cli agent list --workspace ./workspaces/my-project --all
+
+# Show agent details
+npm run cli agent show <agent-id> --workspace ./workspaces/my-project
+
+# Enable/disable agents
+npm run cli agent enable <agent-id> --workspace ./workspaces/my-project
+npm run cli agent disable <agent-id> --workspace ./workspaces/my-project
+```
+
+### Skills / المهارات
+
+```bash
+# List skills
+npm run cli skill list --workspace ./workspaces/my-project
+
+# Show skill details
+npm run cli skill show <skill-name> --workspace ./workspaces/my-project
+```
+
+### Metrics / المقاييس
+
+```bash
+# List metrics
+npm run cli metrics list --workspace ./workspaces/my-project
+npm run cli metrics list --workspace ./workspaces/my-project --agent backend
+```
+
+### Knowledge Base / قاعدة المعرفة
+
+```bash
+# List knowledge entries
+npm run cli kb list --workspace ./workspaces/my-project
+npm run cli kb list --workspace ./workspaces/my-project --type api
+
+# Search knowledge
+npm run cli kb search "query" --workspace ./workspaces/my-project
 ```
 
 ### Monitoring / المراقبة
@@ -55,10 +120,14 @@ npm run cli task move <task-id> ready --workspace ./workspaces/my-project
 npm run cli system status
 
 # Project status
-npm run cli project status --workspace ./workspaces/my-project
+npm run cli project status <name> --workspace ./workspaces/my-project
 
 # Sync status
 npm run cli sync status --workspace ./workspaces/my-project
+
+# Workflow status
+npm run cli workflow list
+npm run cli workflow status <workflow-id>
 
 # Temporal UI
 open http://localhost:8080
@@ -85,10 +154,25 @@ open http://localhost:8080
 ## Environment Variables / متغيرات البيئة
 
 ```bash
+# Server
+PORT=8081
+OPENCODE_SERVER_URL=http://localhost:8080
+
+# GitHub
+GITHUB_TOKEN=your_github_token
+GITHUB_WEBHOOK_SECRET=your_webhook_secret
+
+# Model
+MODEL=anthropic/claude-3-5-sonnet-20241022
+
 # Temporal
-TEMPORAL_ADDRESS=localhost:7233
-TEMPORAL_NAMESPACE=default
-TEMPORAL_TASK_QUEUE=opencode-tasks
+TEMPORAL_AGENT_ACTIVITY_TIMEOUT_MS=600000
+TEMPORAL_AGENT_PROCESS_TIMEOUT_MS=600000
+
+# Features
+ENABLE_SUBAGENTS=true
+SUBAGENT_COMPLEXITY_THRESHOLD=5
+METRICS_ENABLED=true
 
 # Agent
 AGENT_CMD=/home/github/.local/bin/agent
@@ -145,4 +229,32 @@ export AGENT_CMD=/path/to/agent
 
 ---
 
-*For detailed documentation, see other docs in this directory*
+## Common Workflows / سير العمل الشائعة
+
+### Initial Setup
+```bash
+npm install
+npm run temporal:setup
+cp .env.example .env  # Edit with your tokens
+npm run init
+npm run worker  # In separate terminal
+```
+
+### Daily Workflow
+```bash
+# Sync latest tasks
+npm run cli sync now --workspace ./workspaces/my-project
+
+# View ready tasks
+npm run cli task list --workspace ./workspaces/my-project --state ready
+
+# Start a task
+npm run cli task start <task-id> --workspace ./workspaces/my-project
+
+# Monitor in Temporal UI
+# http://localhost:8080
+```
+
+---
+
+*For detailed documentation, see [USER_GUIDE.md](USER_GUIDE.md)*
