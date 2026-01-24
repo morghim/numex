@@ -42,3 +42,5 @@ workspaces/
 temporal-data/
 postgres-data/
 .env.temporal
+.yarn/
+coverage/opencode-github-bridge/

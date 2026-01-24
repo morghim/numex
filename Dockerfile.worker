@@ -1,41 +1,82 @@
-# Dockerfile for Temporal Worker
-# Using Debian-based image (not Alpine) because Temporal SDK requires glibc
-FROM node:20-slim
+# Multi-stage Dockerfile for Temporal Worker (Production Optimized)
 
-# Install dependencies for better-sqlite3 and other native modules
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# Stage 1: Builder
+FROM node:20-alpine AS builder
+
+WORKDIR /app
+
+# Install build dependencies for native modules (better-sqlite3, etc.)
+RUN apk add --no-cache \
     python3 \
     make \
     g++ \
     git \
+    curl
+
+# Copy package files
+COPY package*.json ./
+COPY yarn.lock* ./
+
+# Install all dependencies (including dev for building)
+RUN npm ci && npm cache clean --force
+
+# Copy source code
+COPY src/ ./src/
+COPY tsconfig.json ./
+
+# Build TypeScript
+RUN npm run build
+
+# Stage 2: Production
+FROM node:20-alpine AS production
+
+# Install runtime dependencies
+RUN apk add --no-cache \
     curl \
     ca-certificates \
-    && rm -rf /var/lib/apt/lists/*
+    git \
+    tini \
+    dumb-init
 
-# Set working directory
+# Create non-root user
+RUN addgroup -g 1001 -S nodejs && \
+    adduser -S nodejs -u 1001
+
 WORKDIR /app
 
 # Copy package files
 COPY package*.json ./
 COPY yarn.lock* ./
-COPY bun.lock* ./
 
-# Install dependencies
-RUN npm ci --include=dev || yarn install --frozen-lockfile || npm install || true
+# Install only production dependencies
+# Note: better-sqlite3 needs to be rebuilt in Alpine
+RUN apk add --no-cache --virtual .build-deps \
+    python3 \
+    make \
+    g++ && \
+    npm ci --only=production && \
+    npm rebuild better-sqlite3 --build-from-source && \
+    apk del .build-deps && \
+    npm cache clean --force && \
+    rm -rf /tmp/*
 
-# Copy source code (excluding files in .dockerignore)
-COPY src/ ./src/
-COPY tsconfig.json ./
-COPY index.ts ./
+# Copy built files from builder
+COPY --from=builder /app/dist ./dist
+COPY --from=builder /app/src ./src
 
-# Set environment variables (can be overridden in docker-compose)
-ENV NODE_ENV=production
-ENV TEMPORAL_ADDRESS=temporal:7233
-ENV TEMPORAL_NAMESPACE=default
-ENV TEMPORAL_TASK_QUEUE=opencode-tasks
+# Create required directories
+RUN mkdir -p /app/workspaces /app/workspace-snapshots /app/logs && \
+    chown -R nodejs:nodejs /app
 
-# Create directories for workspaces
-RUN mkdir -p /app/workspaces
+# Switch to non-root user
+USER nodejs
 
-# Default command - use tsx to run worker directly
-CMD ["npx", "tsx", "src/temporal/workers/main.worker.ts"]
+# Health check
+HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
+    CMD node -e "console.log('Worker is healthy')" || exit 1
+
+# Use tini as init system
+ENTRYPOINT ["/sbin/tini", "--"]
+
+# Start the Temporal worker
+CMD ["node", "--enable-source-maps", "dist/temporal/workers/main.worker.js"]

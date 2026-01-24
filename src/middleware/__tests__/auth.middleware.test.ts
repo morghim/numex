@@ -1,0 +1,264 @@
+/**
+ * Unit Tests for Authentication Middleware
+ * Tests authentication and authorization middleware
+ */
+
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { authenticate, requirePermission, requireRole } from '../auth.middleware';
+import { authService } from '../../services/auth.service';
+
+// Mock auth service
+vi.mock('../../services/auth.service', () => ({
+  authService: {
+    verifyAccessToken: vi.fn(),
+    getUserById: vi.fn(),
+    hasPermission: vi.fn(),
+  },
+}));
+
+describe('Authentication Middleware', () => {
+  let mockReq: any;
+  let mockRes: any;
+  let mockNext: any;
+
+  beforeEach(() => {
+    mockReq = {
+      headers: {},
+      cookies: {},
+    };
+    mockRes = {
+      status: vi.fn().mockReturnThis(),
+      json: vi.fn(),
+    };
+    mockNext = vi.fn();
+    vi.clearAllMocks();
+  });
+
+  describe('authenticate', () => {
+    it('should authenticate with valid Bearer token', async () => {
+      const token = 'valid-token';
+      const session = { userId: 'user-123' };
+      const user = { id: 'user-123', status: 'active', email: 'test@example.com' };
+
+      mockReq.headers.authorization = `Bearer ${token}`;
+      vi.mocked(authService.verifyAccessToken).mockReturnValue(session);
+      vi.mocked(authService.getUserById).mockResolvedValue(user);
+
+      await authenticate(mockReq, mockRes, mockNext);
+
+      expect(authService.verifyAccessToken).toHaveBeenCalledWith(token);
+      expect(authService.getUserById).toHaveBeenCalledWith('user-123');
+      expect(mockReq.userId).toBe('user-123');
+      expect(mockReq.user).toEqual(user);
+      expect(mockNext).toHaveBeenCalled();
+      expect(mockRes.status).not.toHaveBeenCalled();
+    });
+
+    it('should authenticate with token from cookie', async () => {
+      const token = 'cookie-token';
+      const session = { userId: 'user-456' };
+      const user = { id: 'user-456', status: 'active' };
+
+      mockReq.cookies.accessToken = token;
+      vi.mocked(authService.verifyAccessToken).mockReturnValue(session);
+      vi.mocked(authService.getUserById).mockResolvedValue(user);
+
+      await authenticate(mockReq, mockRes, mockNext);
+
+      expect(authService.verifyAccessToken).toHaveBeenCalledWith(token);
+      expect(mockNext).toHaveBeenCalled();
+    });
+
+    it('should reject request with no token', async () => {
+      await authenticate(mockReq, mockRes, mockNext);
+
+      expect(mockRes.status).toHaveBeenCalledWith(401);
+      expect(mockRes.json).toHaveBeenCalledWith({ error: 'Authentication required' });
+      expect(mockNext).not.toHaveBeenCalled();
+    });
+
+    it('should reject invalid token', async () => {
+      mockReq.headers.authorization = 'Bearer invalid-token';
+      vi.mocked(authService.verifyAccessToken).mockReturnValue(null);
+
+      await authenticate(mockReq, mockRes, mockNext);
+
+      expect(mockRes.status).toHaveBeenCalledWith(401);
+      expect(mockRes.json).toHaveBeenCalledWith({ error: 'Invalid or expired token' });
+      expect(mockNext).not.toHaveBeenCalled();
+    });
+
+    it('should reject when user not found', async () => {
+      const token = 'valid-token';
+      const session = { userId: 'user-999' };
+
+      mockReq.headers.authorization = `Bearer ${token}`;
+      vi.mocked(authService.verifyAccessToken).mockReturnValue(session);
+      vi.mocked(authService.getUserById).mockResolvedValue(null);
+
+      await authenticate(mockReq, mockRes, mockNext);
+
+      expect(mockRes.status).toHaveBeenCalledWith(401);
+      expect(mockRes.json).toHaveBeenCalledWith({ error: 'User not found or inactive' });
+      expect(mockNext).not.toHaveBeenCalled();
+    });
+
+    it('should reject inactive user', async () => {
+      const token = 'valid-token';
+      const session = { userId: 'user-123' };
+      const user = { id: 'user-123', status: 'inactive' };
+
+      mockReq.headers.authorization = `Bearer ${token}`;
+      vi.mocked(authService.verifyAccessToken).mockReturnValue(session);
+      vi.mocked(authService.getUserById).mockResolvedValue(user);
+
+      await authenticate(mockReq, mockRes, mockNext);
+
+      expect(mockRes.status).toHaveBeenCalledWith(401);
+      expect(mockRes.json).toHaveBeenCalledWith({ error: 'User not found or inactive' });
+      expect(mockNext).not.toHaveBeenCalled();
+    });
+
+    it('should handle authentication errors', async () => {
+      mockReq.headers.authorization = 'Bearer error-token';
+      vi.mocked(authService.verifyAccessToken).mockImplementation(() => {
+        throw new Error('Verification error');
+      });
+
+      await authenticate(mockReq, mockRes, mockNext);
+
+      expect(mockRes.status).toHaveBeenCalledWith(401);
+      expect(mockRes.json).toHaveBeenCalledWith({ error: 'Authentication failed' });
+      expect(mockNext).not.toHaveBeenCalled();
+    });
+
+    it('should prefer Bearer token over cookie', async () => {
+      const bearerToken = 'bearer-token';
+      const cookieToken = 'cookie-token';
+      const session = { userId: 'user-123' };
+      const user = { id: 'user-123', status: 'active' };
+
+      mockReq.headers.authorization = `Bearer ${bearerToken}`;
+      mockReq.cookies.accessToken = cookieToken;
+      vi.mocked(authService.verifyAccessToken).mockReturnValue(session);
+      vi.mocked(authService.getUserById).mockResolvedValue(user);
+
+      await authenticate(mockReq, mockRes, mockNext);
+
+      expect(authService.verifyAccessToken).toHaveBeenCalledWith(bearerToken);
+      expect(mockNext).toHaveBeenCalled();
+    });
+  });
+
+  describe('requirePermission', () => {
+    it('should allow user with required permission', async () => {
+      mockReq.userId = 'user-123';
+      vi.mocked(authService.hasPermission).mockResolvedValue(true);
+
+      const middleware = requirePermission('read:data');
+      await middleware(mockReq, mockRes, mockNext);
+
+      expect(authService.hasPermission).toHaveBeenCalledWith('user-123', 'read:data');
+      expect(mockNext).toHaveBeenCalled();
+      expect(mockRes.status).not.toHaveBeenCalled();
+    });
+
+    it('should reject user without required permission', async () => {
+      mockReq.userId = 'user-123';
+      vi.mocked(authService.hasPermission).mockResolvedValue(false);
+
+      const middleware = requirePermission('admin:write');
+      await middleware(mockReq, mockRes, mockNext);
+
+      expect(mockRes.status).toHaveBeenCalledWith(403);
+      expect(mockRes.json).toHaveBeenCalledWith({ error: 'Insufficient permissions' });
+      expect(mockNext).not.toHaveBeenCalled();
+    });
+
+    it('should reject unauthenticated user', async () => {
+      const middleware = requirePermission('read:data');
+      await middleware(mockReq, mockRes, mockNext);
+
+      expect(mockRes.status).toHaveBeenCalledWith(401);
+      expect(mockRes.json).toHaveBeenCalledWith({ error: 'Authentication required' });
+      expect(mockNext).not.toHaveBeenCalled();
+    });
+
+    it('should handle permission check errors', async () => {
+      mockReq.userId = 'user-123';
+      vi.mocked(authService.hasPermission).mockRejectedValue(new Error('Permission error'));
+
+      const middleware = requirePermission('read:data');
+      await middleware(mockReq, mockRes, mockNext);
+
+      expect(mockRes.status).toHaveBeenCalledWith(403);
+      expect(mockRes.json).toHaveBeenCalledWith({ error: 'Authorization failed' });
+      expect(mockNext).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('requireRole', () => {
+    it('should allow user with matching role', async () => {
+      mockReq.user = { id: 'user-123', role: 'admin' };
+
+      const middleware = requireRole('admin');
+      await middleware(mockReq, mockRes, mockNext);
+
+      expect(mockNext).toHaveBeenCalled();
+      expect(mockRes.status).not.toHaveBeenCalled();
+    });
+
+    it('should allow user with one of multiple allowed roles', async () => {
+      mockReq.user = { id: 'user-123', role: 'editor' };
+
+      const middleware = requireRole('admin', 'editor', 'viewer');
+      await middleware(mockReq, mockRes, mockNext);
+
+      expect(mockNext).toHaveBeenCalled();
+    });
+
+    it('should reject user with insufficient role', async () => {
+      mockReq.user = { id: 'user-123', role: 'viewer' };
+
+      const middleware = requireRole('admin', 'editor');
+      await middleware(mockReq, mockRes, mockNext);
+
+      expect(mockRes.status).toHaveBeenCalledWith(403);
+      expect(mockRes.json).toHaveBeenCalledWith({ error: 'Insufficient role' });
+      expect(mockNext).not.toHaveBeenCalled();
+    });
+
+    it('should reject unauthenticated user', async () => {
+      const middleware = requireRole('admin');
+      await middleware(mockReq, mockRes, mockNext);
+
+      expect(mockRes.status).toHaveBeenCalledWith(401);
+      expect(mockRes.json).toHaveBeenCalledWith({ error: 'Authentication required' });
+      expect(mockNext).not.toHaveBeenCalled();
+    });
+
+    it('should reject user without role field', async () => {
+      mockReq.user = { id: 'user-123' };
+
+      const middleware = requireRole('admin');
+      await middleware(mockReq, mockRes, mockNext);
+
+      expect(mockRes.status).toHaveBeenCalledWith(401);
+      expect(mockRes.json).toHaveBeenCalledWith({ error: 'Authentication required' });
+      expect(mockNext).not.toHaveBeenCalled();
+    });
+
+    it('should handle role check errors', async () => {
+      mockReq.user = { id: 'user-123', role: 'admin' };
+      mockNext.mockImplementation(() => {
+        throw new Error('Role error');
+      });
+
+      const middleware = requireRole('admin');
+      await middleware(mockReq, mockRes, mockNext);
+
+      expect(mockRes.status).toHaveBeenCalledWith(403);
+      expect(mockRes.json).toHaveBeenCalledWith({ error: 'Authorization failed' });
+    });
+  });
+});

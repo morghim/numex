@@ -193,9 +193,10 @@ export class AgentRepository {
   /**
    * Delete agent
    */
-  delete(id: string): void {
+  delete(id: string): boolean {
     const stmt = this.db.prepare('DELETE FROM agents WHERE id = ?');
-    stmt.run(id);
+    const result = stmt.run(id);
+    return result.changes > 0;
   }
 
   /**

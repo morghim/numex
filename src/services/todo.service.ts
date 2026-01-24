@@ -410,7 +410,7 @@ export class TodoService {
   ): Promise<boolean> {
     const todos = await this.getTodosByTask(workspacePath, taskId);
     if (todos.length === 0) {
-      return true; // No todos means nothing to complete, so it's "completed"
+      return false; // No todos means there's nothing to complete yet
     }
     return todos.every((todo) => todo.status === 'completed');
   }
