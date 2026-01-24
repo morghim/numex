@@ -7,6 +7,7 @@ import { join } from 'path';
 export const config = {
   // Server configuration
   port: parseInt(process.env.PORT || '8081', 10),
+  apiPort: parseInt(process.env.API_PORT || '3001', 10),
   
   // Workspace configuration
   workspacePath: process.env.WORKSPACE_PATH || '/home/github/numrh-platform',

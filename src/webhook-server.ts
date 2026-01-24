@@ -11,7 +11,7 @@ import { githubService } from './services/github';
 import { agentService } from './services/agent';
 import { prReviewer } from './services/pr-reviewer';
 import { enhancedPRReviewer } from './services/pr-reviewer-enhanced';
-import { createWriteStream } from 'fs';
+import { createWriteStream, existsSync } from 'fs';
 import { join } from 'path';
 import { taskService } from './services/task.service';
 import { projectService } from './services/project.service';
@@ -19,6 +19,10 @@ import { execCommand, escapeShell } from './utils/shell';
 import { commandRunService, buildCommandKey } from './services/command-run.service';
 import { todoService } from './services/todo.service';
 import { verifyGitHubWebhook } from './utils/webhook-verification';
+// API and UI integration
+import cookieParser from 'cookie-parser';
+import { securityHeaders, apiRateLimit, configureCORS, sanitizeInput } from './middleware/security.middleware';
+import apiRoutes from './api/routes';
 
 // Simple console-to-file logger so webhook output is captured in one place
 const logFilePath = process.env.LOG_FILE || join(process.cwd(), 'webhook.log');
@@ -1795,6 +1799,26 @@ async function handleMentionCommandFromIssueComment(payload: {
 
 const app = express();
 
+// Security middleware (must be first, but after static file serving for webhooks)
+// Note: We'll apply security headers selectively to avoid breaking webhook signature verification
+
+// CORS configuration for API and UI
+const allowedOrigins = process.env.ALLOWED_ORIGINS
+  ? process.env.ALLOWED_ORIGINS.split(',')
+  : ['http://localhost:5173', 'http://localhost:3000', 'http://localhost:8081'];
+
+// Apply CORS to non-webhook routes
+app.use((req, res, next) => {
+  if (req.path.startsWith('/github/event') || req.path.startsWith('/event/github')) {
+    // Skip CORS for webhook endpoints
+    return next();
+  }
+  configureCORS(allowedOrigins)(req, res, next);
+});
+
+// Cookie parser (needed for authentication)
+app.use(cookieParser());
+
 // Parse JSON for all routes except webhook (webhook needs raw body for signature verification)
 app.use((req, res, next) => {
   if (req.path === '/github/event' || req.path === '/event/github') {
@@ -1802,7 +1826,42 @@ app.use((req, res, next) => {
     express.raw({ type: 'application/json' })(req, res, next);
   } else {
     // For other routes, use JSON parser
-    express.json()(req, res, next);
+    express.json({ limit: '10mb' })(req, res, next);
+    express.urlencoded({ extended: true, limit: '10mb' })(req, res, next);
+  }
+});
+
+// Input sanitization for API routes (skip webhooks)
+app.use((req, res, next) => {
+  if (req.path.startsWith('/github/event') || req.path.startsWith('/event/github')) {
+    return next();
+  }
+  sanitizeInput(req, res, next);
+});
+
+// Security headers for non-webhook routes
+app.use((req, res, next) => {
+  if (req.path.startsWith('/github/event') || req.path.startsWith('/event/github')) {
+    return next();
+  }
+  securityHeaders(req, res, next);
+});
+
+// Rate limiting for API routes (skip webhooks and static files)
+app.use((req, res, next) => {
+  if (
+    req.path.startsWith('/github/event') ||
+    req.path.startsWith('/event/github') ||
+    req.path.startsWith('/health') ||
+    req.path.startsWith('/assets') ||
+    req.path === '/'
+  ) {
+    return next();
+  }
+  if (req.path.startsWith('/api')) {
+    apiRateLimit(req, res, next);
+  } else {
+    next();
   }
 });
 
@@ -2477,14 +2536,15 @@ app.post('/github/event', async (req: Request, res: Response) => {
 // This supports cases where the path gets reversed by reverse proxies
 app.post('/event/github', async (req: Request, res: Response) => {
   console.log('📥 Received webhook on /event/github (alias for /github/event)');
-  // Forward to main handler by temporarily changing the path
-  const originalPath = req.path;
-  const originalUrl = req.url;
-  
-  try {
-    // Change path to match main route
-    req.path = '/github/event';
-    req.url = '/github/event';
+    // Forward to main handler by creating a new request-like object
+    const originalPath = req.path;
+    const originalUrl = req.url;
+    
+    try {
+      // Create modified request for webhook handler
+      const modifiedReq = Object.create(req);
+      Object.defineProperty(modifiedReq, 'path', { value: '/github/event', writable: false });
+      Object.defineProperty(modifiedReq, 'url', { value: '/github/event', writable: false });
     
     // Verify webhook signature
     const signature = req.headers['x-hub-signature-256'] || req.headers['X-Hub-Signature-256'];
@@ -2646,11 +2706,9 @@ app.post('/event/github', async (req: Request, res: Response) => {
   } catch (error: any) {
     console.error('❌ Error handling webhook:', error);
     res.status(500).json({ error: 'Internal server error', message: error.message });
-  } finally {
-    // Restore original path (though not strictly necessary)
-    req.path = originalPath;
-    req.url = originalUrl;
-  }
+    } finally {
+      // Path restoration not needed since we used a modified object
+    }
 });
 
 // Health check endpoint
@@ -2664,11 +2722,62 @@ app.get('/health', (req: Request, res: Response) => {
   });
 });
 
-// 404 handler must be after all routes
-app.use((req: Request, res: Response) => {
-  console.log(`⚠️ 404 - Route not found: ${req.method} ${req.path}`);
-  res.status(404).json({ error: 'Not found', path: req.path });
-});
+// API routes (must be before static file serving)
+app.use('/api', apiRoutes);
+
+// Serve static files from frontend build directory
+const frontendBuildPath = join(process.cwd(), 'frontend', 'dist');
+
+if (existsSync(frontendBuildPath)) {
+  console.log(`✅ Frontend build found at ${frontendBuildPath}`);
+  
+  // Serve static assets
+  app.use('/assets', express.static(join(frontendBuildPath, 'assets')));
+  
+  // Serve index.html for all non-API/webhook GET requests (SPA routing)
+  // This must be last to catch all UI routes
+  app.get('*', (req: Request, res: Response) => {
+    // Skip API and webhook routes (these are handled above)
+    if (req.path.startsWith('/api') || req.path.startsWith('/github/event') || req.path.startsWith('/event/github') || req.path === '/health') {
+      // These routes should have been handled already, but just in case
+      return res.status(404).json({ error: 'Not found', path: req.path });
+    }
+    
+    // Serve index.html for UI routes (React Router will handle client-side routing)
+    const indexPath = join(frontendBuildPath, 'index.html');
+    res.sendFile(indexPath, (err) => {
+      if (err) {
+        console.error('Error serving index.html:', err);
+        res.status(500).send('Error loading application');
+      }
+    });
+  });
+} else {
+  console.warn(`⚠️  Frontend build not found at ${frontendBuildPath}`);
+  console.warn(`   Run 'npm run build:ui' to build the UI`);
+  console.warn(`   Serving API only - UI will not be available`);
+  
+  // 404 handler for non-API routes
+  app.get('*', (req: Request, res: Response) => {
+    if (req.path.startsWith('/api') || req.path.startsWith('/github/event') || req.path.startsWith('/event/github') || req.path === '/health') {
+      // These routes should have been handled already
+      return res.status(404).json({ error: 'Not found', path: req.path });
+    }
+    
+    res.status(404).send(`
+      <html>
+        <head><title>OpenCode Bridge</title></head>
+        <body>
+          <h1>OpenCode Bridge API Server</h1>
+          <p>Frontend UI not built. Please run:</p>
+          <pre>npm run build:ui</pre>
+          <p>API is available at <a href="/api">/api</a></p>
+          <p>Webhook endpoint: <a href="/github/event">/github/event</a></p>
+        </body>
+      </html>
+    `);
+  });
+}
 
 /**
  * Start the webhook server
@@ -2676,13 +2785,16 @@ app.use((req: Request, res: Response) => {
 export async function startServer(): Promise<void> {
   return new Promise((resolve) => {
     app.listen(config.port, async () => {
-      console.log(`🚀 Agent Bridge Active`);
+      console.log(`🚀 OpenCode Bridge Server Active`);
       console.log(`📂 Original Workspace: ${config.workspacePath}`);
       console.log(`📸 Snapshots Directory: ${config.snapshotsDir}`);
       console.log(`💾 Sessions file: ${config.sessionsFile}`);
-      console.log(`📡 Listening on http://localhost:${config.port}/github/event`);
-      console.log(`❤️  Health check: http://localhost:${config.port}/health`);
-      console.log(`✅ Workspace snapshots will be created to protect original repo`);
+      console.log(`\n🌐 Server running on http://localhost:${config.port}`);
+      console.log(`   📱 UI: http://localhost:${config.port}/`);
+      console.log(`   🔌 API: http://localhost:${config.port}/api`);
+      console.log(`   📡 Webhook: http://localhost:${config.port}/github/event`);
+      console.log(`   ❤️  Health: http://localhost:${config.port}/health`);
+      console.log(`\n✅ Workspace snapshots will be created to protect original repo`);
 
       // Ensure snapshots directory exists
       try {

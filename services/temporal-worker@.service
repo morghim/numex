@@ -1,0 +1,57 @@
+[Unit]
+Description=OpenCode Bridge Temporal Worker Instance %i
+Documentation=https://github.com/opencode-ai/opencode-github-bridge
+After=network.target temporal.service
+Wants=temporal.service
+
+[Service]
+Type=simple
+User=github
+Group=github
+WorkingDirectory=/home/github/opencode-github-bridge
+
+# Environment variables
+Environment=NODE_ENV=production
+EnvironmentFile=-/home/github/opencode-github-bridge/.env
+
+# Worker instance configuration
+# Each instance can have different task queues or configurations
+Environment=WORKER_INSTANCE=%i
+Environment=WORKER_TASK_QUEUE=default
+
+# PATH for node and npm
+Environment="PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/home/github/.local/bin"
+
+# Resource limits (adjust based on your needs)
+LimitNOFILE=65536
+MemoryMax=2G
+CPUQuota=200%
+
+# Restart policy
+Restart=always
+RestartSec=10
+StartLimitInterval=300
+StartLimitBurst=5
+
+# Logging (can use journal or file)
+StandardOutput=append:/home/github/opencode-github-bridge/worker-%i.log
+StandardError=append:/home/github/opencode-github-bridge/worker-%i.log
+SyslogIdentifier=opencode-worker-%i
+
+# Security
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/home/github/opencode-github-bridge
+
+# Exec command (load nvm and use npm from nvm)
+ExecStart=/bin/bash -c 'source /home/github/.nvm/nvm.sh && cd /home/github/opencode-github-bridge && npm run worker'
+
+# Graceful shutdown
+TimeoutStopSec=30
+KillMode=mixed
+KillSignal=SIGTERM
+
+[Install]
+WantedBy=multi-user.target
