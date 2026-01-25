@@ -3,12 +3,12 @@
  * Business logic for knowledge base management
  */
 
-import { createProjectDatabase } from '../database/db';
+import { createProjectDatabase } from '../database/db.js';
 import {
   KnowledgeBaseRepository,
   KnowledgeBaseEntry,
   CreateKnowledgeBaseInput,
-} from '../database/repositories/knowledge-base.repository';
+} from '../database/repositories/knowledge-base.repository.js';
 
 export class KnowledgeBaseService {
   /**
@@ -30,7 +30,7 @@ export class KnowledgeBaseService {
 
     try {
       const kbRepo = new KnowledgeBaseRepository(dbManager);
-      const projectRepo = new (await import('../database/repositories/project.repository')).ProjectRepository(dbManager);
+      const projectRepo = new (await import('../database/repositories/project.repository.js')).ProjectRepository(dbManager);
 
       // Get project to find project ID
       const projects = projectRepo.getAll();
@@ -75,7 +75,7 @@ export class KnowledgeBaseService {
 
     try {
       const kbRepo = new KnowledgeBaseRepository(dbManager);
-      const projectRepo = new (await import('../database/repositories/project.repository')).ProjectRepository(dbManager);
+      const projectRepo = new (await import('../database/repositories/project.repository.js')).ProjectRepository(dbManager);
 
       // Get project to find project ID
       const projects = projectRepo.getAll();
@@ -133,7 +133,7 @@ export class KnowledgeBaseService {
 
     try {
       const kbRepo = new KnowledgeBaseRepository(dbManager);
-      const projectRepo = new (await import('../database/repositories/project.repository')).ProjectRepository(dbManager);
+      const projectRepo = new (await import('../database/repositories/project.repository.js')).ProjectRepository(dbManager);
 
       // Get project to find project ID
       const projects = projectRepo.getAll();
@@ -157,8 +157,8 @@ export class KnowledgeBaseService {
 
     try {
       const kbRepo = new KnowledgeBaseRepository(dbManager);
-      const taskRepo = new (await import('../database/repositories/task.repository')).TaskRepository(dbManager);
-      const projectRepo = new (await import('../database/repositories/project.repository')).ProjectRepository(dbManager);
+      const taskRepo = new (await import('../database/repositories/task.repository.js')).TaskRepository(dbManager);
+      const projectRepo = new (await import('../database/repositories/project.repository.js')).ProjectRepository(dbManager);
 
       // Get project to find project ID
       const projects = projectRepo.getAll();
@@ -248,7 +248,7 @@ export class KnowledgeBaseService {
 
     try {
       const kbRepo = new KnowledgeBaseRepository(dbManager);
-      const projectRepo = new (await import('../database/repositories/project.repository')).ProjectRepository(dbManager);
+      const projectRepo = new (await import('../database/repositories/project.repository.js')).ProjectRepository(dbManager);
 
       // Get project to find project ID
       const projects = projectRepo.getAll();

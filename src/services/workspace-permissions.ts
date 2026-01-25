@@ -4,7 +4,7 @@
  */
 
 import { promises as fs } from 'fs';
-import { execCommand } from '../utils/shell';
+import { execCommand } from '../utils/shell.js';
 
 export class WorkspacePermissionsService {
   /**

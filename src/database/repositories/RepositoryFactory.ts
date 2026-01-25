@@ -4,12 +4,12 @@
  * Implements Dependency Injection pattern
  */
 
-import { DatabaseManager } from '../db';
-import { UnitOfWork, IUnitOfWork } from './base/UnitOfWork';
-import { TodoRepository } from './TodoRepository.new';
-import { ITodoRepository } from './interfaces/ITodoRepository';
-import { ITaskRepository } from './interfaces/ITaskRepository';
-import { IProjectRepository } from './interfaces/IProjectRepository';
+import { DatabaseManager } from '../db.js';
+import { UnitOfWork, IUnitOfWork } from './base/UnitOfWork.js';
+import { TodoRepository } from './TodoRepository.new.js';
+import { ITodoRepository } from './interfaces/ITodoRepository.js';
+import { ITaskRepository } from './interfaces/ITaskRepository.js';
+import { IProjectRepository } from './interfaces/IProjectRepository.js';
 
 /**
  * Repository Factory Interface

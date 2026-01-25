@@ -6,8 +6,8 @@
 import { Request, Response, NextFunction } from 'express';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
-import { authService } from '../services/auth.service';
-import { AuthenticatedRequest } from './auth.middleware';
+import { authService } from '../services/auth.service.js';
+import { AuthenticatedRequest } from './auth.middleware.js';
 
 /**
  * Get client IP address
@@ -102,11 +102,13 @@ export function auditLog(action: string) {
     const originalSend = res.send;
     res.send = function (body: any) {
       // Log the action
+      const resourceId = req.params.id || req.params.resourceId;
+      const resourceIdStr = Array.isArray(resourceId) ? resourceId[0] : resourceId;
       authService.logAudit(
         req.userId || null,
         action,
         req.params.resourceType || req.route?.path,
-        req.params.id || req.params.resourceId,
+        resourceIdStr,
         {
           method: req.method,
           path: req.path,

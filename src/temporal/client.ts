@@ -4,7 +4,7 @@
  */
 
 import { Client } from '@temporalio/client';
-import { createTemporalConnection, getTemporalConfig, getProjectTemporalConfig } from '../config/temporal.config';
+import { createTemporalConnection, getTemporalConfig, getProjectTemporalConfig } from '../config/temporal.config.js';
 
 /**
  * Create default Temporal client

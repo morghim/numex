@@ -3,8 +3,8 @@
  * Temporal activities for syncing MCP todo operations
  */
 
-import { mcpTodoSyncService, MCPTodoOperation, MCPTodoSyncResult } from '../../services/mcp-todo-sync.service';
-import { mapWorkspacePath } from '../../utils/workspace-path';
+import { mcpTodoSyncService, MCPTodoOperation, MCPTodoSyncResult } from '../../services/mcp-todo-sync.service.js';
+import { mapWorkspacePath } from '../../utils/workspace-path.js';
 
 /**
  * Sync MCP todo operation to database

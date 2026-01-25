@@ -3,8 +3,8 @@
  * Temporal activities for todo operations
  */
 
-import { todoService } from '../../services/todo.service';
-import { mapWorkspacePath } from '../../utils/workspace-path';
+import { todoService } from '../../services/todo.service.js';
+import { mapWorkspacePath } from '../../utils/workspace-path.js';
 
 /**
  * Create todos from plan text

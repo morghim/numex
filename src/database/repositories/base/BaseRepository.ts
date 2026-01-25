@@ -11,8 +11,8 @@ import {
   NotFoundError,
   ValidationRepositoryError,
   ValidationError,
-} from './types';
-import { IRepository } from '../interfaces/IRepository';
+} from './types.js';
+import { IRepository } from '../interfaces/IRepository.js';
 
 /**
  * Abstract base repository class

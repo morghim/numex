@@ -3,8 +3,8 @@
  */
 
 import { Command } from 'commander';
-import { metricsService } from '../../services/metrics.service';
-import { formatTable, formatSuccess, formatError, formatInfo, formatSection } from '../utils/output';
+import { metricsService } from '../../services/metrics.service.js';
+import { formatTable, formatSuccess, formatError, formatInfo, formatSection } from '../utils/output.js';
 
 export function registerMetricsCommands(program: Command) {
   const metricsCmd = program

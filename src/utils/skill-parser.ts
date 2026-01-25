@@ -3,7 +3,7 @@
  * Utility functions for parsing and validating skills
  */
 
-import { SkillDefinition } from '../services/skill.service';
+import { SkillDefinition } from '../services/skill.service.js';
 
 export interface ParsedSkill {
   skill: SkillDefinition;

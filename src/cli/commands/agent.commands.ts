@@ -4,13 +4,13 @@
 
 import { Command } from 'commander';
 import inquirer from 'inquirer';
-import { agentService } from '../../services/agent.service';
-import { todoService } from '../../services/todo.service';
-import { formatTable, formatSuccess, formatError, formatInfo, formatSection, formatJSON, formatWarning } from '../utils/output';
-import { selectProject, selectAgent } from '../utils/prompts';
-import { defaultAgentConfigs } from '../../config/agent-defaults.config';
-import type { CreateAgentInput } from '../../database/repositories/agent.repository';
-import type { TodoStatus } from '../../database/repositories/todo.repository';
+import { agentService } from '../../services/agent.service.js';
+import { todoService } from '../../services/todo.service.js';
+import { formatTable, formatSuccess, formatError, formatInfo, formatSection, formatJSON, formatWarning } from '../utils/output.js';
+import { selectProject, selectAgent } from '../utils/prompts.js';
+import { defaultAgentConfigs } from '../../config/agent-defaults.config.js';
+import type { CreateAgentInput } from '../../database/repositories/agent.repository.js';
+import type { TodoStatus } from '../../database/repositories/todo.repository.js';
 
 export function registerAgentCommands(program: Command) {
   const agentCmd = program
@@ -306,7 +306,7 @@ export function registerAgentCommands(program: Command) {
           process.exit(1);
         }
 
-        const { verifyGitHubMCPTools } = await import('../../services/mcp-verification.service');
+        const { verifyGitHubMCPTools } = await import('../../services/mcp-verification.service.js');
         
         formatSection('MCP Tool Availability Check');
         formatInfo(`Server: ${options.server}`);

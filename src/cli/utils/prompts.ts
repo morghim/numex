@@ -4,7 +4,7 @@
  */
 
 import inquirer from 'inquirer';
-import { projectService } from '../../services/project.service';
+import { projectService } from '../../services/project.service.js';
 import { promises as fs } from 'fs';
 import path from 'path';
 

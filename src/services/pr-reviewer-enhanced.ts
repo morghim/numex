@@ -3,9 +3,9 @@
  * Performs comprehensive reviews using AI agent with GitHub MCP access
  */
 
-import { cursorAgentService } from './cursor-agent.service';
-import { enhancePromptWithGitHubMCP } from '../utils/prompt-github-mcp';
-import { PRReviewResult, PRReviewComment, BugReport } from './pr-reviewer';
+import { cursorAgentService } from './cursor-agent.service.js';
+import { enhancePromptWithGitHubMCP } from '../utils/prompt-github-mcp.js';
+import { PRReviewResult, PRReviewComment, BugReport } from './pr-reviewer.js';
 
 export interface EnhancedPRReviewResult extends PRReviewResult {
   businessLogicIssues: Array<{ file: string; line: number; description: string; severity: string }>;
@@ -48,7 +48,7 @@ export class EnhancedPRReviewerService {
       // Pre-flight check: Verify MCP tools are available
       console.log(`🔍 Checking MCP tool availability...`);
       try {
-        const { verifyGitHubMCPTools } = await import('./mcp-verification.service');
+        const { verifyGitHubMCPTools } = await import('./mcp-verification.service.js');
         const mcpCheck = await verifyGitHubMCPTools(workspacePath);
         
         if (!mcpCheck.available) {
@@ -72,7 +72,7 @@ export class EnhancedPRReviewerService {
       // Check todo coverage
       let todoCoverage;
       try {
-        const { todoCoverageService } = await import('./todo-coverage.service');
+        const { todoCoverageService } = await import('./todo-coverage.service.js');
         todoCoverage = await todoCoverageService.checkTodoCoverage(repo, prNumber, workspacePath);
         console.log(`📋 Todo coverage: ${todoCoverage.coveredTodos}/${todoCoverage.totalTodos} todos covered`);
       } catch (e: any) {
@@ -96,7 +96,8 @@ export class EnhancedPRReviewerService {
       );
 
       // Parse agent response to extract review details
-      const reviewResult = this.parseReviewResponse(reviewResponse, repo, prNumber, todoCoverage);
+      const reviewResponseText = typeof reviewResponse === 'string' ? reviewResponse : reviewResponse.text || JSON.stringify(reviewResponse);
+      const reviewResult = this.parseReviewResponse(reviewResponseText, repo, prNumber, todoCoverage);
 
       console.log(`✅ Review completed. Found ${reviewResult.bugsFound.length} bugs, ${reviewResult.securityIssues.length} security issues`);
 
@@ -226,7 +227,7 @@ export class EnhancedPRReviewerService {
       
       if (todoCoverage.coveredTodosList.length > 0) {
         prompt += `### ✅ Covered Todos:\n\n`;
-        todoCoverage.coveredTodosList.forEach(todo => {
+        todoCoverage.coveredTodosList.forEach((todo: { priority: string; title: string }) => {
           prompt += `- **[${todo.priority.toUpperCase()}]** ${todo.title}\n`;
         });
         prompt += `\n`;
@@ -234,7 +235,7 @@ export class EnhancedPRReviewerService {
       
       if (todoCoverage.missingTodos.length > 0) {
         prompt += `### ❌ Missing Todos (Not Covered in PR):\n\n`;
-        todoCoverage.missingTodos.forEach(todo => {
+        todoCoverage.missingTodos.forEach((todo: { priority: string; title: string; reason?: string; suggestedFiles?: string[]; description?: string }) => {
           prompt += `- **[${todo.priority.toUpperCase()}]** ${todo.title}\n`;
           prompt += `  - **Reason:** ${todo.reason}\n`;
           if (todo.suggestedFiles && todo.suggestedFiles.length > 0) {

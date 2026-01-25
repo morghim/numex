@@ -3,8 +3,8 @@
  * Tracks agent performance, task metrics, and AI usage costs
  */
 
-import { createProjectDatabase } from '../database/db';
-import { MetricsRepository } from '../database/repositories/metrics.repository';
+import { createProjectDatabase } from '../database/db.js';
+import { MetricsRepository } from '../database/repositories/metrics.repository.js';
 
 export interface AgentMetrics {
   agentId: string;

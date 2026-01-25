@@ -3,8 +3,8 @@
  * Handles GitHub API interactions including PR creation
  */
 
-import { execCommand } from '../utils/shell';
-import { escapeShell } from '../utils/shell';
+import { execCommand } from '../utils/shell.js';
+import { escapeShell } from '../utils/shell.js';
 import { promises as fs } from 'fs';
 import os from 'os';
 import path from 'path';

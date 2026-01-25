@@ -3,8 +3,8 @@
  * Pre-built specifications for common Todo queries
  */
 
-import { BaseSpecification, SqlQuery } from './ISpecification';
-import { Todo, TodoStatus, TodoPriority } from '../interfaces/ITodoRepository';
+import { BaseSpecification, SqlQuery } from './ISpecification.js';
+import { Todo, TodoStatus, TodoPriority } from '../interfaces/ITodoRepository.js';
 
 /**
  * Specification for finding todos by status

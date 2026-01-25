@@ -6,6 +6,7 @@
  */
 
 import { promises as fs } from 'fs';
+import type { Dirent } from 'fs';
 import path from 'path';
 import { config } from '../src/config';
 import { removeWorktree, worktreeExists } from '../src/utils/git-worktree';
@@ -30,7 +31,7 @@ async function getDirSize(dirPath: string): Promise<number> {
   while (stack.length > 0) {
     const current = stack.pop();
     if (!current) continue;
-    let entries: fs.Dirent[];
+    let entries: Dirent[];
     try {
       entries = await fs.readdir(current, { withFileTypes: true });
     } catch {
@@ -65,7 +66,7 @@ function formatBytes(bytes: number): string {
 }
 
 async function listSnapshotDirs(baseDir: string): Promise<SnapshotEntry[]> {
-  let entries: fs.Dirent[];
+  let entries: Dirent[];
   try {
     entries = await fs.readdir(baseDir, { withFileTypes: true });
   } catch {

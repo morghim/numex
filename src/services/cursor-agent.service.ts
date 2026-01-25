@@ -7,10 +7,10 @@
 import { spawn, ChildProcess } from 'child_process';
 import { promises as fs } from 'fs';
 import path from 'path';
-import { config } from '../config';
-import { enhancePromptWithMCPTodo } from '../utils/prompt-mcp';
-import { todoService } from './todo.service';
-import { subagentService, SubagentConfig } from './subagent.service';
+import { config } from '../config/index.js';
+import { enhancePromptWithMCPTodo } from '../utils/prompt-mcp.js';
+import { todoService } from './todo.service.js';
+import { subagentService, SubagentConfig } from './subagent.service.js';
 
 export interface AgentStreamEvent {
   type: string;

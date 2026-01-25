@@ -3,9 +3,9 @@
  * Utilities for adding tasks to backlog on GitHub Projects
  */
 
-import { githubCLI, GitHubProjectItem } from './github-cli.service';
-import { execCommand } from '../utils/shell';
-import { escapeShell } from '../utils/shell';
+import { githubCLI, GitHubProjectItem } from './github-cli.service.js';
+import { execCommand } from '../utils/shell.js';
+import { escapeShell } from '../utils/shell.js';
 
 export interface AddTaskToBacklogOptions {
   projectId: string;

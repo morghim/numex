@@ -3,9 +3,9 @@
  * Activities to verify todo completion before marking as done
  */
 
-import { createProjectDatabase } from '../../database/db';
-import { TodoRepository } from '../../database/repositories/todo.repository';
-import { mapWorkspacePath } from '../../utils/workspace-path';
+import { createProjectDatabase } from '../../database/db.js';
+import { TodoRepository } from '../../database/repositories/todo.repository.js';
+import { mapWorkspacePath } from '../../utils/workspace-path.js';
 import path from 'path';
 
 export interface TodoVerificationResult {

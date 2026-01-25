@@ -7,8 +7,8 @@ WORKDIR /frontend
 # Copy frontend package files
 COPY frontend/package*.json ./
 
-# Install frontend dependencies
-RUN npm ci --only=production && npm cache clean --force
+# Install frontend dependencies (including dev for build tools)
+RUN npm ci && npm cache clean --force
 
 # Copy frontend source
 COPY frontend/ ./
@@ -74,8 +74,9 @@ COPY --from=frontend-builder /frontend/dist ./frontend/dist
 COPY templates/ ./templates/
 
 # Create required directories
-RUN mkdir -p /app/workspace-snapshots /app/workspaces /app/logs && \
-    chown -R nodejs:nodejs /app
+RUN mkdir -p /app/workspace-snapshots /app/workspaces /app/logs /app/data && \
+    chown -R nodejs:nodejs /app && \
+    chmod -R 755 /app/data
 
 # Switch to non-root user
 USER nodejs
@@ -91,4 +92,4 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
 ENTRYPOINT ["/sbin/tini", "--"]
 
 # Start the webhook server
-CMD ["node", "--enable-source-maps", "dist/webhook.js"]
+CMD ["node", "--enable-source-maps", "dist/src/webhook.js"]

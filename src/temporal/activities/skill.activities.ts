@@ -3,8 +3,8 @@
  * Activities for skill discovery and application
  */
 
-import { skillService } from '../../services/skill.service';
-import { Task } from '../../database/repositories/task.repository';
+import { skillService } from '../../services/skill.service.js';
+import { Task } from '../../database/repositories/task.repository.js';
 
 export interface DiscoverSkillsInput {
   workspacePath: string;

@@ -3,9 +3,9 @@
  */
 
 import { Command } from 'commander';
-import { knowledgeBaseService } from '../../services/knowledge-base.service';
-import { formatTable, formatSuccess, formatError, formatInfo, formatSection } from '../utils/output';
-import { selectProject } from '../utils/prompts';
+import { knowledgeBaseService } from '../../services/knowledge-base.service.js';
+import { formatTable, formatSuccess, formatError, formatInfo, formatSection } from '../utils/output.js';
+import { selectProject } from '../utils/prompts.js';
 
 export function registerKBCommands(program: Command) {
   const kbCmd = program

@@ -3,9 +3,9 @@
  * Activities for task scheduling and workflow management
  */
 
-import { createTemporalClient } from '../client';
-import { getTemporalConfig, getTemporalTimeoutConfig } from '../../config/temporal.config';
-import { agentCoordinationWorkflow } from '../workflows/agent-coordination.workflow';
+import { createTemporalClient } from '../client.js';
+import { getTemporalConfig, getTemporalTimeoutConfig } from '../../config/temporal.config.js';
+import { agentCoordinationWorkflow } from '../workflows/agent-coordination.workflow.js';
 
 export interface StartWorkflowInput {
   workspacePath: string;

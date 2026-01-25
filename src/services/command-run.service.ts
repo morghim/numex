@@ -4,9 +4,9 @@
  */
  
 import path from 'path';
-import { createProjectDatabase } from '../database/db';
-import { ProjectRepository } from '../database/repositories/project.repository';
-import { CommandRunRepository, type CommandRun, type CommandType, type CommandTargetType } from '../database/repositories/command-run.repository';
+import { createProjectDatabase } from '../database/db.js';
+import { ProjectRepository } from '../database/repositories/project.repository.js';
+import { CommandRunRepository, type CommandRun, type CommandType, type CommandTargetType } from '../database/repositories/command-run.repository.js';
  
 export type CommandRunState = 'processing' | 'done' | 'failed';
  

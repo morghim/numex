@@ -4,7 +4,7 @@
  */
 
 import Database from 'better-sqlite3';
-import { DatabaseManager } from '../db';
+import { DatabaseManager } from '../db.js';
 
 interface DatabaseRow {
   id: string;

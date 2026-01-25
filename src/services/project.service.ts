@@ -5,14 +5,14 @@
 
 import path from 'path';
 import { promises as fs } from 'fs';
-import { createProjectDatabase, DatabaseManager } from '../database/db';
-import { ProjectRepository, CreateProjectInput } from '../database/repositories/project.repository';
-import { AgentRepository, CreateAgentInput } from '../database/repositories/agent.repository';
-import { CodebaseAnalysis } from './codebase-analysis.service';
-import { AgentSetup } from './agent-setup.service';
+import { createProjectDatabase, DatabaseManager } from '../database/db.js';
+import { ProjectRepository, CreateProjectInput } from '../database/repositories/project.repository.js';
+import { AgentRepository, CreateAgentInput } from '../database/repositories/agent.repository.js';
+import { CodebaseAnalysis } from './codebase-analysis.service.js';
+import { AgentSetup } from './agent-setup.service.js';
 
-import { Project } from '../database/repositories/project.repository';
-import { Agent } from '../database/repositories/agent.repository';
+import { Project } from '../database/repositories/project.repository.js';
+import { Agent } from '../database/repositories/agent.repository.js';
 
 export interface ProjectWithAgents {
   project: Project;

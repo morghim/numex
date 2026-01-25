@@ -4,9 +4,9 @@
  */
 
 import express, { Express, Request, Response, NextFunction } from 'express';
-import { config } from '../config';
-import { securityHeaders, apiRateLimit, configureCORS, sanitizeInput } from '../middleware/security.middleware';
-import apiRoutes from './routes';
+import { config } from '../config/index.js';
+import { securityHeaders, apiRateLimit, configureCORS, sanitizeInput } from '../middleware/security.middleware.js';
+import apiRoutes from './routes/index.js';
 
 const app: Express = express();
 

@@ -4,7 +4,7 @@
  */
 
 import { proxyActivities, log, sleep } from '@temporalio/workflow';
-import type * as activities from '../activities/github.activities';
+import type * as activities from '../activities/github.activities.js';
 
 const {
   syncFromGitHubActivity,

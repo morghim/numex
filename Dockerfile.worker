@@ -1,17 +1,19 @@
 # Multi-stage Dockerfile for Temporal Worker (Production Optimized)
+# Using Debian-based image for Temporal native module compatibility
 
 # Stage 1: Builder
-FROM node:20-alpine AS builder
+FROM node:20-slim AS builder
 
 WORKDIR /app
 
-# Install build dependencies for native modules (better-sqlite3, etc.)
-RUN apk add --no-cache \
+# Install build dependencies for native modules
+RUN apt-get update && apt-get install -y --no-install-recommends \
     python3 \
     make \
     g++ \
     git \
-    curl
+    curl \
+    && rm -rf /var/lib/apt/lists/*
 
 # Copy package files
 COPY package*.json ./
@@ -28,19 +30,19 @@ COPY tsconfig.json ./
 RUN npm run build
 
 # Stage 2: Production
-FROM node:20-alpine AS production
+FROM node:20-slim AS production
 
 # Install runtime dependencies
-RUN apk add --no-cache \
+RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     ca-certificates \
     git \
     tini \
-    dumb-init
+    && rm -rf /var/lib/apt/lists/*
 
 # Create non-root user
-RUN addgroup -g 1001 -S nodejs && \
-    adduser -S nodejs -u 1001
+RUN groupadd -r -g 1001 nodejs && \
+    useradd -r -u 1001 -g nodejs nodejs
 
 WORKDIR /app
 
@@ -49,16 +51,18 @@ COPY package*.json ./
 COPY yarn.lock* ./
 
 # Install only production dependencies
-# Note: better-sqlite3 needs to be rebuilt in Alpine
-RUN apk add --no-cache --virtual .build-deps \
-    python3 \
-    make \
-    g++ && \
-    npm ci --only=production && \
+# Note: better-sqlite3 needs to be rebuilt
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+        python3 \
+        make \
+        g++ && \
+    npm ci --omit=dev && \
     npm rebuild better-sqlite3 --build-from-source && \
-    apk del .build-deps && \
+    apt-get purge -y python3 make g++ && \
+    apt-get clean && \
     npm cache clean --force && \
-    rm -rf /tmp/*
+    rm -rf /tmp/* /var/lib/apt/lists/*
 
 # Copy built files from builder
 COPY --from=builder /app/dist ./dist
@@ -76,7 +80,7 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
     CMD node -e "console.log('Worker is healthy')" || exit 1
 
 # Use tini as init system
-ENTRYPOINT ["/sbin/tini", "--"]
+ENTRYPOINT ["/usr/bin/tini", "--"]
 
 # Start the Temporal worker
-CMD ["node", "--enable-source-maps", "dist/temporal/workers/main.worker.js"]
+CMD ["node", "--enable-source-maps", "dist/src/temporal/workers/main.worker.js"]

@@ -4,10 +4,10 @@
  * خدمة تتبع الأخطاء: تتبع أخطاء الوكيل وتمنع التكرار
  */
 
-import { knowledgeBaseService } from './knowledge-base.service';
-import { createProjectDatabase } from '../database/db';
-import { KnowledgeBaseRepository } from '../database/repositories/knowledge-base.repository';
-import { ProjectRepository } from '../database/repositories/project.repository';
+import { knowledgeBaseService } from './knowledge-base.service.js';
+import { createProjectDatabase } from '../database/db.js';
+import { KnowledgeBaseRepository } from '../database/repositories/knowledge-base.repository.js';
+import { ProjectRepository } from '../database/repositories/project.repository.js';
 
 export interface AgentError {
   id: string;

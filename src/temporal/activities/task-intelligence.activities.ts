@@ -3,9 +3,9 @@
  * Activities for task analysis and intelligence
  */
 
-import { taskAnalysisService, TaskAnalysis } from '../../services/task-analysis.service';
-import { Task } from '../../database/repositories/task.repository';
-import { taskService } from '../../services/task.service';
+import { taskAnalysisService, TaskAnalysis } from '../../services/task-analysis.service.js';
+import { Task } from '../../database/repositories/task.repository.js';
+import { taskService } from '../../services/task.service.js';
 
 export interface AnalyzeTaskInput {
   workspacePath: string;
@@ -66,11 +66,11 @@ export async function detectDependenciesActivity(
   }
 
   // Get all tasks for dependency detection
-  const dbManager = (await import('../../database/db')).createProjectDatabase(workspacePath);
+  const dbManager = (await import('../../database/db.js')).createProjectDatabase(workspacePath);
   await dbManager.initialize();
   let dependencies;
   try {
-    const taskRepo = new (await import('../../database/repositories/task.repository')).TaskRepository(dbManager);
+    const taskRepo = new (await import('../../database/repositories/task.repository.js')).TaskRepository(dbManager);
     const allTasks = taskRepo.getByProject(task.projectId);
     dependencies = taskAnalysisService.detectDependencies(task, allTasks);
   } finally {

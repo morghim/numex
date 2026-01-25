@@ -3,7 +3,7 @@
  * Handles creating and managing git worktrees for concurrent workspace operations
  */
 
-import { execCommand, escapeShell } from './shell';
+import { execCommand, escapeShell } from './shell.js';
 import { promises as fs } from 'fs';
 import path from 'path';
 

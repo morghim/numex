@@ -45,13 +45,11 @@ services:
       - POSTGRES_USER=${POSTGRES_USER:-temporal}
       - POSTGRES_PWD=${POSTGRES_PASSWORD:-temporal}
       - POSTGRES_SEEDS=postgresql
-      - DYNAMIC_CONFIG_FILE_PATH=config/dynamicconfig/production.yaml
     ports:
       - "${TEMPORAL_PORT:-7233}:7233"
       - "${TEMPORAL_METRICS_PORT:-8088}:8088"
     volumes:
       - temporal-data:/var/lib/temporal
-      - ./config/temporal:/etc/temporal/config:ro
     networks:
       - opencode-network
     depends_on:
@@ -86,7 +84,7 @@ services:
       - opencode-network
     depends_on:
       temporal:
-        condition: service_healthy
+        condition: service_started
     deploy:
       resources:
         limits:
@@ -103,7 +101,6 @@ services:
       dockerfile: Dockerfile.worker
       args:
         NODE_ENV: production
-    container_name: opencode-worker
     restart: unless-stopped
     environment:
       # Temporal connection
@@ -135,24 +132,26 @@ services:
       - opencode-network
     depends_on:
       temporal:
-        condition: service_healthy
+        condition: service_started
     deploy:
       resources:
         limits:
-          cpus: '4'
-          memory: 4G
+          cpus: '1.5'
+          memory: 2G
         reservations:
-          cpus: '1'
-          memory: 1G
-      replicas: ${WORKER_REPLICAS:-2}
+          cpus: '0.5'
+          memory: 512M
+      replicas: ${WORKER_REPLICAS:-1}
 
   # Webhook Server + UI
   webhook:
-    build:
-      context: .
-      dockerfile: Dockerfile
-      args:
-        NODE_ENV: production
+    image: opencode-github-bridge:latest
+    # Alternative: build from Dockerfile (uncomment to build instead of using pre-built image)
+    # build:
+    #   context: .
+    #   dockerfile: Dockerfile
+    #   args:
+    #     NODE_ENV: production
     container_name: opencode-webhook
     restart: unless-stopped
     environment:
@@ -192,7 +191,7 @@ services:
       - opencode-network
     depends_on:
       temporal:
-        condition: service_healthy
+        condition: service_started
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8081/health"]
       interval: 30s

@@ -5,7 +5,7 @@
 
 import { spawn, ChildProcess } from 'child_process';
 import { promises as fs } from 'fs';
-import { config } from '../config';
+import { config } from '../config/index.js';
 
 export interface AgentStreamEvent {
   type: string;

@@ -4,11 +4,11 @@
  */
 
 import { Command } from 'commander';
-import { agentWorkspaceService } from '../../services/agent-workspace.service';
-import { formatTable, formatSuccess, formatError, formatInfo, formatSection } from '../utils/output';
-import { selectProject } from '../utils/prompts';
-import { agentService } from '../../services/agent.service';
-import { taskService } from '../../services/task.service';
+import { agentWorkspaceService } from '../../services/agent-workspace.service.js';
+import { formatTable, formatSuccess, formatError, formatInfo, formatSection } from '../utils/output.js';
+import { selectProject } from '../utils/prompts.js';
+import { agentService } from '../../services/agent.service.js';
+import { taskService } from '../../services/task.service.js';
 
 export function registerWorkspaceCommands(program: Command) {
   const workspaceCmd = program

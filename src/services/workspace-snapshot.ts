@@ -5,15 +5,15 @@
 
 import { promises as fs } from 'fs';
 import { join } from 'path';
-import { execCommand } from '../utils/shell';
-import { getSnapshotPath } from '../utils/paths';
-import { config } from '../config';
+import { execCommand } from '../utils/shell.js';
+import { getSnapshotPath } from '../utils/paths.js';
+import { config } from '../config/index.js';
 import {
   createWorktree,
   removeWorktree,
   generateSnapshotBranchName,
   worktreeExists,
-} from '../utils/git-worktree';
+} from '../utils/git-worktree.js';
 
 export class WorkspaceSnapshotService {
   private snapshotsDir: string;
@@ -229,8 +229,8 @@ export class WorkspaceSnapshotService {
       console.log(`📸 PR branch: ${prBranchName} from ${prRemote}`);
 
       // Import optimized function
-      const { createWorktreeOnRemoteBranch } = await import('../utils/git-worktree');
-      const { execCommand, escapeShell } = await import('../utils/shell');
+      const { createWorktreeOnRemoteBranch } = await import('../utils/git-worktree.js');
+      const { execCommand, escapeShell } = await import('../utils/shell.js');
 
       // Try to create worktree directly on PR branch (OPTIMIZED PATH)
       try {

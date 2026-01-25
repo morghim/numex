@@ -3,11 +3,11 @@
  */
 
 import { Command } from 'commander';
-import { formatSuccess, formatError, formatInfo, formatSection, formatTable } from '../utils/output';
-import { createTemporalClient } from '../../temporal/client';
-import { taskSchedulerWorkflow, scheduledTaskSchedulerWorkflow } from '../../temporal/workflows/task-scheduler.workflow';
-import { getTemporalConfig } from '../../config/temporal.config';
-import { selectProject } from '../utils/prompts';
+import { formatSuccess, formatError, formatInfo, formatSection, formatTable } from '../utils/output.js';
+import { createTemporalClient } from '../../temporal/client.js';
+import { taskSchedulerWorkflow, scheduledTaskSchedulerWorkflow } from '../../temporal/workflows/task-scheduler.workflow.js';
+import { getTemporalConfig } from '../../config/temporal.config.js';
+import { selectProject } from '../utils/prompts.js';
 
 export function registerWorkflowCommands(program: Command) {
   const workflowCmd = program

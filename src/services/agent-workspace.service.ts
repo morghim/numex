@@ -6,14 +6,14 @@
 
 import { promises as fs } from 'fs';
 import path from 'path';
-import { execCommand } from '../utils/shell';
-import { config } from '../config';
+import { execCommand } from '../utils/shell.js';
+import { config } from '../config/index.js';
 import {
   createWorktree,
   removeWorktree,
   generateAgentBranchName,
   worktreeExists,
-} from '../utils/git-worktree';
+} from '../utils/git-worktree.js';
 
 export interface AgentWorkspace {
   agentId: string;

@@ -3,7 +3,7 @@
  * Base interface that all repositories must implement
  */
 
-import { QueryOptions, PaginatedResult, IEntity } from '../base/types';
+import { QueryOptions, PaginatedResult, IEntity } from '../base/types.js';
 
 /**
  * Generic repository interface

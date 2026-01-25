@@ -4,8 +4,8 @@
  */
 
 import path from 'path';
-import { createProjectDatabase } from '../database/db';
-import { TodoRepository, Todo } from '../database/repositories/todo.repository';
+import { createProjectDatabase } from '../database/db.js';
+import { TodoRepository, Todo } from '../database/repositories/todo.repository.js';
 
 export interface TodoGroup {
   todos: Todo[];

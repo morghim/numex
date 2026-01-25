@@ -109,14 +109,76 @@ class APIClient {
     return response.data;
   }
 
+  async createProject(data: any) {
+    const response = await this.client.post('/projects', data);
+    return response.data;
+  }
+
+  async updateProject(id: string, data: any) {
+    const response = await this.client.put(`/projects/${id}`, data);
+    return response.data;
+  }
+
+  async deleteProject(id: string) {
+    const response = await this.client.delete(`/projects/${id}`);
+    return response.data;
+  }
+
   // Agents endpoints
-  async getAgents() {
-    const response = await this.client.get('/agents');
+  async getAgents(params?: any) {
+    const response = await this.client.get('/agents', { params });
     return response.data;
   }
 
   async getAgent(id: string) {
     const response = await this.client.get(`/agents/${id}`);
+    return response.data;
+  }
+
+  async getAgentMetrics() {
+    const response = await this.client.get('/agents/metrics/summary');
+    return response.data;
+  }
+
+  async stopAgent(id: string) {
+    const response = await this.client.post(`/agents/${id}/stop`);
+    return response.data;
+  }
+
+  // Workflows endpoints
+  async getWorkflows(params?: any) {
+    const response = await this.client.get('/workflows', { params });
+    return response.data;
+  }
+
+  async getWorkflow(id: string) {
+    const response = await this.client.get(`/workflows/${id}`);
+    return response.data;
+  }
+
+  async getWorkflowMetrics() {
+    const response = await this.client.get('/workflows/metrics/summary');
+    return response.data;
+  }
+
+  async terminateWorkflow(id: string) {
+    const response = await this.client.post(`/workflows/${id}/terminate`);
+    return response.data;
+  }
+
+  // Settings endpoints
+  async getSettings() {
+    const response = await this.client.get('/settings');
+    return response.data;
+  }
+
+  async updateSettings(data: any) {
+    const response = await this.client.put('/settings', data);
+    return response.data;
+  }
+
+  async getHealth() {
+    const response = await this.client.get('/settings/health');
     return response.data;
   }
 }

@@ -4,7 +4,7 @@
  */
 
 import { proxyActivities, log, condition } from '@temporalio/workflow';
-import type * as taskActivities from '../activities/task.activities';
+import type * as taskActivities from '../activities/task.activities.js';
 
 const {
   getTaskActivity,

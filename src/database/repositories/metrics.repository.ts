@@ -4,7 +4,7 @@
  */
 
 import { Database } from 'better-sqlite3';
-import { AgentMetrics, TaskMetrics, CostMetrics } from '../../services/metrics.service';
+import { AgentMetrics, TaskMetrics, CostMetrics } from '../../services/metrics.service.js';
 
 export interface TaskMetricsRecord {
   id: string;

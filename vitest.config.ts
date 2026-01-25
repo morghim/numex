@@ -16,6 +16,7 @@ export default defineConfig({
       'workspace-snapshots/**',
       '**/node_modules/**',
     ],
+    setupFiles: ['./src/api/__tests__/setup.ts'],
     coverage: {
       provider: 'v8',
       reporter: ['text', 'json', 'html'],

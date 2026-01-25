@@ -4,7 +4,7 @@
  */
  
 import Database from 'better-sqlite3';
-import { DatabaseManager } from '../db';
+import { DatabaseManager } from '../db.js';
  
 export type CommandRunStatus = 'processing' | 'done' | 'failed';
 export type CommandTargetType = 'issue' | 'pr';
@@ -25,7 +25,8 @@ export type CommandType =
   | '/scope'
   | '/explain'
   | '/summarize'
-  | '/closeout';
+  | '/closeout'
+  | '/commit-push';
  
 export interface CommandRun {
   id: string;

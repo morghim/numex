@@ -4,11 +4,11 @@
  */
 
 import { Command } from 'commander';
-import { githubProjectBacklogService } from '../../services/github-project-backlog.service';
-import { githubCLI } from '../../services/github-cli.service';
-import { projectService } from '../../services/project.service';
-import { formatTable, formatSuccess, formatError, formatInfo, formatSection } from '../utils/output';
-import { selectProject } from '../utils/prompts';
+import { githubProjectBacklogService } from '../../services/github-project-backlog.service.js';
+import { githubCLI } from '../../services/github-cli.service.js';
+import { projectService } from '../../services/project.service.js';
+import { formatTable, formatSuccess, formatError, formatInfo, formatSection } from '../utils/output.js';
+import { selectProject } from '../utils/prompts.js';
 
 export function registerBacklogCommands(program: Command) {
   const backlogCmd = program

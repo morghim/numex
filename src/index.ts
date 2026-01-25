@@ -3,19 +3,19 @@
  */
 
 // Config
-export { config, getModelConfig, getShareConfig } from './config';
+export { config, getModelConfig, getShareConfig } from './config/index.js';
 
 // Types
-export * from './types';
+export * from './types/index.js';
 
 // Services
-export { SessionManager, sessionManager } from './services/session-manager';
-export { WorkspaceSnapshotService, workspaceSnapshot } from './services/workspace-snapshot';
-export { WorkspacePermissionsService, workspacePermissions } from './services/workspace-permissions';
-export { GitHubService, githubService } from './services/github';
-export { PRReviewerService, prReviewer } from './services/pr-reviewer';
-export { AgentService, agentService } from './services/agent';
+export { SessionManager, sessionManager } from './services/session-manager.js';
+export { WorkspaceSnapshotService, workspaceSnapshot } from './services/workspace-snapshot.js';
+export { WorkspacePermissionsService, workspacePermissions } from './services/workspace-permissions.js';
+export { GitHubService, githubService } from './services/github.js';
+export { PRReviewerService, prReviewer } from './services/pr-reviewer.js';
+export { AgentService, agentService } from './services/agent.js';
 
 // Utils
-export { escapeShell, execCommand } from './utils/shell';
-export { getIssueKey, generateSnapshotName, getSnapshotPath } from './utils/paths';
+export { escapeShell, execCommand } from './utils/shell.js';
+export { getIssueKey, generateSnapshotName, getSnapshotPath } from './utils/paths.js';

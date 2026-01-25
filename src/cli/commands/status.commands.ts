@@ -1,10 +1,10 @@
 import { Command } from 'commander';
-import { config } from '../../config';
-import { agentService } from '../../services/agent.service';
-import { taskService } from '../../services/task.service';
-import { sessionManager } from '../../services/session-manager';
-import { githubCLI } from '../../services/github-cli.service';
-import { projectService } from '../../services/project.service';
+import { config } from '../../config/index.js';
+import { agentService } from '../../services/agent.service.js';
+import { taskService } from '../../services/task.service.js';
+import { sessionManager } from '../../services/session-manager.js';
+import { githubCLI } from '../../services/github-cli.service.js';
+import { projectService } from '../../services/project.service.js';
 
 interface StatusOptions {
   state?: string;

@@ -4,10 +4,10 @@
  */
 
 import path from 'path';
-import { createProjectDatabase } from '../database/db';
-import { TaskRepository, CreateTaskInput, Task } from '../database/repositories/task.repository';
-import { AgentRepository } from '../database/repositories/agent.repository';
-import { taskAnalysisService, TaskAnalysis } from './task-analysis.service';
+import { createProjectDatabase } from '../database/db.js';
+import { TaskRepository, CreateTaskInput, Task } from '../database/repositories/task.repository.js';
+import { AgentRepository } from '../database/repositories/agent.repository.js';
+import { taskAnalysisService, TaskAnalysis } from './task-analysis.service.js';
 
 export interface TaskWithAgent extends Task {
   agent?: {
@@ -161,7 +161,7 @@ export class TaskService {
     try {
       const taskRepo = new TaskRepository(dbManager);
       const agentRepo = new AgentRepository(dbManager);
-      const projectRepo = new (await import('../database/repositories/project.repository')).ProjectRepository(dbManager);
+      const projectRepo = new (await import('../database/repositories/project.repository.js')).ProjectRepository(dbManager);
 
       // Get project to find project ID
       // Use resolved path to match with stored project paths
@@ -222,7 +222,7 @@ export class TaskService {
       // Auto-sync to GitHub if task is linked
       if (updatedTask && updatedTask.githubItemId) {
         try {
-          const { githubSyncService } = await import('./github-sync.service');
+          const { githubSyncService } = await import('./github-sync.service.js');
           // Sync asynchronously (don't wait)
           githubSyncService.syncTaskStateToGitHub(workspacePath, taskId).catch((error) => {
             console.warn(`Failed to sync task state to GitHub: ${error}`);

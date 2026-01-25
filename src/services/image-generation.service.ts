@@ -5,7 +5,7 @@
 
 import { promises as fs } from 'fs';
 import path from 'path';
-import { cursorAgentService } from './cursor-agent.service';
+import { cursorAgentService } from './cursor-agent.service.js';
 
 export interface ImageGenerationRequest {
   prompt: string;

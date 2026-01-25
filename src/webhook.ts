@@ -1,9 +1,9 @@
 /**
- * Entry point for webhook server
+ * Entry point for unified server
  * This file can be used as a standalone script or imported
  */
 
-import { startServer } from './webhook-server';
+import { startServer } from './server.js';
 
 // Start the server
 startServer().catch((err) => {

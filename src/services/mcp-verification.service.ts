@@ -3,8 +3,8 @@
  * Verifies MCP tool availability for agents
  */
 
-import { execCommand } from '../utils/shell';
-import { cursorAgentService } from './cursor-agent.service';
+import { execCommand } from '../utils/shell.js';
+import { cursorAgentService } from './cursor-agent.service.js';
 
 export interface MCPToolAvailability {
   available: boolean;

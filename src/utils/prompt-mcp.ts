@@ -3,7 +3,7 @@
  * Utilities for enhancing agent prompts with MCP todo server instructions
  */
 
-import { Todo } from '../database/repositories/todo.repository';
+import { Todo } from '../database/repositories/todo.repository.js';
 
 /**
  * Get MCP todo instructions for agent

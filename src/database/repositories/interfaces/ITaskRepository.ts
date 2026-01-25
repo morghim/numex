@@ -3,8 +3,8 @@
  * Defines contract for task data access operations
  */
 
-import { IRepository } from './IRepository';
-import { ISpecification } from '../specifications/ISpecification';
+import { IRepository } from './IRepository.js';
+import { ISpecification } from '../specifications/ISpecification.js';
 
 /**
  * Task status enum

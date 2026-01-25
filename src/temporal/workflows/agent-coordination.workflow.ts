@@ -4,18 +4,18 @@
  */
 
 import { proxyActivities, log } from '@temporalio/workflow';
-import type { Task } from '../../database/repositories/task.repository';
-import type * as agentActivities from '../activities/agent.activities';
-import type * as taskActivities from '../activities/task.activities';
-import type * as fileActivities from '../activities/file.activities';
-import type * as agentWorkspaceActivities from '../activities/agent-workspace.activities';
-import type * as githubActivities from '../activities/github.activities';
-import type * as errorTrackingActivities from '../activities/error-tracking.activities';
-import type * as contextPackActivities from '../activities/context-pack.activities';
-import type * as todoActivities from '../activities/todo.activities';
-import type * as subagentActivities from '../activities/subagent.activities';
-import type * as skillActivities from '../activities/skill.activities';
-import { subagentOrchestrationWorkflow } from './subagent.workflow';
+import type { Task } from '../../database/repositories/task.repository.js';
+import type * as agentActivities from '../activities/agent.activities.js';
+import type * as taskActivities from '../activities/task.activities.js';
+import type * as fileActivities from '../activities/file.activities.js';
+import type * as agentWorkspaceActivities from '../activities/agent-workspace.activities.js';
+import type * as githubActivities from '../activities/github.activities.js';
+import type * as errorTrackingActivities from '../activities/error-tracking.activities.js';
+import type * as contextPackActivities from '../activities/context-pack.activities.js';
+import type * as todoActivities from '../activities/todo.activities.js';
+import type * as subagentActivities from '../activities/subagent.activities.js';
+import type * as skillActivities from '../activities/skill.activities.js';
+import { subagentOrchestrationWorkflow } from './subagent.workflow.js';
 
 const DEFAULT_AGENT_ACTIVITY_TIMEOUT_MS = 10 * 60 * 1000;
 const DEFAULT_AGENT_PROCESS_TIMEOUT_MS = 10 * 60 * 1000;

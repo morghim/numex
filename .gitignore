@@ -42,5 +42,8 @@ workspaces/
 temporal-data/
 postgres-data/
 .env.temporal
-.yarn/
+.yarn/*
 coverage/opencode-github-bridge/
+.yarn/install-state.gz
+coverage/
+coverage/coverage-final.json

@@ -5,9 +5,9 @@
 import { Router, Request, Response } from 'express';
 import { body, validationResult } from 'express-validator';
 import cookieParser from 'cookie-parser';
-import { authService } from '../../services/auth.service';
-import { authenticate, AuthenticatedRequest } from '../../middleware/auth.middleware';
-import { loginRateLimit } from '../../middleware/security.middleware';
+import { authService } from '../../services/auth.service.js';
+import { authenticate, AuthenticatedRequest } from '../../middleware/auth.middleware.js';
+import { loginRateLimit } from '../../middleware/security.middleware.js';
 
 const router = Router();
 

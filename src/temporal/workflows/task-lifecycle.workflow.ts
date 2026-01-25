@@ -4,8 +4,8 @@
  */
 
 import { proxyActivities, log } from '@temporalio/workflow';
-import type * as activities from '../activities/validation.activities';
-import type * as taskActivities from '../activities/task.activities';
+import type * as activities from '../activities/validation.activities.js';
+import type * as taskActivities from '../activities/task.activities.js';
 
 const { validateTaskActivity, validateStateTransitionActivity } = proxyActivities<typeof activities>({
   startToCloseTimeout: '1 minute',

@@ -3,8 +3,8 @@
  * Temporal activities for building compact task context packs
  */
  
-import { contextPackService } from '../../services/context-pack.service';
-import { mapWorkspacePath } from '../../utils/workspace-path';
+import { contextPackService } from '../../services/context-pack.service.js';
+import { mapWorkspacePath } from '../../utils/workspace-path.js';
  
 export async function buildContextPackActivity(input: {
   workspacePath: string;

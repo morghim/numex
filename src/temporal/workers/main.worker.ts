@@ -4,39 +4,39 @@
  */
 
 import { NativeConnection, Worker } from '@temporalio/worker';
-import { getTemporalConfig } from '../../config/temporal.config';
+import { getTemporalConfig } from '../../config/temporal.config.js';
 import { fileURLToPath } from 'node:url';
 
 // Import activities
-import * as githubActivities from '../activities/github.activities';
-import * as agentActivities from '../activities/agent.activities';
-import * as agentWorkspaceActivities from '../activities/agent-workspace.activities';
-import * as kbActivities from '../activities/knowledge-base.activities';
-import * as validationActivities from '../activities/validation.activities';
-import * as fileActivities from '../activities/file.activities';
-import * as taskActivities from '../activities/task.activities';
-import * as schedulerActivities from '../activities/scheduler.activities';
-import * as errorTrackingActivities from '../activities/error-tracking.activities';
-import * as contextPackActivities from '../activities/context-pack.activities';
-import * as buildActivities from '../activities/build.activities';
-import * as todoActivities from '../activities/todo.activities';
-import * as todoVerificationActivities from '../activities/todo-verification.activities';
-import * as mcpTodoSyncActivities from '../activities/mcp-todo-sync.activities';
-import * as todoAdvancedActivities from '../activities/todo-advanced.activities';
-import * as subagentActivities from '../activities/subagent.activities';
-import * as skillActivities from '../activities/skill.activities';
-import * as taskIntelligenceActivities from '../activities/task-intelligence.activities';
+import * as githubActivities from '../activities/github.activities.js';
+import * as agentActivities from '../activities/agent.activities.js';
+import * as agentWorkspaceActivities from '../activities/agent-workspace.activities.js';
+import * as kbActivities from '../activities/knowledge-base.activities.js';
+import * as validationActivities from '../activities/validation.activities.js';
+import * as fileActivities from '../activities/file.activities.js';
+import * as taskActivities from '../activities/task.activities.js';
+import * as schedulerActivities from '../activities/scheduler.activities.js';
+import * as errorTrackingActivities from '../activities/error-tracking.activities.js';
+import * as contextPackActivities from '../activities/context-pack.activities.js';
+import * as buildActivities from '../activities/build.activities.js';
+import * as todoActivities from '../activities/todo.activities.js';
+import * as todoVerificationActivities from '../activities/todo-verification.activities.js';
+import * as mcpTodoSyncActivities from '../activities/mcp-todo-sync.activities.js';
+import * as todoAdvancedActivities from '../activities/todo-advanced.activities.js';
+import * as subagentActivities from '../activities/subagent.activities.js';
+import * as skillActivities from '../activities/skill.activities.js';
+import * as taskIntelligenceActivities from '../activities/task-intelligence.activities.js';
 
 // Import workflows
-import { taskLifecycleWorkflow } from '../workflows/task-lifecycle.workflow';
-import { githubSyncWorkflow, githubSyncOnceWorkflow } from '../workflows/github-sync.workflow';
-import { agentCoordinationWorkflow } from '../workflows/agent-coordination.workflow';
-import { dependencyResolutionWorkflow } from '../workflows/dependency-resolution.workflow';
-import { taskSchedulerWorkflow, scheduledTaskSchedulerWorkflow } from '../workflows/task-scheduler.workflow';
-import { issueOpenedWorkflow } from '../workflows/issue-opened.workflow';
-import { prCheckoutBuildWorkflow } from '../workflows/pr-checkout-build.workflow';
-import { prReviewWorkflow } from '../workflows/pr-review.workflow';
-import { subagentOrchestrationWorkflow } from '../workflows/subagent.workflow';
+import { taskLifecycleWorkflow } from '../workflows/task-lifecycle.workflow.js';
+import { githubSyncWorkflow, githubSyncOnceWorkflow } from '../workflows/github-sync.workflow.js';
+import { agentCoordinationWorkflow } from '../workflows/agent-coordination.workflow.js';
+import { dependencyResolutionWorkflow } from '../workflows/dependency-resolution.workflow.js';
+import { taskSchedulerWorkflow, scheduledTaskSchedulerWorkflow } from '../workflows/task-scheduler.workflow.js';
+import { issueOpenedWorkflow } from '../workflows/issue-opened.workflow.js';
+import { prCheckoutBuildWorkflow } from '../workflows/pr-checkout-build.workflow.js';
+import { prReviewWorkflow } from '../workflows/pr-review.workflow.js';
+import { subagentOrchestrationWorkflow } from '../workflows/subagent.workflow.js';
 
 async function run() {
   const config = getTemporalConfig();

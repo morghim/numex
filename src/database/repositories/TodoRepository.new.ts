@@ -4,7 +4,7 @@
  */
 
 import Database from 'better-sqlite3';
-import { BaseRepository } from './base/BaseRepository';
+import { BaseRepository } from './base/BaseRepository.js';
 import {
   ITodoRepository,
   Todo,
@@ -14,10 +14,10 @@ import {
   UpdateTodoInput,
   TodoWithDependencies,
   TodoStatistics,
-} from './interfaces/ITodoRepository';
-import { ISpecification } from './specifications/ISpecification';
-import { ValidationError } from './base/types';
-import { DatabaseManager } from '../db';
+} from './interfaces/ITodoRepository.js';
+import { ISpecification } from './specifications/ISpecification.js';
+import { ValidationError } from './base/types.js';
+import { DatabaseManager } from '../db.js';
 
 /**
  * Database row interface

@@ -4,15 +4,15 @@
  */
 
 import path from 'path';
-import { createProjectDatabase } from '../database/db';
+import { createProjectDatabase } from '../database/db.js';
 import {
   TodoRepository,
   CreateTodoInput,
   Todo,
   TodoStatus,
   TodoPriority,
-} from '../database/repositories/todo.repository';
-import { TaskRepository } from '../database/repositories/task.repository';
+} from '../database/repositories/todo.repository.js';
+import { TaskRepository } from '../database/repositories/task.repository.js';
 
 export interface ExtractedTodo {
   title: string;
@@ -268,6 +268,47 @@ export class TodoService {
   }
 
   /**
+   * Create a single todo
+   */
+  async createTodo(
+    workspacePath: string,
+    taskId: string,
+    title: string,
+    description?: string,
+    priority?: TodoPriority
+  ): Promise<Todo> {
+    const resolvedPath = path.resolve(workspacePath);
+    const dbManager = this.getDbManager(resolvedPath);
+    await dbManager.initialize();
+
+    try {
+      const todoRepo = new TodoRepository(dbManager);
+      const taskRepo = new TaskRepository(dbManager);
+
+      // Get task to get project ID
+      const task = taskRepo.getById(taskId);
+      if (!task) {
+        throw new Error(`Task not found: ${taskId}`);
+      }
+
+      const todo = todoRepo.create({
+        taskId,
+        projectId: task.projectId,
+        title,
+        description: description || null,
+        priority: priority || 'medium',
+        orderIndex: 0,
+        workspacePath: task.workspacePath || resolvedPath,
+        assignedAgent: task.assignedAgent || null,
+      });
+
+      return todo;
+    } finally {
+      dbManager.close();
+    }
+  }
+
+  /**
    * Get todos by task
    */
   async getTodosByTask(
@@ -514,7 +555,7 @@ export class TodoService {
     await dbManager.initialize();
 
     try {
-      const { ProjectRepository } = await import('../database/repositories/project.repository');
+      const { ProjectRepository } = await import('../database/repositories/project.repository.js');
       const projectRepo = new ProjectRepository(dbManager);
       const taskRepo = new TaskRepository(dbManager);
       const todoRepo = new TodoRepository(dbManager);

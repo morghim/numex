@@ -3,9 +3,9 @@
  * Temporal activities for knowledge base operations
  */
 
-import { knowledgeBaseService } from '../../services/knowledge-base.service';
-import { CreateKnowledgeBaseInput } from '../../database/repositories/knowledge-base.repository';
-import { mapWorkspacePath } from '../../utils/workspace-path';
+import { knowledgeBaseService } from '../../services/knowledge-base.service.js';
+import { CreateKnowledgeBaseInput } from '../../database/repositories/knowledge-base.repository.js';
+import { mapWorkspacePath } from '../../utils/workspace-path.js';
 
 /**
  * Add knowledge base entry

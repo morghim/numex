@@ -5,10 +5,10 @@
  * هدف الخدمة: إنشاء "حزمة سياق" صغيرة ومركّزة لتحسين أداء الوكلاء وتقليل تضخم الـ prompt.
  */
  
-import { knowledgeBaseService } from './knowledge-base.service';
-import { taskService } from './task.service';
-import { errorTrackingService } from './error-tracking.service';
-import type { KnowledgeBaseEntry } from '../database/repositories/knowledge-base.repository';
+import { knowledgeBaseService } from './knowledge-base.service.js';
+import { taskService } from './task.service.js';
+import { errorTrackingService } from './error-tracking.service.js';
+import type { KnowledgeBaseEntry } from '../database/repositories/knowledge-base.repository.js';
  
 export type ContextPackBudgets = {
   task: number;

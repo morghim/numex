@@ -3,7 +3,7 @@
  * Defines contract for project data access operations
  */
 
-import { IRepository, ISoftDeletableRepository } from './IRepository';
+import { IRepository, ISoftDeletableRepository } from './IRepository.js';
 
 /**
  * Project entity interface

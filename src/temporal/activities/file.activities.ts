@@ -5,9 +5,9 @@
 
 import { promises as fs } from 'fs';
 import path from 'path';
-import { execCommand } from '../../utils/shell';
-import { removeWorktree, worktreeExists } from '../../utils/git-worktree';
-import { config } from '../../config';
+import { execCommand } from '../../utils/shell.js';
+import { removeWorktree, worktreeExists } from '../../utils/git-worktree.js';
+import { config } from '../../config/index.js';
 
 /**
  * Create workspace snapshot
@@ -171,8 +171,8 @@ export async function resolveSnapshotWorkspaceForIssueActivity(
   console.log(`   Issue #: ${issueNum}`);
   
   try {
-    const { sessionManager } = await import('../../services/session-manager');
-    const { workspaceSnapshot } = await import('../../services/workspace-snapshot');
+    const { sessionManager } = await import('../../services/session-manager.js');
+    const { workspaceSnapshot } = await import('../../services/workspace-snapshot.js');
     
     const sessionInfo = await sessionManager.getSessionInfo(repo, issueNum);
     if (sessionInfo?.snapshotWorkspacePath) {

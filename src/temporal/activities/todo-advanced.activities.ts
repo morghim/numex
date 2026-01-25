@@ -3,10 +3,10 @@
  * Activities for parallel processing, visualization, and dynamic creation
  */
 
-import { todoParallelService } from '../../services/todo-parallel.service';
-import { todoVisualizationService } from '../../services/todo-visualization.service';
-import { todoService } from '../../services/todo.service';
-import { mapWorkspacePath } from '../../utils/workspace-path';
+import { todoParallelService } from '../../services/todo-parallel.service.js';
+import { todoVisualizationService } from '../../services/todo-visualization.service.js';
+import { todoService } from '../../services/todo.service.js';
+import { mapWorkspacePath } from '../../utils/workspace-path.js';
 
 /**
  * Group todos into independent sets for parallel processing

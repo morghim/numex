@@ -3,9 +3,9 @@
  * Creates agent configurations from codebase analysis
  */
 
-import { CodebaseAnalysis } from './codebase-analysis.service';
-import { defaultAgentConfigs, AgentConfig } from '../config/agent-defaults.config';
-import { skillService } from './skill.service';
+import { CodebaseAnalysis } from './codebase-analysis.service.js';
+import { defaultAgentConfigs, AgentConfig } from '../config/agent-defaults.config.js';
+import { skillService } from './skill.service.js';
 
 export interface AgentSetup {
   type: string;

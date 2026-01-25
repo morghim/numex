@@ -3,11 +3,11 @@
  * Temporal activities for GitHub operations
  */
 
-import { githubCLI, GitHubProjectItem } from '../../services/github-cli.service';
-import { syncService } from '../../services/sync.service';
-import { githubService } from '../../services/github';
-import { projectService } from '../../services/project.service';
-import { mapWorkspacePath } from '../../utils/workspace-path';
+import { githubCLI, GitHubProjectItem } from '../../services/github-cli.service.js';
+import { syncService } from '../../services/sync.service.js';
+import { githubService } from '../../services/github.js';
+import { projectService } from '../../services/project.service.js';
+import { mapWorkspacePath } from '../../utils/workspace-path.js';
 
 /**
  * Fetch project items from GitHub
@@ -95,7 +95,7 @@ export async function getIssueDetailsForPromptActivity(
   console.log(`   Issue #: ${issueNumber}`);
   
   try {
-    const { execCommand } = await import('../../utils/shell');
+    const { execCommand } = await import('../../utils/shell.js');
     
     const result = await execCommand(`gh issue view ${issueNumber} --repo ${repo} --json title,body,url,number`);
     const parsed = JSON.parse(result.stdout || '{}');
@@ -169,7 +169,7 @@ export async function createDraftPullRequestActivity(
   console.log(`   Status: CREATING_PR`);
   
   try {
-    const { githubService } = await import('../../services/github');
+    const { githubService } = await import('../../services/github.js');
     const prInfo = await githubService.createDraftPullRequest(repo, issueNum, workspacePath, options || {});
     
     if (prInfo) {
@@ -226,8 +226,8 @@ export async function createPRCheckoutWorktreeActivity(
   console.log(`   PR #: ${prNumber}`);
   
   try {
-    const { workspaceSnapshot } = await import('../../services/workspace-snapshot');
-    const { execCommand, escapeShell } = await import('../../utils/shell');
+    const { workspaceSnapshot } = await import('../../services/workspace-snapshot.js');
+    const { execCommand, escapeShell } = await import('../../utils/shell.js');
     
     // Get PR branch information first
     console.log(`📋 Fetching PR branch information...`);
@@ -276,7 +276,7 @@ export async function getPRDiffLineMapActivity(
   console.log(`   PR #: ${prNumber}`);
   
   try {
-    const { execCommand } = await import('../../utils/shell');
+    const { execCommand } = await import('../../utils/shell.js');
     
     // Helper function to collect right-side lines from patch
     function collectRightSideLinesFromPatch(patch: string): Set<number> {
@@ -339,7 +339,7 @@ export async function getPRFilesSummaryActivity(
   console.log(`   PR #: ${prNumber}`);
   
   try {
-    const { execCommand } = await import('../../utils/shell');
+    const { execCommand } = await import('../../utils/shell.js');
     
     const result = await execCommand(`gh api repos/${repo}/pulls/${prNumber}/files --paginate`);
     const files = JSON.parse(result.stdout || '[]') as Array<any>;
@@ -384,7 +384,7 @@ export async function getPRDetailsActivity(
   console.log(`   PR #: ${prNumber}`);
   
   try {
-    const { execCommand } = await import('../../utils/shell');
+    const { execCommand } = await import('../../utils/shell.js');
     
     const result = await execCommand(`gh pr view ${prNumber} --repo ${repo} --json title,body,url,number`);
     const parsed = JSON.parse(result.stdout || '{}');
@@ -429,7 +429,7 @@ export async function getPRDiffWithContextActivity(
   console.log(`   Context lines: ${contextLines}`);
   
   try {
-    const { execCommand } = await import('../../utils/shell');
+    const { execCommand } = await import('../../utils/shell.js');
     
     const result = await execCommand(`gh api repos/${repo}/pulls/${prNumber}/files --paginate`);
     const files = JSON.parse(result.stdout || '[]') as Array<{

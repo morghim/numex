@@ -3,7 +3,7 @@
  * Manages subagent configurations and execution
  */
 
-import { Task } from '../database/repositories/task.repository';
+import { Task } from '../database/repositories/task.repository.js';
 
 export interface SubagentConfig {
   name: string;

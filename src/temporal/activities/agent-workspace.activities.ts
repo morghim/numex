@@ -3,8 +3,8 @@
  * Temporal activities for agent workspace management
  */
 
-import { agentWorkspaceService } from '../../services/agent-workspace.service';
-import { mapWorkspacePath } from '../../utils/workspace-path';
+import { agentWorkspaceService } from '../../services/agent-workspace.service.js';
+import { mapWorkspacePath } from '../../utils/workspace-path.js';
 
 /**
  * Create agent-specific workspace

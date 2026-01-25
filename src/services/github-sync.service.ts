@@ -3,9 +3,9 @@
  * Handles syncing task state changes to GitHub Projects
  */
 
-import { projectService } from './project.service';
-import { taskService } from './task.service';
-import { githubCLI } from './github-cli.service';
+import { projectService } from './project.service.js';
+import { taskService } from './task.service.js';
+import { githubCLI } from './github-cli.service.js';
 
 export interface StateMapping {
   localState: string;

@@ -4,9 +4,9 @@
  */
 
 import { proxyActivities, log } from '@temporalio/workflow';
-import type * as githubActivities from '../activities/github.activities';
-import type * as buildActivities from '../activities/build.activities';
-import type * as fileActivities from '../activities/file.activities';
+import type * as githubActivities from '../activities/github.activities.js';
+import type * as buildActivities from '../activities/build.activities.js';
+import type * as fileActivities from '../activities/file.activities.js';
 
 export interface PRCheckoutBuildWorkflowInput {
   repo: string;

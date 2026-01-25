@@ -3,8 +3,8 @@
  * Temporal activities for task operations
  */
 
-import { taskService } from '../../services/task.service';
-import { mapWorkspacePath } from '../../utils/workspace-path';
+import { taskService } from '../../services/task.service.js';
+import { mapWorkspacePath } from '../../utils/workspace-path.js';
 
 /**
  * Update task state

@@ -4,8 +4,8 @@
 
 import { Command } from 'commander';
 import inquirer from 'inquirer';
-import { skillService } from '../../services/skill.service';
-import { formatTable, formatSuccess, formatError, formatInfo, formatSection } from '../utils/output';
+import { skillService } from '../../services/skill.service.js';
+import { formatTable, formatSuccess, formatError, formatInfo, formatSection } from '../utils/output.js';
 import { promises as fs } from 'fs';
 import path from 'path';
 

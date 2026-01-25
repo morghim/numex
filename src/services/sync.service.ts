@@ -4,10 +4,10 @@
  */
 
 import path from 'path';
-import { createProjectDatabase } from '../database/db';
-import { ProjectRepository } from '../database/repositories/project.repository';
-import { TaskRepository, CreateTaskInput } from '../database/repositories/task.repository';
-import { githubCLI, GitHubProjectItem } from './github-cli.service';
+import { createProjectDatabase } from '../database/db.js';
+import { ProjectRepository } from '../database/repositories/project.repository.js';
+import { TaskRepository, CreateTaskInput } from '../database/repositories/task.repository.js';
+import { githubCLI, GitHubProjectItem } from './github-cli.service.js';
 
 export interface SyncState {
   projectId: string;

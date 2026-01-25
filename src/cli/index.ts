@@ -5,19 +5,19 @@
  */
 
 import { Command } from 'commander';
-import { registerProjectCommands } from './commands/project.commands';
-import { registerTaskCommands } from './commands/task.commands';
-import { registerAgentCommands } from './commands/agent.commands';
-import { registerSyncCommands } from './commands/sync.commands';
-import { registerWorkflowCommands } from './commands/workflow.commands';
-import { registerKBCommands } from './commands/kb.commands';
-import { registerSystemCommands } from './commands/system.commands';
-import { registerWorkspaceCommands } from './commands/workspace.commands';
-import { registerBacklogCommands } from './commands/backlog.commands';
-import { registerStatusCommands } from './commands/status.commands';
-import { registerSkillCommands } from './commands/skill.commands';
-import { registerMetricsCommands } from './commands/metrics.commands';
-import { formatError } from './utils/output';
+import { registerProjectCommands } from './commands/project.commands.js';
+import { registerTaskCommands } from './commands/task.commands.js';
+import { registerAgentCommands } from './commands/agent.commands.js';
+import { registerSyncCommands } from './commands/sync.commands.js';
+import { registerWorkflowCommands } from './commands/workflow.commands.js';
+import { registerKBCommands } from './commands/kb.commands.js';
+import { registerSystemCommands } from './commands/system.commands.js';
+import { registerWorkspaceCommands } from './commands/workspace.commands.js';
+import { registerBacklogCommands } from './commands/backlog.commands.js';
+import { registerStatusCommands } from './commands/status.commands.js';
+import { registerSkillCommands } from './commands/skill.commands.js';
+import { registerMetricsCommands } from './commands/metrics.commands.js';
+import { formatError } from './utils/output.js';
 
 const program = new Command();
 

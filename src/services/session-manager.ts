@@ -4,9 +4,9 @@
  */
 
 import { promises as fs } from 'fs';
-import type { SessionMapping, SessionInfo } from '../types';
-import { getIssueKey } from '../utils/paths';
-import { config } from '../config';
+import type { SessionMapping, SessionInfo } from '../types/index.js';
+import { getIssueKey } from '../utils/paths.js';
+import { config } from '../config/index.js';
 
 export class SessionManager {
   private sessionsFile: string;

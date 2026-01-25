@@ -5,9 +5,9 @@
  */
 
 import { proxyActivities, log, sleep, condition } from '@temporalio/workflow';
-import type * as taskActivities from '../activities/task.activities';
-import type * as schedulerActivities from '../activities/scheduler.activities';
-import { agentCoordinationWorkflow } from './agent-coordination.workflow';
+import type * as taskActivities from '../activities/task.activities.js';
+import type * as schedulerActivities from '../activities/scheduler.activities.js';
+import { agentCoordinationWorkflow } from './agent-coordination.workflow.js';
 
 const {
   getReadyTasksActivity,

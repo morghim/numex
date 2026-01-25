@@ -7,9 +7,9 @@
  */
 
 import path from 'path';
-import { createProjectDatabase } from '../database/db';
-import { TodoRepository, Todo, TodoStatus, TodoPriority } from '../database/repositories/todo.repository';
-import { TaskRepository } from '../database/repositories/task.repository';
+import { createProjectDatabase } from '../database/db.js';
+import { TodoRepository, Todo, TodoStatus, TodoPriority } from '../database/repositories/todo.repository.js';
+import { TaskRepository } from '../database/repositories/task.repository.js';
 
 export interface MCPTodoOperation {
   operation: 'create' | 'update' | 'delete' | 'complete';

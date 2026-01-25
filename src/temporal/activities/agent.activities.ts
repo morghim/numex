@@ -3,10 +3,10 @@
  * Temporal activities for agent operations
  */
 
-import { cursorAgentService } from '../../services/cursor-agent.service';
-import { agentService } from '../../services/agent.service';
-import { Task } from '../../database/repositories/task.repository';
-import { mapWorkspacePath } from '../../utils/workspace-path';
+import { cursorAgentService } from '../../services/cursor-agent.service.js';
+import { agentService } from '../../services/agent.service.js';
+import { Task } from '../../database/repositories/task.repository.js';
+import { mapWorkspacePath } from '../../utils/workspace-path.js';
 
 /**
  * Spawn agent process

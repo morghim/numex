@@ -1,28 +1,27 @@
 /**
- * GitHub Webhook Server
- * Handles GitHub webhook events and manages agent sessions
+ * GitHub Webhook Handlers
+ * 
+ * This file contains webhook handler functions that process GitHub events.
+ * The Express server setup and routing have been moved to src/server.ts.
+ * 
+ * Handler functions exported from this file are used by:
+ * - src/api/routes/webhook.routes.ts (webhook route handlers)
  */
 
-import express, { Request, Response } from 'express';
-import { config } from './config';
-import { sessionManager } from './services/session-manager';
-import { workspaceSnapshot } from './services/workspace-snapshot';
-import { githubService } from './services/github';
-import { agentService } from './services/agent';
-import { prReviewer } from './services/pr-reviewer';
-import { enhancedPRReviewer } from './services/pr-reviewer-enhanced';
-import { createWriteStream, existsSync } from 'fs';
+import { config } from './config/index.js';
+import { sessionManager } from './services/session-manager.js';
+import { workspaceSnapshot } from './services/workspace-snapshot.js';
+import { githubService } from './services/github.js';
+import { agentService } from './services/agent.js';
+import { prReviewer } from './services/pr-reviewer.js';
+import { enhancedPRReviewer } from './services/pr-reviewer-enhanced.js';
+import { createWriteStream } from 'fs';
 import { join } from 'path';
-import { taskService } from './services/task.service';
-import { projectService } from './services/project.service';
-import { execCommand, escapeShell } from './utils/shell';
-import { commandRunService, buildCommandKey } from './services/command-run.service';
-import { todoService } from './services/todo.service';
-import { verifyGitHubWebhook } from './utils/webhook-verification';
-// API and UI integration
-import cookieParser from 'cookie-parser';
-import { securityHeaders, apiRateLimit, configureCORS, sanitizeInput } from './middleware/security.middleware';
-import apiRoutes from './api/routes';
+import { taskService } from './services/task.service.js';
+import { projectService } from './services/project.service.js';
+import { execCommand, escapeShell } from './utils/shell.js';
+import { commandRunService, buildCommandKey } from './services/command-run.service.js';
+import { todoService } from './services/todo.service.js';
 
 // Simple console-to-file logger so webhook output is captured in one place
 const logFilePath = process.env.LOG_FILE || join(process.cwd(), 'webhook.log');
@@ -64,7 +63,7 @@ console.error = (...args: any[]) => writeLog('error', args);
  * Start Temporal agent coordination workflow for a GitHub issue.
  * Ensures a task exists for the issue, then starts the workflow.
  */
-async function startAgentWorkflowForIssue(
+export async function startAgentWorkflowForIssue(
   repo: string,
   issueNum: number,
   issue: any,
@@ -102,9 +101,9 @@ async function startAgentWorkflowForIssue(
     });
   }
 
-  const { createTemporalClient } = await import('./temporal/client');
-  const { agentCoordinationWorkflow, todoLoopWorkflow } = await import('./temporal/workflows');
-  const { getTemporalConfig, getTemporalTimeoutConfig } = await import('./config/temporal.config');
+  const { createTemporalClient } = await import('./temporal/client.js');
+  const { agentCoordinationWorkflow, todoLoopWorkflow } = await import('./temporal/workflows/index.js');
+  const { getTemporalConfig, getTemporalTimeoutConfig } = await import('./config/temporal.config.js');
 
   const temporalClient = await createTemporalClient();
   const temporalCfg = getTemporalConfig();
@@ -371,7 +370,7 @@ async function resolveSnapshotWorkspaceForIssue(repo: string, issueNum: number):
   cleanupWorkspace: boolean;
 }> {
   // Use Temporal activity function directly
-  const { resolveSnapshotWorkspaceForIssueActivity } = await import('./temporal/activities/file.activities');
+  const { resolveSnapshotWorkspaceForIssueActivity } = await import('./temporal/activities/file.activities.js');
   return resolveSnapshotWorkspaceForIssueActivity(repo, issueNum);
 }
 
@@ -382,7 +381,7 @@ async function runAllowlistedChecks(input: {
 }): Promise<{ ok: boolean; steps: Array<{ label: string; ok: boolean; stdout: string; stderr: string }> }> {
   // Use Temporal activity function directly (activities are regular async functions)
   // They get retry/timeout benefits when called from workflows, but can be called directly too
-  const { runBuildChecksActivity } = await import('./temporal/activities/build.activities');
+  const { runBuildChecksActivity } = await import('./temporal/activities/build.activities.js');
   return runBuildChecksActivity({ workspacePath: input.cwd, mode: input.mode, timeoutMs: input.timeoutMs });
 }
 
@@ -401,7 +400,7 @@ function isBotUser(comment: any): boolean {
 async function createPRCheckoutSnapshot(repo: string, prNumber: number): Promise<string> {
   // Use Temporal activity function directly (activities are regular async functions)
   // They get retry/timeout benefits when called from workflows, but can be called directly too
-  const { createPRCheckoutWorktreeActivity } = await import('./temporal/activities/github.activities');
+  const { createPRCheckoutWorktreeActivity } = await import('./temporal/activities/github.activities.js');
   return createPRCheckoutWorktreeActivity(repo, prNumber);
 }
 
@@ -437,7 +436,7 @@ function collectRightSideLinesFromPatch(patch: string): Set<number> {
 
 async function getPRDiffLineMap(repo: string, prNumber: number): Promise<Map<string, Set<number>>> {
   // Use Temporal activity function directly (activities are regular async functions)
-  const { getPRDiffLineMapActivity } = await import('./temporal/activities/github.activities');
+  const { getPRDiffLineMapActivity } = await import('./temporal/activities/github.activities.js');
   return getPRDiffLineMapActivity(repo, prNumber);
 }
 
@@ -518,23 +517,23 @@ async function getPRFilesSummary(repo: string, prNumber: number): Promise<{
   files: Array<{ filename: string; additions: number; deletions: number; status: string }>;
 }> {
   // Use Temporal activity function directly (activities are regular async functions)
-  const { getPRFilesSummaryActivity } = await import('./temporal/activities/github.activities');
+  const { getPRFilesSummaryActivity } = await import('./temporal/activities/github.activities.js');
   return getPRFilesSummaryActivity(repo, prNumber);
 }
 
 async function getIssueDetailsForPrompt(repo: string, issueNumber: number): Promise<{ title: string; body: string; url?: string }> {
   // Use Temporal activity function directly
-  const { getIssueDetailsForPromptActivity } = await import('./temporal/activities/github.activities');
+  const { getIssueDetailsForPromptActivity } = await import('./temporal/activities/github.activities.js');
   return getIssueDetailsForPromptActivity(repo, issueNumber);
 }
 
 async function getPRDetailsForPrompt(repo: string, prNumber: number): Promise<{ title: string; body: string; url?: string }> {
   // Use Temporal activity function directly (activities are regular async functions)
-  const { getPRDetailsActivity } = await import('./temporal/activities/github.activities');
+  const { getPRDetailsActivity } = await import('./temporal/activities/github.activities.js');
   return getPRDetailsActivity(repo, prNumber);
 }
 
-async function handleMentionCommandFromIssueComment(payload: {
+export async function handleMentionCommandFromIssueComment(payload: {
   repo: string;
   issue: any;
   comment: any;
@@ -963,7 +962,7 @@ async function handleMentionCommandFromIssueComment(payload: {
         }>> = new Map();
         
         try {
-          const { getPRDiffWithContextActivity } = await import('./temporal/activities/github.activities');
+          const { getPRDiffWithContextActivity } = await import('./temporal/activities/github.activities.js');
           diffWithContext = await getPRDiffWithContextActivity(repo, prNumber, 3);
           console.log(`📋 Got PR diff with context: ${diffWithContext.size} files`);
         } catch (e: any) {
@@ -1797,73 +1796,8 @@ async function handleMentionCommandFromIssueComment(payload: {
   }
 }
 
-const app = express();
-
-// Security middleware (must be first, but after static file serving for webhooks)
-// Note: We'll apply security headers selectively to avoid breaking webhook signature verification
-
-// CORS configuration for API and UI
-const allowedOrigins = process.env.ALLOWED_ORIGINS
-  ? process.env.ALLOWED_ORIGINS.split(',')
-  : ['http://localhost:5173', 'http://localhost:3000', 'http://localhost:8081'];
-
-// Apply CORS to non-webhook routes
-app.use((req, res, next) => {
-  if (req.path.startsWith('/github/event') || req.path.startsWith('/event/github')) {
-    // Skip CORS for webhook endpoints
-    return next();
-  }
-  configureCORS(allowedOrigins)(req, res, next);
-});
-
-// Cookie parser (needed for authentication)
-app.use(cookieParser());
-
-// Parse JSON for all routes except webhook (webhook needs raw body for signature verification)
-app.use((req, res, next) => {
-  if (req.path === '/github/event' || req.path === '/event/github') {
-    // For webhook endpoint, use raw body for signature verification
-    express.raw({ type: 'application/json' })(req, res, next);
-  } else {
-    // For other routes, use JSON parser
-    express.json({ limit: '10mb' })(req, res, next);
-    express.urlencoded({ extended: true, limit: '10mb' })(req, res, next);
-  }
-});
-
-// Input sanitization for API routes (skip webhooks)
-app.use((req, res, next) => {
-  if (req.path.startsWith('/github/event') || req.path.startsWith('/event/github')) {
-    return next();
-  }
-  sanitizeInput(req, res, next);
-});
-
-// Security headers for non-webhook routes
-app.use((req, res, next) => {
-  if (req.path.startsWith('/github/event') || req.path.startsWith('/event/github')) {
-    return next();
-  }
-  securityHeaders(req, res, next);
-});
-
-// Rate limiting for API routes (skip webhooks and static files)
-app.use((req, res, next) => {
-  if (
-    req.path.startsWith('/github/event') ||
-    req.path.startsWith('/event/github') ||
-    req.path.startsWith('/health') ||
-    req.path.startsWith('/assets') ||
-    req.path === '/'
-  ) {
-    return next();
-  }
-  if (req.path.startsWith('/api')) {
-    apiRateLimit(req, res, next);
-  } else {
-    next();
-  }
-});
+// Note: Express app setup has been moved to src/server.ts
+// This file now only contains webhook handler functions
 
 /**
  * Handle new issue opened event
@@ -1994,7 +1928,7 @@ async function handleIssueOpened(repo: string, issueNum: number, issue: any): Pr
 /**
  * Handle new comment added event
  */
-async function handleIssueComment(repo: string, issueNum: number, comment: any): Promise<void> {
+export async function handleIssueComment(repo: string, issueNum: number, comment: any): Promise<void> {
   console.log(`📥 Received comment event for ${repo}#${issueNum}`);
   console.log(`👤 Comment author: ${comment.user?.login || 'unknown'} (type: ${comment.user?.type || 'unknown'})`);
   console.log(`💬 Comment preview: ${(comment.body || '').substring(0, 100)}...`);
@@ -2262,7 +2196,7 @@ async function handleIssueComment(repo: string, issueNum: number, comment: any):
 /**
  * Handle pull request events
  */
-async function handlePullRequest(repo: string, pr: any, action: string): Promise<void> {
+export async function handlePullRequest(repo: string, pr: any, action: string): Promise<void> {
   console.log(`🔀 PR #${pr.number} - Action: ${action}`);
   console.log(`📋 PR Title: ${pr.title}`);
   console.log(`📋 PR State: ${pr.state}`);
@@ -2340,7 +2274,7 @@ async function handlePullRequest(repo: string, pr: any, action: string): Promise
 /**
  * Handle PR review comments
  */
-async function handlePRReview(repo: string, pr: any, reviewData: any): Promise<void> {
+export async function handlePRReview(repo: string, pr: any, reviewData: any): Promise<void> {
   console.log(`💬 PR Review comment on PR #${pr.number}`);
   
   try {
@@ -2364,9 +2298,13 @@ async function handlePRReview(repo: string, pr: any, reviewData: any): Promise<v
   }
 }
 
+// Note: Webhook routes have been moved to src/api/routes/webhook.routes.ts
+// The old route handlers below are kept for reference but are no longer used
+
 /**
- * Main webhook handler
+ * Main webhook handler (DEPRECATED - moved to webhook.routes.ts)
  */
+/* DEPRECATED
 app.post('/github/event', async (req: Request, res: Response) => {
   try {
     // Verify webhook signature
@@ -2710,108 +2648,11 @@ app.post('/event/github', async (req: Request, res: Response) => {
       // Path restoration not needed since we used a modified object
     }
 });
+DEPRECATED */
 
-// Health check endpoint
-app.get('/health', (req: Request, res: Response) => {
-  res.status(200).json({
-    status: 'ok',
-    workspace: config.workspacePath,
-    snapshotsDir: config.snapshotsDir,
-    sessionsFile: config.sessionsFile,
-    timestamp: new Date().toISOString(),
-  });
-});
-
-// API routes (must be before static file serving)
-app.use('/api', apiRoutes);
-
-// Serve static files from frontend build directory
-const frontendBuildPath = join(process.cwd(), 'frontend', 'dist');
-
-if (existsSync(frontendBuildPath)) {
-  console.log(`✅ Frontend build found at ${frontendBuildPath}`);
-  
-  // Serve static assets
-  app.use('/assets', express.static(join(frontendBuildPath, 'assets')));
-  
-  // Serve index.html for all non-API/webhook GET requests (SPA routing)
-  // This must be last to catch all UI routes
-  app.get('*', (req: Request, res: Response) => {
-    // Skip API and webhook routes (these are handled above)
-    if (req.path.startsWith('/api') || req.path.startsWith('/github/event') || req.path.startsWith('/event/github') || req.path === '/health') {
-      // These routes should have been handled already, but just in case
-      return res.status(404).json({ error: 'Not found', path: req.path });
-    }
-    
-    // Serve index.html for UI routes (React Router will handle client-side routing)
-    const indexPath = join(frontendBuildPath, 'index.html');
-    res.sendFile(indexPath, (err) => {
-      if (err) {
-        console.error('Error serving index.html:', err);
-        res.status(500).send('Error loading application');
-      }
-    });
-  });
-} else {
-  console.warn(`⚠️  Frontend build not found at ${frontendBuildPath}`);
-  console.warn(`   Run 'npm run build:ui' to build the UI`);
-  console.warn(`   Serving API only - UI will not be available`);
-  
-  // 404 handler for non-API routes
-  app.get('*', (req: Request, res: Response) => {
-    if (req.path.startsWith('/api') || req.path.startsWith('/github/event') || req.path.startsWith('/event/github') || req.path === '/health') {
-      // These routes should have been handled already
-      return res.status(404).json({ error: 'Not found', path: req.path });
-    }
-    
-    res.status(404).send(`
-      <html>
-        <head><title>OpenCode Bridge</title></head>
-        <body>
-          <h1>OpenCode Bridge API Server</h1>
-          <p>Frontend UI not built. Please run:</p>
-          <pre>npm run build:ui</pre>
-          <p>API is available at <a href="/api">/api</a></p>
-          <p>Webhook endpoint: <a href="/github/event">/github/event</a></p>
-        </body>
-      </html>
-    `);
-  });
-}
-
-/**
- * Start the webhook server
- */
-export async function startServer(): Promise<void> {
-  return new Promise((resolve) => {
-    app.listen(config.port, async () => {
-      console.log(`🚀 OpenCode Bridge Server Active`);
-      console.log(`📂 Original Workspace: ${config.workspacePath}`);
-      console.log(`📸 Snapshots Directory: ${config.snapshotsDir}`);
-      console.log(`💾 Sessions file: ${config.sessionsFile}`);
-      console.log(`\n🌐 Server running on http://localhost:${config.port}`);
-      console.log(`   📱 UI: http://localhost:${config.port}/`);
-      console.log(`   🔌 API: http://localhost:${config.port}/api`);
-      console.log(`   📡 Webhook: http://localhost:${config.port}/github/event`);
-      console.log(`   ❤️  Health: http://localhost:${config.port}/health`);
-      console.log(`\n✅ Workspace snapshots will be created to protect original repo`);
-
-      // Ensure snapshots directory exists
-      try {
-        const { promises: fs } = await import('fs');
-        await fs.mkdir(config.snapshotsDir, { recursive: true });
-        console.log(`✅ Snapshots directory ready: ${config.snapshotsDir}`);
-      } catch (e) {
-        console.error(`❌ Error creating snapshots directory: ${e}`);
-      }
-
-      // Initialize sessions file
-      await sessionManager.initialize();
-
-      resolve();
-    });
-  });
-}
+// Note: Server setup has been moved to src/server.ts
+// This file now only contains webhook handler functions that are exported
+// and used by src/api/routes/webhook.routes.ts
 
 // Note: This file is meant to be imported, not run directly
 // Use src/webhook.ts as the entry point instead

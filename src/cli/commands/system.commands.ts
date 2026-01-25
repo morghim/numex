@@ -3,8 +3,8 @@
  */
 
 import { Command } from 'commander';
-import { formatSuccess, formatError, formatInfo, formatSection } from '../utils/output';
-import { getTemporalConfig } from '../../config/temporal.config';
+import { formatSuccess, formatError, formatInfo, formatSection } from '../utils/output.js';
+import { getTemporalConfig } from '../../config/temporal.config.js';
 import { execSync } from 'child_process';
 
 export function registerSystemCommands(program: Command) {

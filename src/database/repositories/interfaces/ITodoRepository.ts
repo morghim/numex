@@ -3,8 +3,8 @@
  * Defines contract for todo data access operations
  */
 
-import { IRepository, ISoftDeletableRepository } from './IRepository';
-import { ISpecification } from '../specifications/ISpecification';
+import { IRepository, ISoftDeletableRepository } from './IRepository.js';
+import { ISpecification } from '../specifications/ISpecification.js';
 
 /**
  * Todo status enum

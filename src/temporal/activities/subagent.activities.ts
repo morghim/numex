@@ -4,9 +4,9 @@
  */
 
 import { proxyActivities } from '@temporalio/workflow';
-import { subagentService, SubagentConfig, SubagentResult } from '../../services/subagent.service';
-import { Task } from '../../database/repositories/task.repository';
-import { cursorAgentService } from '../../services/cursor-agent.service';
+import { subagentService, SubagentConfig, SubagentResult } from '../../services/subagent.service.js';
+import { Task } from '../../database/repositories/task.repository.js';
+import { cursorAgentService } from '../../services/cursor-agent.service.js';
 
 export interface CreateSubagentsInput {
   workspacePath: string;

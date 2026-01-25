@@ -4,9 +4,9 @@
  */
 
 import path from 'path';
-import { createProjectDatabase } from '../database/db';
-import { TodoRepository, Todo } from '../database/repositories/todo.repository';
-import { TaskRepository } from '../database/repositories/task.repository';
+import { createProjectDatabase } from '../database/db.js';
+import { TodoRepository, Todo } from '../database/repositories/todo.repository.js';
+import { TaskRepository } from '../database/repositories/task.repository.js';
 
 export interface CoverageAnalysis {
   todo: Todo;
@@ -70,7 +70,7 @@ export class TodoCoverageService {
       console.log(`📋 Found ${todos.length} todo(s) for PR #${prNumber}`);
 
       // Get PR details and files
-      const { execCommand } = await import('../utils/shell');
+      const { execCommand } = await import('../utils/shell.js');
       const prResult = await execCommand(`gh pr view ${prNumber} --repo ${repo} --json title,body,files`);
       const prData = JSON.parse(prResult.stdout || '{}');
       
@@ -129,7 +129,7 @@ export class TodoCoverageService {
     await dbManager.initialize();
 
     try {
-      const { ProjectRepository } = await import('../database/repositories/project.repository');
+      const { ProjectRepository } = await import('../database/repositories/project.repository.js');
       const projectRepo = new ProjectRepository(dbManager);
       const taskRepo = new TaskRepository(dbManager);
       const todoRepo = new TodoRepository(dbManager);

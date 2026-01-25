@@ -3,7 +3,7 @@
  * Temporal activities for running build and test checks
  */
 
-import { execCommand } from '../../utils/shell';
+import { execCommand } from '../../utils/shell.js';
 
 /**
  * Run allowlisted build checks

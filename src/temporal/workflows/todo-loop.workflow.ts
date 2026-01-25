@@ -4,12 +4,12 @@
  */
 
 import { proxyActivities, log, sleep } from '@temporalio/workflow';
-import type * as todoActivities from '../activities/todo.activities';
-import type * as agentActivities from '../activities/agent.activities';
-import type * as taskActivities from '../activities/task.activities';
-import type * as todoVerificationActivities from '../activities/todo-verification.activities';
-import type * as mcpTodoSyncActivities from '../activities/mcp-todo-sync.activities';
-import type * as todoAdvancedActivities from '../activities/todo-advanced.activities';
+import type * as todoActivities from '../activities/todo.activities.js';
+import type * as agentActivities from '../activities/agent.activities.js';
+import type * as taskActivities from '../activities/task.activities.js';
+import type * as todoVerificationActivities from '../activities/todo-verification.activities.js';
+import type * as mcpTodoSyncActivities from '../activities/mcp-todo-sync.activities.js';
+import type * as todoAdvancedActivities from '../activities/todo-advanced.activities.js';
 
 const {
   getPendingTodosActivity,
@@ -273,12 +273,12 @@ export async function todoLoopWorkflow(
             if (group.canProcessInParallel && group.todos.length > 1) {
               // Split into chunks of maxParallel
               for (let i = 0; i < group.todos.length; i += maxParallel) {
-                todosToProcess.push(group.todos.slice(i, i + maxParallel));
+                todosToProcess.push(group.todos.slice(i, i + maxParallel).map(todo => ({ ...todo, status: 'pending' })));
               }
             } else {
               // Single todos or non-parallel groups
               for (const todo of group.todos) {
-                todosToProcess.push([todo]);
+                todosToProcess.push([{ ...todo, status: 'pending' }]);
               }
             }
           }

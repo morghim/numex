@@ -3,8 +3,8 @@
  * Temporal activities for error tracking and prevention
  */
 
-import { errorTrackingService } from '../../services/error-tracking.service';
-import { mapWorkspacePath } from '../../utils/workspace-path';
+import { errorTrackingService } from '../../services/error-tracking.service.js';
+import { mapWorkspacePath } from '../../utils/workspace-path.js';
 
 /**
  * Track an error that occurred

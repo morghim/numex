@@ -4,8 +4,8 @@
  */
 
 import Database from 'better-sqlite3';
-import { DatabaseManager } from '../../db';
-import { ITransaction } from './types';
+import { DatabaseManager } from '../../db.js';
+import { ITransaction } from './types.js';
 
 /**
  * Unit of Work interface

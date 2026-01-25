@@ -3,8 +3,8 @@
  * Manages inter-agent communication and collaboration
  */
 
-import { Agent } from '../database/repositories/agent.repository';
-import { Task } from '../database/repositories/task.repository';
+import { Agent } from '../database/repositories/agent.repository.js';
+import { Task } from '../database/repositories/task.repository.js';
 
 export interface AgentCoordinationConfig {
   agents: Agent[];

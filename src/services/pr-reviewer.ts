@@ -3,9 +3,9 @@
  * Intelligent PR review, feature implementation, and bug fixing
  */
 
-import { execCommand } from '../utils/shell';
-import { escapeShell } from '../utils/shell';
-import { githubService } from './github';
+import { execCommand } from '../utils/shell.js';
+import { escapeShell } from '../utils/shell.js';
+import { githubService } from './github.js';
 
 export interface PRReviewResult {
   approved: boolean;

@@ -3,11 +3,11 @@
  */
 
 import { Command } from 'commander';
-import { syncService } from '../../services/sync.service';
-import { formatSuccess, formatError, formatInfo, formatSection } from '../utils/output';
-import { selectProject } from '../utils/prompts';
-import { createTemporalClient } from '../../temporal/client';
-import { githubSyncOnceWorkflow } from '../../temporal/workflows/github-sync.workflow';
+import { syncService } from '../../services/sync.service.js';
+import { formatSuccess, formatError, formatInfo, formatSection } from '../utils/output.js';
+import { selectProject } from '../utils/prompts.js';
+import { createTemporalClient } from '../../temporal/client.js';
+import { githubSyncOnceWorkflow } from '../../temporal/workflows/github-sync.workflow.js';
 
 export function registerSyncCommands(program: Command) {
   const syncCmd = program

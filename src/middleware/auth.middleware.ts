@@ -4,7 +4,7 @@
  */
 
 import { Request, Response, NextFunction } from 'express';
-import { authService } from '../services/auth.service';
+import { authService } from '../services/auth.service.js';
 
 export interface AuthenticatedRequest extends Request {
   userId?: string;

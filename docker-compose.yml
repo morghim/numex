@@ -100,6 +100,51 @@ services:
       retries: 3
       start_period: 40s
 
+  # Webhook Server + UI
+  webhook:
+    image: opencode-github-bridge:latest
+    # Alternative: build from Dockerfile (uncomment to build instead of using pre-built image)
+    # build:
+    #   context: .
+    #   dockerfile: Dockerfile
+    container_name: opencode-webhook
+    restart: unless-stopped
+    environment:
+      # Server configuration
+      - PORT=${PORT:-8081}
+      - NODE_ENV=production
+      # GitHub configuration
+      - GITHUB_TOKEN=${GITHUB_TOKEN}
+      - GITHUB_WEBHOOK_SECRET=${GITHUB_WEBHOOK_SECRET}
+      # Temporal configuration
+      - TEMPORAL_ADDRESS=temporal:7233
+      - TEMPORAL_NAMESPACE=default
+      - TEMPORAL_TASK_QUEUE=opencode-tasks
+      # Workspace configuration
+      - WORKSPACE_PATH=/workspace
+      - SESSIONS_FILE=/app/data/sessions.json
+    ports:
+      - "${PORT:-8081}:8081"
+    volumes:
+      # Mount workspace
+      - ${WORKSPACE_PATH:-./workspaces/numrh-platform}:/workspace:rw
+      # Mount data directory
+      - ./data:/app/data:rw
+      # Mount logs
+      - ./logs:/app/logs:rw
+      # Mount snapshots
+      - ./workspace-snapshots:/app/workspace-snapshots:rw
+    networks:
+      - temporal-network
+    depends_on:
+      - temporal
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8081/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
 
 volumes:
   temporal-data:

@@ -4,9 +4,9 @@
  */
 
 import { proxyActivities, log } from '@temporalio/workflow';
-import type { Task } from '../../database/repositories/task.repository';
-import type * as subagentActivities from '../activities/subagent.activities';
-import type * as agentActivities from '../activities/agent.activities';
+import type { Task } from '../../database/repositories/task.repository.js';
+import type * as subagentActivities from '../activities/subagent.activities.js';
+import type * as agentActivities from '../activities/agent.activities.js';
 
 const {
   createSubagentsActivity,

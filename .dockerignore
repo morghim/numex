@@ -103,10 +103,11 @@ temp
 
 # Frontend dev files (built version is included)
 frontend/node_modules
-frontend/src
-frontend/*.config.js
-frontend/*.config.ts
-frontend/tsconfig.json
+# Allow frontend source and config files for building
+# frontend/src
+# frontend/*.config.js
+# frontend/*.config.ts
+# frontend/tsconfig.json
 !frontend/dist
 
 # Service files

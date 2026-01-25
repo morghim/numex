@@ -3,10 +3,10 @@
  */
 
 import { Command } from 'commander';
-import { projectService } from '../../services/project.service';
-import { formatTable, formatSuccess, formatError, formatInfo, formatSection } from '../utils/output';
-import { selectProject } from '../utils/prompts';
-import { validateProjectName, validateGitHubRepo } from '../utils/validators';
+import { projectService } from '../../services/project.service.js';
+import { formatTable, formatSuccess, formatError, formatInfo, formatSection } from '../utils/output.js';
+import { selectProject } from '../utils/prompts.js';
+import { validateProjectName, validateGitHubRepo } from '../utils/validators.js';
 import path from 'path';
 
 export function registerProjectCommands(program: Command) {
@@ -202,7 +202,7 @@ export function registerProjectCommands(program: Command) {
         if (!githubProjectId) {
           // Try to list projects and let user select
           try {
-            const { githubCLI } = await import('../../services/github-cli.service');
+            const { githubCLI } = await import('../../services/github-cli.service.js');
             
             if (!githubRepo) {
               formatError('GitHub repository is required. Use --repo <owner/repo>');
@@ -241,8 +241,8 @@ export function registerProjectCommands(program: Command) {
         }
 
         // Update project
-        const { createProjectDatabase } = await import('../../database/db');
-        const { ProjectRepository } = await import('../../database/repositories/project.repository');
+        const { createProjectDatabase } = await import('../../database/db.js');
+        const { ProjectRepository } = await import('../../database/repositories/project.repository.js');
         
         const dbManager = createProjectDatabase(workspacePath);
         await dbManager.initialize();

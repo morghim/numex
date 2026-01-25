@@ -3,7 +3,7 @@
  * Analyzes tasks for complexity, dependencies, and priority
  */
 
-import { Task } from '../database/repositories/task.repository';
+import { Task } from '../database/repositories/task.repository.js';
 
 export interface TaskComplexity {
   score: number;

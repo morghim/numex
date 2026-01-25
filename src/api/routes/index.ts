@@ -4,18 +4,19 @@
  */
 
 import { Router } from 'express';
-import authRoutes from './auth.routes';
-// Import other route modules as they are created
-// import projectRoutes from './project.routes';
-// import taskRoutes from './task.routes';
-// import agentRoutes from './agent.routes';
+import authRoutes from './auth.routes.js';
+import projectRoutes from './project.routes.js';
+import agentRoutes from './agent.routes.js';
+import workflowRoutes from './workflow.routes.js';
+import settingsRoutes from './settings.routes.js';
 
 const router = Router();
 
 // Mount route modules
 router.use('/auth', authRoutes);
-// router.use('/projects', projectRoutes);
-// router.use('/tasks', taskRoutes);
-// router.use('/agents', agentRoutes);
+router.use('/projects', projectRoutes);
+router.use('/agents', agentRoutes);
+router.use('/workflows', workflowRoutes);
+router.use('/settings', settingsRoutes);
 
 export default router;

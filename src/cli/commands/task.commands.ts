@@ -3,10 +3,10 @@
  */
 
 import { Command } from 'commander';
-import { taskService } from '../../services/task.service';
-import { formatTable, formatSuccess, formatError, formatInfo, formatSection } from '../utils/output';
-import { selectProject, selectTask, selectState, selectAgent } from '../utils/prompts';
-import { validateState } from '../utils/validators';
+import { taskService } from '../../services/task.service.js';
+import { formatTable, formatSuccess, formatError, formatInfo, formatSection } from '../utils/output.js';
+import { selectProject, selectTask, selectState, selectAgent } from '../utils/prompts.js';
+import { validateState } from '../utils/validators.js';
 
 export function registerTaskCommands(program: Command) {
   const taskCmd = program
@@ -201,7 +201,7 @@ export function registerTaskCommands(program: Command) {
           process.exit(1);
         }
 
-        const { agentService } = await import('../../services/agent.service');
+        const { agentService } = await import('../../services/agent.service.js');
         const agents = await agentService.getAgents(workspacePath, true);
 
         const selectedAgentId = agentId || (await selectAgent(workspacePath, agents));
@@ -250,9 +250,9 @@ export function registerTaskCommands(program: Command) {
         const prompt = options.prompt || `Task: ${task.title || 'Untitled Task'}\n${task.description ? `Context: ${task.description}` : ''}`;
 
         // Start workflow via Temporal
-        const { createTemporalClient } = await import('../../temporal/client');
-        const { agentCoordinationWorkflow } = await import('../../temporal/workflows/agent-coordination.workflow');
-        const { getTemporalConfig, getTemporalTimeoutConfig } = await import('../../config/temporal.config');
+        const { createTemporalClient } = await import('../../temporal/client.js');
+        const { agentCoordinationWorkflow } = await import('../../temporal/workflows/agent-coordination.workflow.js');
+        const { getTemporalConfig, getTemporalTimeoutConfig } = await import('../../config/temporal.config.js');
 
         formatInfo('Connecting to Temporal...');
         const client = await createTemporalClient();
@@ -404,7 +404,7 @@ export function registerTaskCommands(program: Command) {
         let workflowId: string | null = null;
         
         try {
-          const { createTemporalClient } = await import('../../temporal/client');
+          const { createTemporalClient } = await import('../../temporal/client.js');
           const client = await createTemporalClient();
           
           // Search for workflow with task ID in workflow ID
@@ -536,7 +536,7 @@ export function registerTaskCommands(program: Command) {
           console.log(`   Check issue comments for agent progress updates`);
           
           try {
-            const { projectService } = await import('../../services/project.service');
+            const { projectService } = await import('../../services/project.service.js');
             const project = await projectService.getProjectByWorkspace(workspacePath);
             if (project?.project.githubRepo) {
               console.log(`   Repo: ${project.project.githubRepo}`);
@@ -719,9 +719,9 @@ export function registerTaskCommands(program: Command) {
         formatInfo(`Found ${tasks.length} task(s), processing ${tasksToProcess.length}...\n`);
 
         // Start workflows
-        const { createTemporalClient } = await import('../../temporal/client');
-        const { agentCoordinationWorkflow } = await import('../../temporal/workflows/agent-coordination.workflow');
-        const { getTemporalConfig, getTemporalTimeoutConfig } = await import('../../config/temporal.config');
+        const { createTemporalClient } = await import('../../temporal/client.js');
+        const { agentCoordinationWorkflow } = await import('../../temporal/workflows/agent-coordination.workflow.js');
+        const { getTemporalConfig, getTemporalTimeoutConfig } = await import('../../config/temporal.config.js');
 
         formatInfo('Connecting to Temporal...');
         const client = await createTemporalClient();

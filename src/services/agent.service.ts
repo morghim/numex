@@ -3,11 +3,11 @@
  * Business logic for agent management and matching
  */
 
-import { createProjectDatabase } from '../database/db';
-import { AgentRepository, Agent, CreateAgentInput } from '../database/repositories/agent.repository';
-import { TaskRepository, Task } from '../database/repositories/task.repository';
-import { mapWorkspacePath } from '../utils/workspace-path';
-import { subagentService } from './subagent.service';
+import { createProjectDatabase } from '../database/db.js';
+import { AgentRepository, Agent, CreateAgentInput } from '../database/repositories/agent.repository.js';
+import { TaskRepository, Task } from '../database/repositories/task.repository.js';
+import { mapWorkspacePath } from '../utils/workspace-path.js';
+import { subagentService } from './subagent.service.js';
 
 export interface AgentMatchResult {
   agent: Agent | null;
@@ -103,7 +103,7 @@ export class AgentService {
 
     try {
       const agentRepo = new AgentRepository(dbManager);
-      const projectRepo = new (await import('../database/repositories/project.repository')).ProjectRepository(dbManager);
+      const projectRepo = new (await import('../database/repositories/project.repository.js')).ProjectRepository(dbManager);
 
       // Find project using normalized path matching
       const project = await this.findProjectByWorkspacePath(projectRepo, workspacePath);
@@ -142,7 +142,7 @@ export class AgentService {
 
     try {
       const agentRepo = new AgentRepository(dbManager);
-      const projectRepo = new (await import('../database/repositories/project.repository')).ProjectRepository(dbManager);
+      const projectRepo = new (await import('../database/repositories/project.repository.js')).ProjectRepository(dbManager);
 
       // Find project using normalized path matching
       const project = await this.findProjectByWorkspacePath(projectRepo, workspacePath);
@@ -172,7 +172,7 @@ export class AgentService {
 
     try {
       const agentRepo = new AgentRepository(dbManager);
-      const projectRepo = new (await import('../database/repositories/project.repository')).ProjectRepository(dbManager);
+      const projectRepo = new (await import('../database/repositories/project.repository.js')).ProjectRepository(dbManager);
 
       // Find project using normalized path matching
       const project = await this.findProjectByWorkspacePath(projectRepo, workspacePath);
@@ -346,7 +346,7 @@ export class AgentService {
 
     try {
       const agentRepo = new AgentRepository(dbManager);
-      const projectRepo = new (await import('../database/repositories/project.repository')).ProjectRepository(dbManager);
+      const projectRepo = new (await import('../database/repositories/project.repository.js')).ProjectRepository(dbManager);
 
       // Find project using normalized path matching
       const project = await this.findProjectByWorkspacePath(projectRepo, workspacePath);
