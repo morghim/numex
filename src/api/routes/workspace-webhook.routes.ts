@@ -96,10 +96,13 @@ async function validateWorkspace(
     return;
   }
 
+  // Ensure workspace_name is a string (handle case where it might be an array)
+  const workspaceNameStr = Array.isArray(workspace_name) ? workspace_name[0] : workspace_name;
+
   // Sanitize workspace name to prevent path traversal
-  const sanitizedName = workspace_name.replace(/[^a-zA-Z0-9_-]/g, '');
-  if (sanitizedName !== workspace_name) {
-    console.warn(`⚠️ Workspace name sanitized: ${workspace_name} -> ${sanitizedName}`);
+  const sanitizedName = workspaceNameStr.replace(/[^a-zA-Z0-9_-]/g, '');
+  if (sanitizedName !== workspaceNameStr) {
+    console.warn(`⚠️ Workspace name sanitized: ${workspaceNameStr} -> ${sanitizedName}`);
   }
 
   // Resolve workspace path
