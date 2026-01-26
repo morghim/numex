@@ -5,6 +5,7 @@
 
 import { Request, Response, NextFunction } from 'express';
 import { ZodError } from 'zod';
+import { logger } from '../../utils/logger.js';
 
 export interface ApiErrorResponse {
   error: string;
@@ -40,13 +41,14 @@ export function errorHandler(
   res: Response,
   next: NextFunction
 ): void {
-  // Log error
-  console.error('API Error:', {
+  // Log error to file
+  logger.error('API Error', {
     message: err.message,
     stack: err.stack,
     path: req.path,
     method: req.method,
     body: req.body,
+    ip: req.ip || req.socket.remoteAddress,
   });
 
   // Handle Zod validation errors

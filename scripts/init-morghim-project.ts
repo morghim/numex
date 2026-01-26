@@ -104,13 +104,15 @@ async function initializeProject() {
     let project;
     try {
       project = await projectService.getProjectByWorkspace(WORKSPACE_PATH);
-      console.log(`✅ Project already exists: ${project.project.name}`);
+      if (project) {
+        console.log(`✅ Project already exists: ${project.project.name}`);
+      }
     } catch (error: any) {
       console.log('📦 Creating new project...');
       
       // Step 2: Analyze codebase if workspace exists
-      let analysis;
-      let agents = [];
+      let analysis: Awaited<ReturnType<typeof analyzeCodebase>>;
+      let agents: Awaited<ReturnType<typeof setupAgents>> = [];
       
       try {
         const { promises: fs } = await import('fs');
@@ -128,7 +130,7 @@ async function initializeProject() {
         analysis = {
           primaryLanguage: 'typescript',
           languages: ['typescript', 'javascript'],
-          packageManager: 'npm',
+          packageManager: 'npm' as const,
           totalFiles: 0,
           structure: [],
           filePatterns: {
@@ -180,13 +182,15 @@ async function initializeProject() {
         }
       );
       
-      console.log(`✅ Project created: ${project.project.id}`);
+      if (project) {
+        console.log(`✅ Project created: ${project.project.id}`);
+      }
     }
 
     // Step 5: Add features to backlog
     console.log('\n📝 Adding features to backlog...');
     
-    if (!project.project.githubProjectId) {
+    if (!project || !project.project.githubProjectId) {
       console.warn('⚠️  No GitHub Project ID found. Skipping backlog addition.');
       console.log('   To add features later, run: npm run cli backlog add');
       return;
@@ -222,12 +226,14 @@ async function initializeProject() {
       console.log(`   Errors: ${errorCount}`);
     }
 
-    console.log(`\n📊 Project Summary:`);
-    console.log(`   Name: ${project.project.name}`);
-    console.log(`   GitHub Repo: ${project.project.githubRepo}`);
-    console.log(`   Workspace: ${project.project.workspacePath}`);
-    console.log(`   Agents: ${project.agents.length}`);
-    console.log(`   GitHub Project ID: ${project.project.githubProjectId || 'Not set'}`);
+    if (project) {
+      console.log(`\n📊 Project Summary:`);
+      console.log(`   Name: ${project.project.name}`);
+      console.log(`   GitHub Repo: ${project.project.githubRepo}`);
+      console.log(`   Workspace: ${project.project.workspacePath}`);
+      console.log(`   Agents: ${project.agents.length}`);
+      console.log(`   GitHub Project ID: ${project.project.githubProjectId || 'Not set'}`);
+    }
 
   } catch (error: any) {
     console.error('❌ Initialization failed:', error.message);

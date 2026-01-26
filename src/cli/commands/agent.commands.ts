@@ -4,6 +4,7 @@
 
 import { Command } from 'commander';
 import inquirer from 'inquirer';
+import path from 'path';
 import { agentService } from '../../services/agent.service.js';
 import { todoService } from '../../services/todo.service.js';
 import { formatTable, formatSuccess, formatError, formatInfo, formatSection, formatJSON, formatWarning } from '../utils/output.js';
@@ -657,6 +658,216 @@ export function registerAgentCommands(program: Command) {
         formatInfo(`   Name: ${agent.name}`);
         formatInfo(`   Status: ${agent.enabled ? 'Enabled' : 'Disabled'}`);
         formatInfo(`\nYou can now use this agent for task assignment.`);
+      } catch (error: any) {
+        formatError(error.message);
+        process.exit(1);
+      }
+    });
+
+  // Complex workflow command
+  agentCmd
+    .command('complex-workflow')
+    .description('Run complex multi-agent workflow (planner → implementer → verifier → QA → security)')
+    .alias('cw')
+    .argument('<task-id>', 'Task ID to process')
+    .option('--workspace <path>', 'Workspace path')
+    .option('--skip-planner', 'Skip planning stage')
+    .option('--skip-verifier', 'Skip verification stage')
+    .option('--skip-qa', 'Skip QA stage')
+    .option('--skip-security', 'Skip security review (not recommended)')
+    .option('--json', 'Output as JSON')
+    .action(async (taskId, options) => {
+      try {
+        const workspacePath = options.workspace || (await selectProject());
+        if (!workspacePath) {
+          formatError('No project selected');
+          process.exit(1);
+        }
+
+        formatSection('Complex Multi-Agent Workflow');
+        formatInfo(`Task ID: ${taskId}`);
+        formatInfo(`Workspace: ${workspacePath}\n`);
+
+        // Import and run complex workflow
+        // Use file:// URL for dynamic import with tsx
+        const scriptPath = path.resolve(process.cwd(), 'scripts', 'complex-workflow.ts');
+        const scriptUrl = `file://${scriptPath}`;
+        const { runComplexWorkflow } = await import(scriptUrl);
+        
+        const workflowOptions = {
+          skipPlanner: options.skipPlanner || false,
+          skipVerifier: options.skipVerifier || false,
+          skipQA: options.skipQa || false,
+          skipSecurity: options.skipSecurity || false,
+        };
+
+        if (workflowOptions.skipSecurity) {
+          formatWarning('⚠️  Security review is being skipped. This is not recommended for production code.\n');
+        }
+
+        const result = await runComplexWorkflow(workspacePath, taskId, workflowOptions);
+
+        if (options.json) {
+          console.log(JSON.stringify(result, null, 2));
+          return;
+        }
+
+        // Display results
+        if (result.success) {
+          formatSuccess('\n✅ Complex workflow completed successfully!');
+          
+          if (result.results.planner) {
+            console.log('\n📋 Planning:');
+            console.log(`   Status: ${result.results.planner.success ? '✅ Success' : '❌ Failed'}`);
+            if (result.results.planner.plan) {
+              console.log(`   Plan: ${result.results.planner.plan.substring(0, 100)}...`);
+            }
+          }
+
+          if (result.results.implementer) {
+            console.log('\n💻 Implementation:');
+            console.log(`   Status: ${result.results.implementer.success ? '✅ Success' : '❌ Failed'}`);
+            console.log(`   Changes: ${result.results.implementer.changes.length}`);
+          }
+
+          if (result.results.verifier) {
+            console.log('\n✅ Verification:');
+            console.log(`   Status: ${result.results.verifier.success ? '✅ Passed' : '⚠️  Issues found'}`);
+            if (result.results.verifier.issues.length > 0) {
+              console.log(`   Issues: ${result.results.verifier.issues.join(', ')}`);
+            }
+          }
+
+          if (result.results.qa) {
+            console.log('\n🧪 QA:');
+            console.log(`   Status: ${result.results.qa.success ? '✅ Success' : '❌ Failed'}`);
+            if (result.results.qa.testResults) {
+              console.log(`   Results: ${result.results.qa.testResults.substring(0, 100)}...`);
+            }
+          }
+
+          if (result.results.security) {
+            console.log('\n🔒 Security:');
+            console.log(`   Status: ${result.results.security.success ? '✅ Passed' : '⚠️  Vulnerabilities found'}`);
+            if (result.results.security.vulnerabilities.length > 0) {
+              console.log(`   Vulnerabilities: ${result.results.security.vulnerabilities.length}`);
+              result.results.security.vulnerabilities.forEach(v => console.log(`     - ${v}`));
+            }
+            if (result.results.security.recommendations.length > 0) {
+              console.log(`   Recommendations: ${result.results.security.recommendations.length}`);
+              result.results.security.recommendations.forEach(r => console.log(`     - ${r}`));
+            }
+          }
+        } else {
+          formatError(`\n❌ Workflow failed at stage: ${result.stage}`);
+          if (result.error) {
+            formatError(`Error: ${result.error}`);
+          }
+          process.exit(1);
+        }
+      } catch (error: any) {
+        formatError(error.message);
+        process.exit(1);
+      }
+    });
+
+  // Add default agents command
+  agentCmd
+    .command('add-default')
+    .description('Add default agent configurations (planner, implementer, verifier, QA, security)')
+    .alias('add-defaults')
+    .option('--workspace <path>', 'Workspace path')
+    .option('--types <types>', 'Comma-separated list of agent types to add (default: all)', 'planner,implementer,verifier,qa,security')
+    .option('--json', 'Output as JSON')
+    .action(async (options) => {
+      try {
+        const workspacePath = options.workspace || (await selectProject());
+        if (!workspacePath) {
+          formatError('No project selected');
+          process.exit(1);
+        }
+
+        formatSection('Adding Default Agents');
+        formatInfo(`Workspace: ${workspacePath}\n`);
+
+        const typesToAdd = options.types.split(',').map((t: string) => t.trim());
+        const availableTypes = ['planner', 'implementer', 'verifier', 'qa', 'security'];
+        const validTypes = typesToAdd.filter(t => availableTypes.includes(t));
+
+        if (validTypes.length === 0) {
+          formatError('No valid agent types specified');
+          process.exit(1);
+        }
+
+        formatInfo(`Adding agents: ${validTypes.join(', ')}\n`);
+
+        const results: any[] = [];
+
+        for (const agentType of validTypes) {
+          try {
+            // Check if agent already exists
+            const existingAgent = await agentService.getAgentByType(workspacePath, agentType);
+            if (existingAgent) {
+              formatWarning(`⚠️  Agent type '${agentType}' already exists, skipping...`);
+              results.push({ type: agentType, status: 'skipped', reason: 'already exists' });
+              continue;
+            }
+
+            // Get default config
+            const defaultConfig = defaultAgentConfigs[agentType];
+            if (!defaultConfig) {
+              formatWarning(`⚠️  No default config for '${agentType}', skipping...`);
+              results.push({ type: agentType, status: 'skipped', reason: 'no default config' });
+              continue;
+            }
+
+            // Create agent input
+            const agentInput: CreateAgentInput = {
+              type: defaultConfig.type,
+              name: defaultConfig.name,
+              description: defaultConfig.description,
+              enabled: true,
+              capabilities: defaultConfig.capabilities,
+              specializations: defaultConfig.specializations,
+              filePatterns: defaultConfig.filePatterns,
+              fileMappings: [],
+              labels: defaultConfig.labels,
+              promptConfig: defaultConfig.prompt,
+              validationConfig: defaultConfig.validation,
+              limitsConfig: defaultConfig.limits,
+              projectId: '', // Will be set by service
+            };
+
+            // Create agent
+            const agent = await agentService.createAgent(workspacePath, agentInput);
+            formatSuccess(`✅ Created ${agent.name} (${agent.type})`);
+            results.push({ type: agentType, status: 'created', agentId: agent.id });
+          } catch (error: any) {
+            formatError(`❌ Failed to create ${agentType}: ${error.message}`);
+            results.push({ type: agentType, status: 'failed', error: error.message });
+          }
+        }
+
+        if (options.json) {
+          console.log(JSON.stringify(results, null, 2));
+          return;
+        }
+
+        formatSection('Summary');
+        const created = results.filter(r => r.status === 'created').length;
+        const skipped = results.filter(r => r.status === 'skipped').length;
+        const failed = results.filter(r => r.status === 'failed').length;
+
+        formatInfo(`Created: ${created}`);
+        formatInfo(`Skipped: ${skipped}`);
+        if (failed > 0) {
+          formatError(`Failed: ${failed}`);
+        }
+
+        if (created > 0) {
+          formatSuccess(`\n✅ Successfully added ${created} default agent(s)!`);
+          formatInfo(`\nYou can now use: npm run cli agent complex-workflow <task-id>`);
+        }
       } catch (error: any) {
         formatError(error.message);
         process.exit(1);

@@ -5,8 +5,8 @@
  * This script should run as a service/daemon
  */
 
-import { Client } from '@temporalio/client';
 import { processBacklogWorkflow, continuousBacklogProcessor } from '../src/temporal/workflows/backlog-processor.workflow.js';
+import { createTemporalClient } from '../src/temporal/client.js';
 
 const PROJECT_ID = process.env.GITHUB_PROJECT_ID || 'PVT_kwHOBGK2Jc4BNZNC'; // Project #2
 const OWNER = process.env.GITHUB_OWNER || 'morghim';
@@ -24,10 +24,7 @@ async function startAutoProcessor() {
       console.log(`\n⏰ [${new Date().toISOString()}] Starting backlog processing cycle...`);
 
       // Connect to Temporal
-      const client = await Client.connect({
-        address: process.env.TEMPORAL_ADDRESS || 'localhost:7233',
-        namespace: process.env.TEMPORAL_NAMESPACE || 'default',
-      });
+      const client = await createTemporalClient();
 
       // Start the backlog processor workflow
       const workflowId = `backlog-processor-${Date.now()}`;

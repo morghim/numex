@@ -48,6 +48,11 @@ RUN GOSU_VERSION=1.16 \
     && curl -fsSL "https://github.com/tianon/gosu/releases/download/${GOSU_VERSION}/gosu-$(dpkg --print-architecture)" -o /usr/local/bin/gosu \
     && chmod +x /usr/local/bin/gosu
 
+# Install coreutils for stdbuf (unbuffered logging)
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    coreutils \
+    && rm -rf /var/lib/apt/lists/*
+
 # Create non-root user
 RUN groupadd -r -g 1001 nodejs && \
     useradd -r -u 1001 -g nodejs nodejs && \

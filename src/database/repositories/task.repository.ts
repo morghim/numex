@@ -157,6 +157,22 @@ export class TaskRepository {
   }
 
   /**
+   * Get task by GitHub issue number
+   */
+  getByGitHubIssueNumber(githubIssueNumber: number): Task | null {
+    if (typeof githubIssueNumber !== 'number') {
+      throw new Error('Invalid GitHub issue number');
+    }
+    
+    const stmt = this.db.prepare('SELECT * FROM tasks WHERE github_issue_number = ?');
+    const row = stmt.get(githubIssueNumber) as DatabaseRow | undefined;
+
+    if (!row) return null;
+
+    return this.mapRowToTask(row);
+  }
+
+  /**
    * Get tasks by project
    */
   getByProject(projectId: string, state?: string): Task[] {

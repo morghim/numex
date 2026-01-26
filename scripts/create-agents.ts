@@ -8,7 +8,7 @@ import { createProjectDatabase } from '../src/database/db.js';
 import { ProjectRepository } from '../src/database/repositories/project.repository.js';
 import { AgentRepository, CreateAgentInput } from '../src/database/repositories/agent.repository.js';
 import { setupAgents } from '../src/services/agent-setup.service.js';
-import { codebaseAnalysisService } from '../src/services/codebase-analysis.service.js';
+import { analyzeCodebase } from '../src/services/codebase-analysis.service.js';
 
 const workspacePath = '/workspaces/numrh-development-platform';
 
@@ -46,7 +46,7 @@ async function createAgents() {
 
     // Analyze codebase to determine agents
     console.log('📊 Analyzing codebase...');
-    const analysis = await codebaseAnalysisService.analyzeCodebase(workspacePath);
+    const analysis = await analyzeCodebase(workspacePath);
     console.log(`✅ Analysis complete\n`);
 
     // Setup agents based on analysis
