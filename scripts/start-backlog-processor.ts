@@ -4,8 +4,8 @@
  * Starts the Temporal workflow to automatically process backlog items
  */
 
-import { Client } from '@temporalio/client';
 import { processBacklogWorkflow, continuousBacklogProcessor } from '../src/temporal/workflows/backlog-processor.workflow.js';
+import { createTemporalClient } from '../src/temporal/client.js';
 import { config } from '../src/config/index.js';
 
 const PROJECT_ID = 'PVT_kwHOBGK2Jc4BNZNC'; // Project #2
@@ -16,10 +16,7 @@ async function startBacklogProcessor() {
 
   try {
     // Connect to Temporal
-    const client = await Client.connect({
-      address: process.env.TEMPORAL_ADDRESS || 'localhost:7233',
-      namespace: process.env.TEMPORAL_NAMESPACE || 'default',
-    });
+    const client = await createTemporalClient();
 
     console.log('✅ Connected to Temporal');
 
