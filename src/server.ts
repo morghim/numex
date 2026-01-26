@@ -108,6 +108,11 @@ app.get('/health', (req: Request, res: Response) => {
   });
 });
 
+// Workspace-specific webhook routes: /api/:workspace_name/github/event
+// This must be registered BEFORE the general /api route to ensure proper matching
+// This allows each workspace to have its own dedicated GitHub webhook endpoint
+app.use('/api/:workspace_name/github', workspaceWebhookRoutes);
+
 // API routes (must be before UI catch-all)
 app.use('/api', apiRoutes);
 
@@ -209,10 +214,6 @@ if (existsSync(frontendBuildPath)) {
 // Webhook routes (POST only, won't interfere with GET requests)
 app.post('/github/event', webhookRoutes);
 app.post('/event/github', webhookRoutes);
-
-// Workspace-specific webhook routes: /api/:workspace_name/github/event
-// This allows each workspace to have its own dedicated GitHub webhook endpoint
-app.use('/api/:workspace_name/github', workspaceWebhookRoutes);
 
 // ============================================================================
 // Error Handling
