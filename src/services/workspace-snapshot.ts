@@ -5,7 +5,7 @@
 
 import { promises as fs } from 'fs';
 import { join } from 'path';
-import { execCommand } from '../utils/shell.js';
+import { execCommand, escapeShell } from '../utils/shell.js';
 import { getSnapshotPath } from '../utils/paths.js';
 import { config } from '../config/index.js';
 import {
@@ -15,13 +15,103 @@ import {
   worktreeExists,
 } from '../utils/git-worktree.js';
 
+/**
+ * Fix git repository permissions to ensure write access
+ * This is a best-effort attempt to fix permission issues
+ */
+async function fixGitRepositoryPermissions(repoPath: string): Promise<void> {
+  try {
+    const gitDir = join(repoPath, '.git');
+    const objectsDir = join(gitDir, 'objects');
+    
+    // Try to fix permissions on .git/objects directory
+    // This might fail if we don't have root permissions, but we try anyway
+    try {
+      await execCommand(`chmod -R u+w ${escapeShell(objectsDir)}`, { cwd: repoPath });
+      console.log(`✅ Fixed permissions for ${objectsDir}`);
+    } catch {
+      // If chmod fails, try with chmod 777 (more permissive)
+      try {
+        await execCommand(`chmod -R 777 ${escapeShell(objectsDir)}`, { cwd: repoPath });
+        console.log(`✅ Fixed permissions (777) for ${objectsDir}`);
+      } catch (chmodError) {
+        console.warn(`⚠️  Could not fix permissions for ${objectsDir}: ${chmodError instanceof Error ? chmodError.message : String(chmodError)}`);
+      }
+    }
+    
+    // Also try to fix permissions on the entire .git directory
+    try {
+      await execCommand(`chmod -R u+w ${escapeShell(gitDir)}`, { cwd: repoPath });
+    } catch {
+      try {
+        await execCommand(`chmod -R 777 ${escapeShell(gitDir)}`, { cwd: repoPath });
+      } catch {
+        // Ignore - permissions might already be correct or we don't have access
+      }
+    }
+  } catch (error) {
+    // Non-critical - just log and continue
+    console.warn(`⚠️  Could not fix git repository permissions: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
+/**
+ * Find the actual git repository path
+ * Checks if the given path is a git repository, if not, tries common locations
+ */
+async function findGitRepository(basePath: string): Promise<string> {
+  // Check if basePath is a git repository
+  try {
+    await execCommand(`git -C ${escapeShell(basePath)} rev-parse --git-dir`, { cwd: basePath });
+    // Fix permissions when we find the repository
+    await fixGitRepositoryPermissions(basePath);
+    return basePath;
+  } catch {
+    // Not a git repository, try common locations
+    const possiblePaths = [
+      join(process.env.WORKSPACES_DIR || '/workspaces', 'numrh-development-platform'),
+      '/workspaces/numrh-development-platform',
+      '/app/workspaces/numrh-development-platform',
+    ];
+
+    for (const possiblePath of possiblePaths) {
+      try {
+        await fs.access(possiblePath);
+        await execCommand(`git -C ${escapeShell(possiblePath)} rev-parse --git-dir`, { cwd: possiblePath });
+        console.log(`✅ Found git repository at: ${possiblePath}`);
+        // Fix permissions when we find the repository
+        await fixGitRepositoryPermissions(possiblePath);
+        return possiblePath;
+      } catch {
+        // Continue to next path
+      }
+    }
+
+    // If none found, return original path (will fail later with better error message)
+    console.warn(`⚠️  Could not find git repository. Using base path: ${basePath}`);
+    return basePath;
+  }
+}
+
 export class WorkspaceSnapshotService {
   private snapshotsDir: string;
   private workspacePath: string;
+  private baseRepoPath: string | null = null;
 
   constructor(snapshotsDir?: string, workspacePath?: string) {
     this.snapshotsDir = snapshotsDir || config.snapshotsDir;
     this.workspacePath = workspacePath || config.workspacePath;
+  }
+
+  /**
+   * Get the base git repository path (cached after first lookup)
+   */
+  private async getBaseRepoPath(): Promise<string> {
+    if (this.baseRepoPath) {
+      return this.baseRepoPath;
+    }
+    this.baseRepoPath = await findGitRepository(this.workspacePath);
+    return this.baseRepoPath;
   }
 
   /**
@@ -45,13 +135,14 @@ export class WorkspaceSnapshotService {
       }
 
       console.log(`📸 Creating snapshot worktree at: ${snapshotPath}`);
-      console.log(`📸 Base repository: ${this.workspacePath}`);
-
+      
       // Generate branch name for this snapshot
       const branchName = generateSnapshotBranchName(repo, issueNum, tempId);
 
       // Create worktree using git worktree
-      await createWorktree(this.workspacePath, snapshotPath, branchName);
+      const baseRepoPath = await this.getBaseRepoPath();
+      console.log(`📸 Base repository: ${baseRepoPath}`);
+      await createWorktree(baseRepoPath, snapshotPath, branchName);
 
       // Link shared directories to avoid duplicating heavy folders
       await this.linkSharedDirs(snapshotPath);
@@ -79,12 +170,13 @@ export class WorkspaceSnapshotService {
   async renameSnapshot(oldPath: string, repo: string, issueNum: number, sessionId: string): Promise<string> {
     try {
       const newPath = getSnapshotPath(this.snapshotsDir, repo, issueNum, sessionId);
+      const baseRepoPath = await this.getBaseRepoPath();
       
       // Check if new path already exists
       if (await worktreeExists(newPath)) {
         console.log(`📸 Snapshot already exists at target: ${newPath}`);
         // Remove old temp snapshot worktree
-        await removeWorktree(this.workspacePath, oldPath);
+        await removeWorktree(baseRepoPath, oldPath);
         return newPath;
       }
 
@@ -108,7 +200,7 @@ export class WorkspaceSnapshotService {
       
       // Create new worktree at the new path
       const newBranchName = generateSnapshotBranchName(repo, issueNum, sessionId);
-      await createWorktree(this.workspacePath, newPath, newBranchName);
+      await createWorktree(baseRepoPath, newPath, newBranchName);
 
       // Copy any uncommitted changes from old worktree to new (if needed)
       // Note: This is a simplified approach - in practice, you might want to stash/commit first
@@ -125,8 +217,8 @@ export class WorkspaceSnapshotService {
       // Link shared directories to new worktree
       await this.linkSharedDirs(newPath);
 
-      // Remove old worktree
-      await removeWorktree(this.workspacePath, oldPath);
+      // Remove old worktree (baseRepoPath already declared above)
+      await removeWorktree(baseRepoPath, oldPath);
 
       console.log(`✅ Snapshot worktree moved to: ${newPath}`);
       return newPath;
@@ -155,13 +247,14 @@ export class WorkspaceSnapshotService {
       }
 
       console.log(`📸 Creating snapshot worktree at: ${snapshotPath}`);
-      console.log(`📸 Base repository: ${this.workspacePath}`);
-
+      
       // Generate branch name for this snapshot
       const branchName = generateSnapshotBranchName(repo, issueNum, sessionId);
 
       // Create worktree using git worktree
-      await createWorktree(this.workspacePath, snapshotPath, branchName);
+      const baseRepoPath = await this.getBaseRepoPath();
+      console.log(`📸 Base repository: ${baseRepoPath}`);
+      await createWorktree(baseRepoPath, snapshotPath, branchName);
 
       // Link shared directories to avoid duplicating heavy folders
       await this.linkSharedDirs(snapshotPath);
@@ -191,7 +284,8 @@ export class WorkspaceSnapshotService {
       console.log(`🧹 Cleaning up snapshot workspace: ${snapshotPath}`);
       
       // Use git worktree remove for proper cleanup
-      await removeWorktree(this.workspacePath, snapshotPath);
+      const baseRepoPath = await this.getBaseRepoPath();
+      await removeWorktree(baseRepoPath, snapshotPath);
       
       console.log(`✅ Snapshot workspace cleaned up: ${snapshotPath}`);
     } catch (e) {
@@ -234,9 +328,11 @@ export class WorkspaceSnapshotService {
 
       // Try to create worktree directly on PR branch (OPTIMIZED PATH)
       try {
+        const baseRepoPath = await this.getBaseRepoPath();
+        console.log(`📸 Base repository: ${baseRepoPath}`);
         const remoteBranch = `${prRemote}/${prBranchName}`;
         await createWorktreeOnRemoteBranch(
-          this.workspacePath,
+          baseRepoPath,
           snapshotPath,
           remoteBranch,
           prBranchName
@@ -251,23 +347,50 @@ export class WorkspaceSnapshotService {
           console.warn(`⚠️  PR branch ${prBranchName} already checked out, using fallback method...`);
           
           // Fallback: Create on base branch, then checkout PR branch
+          const baseRepoPath = await this.getBaseRepoPath();
           const branchName = generateSnapshotBranchName(repo, prNumber, tempId);
-          await createWorktree(this.workspacePath, snapshotPath, branchName);
+          await createWorktree(baseRepoPath, snapshotPath, branchName);
           
           // Fetch and checkout PR branch
           await execCommand(
             `cd ${escapeShell(snapshotPath)} && git fetch ${escapeShell(prRemote)} ${escapeShell(prBranchName)}`
           );
           
+          // Check if branch exists locally
+          let branchExists = false;
           try {
             await execCommand(
-              `cd ${escapeShell(snapshotPath)} && git checkout ${escapeShell(prBranchName)}`
+              `cd ${escapeShell(snapshotPath)} && git show-ref --verify --quiet refs/heads/${escapeShell(prBranchName)}`
             );
+            branchExists = true;
+            console.log(`ℹ️  Branch ${prBranchName} already exists locally`);
           } catch {
-            // Create tracking branch if it doesn't exist locally
+            // Branch doesn't exist locally
+            branchExists = false;
+          }
+          
+          if (branchExists) {
+            // Branch exists, just checkout
+            try {
+              await execCommand(
+                `cd ${escapeShell(snapshotPath)} && git checkout ${escapeShell(prBranchName)}`
+              );
+              console.log(`✅ Checked out existing branch: ${prBranchName}`);
+            } catch (checkoutError) {
+              // If checkout fails (e.g., branch is already checked out), try to reset to remote
+              const errorMsg = checkoutError instanceof Error ? checkoutError.message : String(checkoutError);
+              console.warn(`⚠️  Checkout failed: ${errorMsg}, trying to reset to remote...`);
+              await execCommand(
+                `cd ${escapeShell(snapshotPath)} && git checkout -B ${escapeShell(prBranchName)} ${escapeShell(prRemote)}/${escapeShell(prBranchName)}`
+              );
+              console.log(`✅ Reset branch to remote: ${prBranchName}`);
+            }
+          } else {
+            // Branch doesn't exist, create it with tracking
             await execCommand(
               `cd ${escapeShell(snapshotPath)} && git checkout -b ${escapeShell(prBranchName)} ${escapeShell(prRemote)}/${escapeShell(prBranchName)}`
             );
+            console.log(`✅ Created and checked out new branch: ${prBranchName}`);
           }
           
           console.log(`✅ Fallback: Worktree created on base branch, then checked out PR branch`);
@@ -308,10 +431,11 @@ export class WorkspaceSnapshotService {
   }
 
   private async linkSharedDirs(snapshotPath: string): Promise<void> {
+    const baseRepoPath = await this.getBaseRepoPath();
     const sharedDirs = ['node_modules', '.cache'];
 
     for (const dir of sharedDirs) {
-      const source = join(this.workspacePath, dir);
+      const source = join(baseRepoPath, dir);
       const destination = join(snapshotPath, dir);
       try {
         await fs.access(source);
@@ -333,7 +457,7 @@ export class WorkspaceSnapshotService {
       }
     }
 
-    const opencodeSource = join(this.workspacePath, '.opencode');
+    const opencodeSource = join(baseRepoPath, '.opencode');
     const opencodeDestination = join(snapshotPath, '.opencode');
     try {
       await fs.access(opencodeSource);

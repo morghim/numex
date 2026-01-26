@@ -308,10 +308,56 @@ export async function createWorktreeOnRemoteBranch(
     const remoteName = remoteParts[0] || 'origin';
     const branchName = remoteParts.slice(1).join('/');
     
-    await execCommand(
-      `git -C ${escapeShell(baseRepoPath)} fetch ${escapeShell(remoteName)} ${escapeShell(branchName)}`,
-      { cwd: baseRepoPath }
-    );
+    try {
+      await execCommand(
+        `git -C ${escapeShell(baseRepoPath)} fetch ${escapeShell(remoteName)} ${escapeShell(branchName)}`,
+        { cwd: baseRepoPath }
+      );
+    } catch (fetchError: unknown) {
+      const errorMessage = fetchError instanceof Error ? fetchError.message : String(fetchError);
+      
+      // If permission error, try to fix permissions and retry
+      if (errorMessage.includes('insufficient permission') || 
+          errorMessage.includes('permission denied') ||
+          errorMessage.includes('failed to write object')) {
+        console.warn(`⚠️  Permission error during fetch, attempting to fix permissions...`);
+        
+        try {
+          // Try to fix permissions on .git/objects
+          const gitDir = path.join(baseRepoPath, '.git');
+          const objectsDir = path.join(gitDir, 'objects');
+          
+          await execCommand(`chmod -R u+w ${escapeShell(objectsDir)}`, { cwd: baseRepoPath });
+          console.log(`✅ Fixed permissions, retrying fetch...`);
+          
+          // Retry the fetch
+          await execCommand(
+            `git -C ${escapeShell(baseRepoPath)} fetch ${escapeShell(remoteName)} ${escapeShell(branchName)}`,
+            { cwd: baseRepoPath }
+          );
+        } catch (fixError) {
+          // If fixing permissions also fails, try with 777
+          try {
+            const objectsDir = path.join(baseRepoPath, '.git', 'objects');
+            await execCommand(`chmod -R 777 ${escapeShell(objectsDir)}`, { cwd: baseRepoPath });
+            console.log(`✅ Fixed permissions (777), retrying fetch...`);
+            
+            // Retry the fetch
+            await execCommand(
+              `git -C ${escapeShell(baseRepoPath)} fetch ${escapeShell(remoteName)} ${escapeShell(branchName)}`,
+              { cwd: baseRepoPath }
+            );
+          } catch (retryError) {
+            // If retry also fails, throw the original error
+            console.error(`❌ Failed to fix permissions and retry: ${retryError instanceof Error ? retryError.message : String(retryError)}`);
+            throw fetchError;
+          }
+        }
+      } else {
+        // Not a permission error, re-throw
+        throw fetchError;
+      }
+    }
 
     // Use provided local branch name or derive from remote
     const actualLocalBranchName = localBranchName || branchName;

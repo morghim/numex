@@ -32,6 +32,15 @@ if [ -d "/app/workspace-snapshots" ]; then
     chown -R 1001:1001 /app/workspace-snapshots 2>/dev/null || true
 fi
 
+if [ -d "/workspaces" ]; then
+    echo "📁 Fixing /workspaces permissions..."
+    chmod -R 777 /workspaces 2>/dev/null || true
+    chown -R 1001:1001 /workspaces 2>/dev/null || true
+    # Specifically fix .git directories and their contents
+    find /workspaces -type d -name ".git" -exec chmod -R 777 {} \; 2>/dev/null || true
+    find /workspaces -type d -name ".git" -exec chown -R 1001:1001 {} \; 2>/dev/null || true
+fi
+
 # Ensure agent command is accessible (create symlink for nodejs user if needed)
 if [ -f /root/.local/bin/agent ] && [ ! -f /usr/local/bin/agent ]; then
     echo "🔗 Creating agent symlink for accessibility..."
