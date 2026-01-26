@@ -16,7 +16,7 @@ on:
       platforms:
         description: 'Platforms to build (comma-separated, e.g., linux/amd64,linux/arm64)'
         required: false
-        default: 'linux/amd64'
+        default: 'linux/amd64,linux/arm64'
         type: string
   push:
     branches:
@@ -35,7 +35,7 @@ on:
 
 env:
   REGISTRY: ghcr.io
-  IMAGE_NAME: ${{ github.repository }}-cursor-cli
+  IMAGE_NAME: morghim/cursor-cli
 
 jobs:
   build-cursor-docker:
@@ -87,7 +87,7 @@ jobs:
         with:
           context: .
           file: ./Dockerfile.cursur
-          platforms: ${{ inputs.platforms || 'linux/amd64' }}
+          platforms: ${{ inputs.platforms || 'linux/amd64,linux/arm64' }}
           push: ${{ github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.push == true) }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
@@ -184,6 +184,6 @@ jobs:
           fi
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "### Build Details" >> $GITHUB_STEP_SUMMARY
-          echo "- **Platforms:** ${{ inputs.platforms || 'linux/amd64' }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **Platforms:** ${{ inputs.platforms || 'linux/amd64,linux/arm64' }}" >> $GITHUB_STEP_SUMMARY
           echo "- **Dockerfile:** \`Dockerfile.cursur\`" >> $GITHUB_STEP_SUMMARY
           echo "- **Context:** \`.\`" >> $GITHUB_STEP_SUMMARY
