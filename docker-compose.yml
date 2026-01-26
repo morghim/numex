@@ -135,6 +135,9 @@ services:
       - NODE_ENV=production
       - API_PORT=3001
       - PORT=3001
+      # Unbuffered logging for real-time console output in Docker
+      - NODE_OPTIONS=--no-warnings
+      - PYTHONUNBUFFERED=1
       # GitHub configuration
       - GITHUB_TOKEN=${GITHUB_TOKEN}
       - GITHUB_WEBHOOK_SECRET=${GITHUB_WEBHOOK_SECRET}

@@ -18,6 +18,7 @@ import {
   handlePRReview,
   handleMentionCommandFromIssueComment,
 } from '../../webhook-server.js';
+import { logger } from '../../utils/logger.js';
 import path from 'path';
 
 const router = Router({ mergeParams: true });
@@ -86,13 +87,14 @@ async function validateWorkspace(
   res: Response,
   next: NextFunction
 ): Promise<void> {
-  process.stdout.write(`\n🔐 [VALIDATE] validateWorkspace middleware called!\n`);
-  process.stdout.write(`   Path: ${req.path}\n`);
-  process.stdout.write(`   Params: ${JSON.stringify(req.params)}\n`);
+  logger.http('🔐 [VALIDATE] validateWorkspace middleware called', {
+    path: req.path,
+    params: req.params,
+  });
   const { workspace_name } = req.params;
 
   if (!workspace_name) {
-    console.warn(`⚠️ [VALIDATE] Missing workspace_name in params`);
+    logger.warn('⚠️ [VALIDATE] Missing workspace_name in params');
     res.status(400).json({
       error: 'Missing workspace name',
       message: 'Workspace name is required in the URL path',
@@ -106,7 +108,10 @@ async function validateWorkspace(
   // Sanitize workspace name to prevent path traversal
   const sanitizedName = workspaceNameStr.replace(/[^a-zA-Z0-9_-]/g, '');
   if (sanitizedName !== workspaceNameStr) {
-    console.warn(`⚠️ Workspace name sanitized: ${workspaceNameStr} -> ${sanitizedName}`);
+    logger.warn('⚠️ Workspace name sanitized', {
+      original: workspaceNameStr,
+      sanitized: sanitizedName,
+    });
   }
 
   // Resolve workspace path
@@ -118,10 +123,10 @@ async function validateWorkspace(
     const projectData = await projectService.getProjectByWorkspace(workspacePath);
 
     if (!projectData) {
-      process.stdout.write(`\n❌ [VALIDATE] Workspace not found or no project!\n`);
-      process.stdout.write(`   Workspace path: ${workspacePath}\n`);
-      process.stdout.write(`   Sanitized name: ${sanitizedName}\n`);
-      console.warn(`⚠️ Workspace not found or no project: ${workspacePath}`);
+      logger.warn('❌ [VALIDATE] Workspace not found or no project', {
+        workspacePath,
+        sanitizedName,
+      });
       res.status(404).json({
         error: 'Workspace not found',
         message: `No project found for workspace: ${sanitizedName}`,
@@ -139,10 +144,17 @@ async function validateWorkspace(
       githubRepo: projectData.project.githubRepo,
     };
 
-    console.log(`✅ Workspace validated: ${sanitizedName} (project: ${projectData.project.name})`);
+    logger.info('✅ Workspace validated', {
+      workspace: sanitizedName,
+      project: projectData.project.name,
+    });
     next();
   } catch (error: any) {
-    console.error(`❌ Error validating workspace ${sanitizedName}:`, error);
+    logger.error('❌ Error validating workspace', {
+      workspace: sanitizedName,
+      error: error.message,
+      stack: error.stack,
+    });
     res.status(500).json({
       error: 'Workspace validation failed',
       message: 'Error while validating workspace',
@@ -160,10 +172,21 @@ function verifyWebhookSignature(
   next: NextFunction
 ): void {
   const signature = req.headers['x-hub-signature-256'] || req.headers['X-Hub-Signature-256'];
-  const rawBody = req.body; // This is a Buffer from express.raw()
+  let rawBody = req.body; // This should be a Buffer from express.raw()
+
+  // Handle case where Buffer was serialized to JSON (shouldn't happen, but be defensive)
+  if (rawBody && typeof rawBody === 'object' && !Buffer.isBuffer(rawBody) && rawBody.type === 'Buffer' && Array.isArray(rawBody.data)) {
+    logger.warn('⚠️ Buffer was serialized, reconstructing from JSON');
+    rawBody = Buffer.from(rawBody.data);
+  }
 
   if (!rawBody || !Buffer.isBuffer(rawBody)) {
-    console.error('❌ Webhook body is not a Buffer - middleware configuration error');
+    logger.error('❌ Webhook body is not a Buffer - middleware configuration error', {
+      bodyType: rawBody ? typeof rawBody : 'none',
+      isBuffer: Buffer.isBuffer(rawBody),
+      bodyValue: rawBody ? (typeof rawBody === 'object' ? JSON.stringify(rawBody).substring(0, 100) : String(rawBody).substring(0, 100)) : 'none',
+      constructor: rawBody ? rawBody.constructor?.name : 'none',
+    });
     res.status(500).json({
       error: 'Server configuration error',
       message: 'Webhook body parsing failed',
@@ -178,7 +201,7 @@ function verifyWebhookSignature(
   const isValid = verifyGitHubWebhook(rawBody, signature, webhookSecret);
 
   if (!isValid) {
-    console.error('❌ Webhook signature verification failed - rejecting request');
+    logger.error('❌ Webhook signature verification failed - rejecting request');
     res.status(401).json({
       error: 'Invalid webhook signature',
       message: 'Request signature does not match expected signature',
@@ -193,7 +216,10 @@ function verifyWebhookSignature(
   try {
     req.body = JSON.parse(rawBody.toString('utf8'));
   } catch (parseError: any) {
-    console.error('❌ Failed to parse webhook body as JSON:', parseError);
+    logger.error('❌ Failed to parse webhook body as JSON', {
+      error: parseError.message,
+      stack: parseError.stack,
+    });
     res.status(400).json({
       error: 'Invalid JSON payload',
       message: 'Request body is not valid JSON',
@@ -215,9 +241,11 @@ async function handlePingEvent(
   const hookId = req.headers['x-github-hook-id'] || req.headers['X-GitHub-Hook-ID'];
   const { workspaceContext } = req;
 
-  console.log(`✅ GitHub connection verified for workspace: ${workspaceContext?.workspaceName}`);
-  console.log(`📦 Delivery ID: ${deliveryId || '(none)'}`);
-  console.log(`🔗 Hook ID: ${hookId || '(none)'}`);
+  logger.info('✅ GitHub connection verified', {
+    workspace: workspaceContext?.workspaceName,
+    deliveryId: Array.isArray(deliveryId) ? deliveryId[0] : deliveryId || '(none)',
+    hookId: Array.isArray(hookId) ? hookId[0] : hookId || '(none)',
+  });
 
   res.status(200).json({
     status: 'ok',
@@ -241,7 +269,9 @@ async function handlePullRequestEvent(
   const repo = repository?.full_name;
 
   if (!repo || !pull_request) {
-    console.warn('⚠️ Pull request event missing required data');
+    logger.warn('⚠️ Pull request event missing required data', {
+      workspace: workspaceContext?.workspaceName,
+    });
     res.status(400).json({
       error: 'Missing required data',
       message: 'Repository or pull_request data is missing',
@@ -249,7 +279,11 @@ async function handlePullRequestEvent(
     return;
   }
 
-  console.log(`📥 [${workspaceContext?.workspaceName}] Received pull_request event: ${action}`);
+  logger.info('📥 Received pull_request event', {
+    workspace: workspaceContext?.workspaceName,
+    action,
+    repo,
+  });
 
   // Respond immediately (202 Accepted)
   res.status(202).json({
@@ -260,7 +294,11 @@ async function handlePullRequestEvent(
 
   // Process asynchronously with workspace context
   handlePullRequest(repo, pull_request, action || 'unknown').catch((err: Error) => {
-    console.error(`❌ [${workspaceContext?.workspaceName}] Unhandled error in handlePullRequest:`, err);
+    logger.error('❌ Unhandled error in handlePullRequest', {
+      workspace: workspaceContext?.workspaceName,
+      error: err.message,
+      stack: err.stack,
+    });
   });
 }
 
@@ -276,7 +314,9 @@ async function handlePRReviewEvent(
   const repo = repository?.full_name;
 
   if (!repo || !pull_request) {
-    console.warn('⚠️ PR review event missing required data');
+    logger.warn('⚠️ PR review event missing required data', {
+      workspace: workspaceContext?.workspaceName,
+    });
     res.status(400).json({
       error: 'Missing required data',
       message: 'Repository or pull_request data is missing',
@@ -284,7 +324,11 @@ async function handlePRReviewEvent(
     return;
   }
 
-  console.log(`📥 [${workspaceContext?.workspaceName}] Received PR review event: ${action}`);
+  logger.info('📥 Received PR review event', {
+    workspace: workspaceContext?.workspaceName,
+    action,
+    repo,
+  });
 
   // Respond immediately
   res.status(202).json({
@@ -302,10 +346,18 @@ async function handlePRReviewEvent(
       issue: { number: pull_request.number, pull_request: {} },
       comment: reviewComment,
     })).catch((err: Error) => {
-      console.error(`❌ [${workspaceContext?.workspaceName}] Error in mention-command handler:`, err);
+      logger.error('❌ Error in mention-command handler', {
+        workspace: workspaceContext?.workspaceName,
+        error: err.message,
+        stack: err.stack,
+      });
     }),
     Promise.resolve(handlePRReview(repo, pull_request, req.body)).catch((err: Error) => {
-      console.error(`❌ [${workspaceContext?.workspaceName}] Error in handlePRReview:`, err);
+      logger.error('❌ Error in handlePRReview', {
+        workspace: workspaceContext?.workspaceName,
+        error: err.message,
+        stack: err.stack,
+      });
     }),
   ]).catch(() => {
     // Ignore errors - already logged above
@@ -325,7 +377,9 @@ async function handleIssueEvent(
   const issueNum = issue?.number;
 
   if (!repository || !issue || !issueNum) {
-    console.log(`⚠️ [${workspaceContext?.workspaceName}] Event ignored: missing data`);
+    logger.info('⚠️ Event ignored: missing data', {
+      workspace: workspaceContext?.workspaceName,
+    });
     res.status(200).json({
       status: 'ignored',
       message: 'Event ignored (missing repository/issue data)',
@@ -334,11 +388,20 @@ async function handleIssueEvent(
     return;
   }
 
-  console.log(`✅ [${workspaceContext?.workspaceName}] Processing event for ${repo}#${issueNum}`);
+  logger.info('✅ Processing event', {
+    workspace: workspaceContext?.workspaceName,
+    repo,
+    issueNum,
+    action,
+  });
 
   // Handle issue opened
   if (action === 'opened') {
-    console.log(`ℹ️ [${workspaceContext?.workspaceName}] Issue opened ${repo}#${issueNum}`);
+    logger.info('ℹ️ Issue opened', {
+      workspace: workspaceContext?.workspaceName,
+      repo,
+      issueNum,
+    });
     res.status(200).json({
       status: 'ok',
       message: 'Issue opened; waiting for readiness label.',
@@ -350,13 +413,21 @@ async function handleIssueEvent(
   // Handle issue labeled
   if (action === 'labeled') {
     const labelName = label?.name?.toLowerCase() || '';
-    console.log(`🏷️ [${workspaceContext?.workspaceName}] Issue labeled: ${labelName}`);
+    logger.info('🏷️ Issue labeled', {
+      workspace: workspaceContext?.workspaceName,
+      repo,
+      issueNum,
+      labelName,
+    });
 
     const triggerLabels = ['ready', 'agent:ready', 'ready:agent'];
     const isTrigger = triggerLabels.some((lbl) => labelName === lbl);
 
     if (!isTrigger) {
-      console.log(`ℹ️ [${workspaceContext?.workspaceName}] Label ${labelName} is not a trigger`);
+      logger.info('ℹ️ Label is not a trigger', {
+        workspace: workspaceContext?.workspaceName,
+        labelName,
+      });
       res.status(200).json({
         status: 'ignored',
         message: 'Label not a trigger.',
@@ -383,16 +454,29 @@ async function handleIssueEvent(
             `🤖 **Agent Workflow Started**\n\nWorkflow ID: \`${workflowId}\`\nWorkspace: \`${workspaceContext?.workspaceName}\`\nLabel: \`${labelName}\``
           );
         } catch (commentError: any) {
-          console.warn(`⚠️ [${workspaceContext?.workspaceName}] Could not post start comment:`, commentError);
+          logger.warn('⚠️ Could not post start comment', {
+            workspace: workspaceContext?.workspaceName,
+            error: commentError.message,
+          });
         }
       })
       .catch(async (err: Error) => {
-        console.error(`❌ [${workspaceContext?.workspaceName}] Error starting workflow:`, err);
+        logger.error('❌ Error starting workflow', {
+          workspace: workspaceContext?.workspaceName,
+          repo,
+          issueNum,
+          error: err.message,
+          stack: err.stack,
+        });
         try {
           const { githubService } = await import('../../services/github.js');
           await githubService.postErrorComment(repo!, issueNum, err);
         } catch (commentError: any) {
-          console.error(`❌ [${workspaceContext?.workspaceName}] Failed to post error comment:`, commentError);
+          logger.error('❌ Failed to post error comment', {
+            workspace: workspaceContext?.workspaceName,
+            error: commentError.message,
+            stack: commentError.stack,
+          });
         }
       });
 
@@ -420,7 +504,9 @@ async function handleIssueCommentEvent(
   const issueNum = issue?.number;
 
   if (!repo || !issueNum || !comment) {
-    console.warn(`⚠️ [${workspaceContext?.workspaceName}] Issue comment event missing required data`);
+    logger.warn('⚠️ Issue comment event missing required data', {
+      workspace: workspaceContext?.workspaceName,
+    });
     res.status(400).json({
       error: 'Missing required data',
       message: 'Repository, issue, or comment data is missing',
@@ -428,7 +514,12 @@ async function handleIssueCommentEvent(
     return;
   }
 
-  console.log(`📨 [${workspaceContext?.workspaceName}] Received issue_comment event: ${action} for ${repo}#${issueNum}`);
+  logger.info('📨 Received issue_comment event', {
+    workspace: workspaceContext?.workspaceName,
+    action,
+    repo,
+    issueNum,
+  });
 
   // Respond immediately
   res.status(202).json({
@@ -440,10 +531,18 @@ async function handleIssueCommentEvent(
   // Process asynchronously
   Promise.all([
     Promise.resolve(handleMentionCommandFromIssueComment({ repo, issue, comment })).catch((err: Error) => {
-      console.error(`❌ [${workspaceContext?.workspaceName}] Error in mention-command handler:`, err);
+      logger.error('❌ Error in mention-command handler', {
+        workspace: workspaceContext?.workspaceName,
+        error: err.message,
+        stack: err.stack,
+      });
     }),
     Promise.resolve(handleIssueComment(repo, issueNum, comment)).catch((err: Error) => {
-      console.error(`❌ [${workspaceContext?.workspaceName}] Error in handleIssueComment:`, err);
+      logger.error('❌ Error in handleIssueComment', {
+        workspace: workspaceContext?.workspaceName,
+        error: err.message,
+        stack: err.stack,
+      });
     }),
   ]).catch(() => {
     // Ignore errors - already logged above
@@ -457,9 +556,10 @@ async function handleIssueCommentEvent(
 router.post(
   '/event',
   (req, res, next) => {
-    process.stdout.write(`\n🎯 [ROUTER] POST /event handler called!\n`);
-    process.stdout.write(`   Path: ${req.path}\n`);
-    process.stdout.write(`   Params: ${JSON.stringify(req.params)}\n`);
+    logger.http('🎯 [ROUTER] POST /event handler called', {
+      path: req.path,
+      params: req.params,
+    });
     next();
   },
   webhookRateLimit,
@@ -472,7 +572,9 @@ router.post(
       const { workspaceContext } = req;
 
       if (!event) {
-        console.warn(`⚠️ [${workspaceContext?.workspaceName}] Missing X-GitHub-Event header`);
+        logger.warn('⚠️ Missing X-GitHub-Event header', {
+          workspace: workspaceContext?.workspaceName,
+        });
         res.status(400).json({
           error: 'Missing event type',
           message: 'X-GitHub-Event header is required',
@@ -480,7 +582,10 @@ router.post(
         return;
       }
 
-      console.log(`📥 [${workspaceContext?.workspaceName}] Received webhook event: ${event}`);
+      logger.info('📥 Received webhook event', {
+        workspace: workspaceContext?.workspaceName,
+        event,
+      });
 
       // Handle ping event
       if (event === 'ping' || event.toLowerCase() === 'ping') {
@@ -513,14 +618,21 @@ router.post(
       }
 
       // Unknown event type
-      console.log(`⚠️ [${workspaceContext?.workspaceName}] Unknown event type: ${event}`);
+      logger.info('⚠️ Unknown event type', {
+        workspace: workspaceContext?.workspaceName,
+        event,
+      });
       res.status(200).json({
         status: 'ignored',
         message: `Event type '${event}' not handled`,
         workspace: workspaceContext?.workspaceName,
       });
     } catch (error: any) {
-      console.error(`❌ [${req.workspaceContext?.workspaceName}] Error handling webhook:`, error);
+      logger.error('❌ Error handling webhook', {
+        workspace: req.workspaceContext?.workspaceName,
+        error: error.message,
+        stack: error.stack,
+      });
 
       if (!res.headersSent) {
         res.status(500).json({

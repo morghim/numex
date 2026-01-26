@@ -44,13 +44,30 @@ echo "✅ Permissions fixed"
 # Switch to nodejs user if we're running as root
 if [ "$(id -u)" = "0" ]; then
     echo "👤 Switching to nodejs user..."
-    # Use gosu if available, otherwise fallback to su
-    if command -v gosu >/dev/null 2>&1; then
-        exec gosu nodejs "$@"
+    # Use stdbuf to ensure line-buffered output for real-time logging in Docker
+    # -oL: line-buffered stdout (output appears after each newline)
+    # -eL: line-buffered stderr (errors appear immediately)
+    if command -v stdbuf >/dev/null 2>&1; then
+        # Use gosu if available, otherwise fallback to su
+        if command -v gosu >/dev/null 2>&1; then
+            exec gosu nodejs stdbuf -oL -eL "$@"
+        else
+            exec su - nodejs -c "exec stdbuf -oL -eL $*"
+        fi
     else
-        exec su - nodejs -c "exec $*"
+        # Fallback if stdbuf is not available
+        if command -v gosu >/dev/null 2>&1; then
+            exec gosu nodejs "$@"
+        else
+            exec su - nodejs -c "exec $*"
+        fi
     fi
 else
     echo "🚀 Starting application as current user..."
-    exec "$@"
+    # Use stdbuf for line-buffered output even when not root
+    if command -v stdbuf >/dev/null 2>&1; then
+        exec stdbuf -oL -eL "$@"
+    else
+        exec "$@"
+    fi
 fi
