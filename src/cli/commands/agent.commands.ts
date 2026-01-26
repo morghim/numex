@@ -751,11 +751,11 @@ export function registerAgentCommands(program: Command) {
             console.log(`   Status: ${result.results.security.success ? '✅ Passed' : '⚠️  Vulnerabilities found'}`);
             if (result.results.security.vulnerabilities.length > 0) {
               console.log(`   Vulnerabilities: ${result.results.security.vulnerabilities.length}`);
-              result.results.security.vulnerabilities.forEach(v => console.log(`     - ${v}`));
+              result.results.security.vulnerabilities.forEach((v: string) => console.log(`     - ${v}`));
             }
             if (result.results.security.recommendations.length > 0) {
               console.log(`   Recommendations: ${result.results.security.recommendations.length}`);
-              result.results.security.recommendations.forEach(r => console.log(`     - ${r}`));
+              result.results.security.recommendations.forEach((r: string) => console.log(`     - ${r}`));
             }
           }
         } else {
@@ -792,7 +792,7 @@ export function registerAgentCommands(program: Command) {
 
         const typesToAdd = options.types.split(',').map((t: string) => t.trim());
         const availableTypes = ['planner', 'implementer', 'verifier', 'qa', 'security'];
-        const validTypes = typesToAdd.filter(t => availableTypes.includes(t));
+        const validTypes = typesToAdd.filter((t: string) => availableTypes.includes(t));
 
         if (validTypes.length === 0) {
           formatError('No valid agent types specified');
