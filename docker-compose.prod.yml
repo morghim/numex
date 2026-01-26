@@ -1,0 +1,367 @@
+# Production Docker Compose Configuration
+# Optimized for production deployment with proper resource limits and health checks
+
+services:
+  # PostgreSQL Database
+  postgresql:
+    image: postgres:15-alpine
+    container_name: opencode-postgresql
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-temporal}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-temporal}
+      POSTGRES_DB: ${POSTGRES_DB:-temporal}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./scripts/init-db.sh:/docker-entrypoint-initdb.d/init-db.sh:ro
+    networks:
+      - opencode-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-temporal}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: '2'
+          memory: 2G
+        reservations:
+          cpus: '0.5'
+          memory: 512M
+
+  # Temporal Server
+  temporal:
+    image: temporalio/auto-setup:latest
+    container_name: opencode-temporal
+    restart: unless-stopped
+    environment:
+      - DB=postgres12
+      - DB_PORT=5432
+      - POSTGRES_USER=${POSTGRES_USER:-temporal}
+      - POSTGRES_PWD=${POSTGRES_PASSWORD:-temporal}
+      - POSTGRES_SEEDS=postgresql
+    ports:
+      - "${TEMPORAL_PORT:-7233}:7233"
+      - "${TEMPORAL_METRICS_PORT:-8088}:8088"
+    volumes:
+      - temporal-data:/var/lib/temporal
+    networks:
+      - opencode-network
+    depends_on:
+      postgresql:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "tctl", "--address", "localhost:7233", "cluster", "health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    deploy:
+      resources:
+        limits:
+          cpus: '2'
+          memory: 2G
+        reservations:
+          cpus: '0.5'
+          memory: 512M
+
+  # Temporal UI
+  temporal-ui:
+    image: temporalio/ui:latest
+    container_name: opencode-temporal-ui
+    restart: unless-stopped
+    environment:
+      - TEMPORAL_ADDRESS=temporal:7233
+      - TEMPORAL_CORS_ORIGINS=http://localhost:3000,http://localhost:8081
+    ports:
+      - "${TEMPORAL_UI_PORT:-8080}:8080"
+    networks:
+      - opencode-network
+    depends_on:
+      temporal:
+        condition: service_started
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 512M
+        reservations:
+          cpus: '0.25'
+          memory: 256M
+
+  # Temporal Worker
+  temporal-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+      args:
+        NODE_ENV: production
+    restart: unless-stopped
+    environment:
+      # Temporal connection
+      - TEMPORAL_ADDRESS=temporal:7233
+      - TEMPORAL_NAMESPACE=${TEMPORAL_NAMESPACE:-default}
+      - TEMPORAL_TASK_QUEUE=${TEMPORAL_TASK_QUEUE:-opencode-tasks}
+      # Workspace configuration
+      - WORKSPACE_PATH=/workspace
+      # Workspaces directory (where multiple project workspaces are stored)
+      # Can be overridden with WORKSPACES_DIR environment variable
+      - WORKSPACES_DIR=/workspaces
+      - AGENT_CMD=/usr/local/bin/agent
+      # Node environment
+      - NODE_ENV=production
+      - DOCKER_CONTAINER=true
+      # GitHub token
+      - GITHUB_TOKEN=${GITHUB_TOKEN}
+      - GH_TOKEN=${GITHUB_TOKEN}
+      # OpenCode configuration
+      - MODEL=${MODEL:-anthropic/claude-3-5-sonnet-20241022}
+      - OPENCODE_SERVER_URL=${OPENCODE_SERVER_URL:-http://localhost:8080}
+    volumes:
+      # Use named volumes to avoid permission issues
+      - worker-workspace:/workspace:rw
+      # Workspaces directory - use named volume (default) or host directory mount
+      # Option 1: Named volume (default - data persists in Docker volume)
+      - worker-workspaces:/workspaces:rw
+      # Option 2: Host directory mount (uncomment to use host directory instead)
+      # - ${WORKSPACES_HOST_DIR:-./workspaces}:/workspaces:rw
+      - worker-snapshots:/app/workspace-snapshots:rw
+      - worker-logs:/app/logs:rw
+    networks:
+      - opencode-network
+    depends_on:
+      temporal:
+        condition: service_started
+    deploy:
+      resources:
+        limits:
+          cpus: '1.5'
+          memory: 2G
+        reservations:
+          cpus: '0.5'
+          memory: 512M
+      replicas: ${WORKER_REPLICAS:-1}
+
+  # Webhook Server + UI
+  webhook:
+    image: opencode-github-bridge:latest
+    # Alternative: build from Dockerfile (uncomment to build instead of using pre-built image)
+    # build:
+    #   context: .
+    #   dockerfile: Dockerfile
+    #   args:
+    #     NODE_ENV: production
+    container_name: opencode-webhook
+    restart: unless-stopped
+    environment:
+      # Server configuration
+      - PORT=${PORT:-8081}
+      - NODE_ENV=production
+      # OpenCode configuration
+      - OPENCODE_SERVER_URL=${OPENCODE_SERVER_URL:-http://localhost:8080}
+      - MODEL=${MODEL:-anthropic/claude-3-5-sonnet-20241022}
+      # GitHub configuration
+      - GITHUB_TOKEN=${GITHUB_TOKEN}
+      - GITHUB_WEBHOOK_SECRET=${GITHUB_WEBHOOK_SECRET}
+      # Temporal configuration
+      - TEMPORAL_ADDRESS=temporal:7233
+      - TEMPORAL_NAMESPACE=${TEMPORAL_NAMESPACE:-default}
+      - TEMPORAL_TASK_QUEUE=${TEMPORAL_TASK_QUEUE:-opencode-tasks}
+      # Workspace configuration
+      - WORKSPACE_PATH=/workspace
+      # Workspaces directory (where multiple project workspaces are stored)
+      # Can be overridden with WORKSPACES_DIR environment variable
+      - WORKSPACES_DIR=/workspaces
+      - SESSIONS_FILE=/app/data/sessions.json
+      # Snapshot cleanup
+      - SNAPSHOT_RETENTION_DAYS=${SNAPSHOT_RETENTION_DAYS:-7}
+      - SNAPSHOT_KEEP_LATEST=${SNAPSHOT_KEEP_LATEST:-3}
+      # Metrics
+      - METRICS_ENABLED=${METRICS_ENABLED:-true}
+    ports:
+      - "${PORT:-8081}:8081"
+    volumes:
+      # Use named volumes to avoid permission issues
+      - webhook-workspace:/workspace:rw
+      # Share workspaces directory with worker service
+      - worker-workspaces:/workspaces:rw
+      - webhook-data:/app/data:rw
+      - webhook-logs:/app/logs:rw
+      - webhook-snapshots:/app/workspace-snapshots:rw
+    networks:
+      - opencode-network
+    depends_on:
+      temporal:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8081/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    deploy:
+      resources:
+        limits:
+          cpus: '2'
+          memory: 2G
+        reservations:
+          cpus: '0.5'
+          memory: 512M
+
+  # API Service - Dedicated API server for management operations
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+      args:
+        NODE_ENV: production
+    restart: unless-stopped
+    environment:
+      # Server configuration
+      - NODE_ENV=production
+      - API_PORT=3001
+      - PORT=3001
+      # GitHub configuration
+      - GITHUB_TOKEN=${GITHUB_TOKEN}
+      - GITHUB_WEBHOOK_SECRET=${GITHUB_WEBHOOK_SECRET}
+      # Temporal configuration
+      - TEMPORAL_ADDRESS=temporal:7233
+      - TEMPORAL_NAMESPACE=${TEMPORAL_NAMESPACE:-default}
+      - TEMPORAL_TASK_QUEUE=${TEMPORAL_TASK_QUEUE:-opencode-tasks}
+      # Workspace configuration
+      - WORKSPACE_PATH=/workspace
+      - SESSIONS_FILE=/app/data/sessions.json
+      # Database configuration
+      - DATABASE_PATH=/app/data/database.db
+    volumes:
+      # Use named volumes to avoid permission issues
+      - api-workspace:/workspace:rw
+      # Share workspaces directory with worker service
+      - worker-workspaces:/workspaces:rw
+      - api-data:/app/data:rw
+      - api-logs:/app/logs:rw
+      - api-snapshots:/app/workspace-snapshots:rw
+    networks:
+      - opencode-network
+    depends_on:
+      temporal:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3001/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    deploy:
+      resources:
+        limits:
+          cpus: '2'
+          memory: 2G
+        reservations:
+          cpus: '0.5'
+          memory: 512M
+      replicas: ${API_REPLICAS:-1}
+
+  # Frontend Service - Static file server for React application
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+    restart: unless-stopped
+    networks:
+      - opencode-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 512M
+        reservations:
+          cpus: '0.25'
+          memory: 256M
+
+  # Nginx Reverse Proxy - Routes HTTP traffic to appropriate services
+  nginx:
+    image: nginx:alpine
+    container_name: opencode-nginx
+    restart: unless-stopped
+    ports:
+      - "${NGINX_HTTP_PORT:-80}:80"
+      - "${NGINX_HTTPS_PORT:-443}:443"
+    volumes:
+      - ./config/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./config/nginx/ssl:/etc/nginx/ssl:ro
+      - ./logs/nginx:/var/log/nginx:rw
+    networks:
+      - opencode-network
+    depends_on:
+      api:
+        condition: service_healthy
+      frontend:
+        condition: service_healthy
+      webhook:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 512M
+        reservations:
+          cpus: '0.25'
+          memory: 128M
+
+volumes:
+  postgres-data:
+    driver: local
+  temporal-data:
+    driver: local
+  # API service volumes
+  api-workspace:
+    driver: local
+  api-data:
+    driver: local
+  api-logs:
+    driver: local
+  api-snapshots:
+    driver: local
+  # Worker service volumes
+  worker-workspace:
+    driver: local
+  worker-workspaces:
+    driver: local
+  worker-snapshots:
+    driver: local
+  worker-logs:
+    driver: local
+  # Webhook service volumes
+  webhook-workspace:
+    driver: local
+  webhook-data:
+    driver: local
+  webhook-logs:
+    driver: local
+  webhook-snapshots:
+    driver: local
+
+networks:
+  opencode-network:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.20.0.0/16

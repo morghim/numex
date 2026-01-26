@@ -1,0 +1,243 @@
+/**
+ * Project Repository
+ * Database operations for projects
+ */
+
+import Database from 'better-sqlite3';
+import { DatabaseManager } from '../db.js';
+
+interface DatabaseRow {
+  id: string;
+  name: string;
+  github_repo: string;
+  github_project_id: string | null;
+  workspace_path: string;
+  database_path: string;
+  snapshots_dir: string;
+  sessions_file: string;
+  analysis: string | null;
+  config: string | null;
+  created_at: string;
+  updated_at: string;
+  active: number;
+}
+
+export interface Project {
+  id: string;
+  name: string;
+  githubRepo: string;
+  githubProjectId: string | null;
+  workspacePath: string;
+  databasePath: string;
+  snapshotsDir: string;
+  sessionsFile: string;
+  analysis: string | null; // JSON
+  config: string | null; // JSON
+  createdAt: Date;
+  updatedAt: Date;
+  active: boolean;
+}
+
+export interface CreateProjectInput {
+  id: string;
+  name: string;
+  githubRepo: string;
+  githubProjectId?: string | null;
+  workspacePath: string;
+  databasePath: string;
+  snapshotsDir: string;
+  sessionsFile: string;
+  analysis?: string | null;
+  config?: string | null;
+}
+
+export class ProjectRepository {
+  private db: Database.Database;
+
+  constructor(dbManager: DatabaseManager) {
+    this.db = dbManager.getDatabase();
+  }
+
+  /**
+   * Create a new project
+   */
+  create(input: CreateProjectInput): Project {
+    // Input validation
+    if (!input.id || typeof input.id !== 'string') {
+      throw new Error('Project ID is required');
+    }
+    if (!input.name || typeof input.name !== 'string' || input.name.trim().length === 0) {
+      throw new Error('Project name is required');
+    }
+    if (!input.githubRepo || typeof input.githubRepo !== 'string') {
+      throw new Error('GitHub repository is required');
+    }
+    if (!input.workspacePath || typeof input.workspacePath !== 'string') {
+      throw new Error('Workspace path is required');
+    }
+    
+    const stmt = this.db.prepare(`
+      INSERT INTO projects (
+        id, name, github_repo, github_project_id, workspace_path,
+        database_path, snapshots_dir, sessions_file, analysis, config
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+
+    stmt.run(
+      input.id,
+      input.name,
+      input.githubRepo,
+      input.githubProjectId || null,
+      input.workspacePath,
+      input.databasePath,
+      input.snapshotsDir,
+      input.sessionsFile,
+      input.analysis || null,
+      input.config || null
+    );
+
+    return this.getById(input.id)!;
+  }
+
+  /**
+   * Get project by ID
+   */
+  getById(id: string): Project | null {
+    if (!id || typeof id !== 'string') {
+      throw new Error('Invalid project ID');
+    }
+    
+    const stmt = this.db.prepare('SELECT * FROM projects WHERE id = ?');
+    const row = stmt.get(id) as DatabaseRow | undefined;
+
+    if (!row) return null;
+
+    return this.mapRowToProject(row);
+  }
+
+  /**
+   * Get project by name
+   */
+  getByName(name: string): Project | null {
+    if (!name || typeof name !== 'string') {
+      throw new Error('Invalid project name');
+    }
+    
+    const stmt = this.db.prepare('SELECT * FROM projects WHERE name = ?');
+    const row = stmt.get(name) as DatabaseRow | undefined;
+
+    if (!row) return null;
+
+    return this.mapRowToProject(row);
+  }
+
+  /**
+   * Get all projects
+   */
+  getAll(includeInactive = false): Project[] {
+    const query = includeInactive
+      ? 'SELECT * FROM projects ORDER BY created_at DESC'
+      : 'SELECT * FROM projects WHERE active = 1 ORDER BY created_at DESC';
+
+    const stmt = this.db.prepare(query);
+    const rows = stmt.all() as DatabaseRow[];
+
+    return rows.map((row) => this.mapRowToProject(row));
+  }
+
+  /**
+   * Update project
+   */
+  update(id: string, updates: Partial<CreateProjectInput>): Project | null {
+    if (!id || typeof id !== 'string') {
+      throw new Error('Invalid project ID');
+    }
+    
+    const fields: string[] = [];
+    const values: (string | null)[] = [];
+
+    if (updates.name !== undefined) {
+      fields.push('name = ?');
+      values.push(updates.name);
+    }
+    if (updates.githubRepo !== undefined) {
+      fields.push('github_repo = ?');
+      values.push(updates.githubRepo);
+    }
+    if (updates.githubProjectId !== undefined) {
+      fields.push('github_project_id = ?');
+      values.push(updates.githubProjectId);
+    }
+    if (updates.workspacePath !== undefined) {
+      fields.push('workspace_path = ?');
+      values.push(updates.workspacePath);
+    }
+    if (updates.analysis !== undefined) {
+      fields.push('analysis = ?');
+      values.push(updates.analysis);
+    }
+    if (updates.config !== undefined) {
+      fields.push('config = ?');
+      values.push(updates.config);
+    }
+
+    if (fields.length === 0) {
+      return this.getById(id);
+    }
+
+    fields.push('updated_at = CURRENT_TIMESTAMP');
+    values.push(id);
+
+    const stmt = this.db.prepare(
+      `UPDATE projects SET ${fields.join(', ')} WHERE id = ?`
+    );
+    stmt.run(...values);
+
+    return this.getById(id);
+  }
+
+  /**
+   * Delete project (soft delete)
+   */
+  delete(id: string): void {
+    if (!id || typeof id !== 'string') {
+      throw new Error('Invalid project ID');
+    }
+    
+    const stmt = this.db.prepare('UPDATE projects SET active = 0 WHERE id = ?');
+    stmt.run(id);
+  }
+
+  /**
+   * Hard delete project
+   */
+  hardDelete(id: string): void {
+    if (!id || typeof id !== 'string') {
+      throw new Error('Invalid project ID');
+    }
+    
+    const stmt = this.db.prepare('DELETE FROM projects WHERE id = ?');
+    stmt.run(id);
+  }
+
+  /**
+   * Map database row to Project object
+   */
+  private mapRowToProject(row: DatabaseRow): Project {
+    return {
+      id: row.id,
+      name: row.name,
+      githubRepo: row.github_repo,
+      githubProjectId: row.github_project_id,
+      workspacePath: row.workspace_path,
+      databasePath: row.database_path,
+      snapshotsDir: row.snapshots_dir,
+      sessionsFile: row.sessions_file,
+      analysis: row.analysis,
+      config: row.config,
+      createdAt: new Date(row.created_at),
+      updatedAt: new Date(row.updated_at),
+      active: Boolean(row.active),
+    };
+  }
+}

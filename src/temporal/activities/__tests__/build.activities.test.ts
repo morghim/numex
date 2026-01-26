@@ -1,0 +1,175 @@
+/**
+ * Unit Tests for Build Activities
+ * Tests build and test check execution
+ */
+
+import { describe, it, expect, vi } from 'vitest';
+import * as shellUtil from '../../../utils/shell';
+
+// Mock shell utility
+vi.mock('../../../utils/shell', () => ({
+  execCommand: vi.fn(),
+}));
+
+// Import after mocks
+import { runBuildChecksActivity } from '../build.activities';
+
+describe('Build Activities', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  describe('runBuildChecksActivity', () => {
+    it('should run build checks successfully', async () => {
+      vi.mocked(shellUtil.execCommand).mockResolvedValue({
+        stdout: 'Build successful',
+        stderr: '',
+      });
+
+      const result = await runBuildChecksActivity({
+        workspacePath: '/workspace',
+        mode: 'check',
+        timeoutMs: 30000,
+      });
+
+      expect(result.ok).toBe(true);
+      expect(result.steps).toHaveLength(1);
+      expect(result.steps[0].label).toBe('yarn build');
+      expect(result.steps[0].ok).toBe(true);
+      expect(shellUtil.execCommand).toHaveBeenCalledWith(
+        'yarn build',
+        { cwd: '/workspace' }
+      );
+    });
+
+    it('should run tests-full mode', async () => {
+      vi.mocked(shellUtil.execCommand).mockResolvedValue({
+        stdout: 'Success',
+        stderr: '',
+      });
+
+      const result = await runBuildChecksActivity({
+        workspacePath: '/workspace',
+        mode: 'tests-full',
+        timeoutMs: 60000,
+      });
+
+      expect(result.ok).toBe(true);
+      expect(result.steps).toHaveLength(2);
+      expect(result.steps[0].label).toBe('yarn build');
+      expect(result.steps[1].label).toBe('yarn test');
+    });
+
+    it('should return failure when build fails', async () => {
+      vi.mocked(shellUtil.execCommand).mockRejectedValue({
+        stdout: '',
+        stderr: 'Compilation error',
+      });
+
+      const result = await runBuildChecksActivity({
+        workspacePath: '/workspace',
+        mode: 'check',
+        timeoutMs: 30000,
+      });
+
+      expect(result.ok).toBe(false);
+      expect(result.steps).toHaveLength(1);
+      expect(result.steps[0].ok).toBe(false);
+      expect(result.steps[0].stderr).toContain('Compilation error');
+    });
+
+    it('should handle timeout', async () => {
+      vi.mocked(shellUtil.execCommand).mockImplementation(
+        () => new Promise((resolve) => setTimeout(resolve, 100000))
+      );
+
+      const result = await runBuildChecksActivity({
+        workspacePath: '/workspace',
+        mode: 'check',
+        timeoutMs: 100,
+      });
+
+      expect(result.ok).toBe(false);
+      expect(result.steps[0].ok).toBe(false);
+      expect(result.steps[0].stderr).toContain('timed out');
+    });
+
+    it('should stop after first failure', async () => {
+      vi.mocked(shellUtil.execCommand)
+        .mockRejectedValueOnce({ stdout: '', stderr: 'Build failed' });
+
+      const result = await runBuildChecksActivity({
+        workspacePath: '/workspace',
+        mode: 'tests-full',
+        timeoutMs: 30000,
+      });
+
+      expect(result.ok).toBe(false);
+      expect(result.steps).toHaveLength(1); // Only build step, test not run
+      expect(shellUtil.execCommand).toHaveBeenCalledTimes(1);
+    });
+
+    it('should capture stdout and stderr', async () => {
+      vi.mocked(shellUtil.execCommand).mockResolvedValue({
+        stdout: 'Build output here',
+        stderr: 'Warning: deprecated',
+      });
+
+      const result = await runBuildChecksActivity({
+        workspacePath: '/workspace',
+        mode: 'check',
+        timeoutMs: 30000,
+      });
+
+      expect(result.steps[0].stdout).toBe('Build output here');
+      expect(result.steps[0].stderr).toBe('Warning: deprecated');
+    });
+
+    it('should handle different workspace paths', async () => {
+      vi.mocked(shellUtil.execCommand).mockResolvedValue({
+        stdout: 'Success',
+        stderr: '',
+      });
+
+      await runBuildChecksActivity({
+        workspacePath: '/custom/workspace/path',
+        mode: 'check',
+        timeoutMs: 30000,
+      });
+
+      expect(shellUtil.execCommand).toHaveBeenCalledWith(
+        'yarn build',
+        { cwd: '/custom/workspace/path' }
+      );
+    });
+
+    it('should run only build in check mode', async () => {
+      vi.mocked(shellUtil.execCommand).mockResolvedValue({
+        stdout: 'Success',
+        stderr: '',
+      });
+
+      const result = await runBuildChecksActivity({
+        workspacePath: '/workspace',
+        mode: 'check',
+        timeoutMs: 30000,
+      });
+
+      expect(result.steps).toHaveLength(1);
+      expect(result.steps.find((s) => s.label === 'yarn test')).toBeUndefined();
+    });
+
+    it('should handle Error objects', async () => {
+      vi.mocked(shellUtil.execCommand).mockRejectedValue(new Error('Command failed'));
+
+      const result = await runBuildChecksActivity({
+        workspacePath: '/workspace',
+        mode: 'check',
+        timeoutMs: 30000,
+      });
+
+      expect(result.ok).toBe(false);
+      expect(result.steps[0].stderr).toContain('Command failed');
+    });
+  });
+});

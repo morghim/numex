@@ -1,0 +1,11 @@
+[Unit]
+Description=Run OpenCode Snapshot Cleanup Daily
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=30m
+Persistent=true
+Unit=opencode-snapshots-cleanup.service
+
+[Install]
+WantedBy=timers.target

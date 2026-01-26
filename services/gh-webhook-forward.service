@@ -1,0 +1,31 @@
+[Unit]
+Description=GitHub Webhook Forward Service
+After=network.target cursur-webhook.service
+Requires=cursur-webhook.service
+
+[Service]
+Type=simple
+User=github
+WorkingDirectory=/home/github/opencode-github-bridge
+
+# Run GitHub webhook forward command
+# This forwards webhook events from GitHub to the local webhook server
+ExecStart=/usr/bin/gh webhook forward --repo="morghim/numrh-platform" --events="issues,issue_comment,pull_request,pull_request_review" --url="http://localhost:8081/github/event"
+
+# Restart automatically if it crashes
+Restart=always
+RestartSec=20
+
+# Standard output and error logging
+StandardOutput=append:/home/github/opencode-github-bridge/gh-webhook-forward.log
+StandardError=append:/home/github/opencode-github-bridge/gh-webhook-forward.log
+
+# Load environment variables from .env file if it exists
+EnvironmentFile=-/home/github/opencode-github-bridge/.env
+
+# Security settings
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

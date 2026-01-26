@@ -1,0 +1,726 @@
+/**
+ * Cursor Agent Service
+ * Wrapper around Cursor CLI for agent operations
+ * Uses the existing agent.ts implementation but adapted for new structure
+ */
+
+import { spawn, ChildProcess } from 'child_process';
+import { promises as fs } from 'fs';
+import path from 'path';
+import { config } from '../config/index.js';
+import { enhancePromptWithMCPTodo } from '../utils/prompt-mcp.js';
+import { todoService } from './todo.service.js';
+import { subagentService, SubagentConfig } from './subagent.service.js';
+
+export interface AgentStreamEvent {
+  type: string;
+  session_id?: string;
+  message?: {
+    content?: string | Array<{ type: string; text?: string }>;
+  };
+  error?: {
+    message?: string;
+  };
+}
+
+export interface SpawnAgentOptions {
+  resumeSessionId?: string;
+  mode?: 'plan' | 'ask';
+  onSessionId?: (sessionId: string) => void;
+  onError?: (error: Error) => void;
+}
+
+export interface SpawnAgentResult {
+  sessionId: string | null;
+  process: ChildProcess;
+}
+
+/**
+ * Result from spawning agent with MCP tool call information
+ */
+export interface AgentResponse {
+  text: string;
+  mcpToolCalls: string[];
+  prReviewToolCalled: boolean;
+  totalToolCalls: number;
+}
+
+export class CursorAgentService {
+  private agentCmd: string;
+
+  constructor(agentCmd?: string) {
+    this.agentCmd = agentCmd || config.agentCmd || '/home/github/.local/bin/agent';
+  }
+
+  /**
+   * Verify agent command exists
+   */
+  async verifyAgent(): Promise<void> {
+    try {
+      await fs.access(this.agentCmd);
+      console.log(`✅ Agent command found: ${this.agentCmd}`);
+    } catch (e) {
+      throw new Error(
+        `Agent command not found at ${this.agentCmd}. Please set AGENT_CMD environment variable.`
+      );
+    }
+  }
+
+  /**
+   * Spawn agent process and capture session ID from stream
+   */
+  async spawnAgent(
+    prompt: string,
+    workspacePath: string,
+    options?: SpawnAgentOptions
+  ): Promise<SpawnAgentResult> {
+    await this.verifyAgent();
+
+    // Convert workspace path to absolute path to prevent path resolution issues
+    workspacePath = path.resolve(workspacePath);
+
+    // Verify workspace path exists
+    try {
+      await fs.access(workspacePath);
+      console.log(`✅ Workspace path verified: ${workspacePath}`);
+    } catch (e) {
+      throw new Error(`Workspace path does not exist or is not accessible: ${workspacePath}`);
+    }
+
+    // Build args safely (no shell parsing, no string-splitting).
+    const args: string[] = ['--workspace', workspacePath];
+    if (options?.resumeSessionId) {
+      args.push('--resume', options.resumeSessionId);
+    }
+    if (options?.mode) {
+      args.push('--mode', options.mode);
+    }
+    args.push('--print', '--output-format', 'stream-json', prompt);
+
+    console.log(`🔧 Spawning agent: ${this.agentCmd} (args: ${args.slice(0, 6).join(' ')} ...)`);
+    console.log(`📂 Working directory: ${workspacePath}`);
+
+    let sessionId: string | null = null;
+    let sessionIdFound = false;
+
+    // Spawn process with workspace as cwd
+    const child = spawn(this.agentCmd, args, {
+      cwd: workspacePath,
+      shell: false,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: {
+        ...process.env,
+        PATH: `${process.env.PATH || ''}:/home/github/.local/bin`,
+        PWD: workspacePath,
+      },
+    });
+
+    console.log(`🔐 Agent process running in: ${workspacePath}`);
+
+    // Read stdout line by line
+    child.stdout?.on('data', (data: Buffer) => {
+      const chunk = data.toString();
+      const lines = chunk.split('\n').filter((l) => l.trim());
+
+      for (const line of lines) {
+        try {
+          const parsed: AgentStreamEvent = JSON.parse(line);
+
+          // Look for session_id in any event
+          if (parsed.session_id && !sessionIdFound) {
+            sessionId = parsed.session_id;
+            sessionIdFound = true;
+            console.log(`✅ Found session_id in stream: ${sessionId}`);
+            if (options?.onSessionId) {
+              options.onSessionId(sessionId);
+            }
+          }
+        } catch (parseError) {
+          // Skip invalid JSON lines
+          continue;
+        }
+      }
+    });
+
+    // Collect stderr
+    child.stderr?.on('data', (data: Buffer) => {
+      const chunk = data.toString();
+      console.log(`⚠️ Agent stderr: ${chunk.substring(0, 200)}`);
+    });
+
+    // Handle process exit
+    child.on('exit', (code, signal) => {
+      if (code !== 0 && !sessionIdFound) {
+        const error = new Error(`Agent command exited with code ${code}, signal ${signal}`);
+        if (options?.onError) {
+          options.onError(error);
+        }
+      }
+    });
+
+    return { sessionId, process: child };
+  }
+
+  /**
+   * Spawn agent and collect response text from assistant messages
+   */
+  async spawnAgentAndCollectResponse(
+    prompt: string,
+    workspacePath: string,
+    options?: {
+      resumeSessionId?: string;
+      timeout?: number;
+      mode?: 'plan' | 'ask';
+      taskId?: string;
+      returnToolCallInfo?: boolean; // If true, return AgentResponse instead of string
+      subagentConfigs?: SubagentConfig[]; // Subagent configurations for parallel execution
+    }
+  ): Promise<string | AgentResponse> {
+    await this.verifyAgent();
+
+    // Convert workspace path to absolute path to prevent path resolution issues
+    workspacePath = path.resolve(workspacePath);
+
+    // Check if prompt already has GitHub MCP instructions (from pr-reviewer-enhanced)
+    // If it does, don't overwrite - preserve GitHub MCP and optionally append TODO MCP
+    const hasGitHubMCP = prompt.includes('GitHub MCP Server') || 
+                         prompt.includes('pull_request_review_write') ||
+                         prompt.includes('MUST Submit review using GitHub MCP');
+
+    // Enhance prompt with subagent instructions if provided
+    let enhancedPrompt = prompt;
+    if (options?.subagentConfigs && options.subagentConfigs.length > 0) {
+      enhancedPrompt = subagentService.buildPromptWithSubagents(
+        enhancedPrompt,
+        options.subagentConfigs
+      );
+      console.log(`✅ Enhanced prompt with ${options.subagentConfigs.length} subagent(s)`);
+    }
+
+    // Load todos if taskId provided and enhance prompt with MCP todo instructions
+    if (options?.taskId) {
+      try {
+        const todos = await todoService.getTodosByTask(workspacePath, options.taskId);
+        if (hasGitHubMCP) {
+          // Prompt already has GitHub MCP, append TODO MCP instead of replacing
+          const todoInstructions = enhancePromptWithMCPTodo('', todos);
+          // Extract just the MCP instructions part (skip the empty base prompt)
+          const todoMCPPart = todoInstructions.replace(/^## MCP Todo Server Integration/, '## Additional: MCP Todo Server Integration');
+          enhancedPrompt = `${enhancedPrompt}\n\n${todoMCPPart}`;
+          console.log(`ℹ️  Prompt has GitHub MCP, appending TODO MCP instructions`);
+        } else {
+          enhancedPrompt = enhancePromptWithMCPTodo(enhancedPrompt, todos);
+        }
+      } catch (error: any) {
+        // If todo loading fails, still enhance with MCP instructions (without todos)
+        console.warn(`Failed to load todos for task ${options.taskId}: ${error.message}`);
+        if (!hasGitHubMCP) {
+          enhancedPrompt = enhancePromptWithMCPTodo(enhancedPrompt);
+        } else {
+          console.log(`ℹ️  Prompt has GitHub MCP, skipping TODO MCP enhancement`);
+        }
+      }
+    } else {
+      // Only enhance with TODO MCP if prompt doesn't already have GitHub MCP
+      if (!hasGitHubMCP) {
+        enhancedPrompt = enhancePromptWithMCPTodo(enhancedPrompt);
+      } else {
+        console.log(`ℹ️  Prompt already has GitHub MCP instructions, preserving them`);
+      }
+    }
+
+    // Verify workspace path exists
+    try {
+      await fs.access(workspacePath);
+      console.log(`✅ Workspace path verified: ${workspacePath}`);
+    } catch (e) {
+      throw new Error(`Workspace path does not exist or is not accessible: ${workspacePath}`);
+    }
+
+    // Build args safely (no shell parsing, no string-splitting).
+    const args: string[] = ['--workspace', workspacePath];
+    if (options?.resumeSessionId) {
+      args.push('--resume', options.resumeSessionId);
+    }
+    if (options?.mode) {
+      args.push('--mode', options.mode);
+    }
+    // FIX: Use enhancedPrompt instead of prompt to ensure agent receives all instructions
+    args.push('--print', '--output-format', 'stream-json', enhancedPrompt);
+
+    console.log(`🔧 Spawning agent: ${this.agentCmd} (args: ${args.slice(0, 6).join(' ')} ...)`);
+    console.log(`📂 Working directory: ${workspacePath}`);
+    if (hasGitHubMCP) {
+      console.log(`✅ GitHub MCP instructions preserved in prompt`);
+    }
+
+    let collectedText = '';
+    let hasError = false;
+    let errorMessage = '';
+    let toolCallsDetected = 0;
+    const mcpToolCallsSet = new Set<string>();
+    let prReviewToolCalled = false;
+
+    // Helper function to validate if a name is an actual MCP tool
+    const isValidMCPToolName = (name: string | null | undefined): boolean => {
+      if (!name || typeof name !== 'string') return false;
+      
+      // Must start with mcp_ to be an MCP tool
+      if (name.startsWith('mcp_')) {
+        return true;
+      }
+      
+      // Cursor MCP structure: camelCase tool names ending with "ToolCall"
+      // e.g., "listMcpResourcesToolCall", "getGithubFileContentsToolCall"
+      if (name.endsWith('ToolCall') || name.includes('ToolCall')) {
+        // Check if it contains MCP-related keywords
+        const lowerName = name.toLowerCase();
+        if (lowerName.includes('mcp') || 
+            lowerName.includes('github') || 
+            lowerName.includes('tool') ||
+            lowerName.includes('resource') ||
+            lowerName.includes('pull') ||
+            lowerName.includes('request') ||
+            lowerName.includes('review') ||
+            lowerName.includes('file') ||
+            lowerName.includes('search')) {
+          return true;
+        }
+      }
+      
+      // Known GitHub MCP tool patterns (without mcp_ prefix)
+      const knownGitHubMCPTools = [
+        'github_',
+        'pull_request',
+        'get_pull_request',
+        'list_pull_request_files',
+        'get_file_contents',
+        'search_code',
+        'pull_request_review_write',
+        'add_comment_to_pending_review',
+        'get_pull_request_diff',
+        'list_mcp_resources',
+        'list_mcp',
+      ];
+      
+      // Check if it matches known patterns (case-insensitive)
+      const lowerName = name.toLowerCase();
+      if (knownGitHubMCPTools.some(pattern => lowerName.includes(pattern.toLowerCase()))) {
+        return true;
+      }
+      
+      return false;
+    };
+
+    // Helper function to normalize tool name to standard format
+    const normalizeToolName = (name: string): string => {
+      if (!name || typeof name !== 'string') return '';
+      
+      // Remove common prefixes/suffixes
+      let normalized = name.toLowerCase().trim();
+      
+      // Remove mcp_ prefix if present
+      if (normalized.startsWith('mcp_')) {
+        normalized = normalized.substring(4);
+      }
+      
+      // Remove ToolCall suffix if present
+      if (normalized.endsWith('toolcall')) {
+        normalized = normalized.substring(0, normalized.length - 8);
+      }
+      
+      // Convert camelCase to snake_case
+      normalized = normalized.replace(/([A-Z])/g, '_$1').toLowerCase();
+      
+      // Remove duplicate underscores
+      normalized = normalized.replace(/_+/g, '_');
+      
+      // Remove leading/trailing underscores
+      normalized = normalized.replace(/^_+|_+$/g, '');
+      
+      return normalized;
+    };
+
+    // Map prompt tool names to actual MCP tool name patterns
+    const TOOL_NAME_MAP: Record<string, string[]> = {
+      'pull_request_review_write': [
+        'mcp_github_pull_request_review_write',
+        'mcp_githubPullRequestReviewWrite',
+        'pullRequestReviewWriteToolCall',
+        'pull_request_review_write',
+      ],
+      'add_comment_to_pending_review': [
+        'mcp_github_add_comment_to_pending_review',
+        'mcp_githubAddCommentToPendingReview',
+        'addCommentToPendingReviewToolCall',
+        'add_comment_to_pending_review',
+      ],
+      'pull_request_read': [
+        'mcp_github_pull_request_read',
+        'mcp_githubPullRequestRead',
+        'pullRequestReadToolCall',
+        'get_pull_request',
+      ],
+    };
+
+    // Check if detected tool matches any expected tool name
+    const isExpectedTool = (detectedName: string, expectedName: string): boolean => {
+      const normalized = normalizeToolName(detectedName);
+      const normalizedExpected = normalizeToolName(expectedName);
+      
+      // Direct match
+      if (normalized === normalizedExpected) {
+        return true;
+      }
+      
+      // Check against known patterns
+      const patterns = TOOL_NAME_MAP[expectedName] || [expectedName];
+      return patterns.some(pattern => {
+        const normalizedPattern = normalizeToolName(pattern);
+        return normalized === normalizedPattern;
+      });
+    };
+
+    // Helper function to check if tool is the review submission tool
+    const isReviewSubmissionTool = (toolName: string): boolean => {
+      if (!toolName) return false;
+      
+      // Filter out common false positives
+      const falsePositives = [
+        'cd', 'ls', 'pwd', 'cat', 'grep', 'find', 'mkdir', 'rm', 'cp', 'mv',
+        '.yml', '.yaml', '.json', '.ts', '.js', '.md', '.txt',
+        'bug_report', 'error', 'warning', 'info', 'log',
+      ];
+      
+      if (falsePositives.some(fp => toolName.includes(fp) || toolName === fp)) {
+        return false;
+      }
+      
+      // If it has file extension, it's not a tool
+      if (toolName.includes('.') && !toolName.startsWith('mcp_')) {
+        return false;
+      }
+      
+      // Check if it matches review submission tool patterns
+      return isExpectedTool(toolName, 'pull_request_review_write') ||
+             toolName.toLowerCase().includes('review_write') ||
+             toolName.toLowerCase().includes('submit_review');
+    };
+
+    // Helper function to extract tool name from parsed object
+    const extractToolName = (parsed: any): string | null => {
+      // Try various possible locations for tool name
+      const candidates: string[] = [];
+      
+      // Direct tool_name field
+      if (parsed.tool_name && typeof parsed.tool_name === 'string') {
+        candidates.push(parsed.tool_name);
+      }
+      
+      // tool_call object - check multiple possible structures
+      if (parsed.tool_call) {
+        // Standard structure: tool_call.name
+        if (parsed.tool_call.name && typeof parsed.tool_call.name === 'string') {
+          candidates.push(parsed.tool_call.name);
+        }
+        // Alternative: tool_call.tool_name
+        if (parsed.tool_call.tool_name && typeof parsed.tool_call.tool_name === 'string') {
+          candidates.push(parsed.tool_call.tool_name);
+        }
+        // Alternative: tool_call.function (common in some MCP implementations)
+        if (parsed.tool_call.function && typeof parsed.tool_call.function === 'string') {
+          candidates.push(parsed.tool_call.function);
+        }
+        // Alternative: tool_call.tool?.name
+        if (parsed.tool_call.tool?.name && typeof parsed.tool_call.tool.name === 'string') {
+          candidates.push(parsed.tool_call.tool.name);
+        }
+        // Alternative: tool_call.id (sometimes used as identifier)
+        // Note: We'll validate this is a valid MCP tool name later
+        if (parsed.tool_call.id && typeof parsed.tool_call.id === 'string' && parsed.tool_call.id.startsWith('mcp_')) {
+          candidates.push(parsed.tool_call.id);
+        }
+        
+        // Cursor MCP structure: tool name is a KEY of tool_call object
+        // Example: { "tool_call": { "listMcpResourcesToolCall": { "args": {...} } } }
+        // This happens when Cursor uses camelCase tool names as object keys
+        if (typeof parsed.tool_call === 'object' && 
+            !Array.isArray(parsed.tool_call) && 
+            parsed.tool_call !== null &&
+            !parsed.tool_call.name && 
+            !parsed.tool_call.tool_name && 
+            !parsed.tool_call.function) {
+          const toolCallKeys = Object.keys(parsed.tool_call);
+          
+          // If tool_call has keys and none of the standard properties exist,
+          // the tool name is likely one of the keys
+          if (toolCallKeys.length > 0) {
+            // Helper to convert camelCase to snake_case and add mcp_ prefix if needed
+            const normalizeToolName = (key: string): string => {
+              // Convert camelCase to snake_case
+              // e.g., "listMcpResourcesToolCall" -> "list_mcp_resources_tool_call"
+              const snakeCase = key.replace(/([A-Z])/g, '_$1').toLowerCase().replace(/^_/, '');
+              
+              // If it doesn't start with mcp_, try to infer it
+              if (!snakeCase.startsWith('mcp_')) {
+                // Check if it contains MCP-related patterns
+                if (snakeCase.includes('mcp') || snakeCase.includes('github') || snakeCase.includes('tool')) {
+                  // Try adding mcp_ prefix
+                  return `mcp_${snakeCase}`;
+                }
+              }
+              
+              return snakeCase;
+            };
+            
+            // Try each key as a potential tool name
+            for (const key of toolCallKeys) {
+              // Use the key as-is first
+              candidates.push(key);
+              
+              // Also try normalized version
+              const normalized = normalizeToolName(key);
+              if (normalized !== key) {
+                candidates.push(normalized);
+              }
+            }
+          }
+        }
+      }
+      
+      // tool object
+      if (parsed.tool?.name && typeof parsed.tool.name === 'string') {
+        candidates.push(parsed.tool.name);
+      }
+      
+      // message.tool_calls array
+      if (parsed.message?.tool_calls?.[0]?.name && typeof parsed.message.tool_calls[0].name === 'string') {
+        candidates.push(parsed.message.tool_calls[0].name);
+      }
+      // Also check message.tool_calls[0].function
+      if (parsed.message?.tool_calls?.[0]?.function && typeof parsed.message.tool_calls[0].function === 'string') {
+        candidates.push(parsed.message.tool_calls[0].function);
+      }
+      
+      // Only check parsed.name if it's in a tool call context
+      if ((parsed.type === 'tool_call' || parsed.type === 'tool' || parsed.tool_name) && 
+          parsed.name && typeof parsed.name === 'string') {
+        candidates.push(parsed.name);
+      }
+      
+      // Check if there's a tool_name field in nested structures using regex
+      const jsonStr = JSON.stringify(parsed);
+      const toolNameMatch = jsonStr.match(/"tool_name"\s*:\s*"([^"]+)"/);
+      if (toolNameMatch && toolNameMatch[1]) {
+        candidates.push(toolNameMatch[1]);
+      }
+      // Also check for "function" field (common in MCP)
+      const functionMatch = jsonStr.match(/"function"\s*:\s*"([^"]+)"/);
+      if (functionMatch && functionMatch[1] && functionMatch[1].startsWith('mcp_')) {
+        candidates.push(functionMatch[1]);
+      }
+      
+      // Validate each candidate and return the first valid MCP tool name
+      for (const candidate of candidates) {
+        if (isValidMCPToolName(candidate)) {
+          return candidate;
+        }
+      }
+      
+      return null;
+    };
+
+    return new Promise<string>((resolve, reject) => {
+      const child = spawn(this.agentCmd, args, {
+        cwd: workspacePath,
+        shell: false,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        env: {
+          ...process.env,
+          PATH: `${process.env.PATH || ''}:/home/github/.local/bin`,
+          PWD: workspacePath,
+        },
+      });
+
+      // Collect text from assistant messages
+      child.stdout?.on('data', (data: Buffer) => {
+        const chunk = data.toString();
+        const lines = chunk.split('\n').filter((l) => l.trim());
+
+        for (const line of lines) {
+          try {
+            const parsed: any = JSON.parse(line);
+
+            // Detect tool calls (MCP tools) - only process actual tool call events
+            const isToolCallEvent = parsed.type === 'tool_call' || 
+                                   parsed.type === 'tool' || 
+                                   (parsed.message && parsed.message.tool_calls) ||
+                                   parsed.tool_name ||
+                                   (parsed.name && parsed.name.includes('mcp_'));
+            
+            if (isToolCallEvent) {
+              const toolName = extractToolName(parsed);
+              
+              if (toolName && isValidMCPToolName(toolName)) {
+                toolCallsDetected++;
+                mcpToolCallsSet.add(toolName);
+                console.log(`🔧 [MCP Tool Call] ${toolName}`);
+                
+                // Check if it's the PR review submission tool using improved matching
+                if (isReviewSubmissionTool(toolName)) {
+                  prReviewToolCalled = true;
+                  console.log(`✅ Agent is calling PR review submission tool!`);
+                }
+              } else if (toolName) {
+                // Log filtered out false positives for debugging
+                console.log(`⚠️  [Filtered] Not an MCP tool: ${toolName}`);
+              } else {
+                // Log the raw event for debugging if we can't extract tool name
+                if (hasGitHubMCP) {
+                  console.log(`🔧 [MCP Tool Call] (unable to extract tool name from event)`);
+                  console.log(`   Event type: ${parsed.type}, keys: ${Object.keys(parsed).join(', ')}`);
+                  
+                  // Log tool_call structure if it exists
+                  if (parsed.tool_call) {
+                    console.log(`   tool_call structure: ${JSON.stringify(parsed.tool_call, null, 2)}`);
+                  }
+                  
+                  // Log a sample of the event structure (truncated for readability)
+                  try {
+                    const eventSample = {
+                      type: parsed.type,
+                      subtype: parsed.subtype,
+                      tool_call: parsed.tool_call ? {
+                        keys: Object.keys(parsed.tool_call),
+                        hasName: !!parsed.tool_call.name,
+                        hasToolName: !!parsed.tool_call.tool_name,
+                        hasFunction: !!parsed.tool_call.function,
+                        hasTool: !!parsed.tool_call.tool,
+                        hasId: !!parsed.tool_call.id,
+                      } : undefined,
+                    };
+                    console.log(`   Event sample: ${JSON.stringify(eventSample, null, 2)}`);
+                  } catch (e) {
+                    // Ignore JSON stringify errors
+                  }
+                }
+              }
+              
+              // Also check the full JSON for PR review tool mentions
+              const jsonStr = JSON.stringify(parsed);
+              if (jsonStr.includes('pull_request_review') || jsonStr.includes('review_write')) {
+                prReviewToolCalled = true;
+                console.log(`✅ Agent is calling PR review MCP tool! (detected in JSON)`);
+              }
+            }
+
+            // Collect text from assistant messages
+            if (parsed.type === 'assistant' && parsed.message) {
+              const content = parsed.message.content;
+              if (Array.isArray(content)) {
+                for (const part of content) {
+                  if (part.type === 'text' && part.text) {
+                    collectedText += part.text;
+                  }
+                  // Check for tool calls in content
+                  if (part.type === 'tool_call' || part.tool_call_id) {
+                    const toolName = part.name;
+                      if (toolName && typeof toolName === 'string' && isValidMCPToolName(toolName)) {
+                      toolCallsDetected++;
+                      mcpToolCallsSet.add(toolName);
+                      console.log(`🔧 [MCP Tool Call in content #${toolCallsDetected}] ${toolName}`);
+                      if (isReviewSubmissionTool(toolName)) {
+                        prReviewToolCalled = true;
+                        console.log(`✅ Agent is calling PR review submission tool!`);
+                      }
+                    }
+                  }
+                }
+              } else if (typeof content === 'string') {
+                collectedText += content;
+              }
+            }
+
+            // Check for errors
+            if (parsed.type === 'error' || parsed.type === 'message.error') {
+              hasError = true;
+              const msg =
+                parsed.error?.message ??
+                (typeof parsed.message === 'string'
+                  ? parsed.message
+                  : parsed.message
+                  ? JSON.stringify(parsed.message)
+                  : undefined);
+              errorMessage = msg || 'Unknown error';
+            }
+          } catch (parseError) {
+            // Skip invalid JSON lines
+            continue;
+          }
+        }
+      });
+
+      child.stderr?.on('data', (data: Buffer) => {
+        const chunk = data.toString();
+        console.log(`⚠️ Agent stderr: ${chunk.substring(0, 200)}`);
+      });
+
+      // Timeout
+      const timeout = setTimeout(() => {
+        child.kill('SIGTERM');
+        if (collectedText.trim()) {
+          resolve(collectedText.trim());
+        } else {
+          reject(new Error('Agent command timed out with no response'));
+        }
+      }, options?.timeout || 5 * 60 * 1000);
+
+      child.on('exit', (code, signal) => {
+        clearTimeout(timeout);
+        
+        // Log MCP tool call summary if GitHub MCP was expected
+        if (hasGitHubMCP) {
+          const uniqueToolNames = Array.from(mcpToolCallsSet);
+          console.log(`📊 MCP Tool Call Summary:`);
+          console.log(`   Total tool calls detected: ${toolCallsDetected}`);
+          console.log(`   Unique MCP tools called: ${uniqueToolNames.length > 0 ? uniqueToolNames.join(', ') : 'none'}`);
+          if (prReviewToolCalled) {
+            console.log(`   ✅ PR review tool was called`);
+          } else {
+            console.warn(`   ⚠️  Agent did NOT call pull_request_review_write MCP tool!`);
+            console.warn(`   ⚠️  This means the review was not submitted via MCP.`);
+            if (uniqueToolNames.length > 0) {
+              console.log(`   ℹ️  Tools that were called: ${uniqueToolNames.join(', ')}`);
+              console.warn(`   ⚠️  Agent called MCP tools but not the review submission tool`);
+              console.warn(`   Expected: pull_request_review_write or similar`);
+            } else {
+              console.warn(`   ⚠️  No MCP tool calls detected at all`);
+              console.warn(`   Possible causes:`);
+              console.warn(`   1. MCP server not available to agent`);
+              console.warn(`   2. Agent tool-calling disabled`);
+              console.warn(`   3. Agent running in restricted environment`);
+              console.warn(`   4. Tool names don't match available tools`);
+            }
+          }
+        }
+        
+        if (hasError) {
+          reject(new Error(`Agent error: ${errorMessage}`));
+        } else if (collectedText.trim()) {
+          resolve(collectedText.trim());
+        } else if (code !== 0) {
+          reject(new Error(`Agent command exited with code ${code}, signal ${signal}`));
+        } else {
+          resolve(collectedText.trim() || 'Agent completed but returned no text response.');
+        }
+      });
+    });
+  }
+
+  private escapeShell(str: string): string {
+    return `"${str.replace(/"/g, '\\"')}"`;
+  }
+}
+
+// Export singleton instance
+export const cursorAgentService = new CursorAgentService();

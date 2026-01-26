@@ -1,0 +1,1152 @@
+# User Guide / دليل المستخدم
+# OpenCode GitHub Bridge - Complete Platform Usage Guide
+
+## Table of Contents / المحتويات
+
+1. [Getting Started](#getting-started)
+2. [Installation & Setup](#installation--setup)
+3. [Project Management](#project-management)
+4. [Task Management](#task-management)
+5. [Agent Management](#agent-management)
+6. [GitHub Integration](#github-integration)
+7. [Skills System](#skills-system)
+8. [Metrics & Monitoring](#metrics--monitoring)
+9. [Temporal Workflows](#temporal-workflows)
+10. [Knowledge Base](#knowledge-base)
+11. [Configuration](#configuration)
+12. [Common Workflows](#common-workflows)
+13. [Troubleshooting](#troubleshooting)
+14. [Best Practices](#best-practices)
+
+---
+
+## Getting Started / البدء
+
+### What is OpenCode GitHub Bridge?
+
+OpenCode GitHub Bridge is an AI-powered development platform that:
+- **Connects GitHub Projects** with specialized AI agents
+- **Automates task management** and code generation
+- **Coordinates multiple AI agents** (Backend, Frontend, QA, DevOps)
+- **Syncs bidirectionally** with GitHub Projects
+- **Manages workflows** using Temporal orchestration
+- **Shares knowledge** between agents through a knowledge base
+
+### Key Concepts
+
+- **Projects**: Isolated workspaces with their own database, agents, and configuration
+- **Tasks**: Work items that flow through states (backlog → ready → in_progress → testing → done)
+- **Agents**: Specialized AI agents that work on tasks (orchestrator, backend, frontend, qa, devops)
+- **Skills**: Reusable instructions and commands that agents can use
+- **Workflows**: Temporal workflows that orchestrate complex multi-step processes
+- **Knowledge Base**: Shared context and information between agents
+
+---
+
+## Installation & Setup / التثبيت والإعداد
+
+### Prerequisites / المتطلبات
+
+Before starting, ensure you have:
+
+1. **Node.js 18+** and npm
+   ```bash
+   node --version  # Should be 18.0.0 or higher
+   npm --version
+   ```
+
+2. **Docker and Docker Compose** (for Temporal)
+   ```bash
+   docker --version
+   docker-compose --version
+   ```
+
+3. **GitHub CLI** (`gh`) - [Installation Guide](https://cli.github.com/)
+   ```bash
+   gh --version
+   gh auth login  # Authenticate with GitHub
+   ```
+
+4. **Cursor CLI** (`agent`) - Should be installed at `/home/github/.local/bin/agent`
+   ```bash
+   which agent  # Check if agent is in PATH
+   # If not found, set: export AGENT_CMD=/path/to/agent
+   ```
+
+### Step 1: Clone and Install
+
+```bash
+# Clone the repository
+git clone <repository-url>
+cd opencode-github-bridge
+
+# Install dependencies
+npm install
+
+# Build the project
+npm run build
+```
+
+### Step 2: Setup Temporal
+
+Temporal is used for workflow orchestration. Setup includes:
+- Temporal server (localhost:7233)
+- Temporal UI (http://localhost:8080)
+- PostgreSQL database
+
+```bash
+# Start Temporal with Docker
+npm run temporal:setup
+
+# Or manually:
+docker-compose up -d
+
+# Verify Temporal is running
+docker ps | grep temporal
+```
+
+**Access Temporal UI**: Open http://localhost:8080 in your browser
+
+### Step 3: Configure Environment
+
+```bash
+# Copy environment template
+cp .env.example .env
+
+# Edit .env with your settings
+nano .env  # or use your preferred editor
+```
+
+**Required Environment Variables**:
+
+```bash
+# Server Configuration
+PORT=8081
+OPENCODE_SERVER_URL=http://localhost:8080
+
+# GitHub Configuration
+GITHUB_TOKEN=your_github_personal_access_token
+GITHUB_WEBHOOK_SECRET=your_webhook_secret
+
+# OpenCode Agent Configuration
+MODEL=anthropic/claude-3-5-sonnet-20241022
+
+# Temporal Configuration
+TEMPORAL_AGENT_ACTIVITY_TIMEOUT_MS=600000
+TEMPORAL_AGENT_PROCESS_TIMEOUT_MS=600000
+
+# Features
+ENABLE_SUBAGENTS=true
+SUBAGENT_COMPLEXITY_THRESHOLD=5
+METRICS_ENABLED=true
+```
+
+**Getting a GitHub Token**:
+1. Go to GitHub Settings → Developer settings → Personal access tokens → Tokens (classic)
+2. Generate new token with `repo` scope
+3. Copy token to `.env` file
+
+**Generating Webhook Secret**:
+```bash
+openssl rand -hex 32
+```
+
+### Step 4: Verify Setup
+
+```bash
+# Check system status
+npm run cli system status
+
+# Expected output:
+# ✅ Temporal: Connected
+# ✅ GitHub CLI: Authenticated
+# ✅ Agent CLI: Available
+# ✅ Database: Ready
+```
+
+---
+
+## Project Management / إدارة المشاريع
+
+### Creating Your First Project
+
+#### Method 1: Interactive Initialization (Recommended)
+
+```bash
+npm run init
+```
+
+The init script will guide you through:
+1. **Project Name**: Alphanumeric with hyphens/underscores (e.g., `my-web-app`)
+2. **GitHub Repository**: Format `owner/repo` (e.g., `github/my-repo`)
+3. **Workspace Path**: Where project files will be stored (e.g., `./workspaces/my-web-app`)
+4. **Clone Repository**: Option to clone the repo automatically
+5. **GitHub Project ID**: Optional - link to existing GitHub Project
+6. **Codebase Analysis**: Automatically detects project structure and sets up agents
+
+**Example Session**:
+```
+? Project name: my-web-app
+? GitHub repository (owner/repo): github/my-web-app
+? Workspace path: ./workspaces/my-web-app
+? Clone repository? Yes
+? GitHub Project ID (optional): 12345678
+```
+
+#### Method 2: Manual Project Creation
+
+```bash
+npm run cli project add my-project owner/repo ./workspaces/my-project --project-id 12345678
+```
+
+### Viewing Projects
+
+```bash
+# List all projects
+npm run cli project list
+
+# Show project details
+npm run cli project show my-project --workspace ./workspaces/my-project
+
+# Check project status
+npm run cli project status my-project --workspace ./workspaces/my-project
+```
+
+### Project Structure
+
+Each project creates the following structure:
+
+```
+workspaces/my-project/
+├── .opencode/
+│   ├── database.db          # SQLite database
+│   ├── config.json          # Project configuration
+│   ├── snapshots/           # Workspace snapshots for agents
+│   └── skills/              # Project-specific skills
+├── [your project files]
+└── ...
+```
+
+**Key Files**:
+- `.opencode/database.db`: All project data (tasks, agents, knowledge base)
+- `.opencode/config.json`: Project metadata and GitHub Project ID
+- `.opencode/snapshots/`: Isolated workspaces where agents work
+
+### Project Configuration
+
+View and edit project configuration:
+
+```bash
+# View config
+cat ./workspaces/my-project/.opencode/config.json
+
+# Example config:
+{
+  "name": "my-project",
+  "githubRepo": "owner/repo",
+  "githubProjectId": "12345678",
+  "workspacePath": "./workspaces/my-project",
+  "createdAt": "2026-01-23T10:00:00Z"
+}
+```
+
+---
+
+## Task Management / إدارة المهام
+
+### Understanding Task States
+
+Tasks flow through these states:
+
+```
+BACKLOG → READY → IN_PROGRESS → TESTING → DONE
+   ↓         ↓
+BLOCKED   REVIEW
+```
+
+- **backlog**: New tasks, not yet analyzed
+- **ready**: Analyzed and ready for assignment
+- **in_progress**: Assigned to agent, being worked on
+- **testing**: Code complete, awaiting QA verification
+- **done**: Completed and tested
+- **blocked**: Waiting on dependencies
+- **review**: Ready for human review
+
+### Viewing Tasks
+
+```bash
+# List all tasks
+npm run cli task list --workspace ./workspaces/my-project
+
+# List tasks by state
+npm run cli task list --workspace ./workspaces/my-project --state in_progress
+
+# List tasks in JSON format
+npm run cli task list --workspace ./workspaces/my-project --json
+
+# Show specific task details
+npm run cli task show <task-id> --workspace ./workspaces/my-project
+```
+
+**Example Output**:
+```
+Tasks
+┌──────────┬─────────────────────────────┬──────────────┬─────────────┐
+│ ID       │ Title                      │ State        │ Assigned To │
+├──────────┼─────────────────────────────┼──────────────┼─────────────┤
+│ task-001 │ Implement user authentication│ IN_PROGRESS │ backend     │
+│ task-002 │ Add login form              │ READY       │ -           │
+│ task-003 │ Write unit tests            │ BACKLOG     │ -           │
+└──────────┴─────────────────────────────┴──────────────┴─────────────┘
+```
+
+### Managing Task States
+
+```bash
+# Move task to new state
+npm run cli task move <task-id> ready --workspace ./workspaces/my-project
+
+# Move to in_progress
+npm run cli task move <task-id> in_progress --workspace ./workspaces/my-project
+
+# Mark as done
+npm run cli task move <task-id> done --workspace ./workspaces/my-project
+```
+
+### Assigning Tasks to Agents
+
+```bash
+# Assign task to specific agent
+npm run cli task assign <task-id> <agent-id> --workspace ./workspaces/my-project
+
+# Example: Assign to backend agent
+npm run cli task assign task-001 backend --workspace ./workspaces/my-project
+
+# List available agents first
+npm run cli agent list --workspace ./workspaces/my-project
+```
+
+### Task Dependencies
+
+Tasks can depend on other tasks:
+
+```bash
+# View task dependencies
+npm run cli task show <task-id> --workspace ./workspaces/my-project
+
+# Dependencies are shown in task details
+```
+
+### Starting Tasks
+
+```bash
+# Start a task (moves to IN_PROGRESS and assigns to agent)
+npm run cli task start <task-id> --workspace ./workspaces/my-project
+
+# Start with specific agent
+npm run cli task start <task-id> --agent <agent-id> --workspace ./workspaces/my-project
+```
+
+---
+
+## Agent Management / إدارة الوكلاء
+
+### Agent Types
+
+The platform supports specialized agents:
+
+- **orchestrator**: Coordinates tasks and workflows, makes decisions
+- **backend**: Backend/API development, database work
+- **frontend**: Frontend/UI development, React/Vue components
+- **qa**: Testing and quality assurance, test writing
+- **devops**: CI/CD and infrastructure, deployment
+- **generic**: General development tasks
+
+### Viewing Agents
+
+```bash
+# List enabled agents
+npm run cli agent list --workspace ./workspaces/my-project
+
+# List all agents (including disabled)
+npm run cli agent list --workspace ./workspaces/my-project --all
+
+# Show agent details
+npm run cli agent show backend --workspace ./workspaces/my-project
+
+# Show agent in JSON format
+npm run cli agent show backend --workspace ./workspaces/my-project --json
+```
+
+**Example Output**:
+```
+Agents
+┌──────────────┬─────────────┬─────────┬─────────────────────────────┐
+│ ID           │ Type        │ Status  │ Description                │
+├──────────────┼─────────────┼─────────┼─────────────────────────────┤
+│ orchestrator │ orchestrator│ enabled │ Coordinates tasks           │
+│ backend      │ backend     │ enabled │ Backend development         │
+│ frontend     │ frontend    │ enabled │ Frontend development        │
+│ qa           │ qa          │ enabled │ Testing and QA             │
+│ devops       │ devops      │ disabled│ CI/CD and infrastructure    │
+└──────────────┴─────────────┴─────────┴─────────────────────────────┘
+```
+
+### Enabling/Disabling Agents
+
+```bash
+# Enable an agent
+npm run cli agent enable <agent-id> --workspace ./workspaces/my-project
+
+# Disable an agent
+npm run cli agent disable <agent-id> --workspace ./workspaces/my-project
+
+# Example: Disable devops agent
+npm run cli agent disable devops --workspace ./workspaces/my-project
+```
+
+### Agent Configuration
+
+Agents are automatically configured during project initialization based on codebase analysis. Configuration includes:
+- Model selection
+- System prompts
+- Available tools
+- Workspace settings
+
+View agent configuration:
+```bash
+npm run cli agent show backend --workspace ./workspaces/my-project --json
+```
+
+---
+
+## GitHub Integration / تكامل GitHub
+
+### Setting Up GitHub Project
+
+1. **Create GitHub Project**:
+   - Go to your repository on GitHub
+   - Click "Projects" tab
+   - Create a new project or use existing one
+   - Note the Project ID (visible in URL or settings)
+
+2. **Link Project During Init**:
+   ```bash
+   npm run init
+   # When prompted, enter GitHub Project ID
+   ```
+
+3. **Link Project Later**:
+   ```bash
+   # Update project config manually
+   # Edit .opencode/config.json and add githubProjectId
+   ```
+
+### Syncing from GitHub
+
+```bash
+# Sync now (direct sync, no workflow)
+npm run cli sync now --workspace ./workspaces/my-project
+
+# Sync via Temporal workflow (recommended for large projects)
+npm run cli sync now --workspace ./workspaces/my-project --temporal
+
+# Check sync status
+npm run cli sync status --workspace ./workspaces/my-project
+```
+
+**What Gets Synced**:
+- Tasks from GitHub Project → Local database
+- Task state changes
+- Task assignments
+- Task descriptions and metadata
+
+### Sync Status
+
+```bash
+# View sync status
+npm run cli sync status --workspace ./workspaces/my-project
+
+# Example output:
+# Last sync: 2026-01-23T10:30:00Z
+# Status: Success
+# Tasks synced: 15
+# Errors: 0
+```
+
+### Setting Up GitHub Webhook (Optional)
+
+For automatic syncing when GitHub Project changes:
+
+1. **Generate Webhook Secret**:
+   ```bash
+   openssl rand -hex 32
+   # Add to .env: GITHUB_WEBHOOK_SECRET=<generated-secret>
+   ```
+
+2. **Configure Webhook in GitHub**:
+   - Repository Settings → Webhooks → Add webhook
+   - Payload URL: `http://your-server:8081/webhook`
+   - Content type: `application/json`
+   - Secret: (the secret from step 1)
+   - Events: Select "Projects" events
+
+3. **Start Webhook Server**:
+   ```bash
+   npm run webhook
+   # Or in development: npm run webhook:dev
+   ```
+
+---
+
+## Skills System / نظام المهارات
+
+### What are Skills?
+
+Skills are reusable instructions and commands that agents can use. They help agents:
+- Follow consistent patterns
+- Use project-specific tools
+- Apply best practices
+- Execute common operations
+
+### Viewing Skills
+
+```bash
+# List all available skills
+npm run cli skill list --workspace ./workspaces/my-project
+
+# List in JSON format
+npm run cli skill list --workspace ./workspaces/my-project --json
+
+# Show skill details
+npm run cli skill show <skill-name> --workspace ./workspaces/my-project
+```
+
+### Creating Skills
+
+Skills are stored in `.opencode/skills/` directory. Create a skill file:
+
+```bash
+# Create skill directory
+mkdir -p ./workspaces/my-project/.opencode/skills
+
+# Create a skill file
+nano ./workspaces/my-project/.opencode/skills/my-skill.md
+```
+
+**Skill File Format** (see `templates/SKILL.md`):
+
+```markdown
+# Skill Name
+
+## Description
+Brief description of what this skill does.
+
+## Instructions
+Step-by-step instructions for the agent.
+
+## Commands
+- `command1`: Description
+- `command2`: Description
+
+## Examples
+Example usage scenarios.
+```
+
+### Using Skills
+
+Agents automatically discover and use skills from:
+- Project skills: `.opencode/skills/`
+- Global skills: (if configured)
+
+Skills are referenced in agent prompts and can be invoked during task execution.
+
+---
+
+## Metrics & Monitoring / المقاييس والمراقبة
+
+### Viewing Metrics
+
+```bash
+# List all metrics
+npm run cli metrics list --workspace ./workspaces/my-project
+
+# View metrics for specific agent
+npm run cli metrics list --workspace ./workspaces/my-project --agent backend
+
+# View metrics in JSON format
+npm run cli metrics list --workspace ./workspaces/my-project --json
+```
+
+### Metrics Types
+
+The platform tracks:
+- **Task completion rates**: Tasks completed per agent
+- **Execution times**: Time taken for tasks
+- **Success rates**: Percentage of successful task completions
+- **Agent utilization**: How often agents are used
+- **Error rates**: Failed tasks and errors
+
+### Enabling Metrics
+
+Metrics are enabled by default. Configure in `.env`:
+```bash
+METRICS_ENABLED=true
+```
+
+---
+
+## Temporal Workflows / سير عمل Temporal
+
+### What are Workflows?
+
+Temporal workflows orchestrate complex, multi-step processes:
+- Task lifecycle management
+- GitHub synchronization
+- Multi-agent coordination
+- Dependency resolution
+
+### Accessing Temporal UI
+
+Open in browser: **http://localhost:8080**
+
+Features:
+- View all running workflows
+- Check workflow history
+- Monitor activity execution
+- Debug failed workflows
+- View workflow timelines
+
+### Viewing Workflows via CLI
+
+```bash
+# List all workflows
+npm run cli workflow list
+
+# Show workflow status
+npm run cli workflow status <workflow-id>
+
+# Cancel a workflow
+npm run cli workflow cancel <workflow-id>
+```
+
+### Workflow Types
+
+1. **Task Lifecycle Workflow**: Manages task state transitions
+2. **GitHub Sync Workflow**: Synchronizes with GitHub Projects
+3. **Agent Coordination Workflow**: Coordinates multi-agent work
+4. **Subagent Workflow**: Manages subagent execution for complex tasks
+
+### Starting Temporal Worker
+
+Workflows require a running worker:
+
+```bash
+# Start worker (in separate terminal)
+npm run worker
+
+# Worker will:
+# - Connect to Temporal server
+# - Register activities
+# - Execute workflows
+# - Process tasks
+```
+
+**Keep worker running** while using the platform.
+
+---
+
+## Knowledge Base / قاعدة المعرفة
+
+### What is the Knowledge Base?
+
+The Knowledge Base stores shared information between agents:
+- API contracts and endpoints
+- Component specifications
+- Test cases and results
+- Design decisions
+- Documentation
+
+### Viewing Knowledge
+
+```bash
+# List all knowledge entries
+npm run cli kb list --workspace ./workspaces/my-project
+
+# List by type
+npm run cli kb list --workspace ./workspaces/my-project --type api
+
+# Search knowledge
+npm run cli kb search "user API" --workspace ./workspaces/my-project
+
+# Show entry details
+npm run cli kb show <entry-id> --workspace ./workspaces/my-project
+```
+
+### Knowledge Types
+
+- **api**: API contracts and endpoints
+- **component**: UI component specifications
+- **test**: Test cases and results
+- **decision**: Design decisions
+- **documentation**: Documentation entries
+
+### How Agents Use Knowledge
+
+Agents automatically:
+- Read relevant knowledge when working on tasks
+- Add new knowledge when discovering information
+- Share knowledge with other agents
+- Update knowledge when information changes
+
+---
+
+## Configuration / التكوين
+
+### Environment Variables
+
+**Server Configuration**:
+```bash
+PORT=8081                                    # Webhook server port
+OPENCODE_SERVER_URL=http://localhost:8080   # OpenCode server URL
+```
+
+**GitHub Configuration**:
+```bash
+GITHUB_TOKEN=your_token                     # GitHub Personal Access Token
+GITHUB_WEBHOOK_SECRET=your_secret           # Webhook verification secret
+```
+
+**Model Configuration**:
+```bash
+MODEL=anthropic/claude-3-5-sonnet-20241022  # Default AI model
+# Alternatives:
+# MODEL=openai/gpt-4o
+# MODEL=openai/gpt-4o-mini
+# MODEL=anthropic/claude-3-opus-20240229
+```
+
+**Temporal Configuration**:
+```bash
+TEMPORAL_AGENT_ACTIVITY_TIMEOUT_MS=600000   # Activity timeout (10 minutes)
+TEMPORAL_AGENT_PROCESS_TIMEOUT_MS=600000    # Process timeout (10 minutes)
+```
+
+**Feature Flags**:
+```bash
+ENABLE_SUBAGENTS=true                       # Enable subagent feature
+SUBAGENT_COMPLEXITY_THRESHOLD=5              # Complexity threshold for subagents
+METRICS_ENABLED=true                         # Enable metrics collection
+```
+
+**Snapshot Cleanup** (Optional):
+```bash
+SNAPSHOT_RETENTION_DAYS=7                    # Keep snapshots for 7 days
+SNAPSHOT_KEEP_LATEST=3                       # Always keep 3 latest snapshots
+SNAPSHOT_CLEAN_AGENT_WORKSPACES=true         # Clean agent workspaces
+```
+
+### Project Configuration
+
+Each project has `.opencode/config.json`:
+```json
+{
+  "name": "my-project",
+  "githubRepo": "owner/repo",
+  "githubProjectId": "12345678",
+  "workspacePath": "./workspaces/my-project",
+  "createdAt": "2026-01-23T10:00:00Z",
+  "agents": {
+    "backend": { "enabled": true },
+    "frontend": { "enabled": true }
+  }
+}
+```
+
+---
+
+## Common Workflows / سير العمل الشائعة
+
+### Workflow 1: Complete Project Setup
+
+```bash
+# 1. Initialize project
+npm run init
+
+# 2. Start Temporal worker (in separate terminal)
+npm run worker
+
+# 3. Sync from GitHub
+npm run cli sync now --workspace ./workspaces/my-project
+
+# 4. View tasks
+npm run cli task list --workspace ./workspaces/my-project
+
+# 5. Start working on a task
+npm run cli task start <task-id> --workspace ./workspaces/my-project
+
+# 6. Monitor in Temporal UI
+# Open http://localhost:8080
+```
+
+### Workflow 2: Daily Development Routine
+
+```bash
+# Morning: Sync latest tasks
+npm run cli sync now --workspace ./workspaces/my-project
+
+# Check what's ready
+npm run cli task list --workspace ./workspaces/my-project --state ready
+
+# Start a task
+npm run cli task start <task-id> --workspace ./workspaces/my-project
+
+# Monitor progress
+npm run cli task list --workspace ./workspaces/my-project --state in_progress
+
+# Check Temporal UI for workflow status
+# http://localhost:8080
+```
+
+### Workflow 3: Adding a New Feature
+
+```bash
+# 1. Create task in GitHub Project (or sync)
+npm run cli sync now --workspace ./workspaces/my-project
+
+# 2. View task
+npm run cli task show <task-id> --workspace ./workspaces/my-project
+
+# 3. Assign to appropriate agent
+npm run cli task assign <task-id> backend --workspace ./workspaces/my-project
+
+# 4. Start task
+npm run cli task start <task-id> --workspace ./workspaces/my-project
+
+# 5. Monitor in Temporal UI
+# 6. Review results when complete
+# 7. Move to testing
+npm run cli task move <task-id> testing --workspace ./workspaces/my-project
+
+# 8. After QA, mark done
+npm run cli task move <task-id> done --workspace ./workspaces/my-project
+```
+
+### Workflow 4: Multi-Agent Coordination
+
+```bash
+# 1. Create complex task requiring multiple agents
+# 2. Orchestrator will automatically coordinate
+
+# Monitor coordination in Temporal UI
+# View agent coordination workflow
+
+# Check knowledge base for shared context
+npm run cli kb list --workspace ./workspaces/my-project
+```
+
+---
+
+## Troubleshooting / حل المشاكل
+
+### Issue 1: Temporal Not Running
+
+**Symptoms**: Workflows fail, worker can't connect
+
+**Solution**:
+```bash
+# Check Docker containers
+docker ps
+
+# Check Temporal logs
+docker-compose logs temporal
+
+# Restart Temporal
+docker-compose restart
+
+# Verify Temporal UI
+# Open http://localhost:8080
+```
+
+### Issue 2: GitHub CLI Not Authenticated
+
+**Symptoms**: Sync fails, authentication errors
+
+**Solution**:
+```bash
+# Check authentication status
+gh auth status
+
+# Login if needed
+gh auth login
+
+# Verify token
+gh api user
+```
+
+### Issue 3: Agent Command Not Found
+
+**Symptoms**: Agent execution fails, "command not found"
+
+**Solution**:
+```bash
+# Check if agent exists
+which agent
+
+# If not found, set environment variable
+export AGENT_CMD=/home/github/.local/bin/agent
+
+# Or add to .env file
+echo "AGENT_CMD=/home/github/.local/bin/agent" >> .env
+```
+
+### Issue 4: Project Not Found
+
+**Symptoms**: "Project not found" errors
+
+**Solution**:
+```bash
+# Verify workspace path
+ls -la ./workspaces/my-project/.opencode/
+
+# Check database exists
+ls -la ./workspaces/my-project/.opencode/database.db
+
+# Verify config exists
+cat ./workspaces/my-project/.opencode/config.json
+```
+
+### Issue 5: Sync Errors
+
+**Symptoms**: GitHub sync fails, tasks not syncing
+
+**Solution**:
+```bash
+# Check sync status
+npm run cli sync status --workspace ./workspaces/my-project
+
+# Verify GitHub Project ID
+npm run cli project show --workspace ./workspaces/my-project
+
+# Check GitHub token
+gh auth status
+
+# Try manual sync
+npm run cli sync now --workspace ./workspaces/my-project
+```
+
+### Issue 6: Worker Not Processing Tasks
+
+**Symptoms**: Tasks stuck, workflows not executing
+
+**Solution**:
+```bash
+# Check if worker is running
+ps aux | grep "npm run worker"
+
+# Restart worker
+# Stop current worker (Ctrl+C)
+npm run worker
+
+# Check Temporal connection
+npm run cli system status
+
+# Verify workflows in Temporal UI
+# http://localhost:8080
+```
+
+### Issue 7: Database Errors
+
+**Symptoms**: Database locked, SQL errors
+
+**Solution**:
+```bash
+# Check database file permissions
+ls -la ./workspaces/my-project/.opencode/database.db
+
+# Backup database
+cp ./workspaces/my-project/.opencode/database.db ./workspaces/my-project/.opencode/database.db.backup
+
+# Run migrations if needed
+npm run migrate
+
+# Check for database locks
+# Close any other processes accessing the database
+```
+
+### Getting Help
+
+```bash
+# System status (comprehensive check)
+npm run cli system status
+
+# View logs
+npm run cli system logs
+
+# Check configuration
+npm run cli system config
+```
+
+---
+
+## Best Practices / أفضل الممارسات
+
+### 1. Workspace Management
+
+- ✅ **Always use workspace paths** - Don't modify original repositories
+- ✅ **Keep workspaces organized** - Use consistent naming
+- ✅ **Backup databases** - Periodically backup `.opencode/database.db`
+- ✅ **Clean snapshots** - Use snapshot cleanup to manage disk space
+
+### 2. Task Management
+
+- ✅ **Clear task descriptions** - Write detailed task descriptions in GitHub
+- ✅ **Use proper states** - Follow the task lifecycle correctly
+- ✅ **Check dependencies** - Verify task dependencies before starting
+- ✅ **Review before marking done** - Always review agent work
+
+### 3. Agent Usage
+
+- ✅ **Enable only needed agents** - Disable unused agents
+- ✅ **Monitor agent performance** - Check metrics regularly
+- ✅ **Review agent configurations** - Ensure agents match your project
+- ✅ **Use skills** - Create skills for common patterns
+
+### 4. GitHub Integration
+
+- ✅ **Regular syncs** - Sync from GitHub regularly
+- ✅ **Use webhooks** - Set up webhooks for automatic syncing
+- ✅ **Keep Project ID updated** - Ensure GitHub Project ID is correct
+- ✅ **Review synced tasks** - Verify tasks sync correctly
+
+### 5. Monitoring
+
+- ✅ **Monitor Temporal UI** - Check workflow status regularly
+- ✅ **Review metrics** - Track agent and task metrics
+- ✅ **Check logs** - Review system logs for errors
+- ✅ **Watch worker status** - Ensure worker is always running
+
+### 6. Development
+
+- ✅ **Test in snapshots** - Agents work in isolated snapshots
+- ✅ **Review generated code** - Always review agent-generated code
+- ✅ **Use knowledge base** - Document important information
+- ✅ **Create skills** - Build reusable skills for your project
+
+### 7. Security
+
+- ✅ **Protect tokens** - Never commit `.env` file
+- ✅ **Use webhook secrets** - Always use webhook secrets
+- ✅ **Limit permissions** - Use minimal GitHub token permissions
+- ✅ **Isolate workspaces** - Keep workspaces separate
+
+---
+
+## Examples / أمثلة
+
+### Example 1: Complete Setup and First Task
+
+```bash
+# 1. Setup
+npm install
+npm run temporal:setup
+cp .env.example .env
+# Edit .env with your tokens
+
+# 2. Initialize project
+npm run init
+# Enter: my-app, github/my-app, ./workspaces/my-app
+
+# 3. Start worker (terminal 2)
+npm run worker
+
+# 4. Sync tasks
+npm run cli sync now --workspace ./workspaces/my-app
+
+# 5. View tasks
+npm run cli task list --workspace ./workspaces/my-app
+
+# 6. Start first task
+npm run cli task start <task-id> --workspace ./workspaces/my-app
+
+# 7. Monitor
+# Open http://localhost:8080
+```
+
+### Example 2: Creating and Using a Skill
+
+```bash
+# 1. Create skill directory
+mkdir -p ./workspaces/my-project/.opencode/skills
+
+# 2. Create skill file
+cat > ./workspaces/my-project/.opencode/skills/api-test.md << 'EOF'
+# API Testing Skill
+
+## Description
+Standard approach for testing REST APIs
+
+## Instructions
+1. Create test file in tests/api/
+2. Use Jest for testing
+3. Test all endpoints
+4. Include error cases
+
+## Commands
+- `npm test`: Run all tests
+- `npm test -- tests/api`: Run API tests only
+EOF
+
+# 3. Verify skill
+npm run cli skill list --workspace ./workspaces/my-project
+
+# 4. Agents will automatically use this skill
+```
+
+### Example 3: Multi-Agent Workflow
+
+```bash
+# 1. Create complex task in GitHub Project
+# Task: "Build user authentication system"
+
+# 2. Sync
+npm run cli sync now --workspace ./workspaces/my-project
+
+# 3. Orchestrator will automatically:
+#    - Break down into subtasks
+#    - Assign backend tasks to backend agent
+#    - Assign frontend tasks to frontend agent
+#    - Assign testing to QA agent
+
+# 4. Monitor coordination
+# Open Temporal UI: http://localhost:8080
+# View "Agent Coordination Workflow"
+
+# 5. Check knowledge base for shared context
+npm run cli kb list --workspace ./workspaces/my-project
+```
+
+---
+
+## Additional Resources / موارد إضافية
+
+- **README.md**: Project overview and quick start
+- **docs/DEVELOPER_GUIDE.md**: Developer documentation
+- **docs/ARCHITECTURE.md**: System architecture
+- **docs/API_REFERENCE.md**: API documentation
+- **Temporal UI**: http://localhost:8080
+
+---
+
+## Support / الدعم
+
+For issues and questions:
+1. Check this user guide
+2. Review troubleshooting section
+3. Check system logs: `npm run cli system logs`
+4. Open an issue on GitHub
+
+---
+
+*Last Updated: January 2026*
+*For the latest updates, check the repository*

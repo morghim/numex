@@ -1,0 +1,30 @@
+# Production .gitignore additions
+
+# Environment files (never commit production secrets)
+.env
+.env.production
+.env.local
+.env.*.local
+
+# Sensitive data
+data/sessions.json
+*.key
+*.pem
+*.crt
+config/nginx/ssl/*
+
+# Backups
+/opt/backups/
+
+# Logs
+logs/
+*.log
+
+# Production data
+workspace-snapshots/
+workspaces/
+
+# Temporary files
+*.tmp
+*.bak
+*.backup

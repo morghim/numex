@@ -1,0 +1,84 @@
+/**
+ * Knowledge Base Activities
+ * Temporal activities for knowledge base operations
+ */
+
+import { knowledgeBaseService } from '../../services/knowledge-base.service.js';
+import { CreateKnowledgeBaseInput } from '../../database/repositories/knowledge-base.repository.js';
+import { mapWorkspacePath } from '../../utils/workspace-path.js';
+
+/**
+ * Add knowledge base entry
+ */
+export async function addKnowledgeEntryActivity(
+  workspacePath: string,
+  input: CreateKnowledgeBaseInput
+): Promise<any> {
+  try {
+    const actualWorkspacePath = mapWorkspacePath(workspacePath);
+    return await knowledgeBaseService.addEntry(actualWorkspacePath, input);
+  } catch (error: any) {
+    throw new Error(`Failed to add knowledge entry: ${error.message}`);
+  }
+}
+
+/**
+ * Get knowledge base entries for task
+ */
+export async function getKnowledgeEntriesForTaskActivity(
+  workspacePath: string,
+  taskId: string
+): Promise<any[]> {
+  try {
+    const actualWorkspacePath = mapWorkspacePath(workspacePath);
+    return await knowledgeBaseService.getEntriesByTask(actualWorkspacePath, taskId);
+  } catch (error: any) {
+    throw new Error(`Failed to get knowledge entries: ${error.message}`);
+  }
+}
+
+/**
+ * Get task context (relevant knowledge)
+ */
+export async function getTaskContextActivity(
+  workspacePath: string,
+  taskId: string
+): Promise<any[]> {
+  console.log(`📚 [Activity] Loading knowledge base context`);
+  console.log(`   Task ID: ${taskId}`);
+  console.log(`   Status: LOADING_CONTEXT`);
+  
+  try {
+    const actualWorkspacePath = mapWorkspacePath(workspacePath);
+    const context = await knowledgeBaseService.getTaskContext(actualWorkspacePath, taskId);
+    
+    console.log(`✅ [Activity] Context loaded`);
+    console.log(`   Task ID: ${taskId}`);
+    console.log(`   Context entries: ${context.length}`);
+    console.log(`   Status: CONTEXT_LOADED`);
+    
+    return context;
+  } catch (error: any) {
+    console.error(`❌ [Activity] Failed to load context`);
+    console.error(`   Task ID: ${taskId}`);
+    console.error(`   Error: ${error.message}`);
+    console.error(`   Status: CONTEXT_LOAD_FAILED`);
+    throw new Error(`Failed to get task context: ${error.message}`);
+  }
+}
+
+/**
+ * Search knowledge base
+ */
+export async function searchKnowledgeActivity(
+  workspacePath: string,
+  query: string,
+  contentType?: string
+): Promise<any[]> {
+  try {
+    const actualWorkspacePath = mapWorkspacePath(workspacePath);
+    return await knowledgeBaseService.searchEntries(actualWorkspacePath, query, contentType);
+  } catch (error: any) {
+    throw new Error(`Failed to search knowledge: ${error.message}`);
+  }
+}
