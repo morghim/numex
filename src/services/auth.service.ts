@@ -17,7 +17,8 @@ const MAX_LOGIN_ATTEMPTS = 5;
 const LOCKOUT_DURATION = 15 * 60 * 1000; // 15 minutes
 
 // Global database path for authentication (shared across all projects)
-const AUTH_DB_PATH = join(process.cwd(), '.opencode', 'auth.db');
+// Use DATABASE_PATH environment variable if set, otherwise use default location
+const AUTH_DB_PATH = process.env.DATABASE_PATH || join(process.cwd(), '.opencode', 'auth.db');
 
 export interface User {
   id: string;
@@ -294,10 +295,17 @@ class AuthService {
    */
   async login(credentials: LoginCredentials, sessionInfo: SessionInfo): Promise<{ user: User; tokens: AuthTokens }> {
     await this.ensureInitialized();
+    
+    // Verify database is ready
+    if (!this._db) {
+      throw new Error('Database not initialized. Please check server logs.');
+    }
+    
     const { username, password } = credentials;
     const user = await this.getUserWithPassword(username);
 
     if (!user) {
+      console.error(`Login attempt failed: User "${username}" not found`);
       throw new Error('Invalid credentials');
     }
 
@@ -315,6 +323,7 @@ class AuthService {
     const isValid = await this.verifyPassword(password, user.passwordHash);
 
     if (!isValid) {
+      console.error(`Login attempt failed: Invalid password for user "${username}"`);
       this.incrementFailedAttempts(user.id);
       throw new Error('Invalid credentials');
     }

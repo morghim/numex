@@ -121,6 +121,8 @@ export async function startAgentWorkflowForIssue(
     workflowId,
     args: [
       {
+        subagentComplexityThreshold: parseInt(process.env.SUBAGENT_COMPLEXITY_THRESHOLD || '5', 10),
+        enableSubagents: process.env.ENABLE_SUBAGENTS !== 'false',
         workspacePath,
         taskId: task.id,
         prompt,

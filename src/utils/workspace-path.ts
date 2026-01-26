@@ -9,30 +9,39 @@ import { existsSync, accessSync, constants } from 'fs';
  * Map workspace path for Docker container
  * Converts host paths to container paths when running in Docker
  * 
- * @param workspacePath - Original workspace path (from host)
+ * Best Practice: Always prioritize the actual workspace path passed as parameter
+ * over environment variables to ensure correct path resolution.
+ * 
+ * @param workspacePath - Original workspace path (from host or container)
  * @returns Mapped workspace path (for container or host)
  */
 export function mapWorkspacePath(workspacePath: string): string {
-  // If WORKSPACE_PATH environment variable is set, use it
-  // This is the primary way to configure the workspace path in Docker
-  if (process.env.WORKSPACE_PATH) {
-    return process.env.WORKSPACE_PATH;
+  // Validate input
+  if (!workspacePath || typeof workspacePath !== 'string') {
+    throw new Error('Invalid workspace path: must be a non-empty string');
   }
 
-  // Only apply host->container mappings when actually running in a container.
-  // Otherwise we risk mapping to /workspace on the host and failing permissions.
+  // If the path is already a container path (starts with /workspaces), return as-is
+  // This ensures we don't double-map paths that are already correct
+  if (workspacePath.startsWith('/workspaces/')) {
+    return workspacePath;
+  }
+
+  // Only apply host->container mappings when actually running in a container
   if (!isDockerEnvironment()) {
     return workspacePath;
   }
   
   // Default Docker mapping for common workspace paths
-  // Map host workspace paths to /workspace in Docker container
+  // Map host workspace paths to /workspaces in Docker container (Docker volume)
   const workspaceMappings: Array<[string | RegExp, string]> = [
     // Old path (for backward compatibility)
-    ['/home/github/numrh-platform', '/workspace'],
-    // Correct path: workspaces/numrh-platform
-    [/\/home\/github\/opencode-github-bridge\/workspaces\/numrh-platform/, '/workspace'],
-    [/workspaces\/numrh-platform/, '/workspace'],
+    ['/home/github/numrh-platform', '/workspaces/numrh-development-platform'],
+    // Correct path: workspaces/numrh-development-platform
+    [/\/home\/github\/numrh-development-platform/, '/workspaces/numrh-development-platform'],
+    [/\/app\/workspaces\/numrh-development-platform/, '/workspaces/numrh-development-platform'],
+    // If path contains 'numrh-development-platform', map to /workspaces
+    [/numrh-development-platform/, '/workspaces/numrh-development-platform'],
   ];
   
   // Check if path matches any mapping pattern
@@ -49,8 +58,39 @@ export function mapWorkspacePath(workspacePath: string): string {
     }
   }
   
+  // If WORKSPACES_DIR is set and path doesn't match any pattern,
+  // construct path using WORKSPACES_DIR
+  if (process.env.WORKSPACES_DIR) {
+    const repoName = extractRepoName(workspacePath);
+    if (repoName) {
+      return `${process.env.WORKSPACES_DIR}/${repoName}`;
+    }
+  }
+  
   // Return original path if no mapping needed
   return workspacePath;
+}
+
+/**
+ * Extract repository name from workspace path
+ * Helper function for path construction
+ */
+function extractRepoName(workspacePath: string): string | null {
+  // Try to extract repo name from common path patterns
+  const patterns = [
+    /([^\/]+)\/?$/,  // Last segment
+    /([^\/]+)\/workspaces\/([^\/]+)/,  // workspaces/repo-name
+    /([^\/]+)-development-platform/,  // repo-development-platform
+  ];
+  
+  for (const pattern of patterns) {
+    const match = workspacePath.match(pattern);
+    if (match) {
+      return match[match.length - 1];
+    }
+  }
+  
+  return null;
 }
 
 /**

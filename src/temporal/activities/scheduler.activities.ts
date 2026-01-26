@@ -42,6 +42,8 @@ export async function startAgentCoordinationWorkflowActivity(
           prompt: '',
           agentActivityTimeoutMs: timeouts.agentActivityTimeoutMs,
           agentProcessTimeoutMs: timeouts.agentProcessTimeoutMs,
+          subagentComplexityThreshold: parseInt(process.env.SUBAGENT_COMPLEXITY_THRESHOLD || '5', 10),
+          enableSubagents: process.env.ENABLE_SUBAGENTS !== 'false',
         },
       ],
     });

@@ -73,14 +73,19 @@ export class SyncService {
       // Fetch items from GitHub (need project number, not ID)
       // Get project number from project ID
       const ghProjects = await githubCLI.listProjects('morghim');
+      console.log('DEBUG: Found projects:', ghProjects.length);
       const ghProject = ghProjects.find((p: any) => p.id === project.githubProjectId);
       
       if (!ghProject) {
-        throw new Error('GitHub Project not found');
+        console.error('DEBUG: Project ID not found:', project.githubProjectId);
+        console.error('DEBUG: Available project IDs:', ghProjects.map((p: any) => p.id));
+        throw new Error(`GitHub Project not found. Looking for: ${project.githubProjectId}`);
       }
 
+      console.log('DEBUG: Found project, number:', ghProject.number);
       const projectNumber = ghProject.number;
       const items = await githubCLI.listProjectItems(projectNumber.toString(), 'morghim');
+      console.log('DEBUG: Found items:', items.length);
       result.itemsProcessed = items.length;
 
       // Process each item
@@ -88,11 +93,11 @@ export class SyncService {
         try {
           await this.processGitHubItem(dbManager, project.id, item, taskRepo);
           result.itemsCreated++;
-    } catch (error: unknown) {
-      const errorMessage = error instanceof Error ? error.message : String(error);
-      result.errors.push(`Failed to process item ${item.id}: ${errorMessage}`);
-      result.success = false;
-    }
+        } catch (error: unknown) {
+          const errorMessage = error instanceof Error ? error.message : String(error);
+          result.errors.push(`Failed to process item ${item.id}: ${errorMessage}`);
+          result.success = false;
+        }
       }
 
       // Update sync state to synced
@@ -108,7 +113,12 @@ export class SyncService {
       // Update sync state to error
       const projects = new ProjectRepository(dbManager).getAll();
       const project = projects.find((p) => p.workspacePath === resolvedPath);
-      const errorMessage = error instanceof Error ? error.message : String(error);
+      const errorMessage = error instanceof Error ? error.message : (error ? String(error) : 'Unknown error');
+      
+      console.error('Sync error:', errorMessage);
+      if (error instanceof Error && error.stack) {
+        console.error('Stack:', error.stack);
+      }
       
       if (project) {
         this.updateSyncState(dbManager, project.id, {

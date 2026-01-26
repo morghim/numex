@@ -26,6 +26,7 @@ import * as todoAdvancedActivities from '../activities/todo-advanced.activities.
 import * as subagentActivities from '../activities/subagent.activities.js';
 import * as skillActivities from '../activities/skill.activities.js';
 import * as taskIntelligenceActivities from '../activities/task-intelligence.activities.js';
+import * as backlogProcessorActivities from '../activities/backlog-processor.activities.js';
 
 // Import workflows
 import { taskLifecycleWorkflow } from '../workflows/task-lifecycle.workflow.js';
@@ -37,6 +38,7 @@ import { issueOpenedWorkflow } from '../workflows/issue-opened.workflow.js';
 import { prCheckoutBuildWorkflow } from '../workflows/pr-checkout-build.workflow.js';
 import { prReviewWorkflow } from '../workflows/pr-review.workflow.js';
 import { subagentOrchestrationWorkflow } from '../workflows/subagent.workflow.js';
+import { processBacklogWorkflow, continuousBacklogProcessor } from '../workflows/backlog-processor.workflow.js';
 
 async function run() {
   const config = getTemporalConfig();
@@ -146,6 +148,10 @@ async function run() {
       discoverSkillsActivity: skillActivities.discoverSkillsActivity,
       matchSkillsToTaskActivity: skillActivities.matchSkillsToTaskActivity,
       applySkillsToPromptActivity: skillActivities.applySkillsToPromptActivity,
+      // Backlog processor activities
+      processBacklogItem: backlogProcessorActivities.processBacklogItem,
+      syncBacklogFromGitHub: backlogProcessorActivities.syncBacklogFromGitHub,
+      updateIssueStatus: backlogProcessorActivities.updateIssueStatus,
       // Task intelligence activities
       analyzeTaskActivity: taskIntelligenceActivities.analyzeTaskActivity,
       decomposeTaskActivity: taskIntelligenceActivities.decomposeTaskActivity,

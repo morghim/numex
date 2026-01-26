@@ -90,7 +90,22 @@ export class GitHubCLIService {
    */
   async listProjects(owner: string): Promise<GitHubProject[]> {
     try {
-      return this.execGh(`project list --owner ${owner} --format json`);
+      const response = this.execGh(`project list --owner ${owner} --format json`);
+      // GitHub CLI returns {projects: [...], totalCount: ...}
+      // Extract projects array if response is an object, otherwise return as-is
+      if (response && typeof response === 'object' && !Array.isArray(response)) {
+        if ('projects' in response && Array.isArray((response as any).projects)) {
+          return (response as any).projects;
+        }
+        // If it's an object but doesn't have projects, return empty array
+        return [];
+      }
+      // If it's already an array, return it
+      if (Array.isArray(response)) {
+        return response;
+      }
+      // Fallback: return empty array
+      return [];
     } catch (error: any) {
       throw new Error(`Failed to list projects for ${owner}: ${error.message}`);
     }
@@ -113,7 +128,13 @@ export class GitHubCLIService {
   async listProjectItems(projectId: string, owner?: string): Promise<GitHubProjectItem[]> {
     try {
       const ownerFlag = owner ? `--owner ${owner}` : '';
-      return this.execGh(`project item-list ${projectId} ${ownerFlag} --format json`);
+      const response = this.execGh(`project item-list ${projectId} ${ownerFlag} --format json`);
+      // GitHub CLI returns {items: [...], totalCount: ...}
+      if (response && typeof response === 'object' && !Array.isArray(response) && 'items' in response) {
+        const items = (response as any).items;
+        return Array.isArray(items) ? items : [];
+      }
+      return Array.isArray(response) ? response : [];
     } catch (error: any) {
       throw new Error(`Failed to list items for project ${projectId}: ${error.message}`);
     }
@@ -204,6 +225,43 @@ export class GitHubCLIService {
   }
 
   /**
+   * Set project item status (generic)
+   */
+  async setItemStatus(
+    projectId: string,
+    itemId: string,
+    status: string
+  ): Promise<void> {
+    try {
+      const fields = await this.getProjectFields(projectId);
+      const statusField = fields.find(f => 
+        f.name.toLowerCase() === 'status' || 
+        f.name.toLowerCase() === 'state' ||
+        f.type === 'single_select'
+      );
+      
+      if (!statusField || !statusField.options) {
+        throw new Error('Could not find status field in project');
+      }
+      
+      const statusOption = statusField.options.find(opt => 
+        opt.name.toLowerCase() === status.toLowerCase() ||
+        opt.name.toLowerCase() === status.toLowerCase().replace(' ', '-')
+      );
+      
+      if (!statusOption) {
+        throw new Error(`Could not find status option: ${status}`);
+      }
+      
+      await this.updateItemField(projectId, itemId, statusField.id, statusOption.id);
+    } catch (error: any) {
+      throw new Error(
+        `Failed to set item ${itemId} status to ${status}: ${error.message}`
+      );
+    }
+  }
+
+  /**
    * Set project item status to backlog
    */
   async setItemToBacklog(
@@ -266,7 +324,7 @@ export class GitHubCLIService {
    */
   async getIssue(repo: string, issueNumber: number): Promise<GitHubIssue> {
     try {
-      return this.execGh(`issue view ${issueNumber} --repo ${repo} --format json`);
+      return this.execGh(`issue view ${issueNumber} --repo ${repo} --json number,title,body,state,url`);
     } catch (error: any) {
       throw new Error(`Failed to get issue ${issueNumber}: ${error.message}`);
     }

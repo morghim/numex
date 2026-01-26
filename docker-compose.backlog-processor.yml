@@ -1,0 +1,47 @@
+# Backlog Processor Service
+# Automatically processes backlog items from GitHub Projects
+
+services:
+  backlog-processor:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    container_name: opencode-backlog-processor
+    restart: unless-stopped
+    environment:
+      - NODE_ENV=production
+      - TEMPORAL_ADDRESS=temporal:7233
+      - TEMPORAL_NAMESPACE=default
+      - TEMPORAL_TASK_QUEUE=opencode-tasks
+      - GITHUB_TOKEN=${GITHUB_TOKEN}
+      - GITHUB_PROJECT_ID=PVT_kwHOBGK2Jc4BNZNC
+      - GITHUB_OWNER=morghim
+      - BACKLOG_PROCESS_INTERVAL=60
+      - WORKSPACES_DIR=/workspaces
+    volumes:
+      - worker-workspaces:/workspaces:rw
+      - api-data:/app/data:rw
+      - api-logs:/app/logs:rw
+    networks:
+      - temporal-network
+    depends_on:
+      - temporal
+      - api
+    command: ["npx", "tsx", "scripts/auto-backlog-processor.ts"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "console.log('Backlog processor is running')"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+
+volumes:
+  worker-workspaces:
+    external: true
+  api-data:
+    external: true
+  api-logs:
+    external: true
+
+networks:
+  temporal-network:
+    external: true

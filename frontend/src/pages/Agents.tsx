@@ -1,38 +1,21 @@
 /**
  * Agents Page
- * Monitor and manage agents
+ * Improved with new components and hooks
  */
 
-import { useQuery } from '@tanstack/react-query';
 import { Layout } from '../components/Layout';
-import { api } from '../lib/api';
-import { Bot, Play, Square, Clock, CheckCircle, XCircle } from 'lucide-react';
+import { LoadingSpinner } from '../components/ui/LoadingSpinner';
+import { Button } from '../components/ui/Button';
+import { Alert } from '../components/ui/Alert';
+import { useAgents, useAgentMetrics } from '../hooks/useAgents';
+import { Bot, Square, CheckCircle, XCircle, Clock } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
+import { STATUS_COLORS } from '../lib/constants';
+import { getErrorMessage } from '../lib/utils';
 
 export function Agents() {
-  const { data: agents, isLoading, refetch } = useQuery({
-    queryKey: ['agents'],
-    queryFn: () => api.getAgents(),
-    refetchInterval: 5000, // Refetch every 5 seconds for real-time updates
-  });
-
-  const { data: metrics } = useQuery({
-    queryKey: ['agent-metrics'],
-    queryFn: () => api.getAgentMetrics(),
-  });
-
-  const getStatusColor = (status: string) => {
-    switch (status?.toLowerCase()) {
-      case 'running':
-        return 'bg-green-100 text-green-800';
-      case 'stopped':
-        return 'bg-gray-100 text-gray-800';
-      case 'error':
-        return 'bg-red-100 text-red-800';
-      default:
-        return 'bg-yellow-100 text-yellow-800';
-    }
-  };
+  const { agents, isLoading, error, stopAgent, isStopping, stopError } = useAgents();
+  const { data: metrics, isLoading: metricsLoading } = useAgentMetrics();
 
   const getStatusIcon = (status: string) => {
     switch (status?.toLowerCase()) {
@@ -47,6 +30,15 @@ export function Agents() {
     }
   };
 
+  const handleStopAgent = async (id: string) => {
+    if (!confirm('Are you sure you want to stop this agent?')) return;
+    try {
+      await stopAgent(id);
+    } catch (error) {
+      console.error('Stop agent error:', error);
+    }
+  };
+
   return (
     <Layout>
       <div className="p-6 lg:p-8">
@@ -55,8 +47,20 @@ export function Agents() {
           <p className="mt-2 text-gray-600">Monitor and manage your agents</p>
         </div>
 
+        {error && (
+          <Alert variant="error" className="mb-6">
+            {getErrorMessage(error)}
+          </Alert>
+        )}
+
+        {stopError && (
+          <Alert variant="error" className="mb-6">
+            Failed to stop agent: {getErrorMessage(stopError)}
+          </Alert>
+        )}
+
         {/* Metrics Summary */}
-        {metrics?.metrics && (
+        {!metricsLoading && metrics?.metrics && (
           <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8">
             <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-4">
               <p className="text-sm font-medium text-gray-600">Total Agents</p>
@@ -87,97 +91,88 @@ export function Agents() {
 
         {/* Agents List */}
         {isLoading ? (
-          <div className="text-center py-12">
-            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary-600 mx-auto"></div>
-            <p className="mt-4 text-gray-600">Loading agents...</p>
-          </div>
-        ) : agents?.agents?.length > 0 ? (
+          <LoadingSpinner size="lg" text="Loading agents..." />
+        ) : agents.length > 0 ? (
           <div className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
-            <table className="min-w-full divide-y divide-gray-200">
-              <thead className="bg-gray-50">
-                <tr>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                    Agent
-                  </th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                    Workspace
-                  </th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                    Status
-                  </th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                    Last Activity
-                  </th>
-                  <th className="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">
-                    Actions
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="bg-white divide-y divide-gray-200">
-                {agents.agents.map((agent: any) => (
-                  <tr key={agent.id} className="hover:bg-gray-50">
-                    <td className="px-6 py-4 whitespace-nowrap">
-                      <div className="flex items-center">
-                        <Bot className="w-5 h-5 text-primary-600 mr-3" />
-                        <div>
-                          <div className="text-sm font-medium text-gray-900">
-                            {agent.name || agent.id}
-                          </div>
-                          {agent.taskId && (
-                            <div className="text-sm text-gray-500">Task: {agent.taskId}</div>
-                          )}
-                        </div>
-                      </div>
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap">
-                      <div className="text-sm text-gray-900 font-mono">
-                        {agent.workspacePath || '-'}
-                      </div>
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap">
-                      <span
-                        className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${getStatusColor(
-                          agent.status
-                        )}`}
-                      >
-                        {getStatusIcon(agent.status)}
-                        <span className="ml-1.5">{agent.status || 'Unknown'}</span>
-                      </span>
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                      {agent.lastActivity
-                        ? formatDistanceToNow(new Date(agent.lastActivity), { addSuffix: true })
-                        : '-'}
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
-                      <div className="flex items-center justify-end space-x-2">
-                        {agent.status === 'running' ? (
-                          <button
-                            onClick={async () => {
-                              await api.stopAgent(agent.id);
-                              refetch();
-                            }}
-                            className="text-red-600 hover:text-red-900 flex items-center"
-                            title="Stop Agent"
-                          >
-                            <Square size={16} className="mr-1" />
-                            Stop
-                          </button>
-                        ) : (
-                          <button
-                            className="text-primary-600 hover:text-primary-900 flex items-center"
-                            title="Start Agent"
-                          >
-                            <Play size={16} className="mr-1" />
-                            Start
-                          </button>
-                        )}
-                      </div>
-                    </td>
+            <div className="overflow-x-auto">
+              <table className="min-w-full divide-y divide-gray-200">
+                <thead className="bg-gray-50">
+                  <tr>
+                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                      Agent
+                    </th>
+                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                      Workspace
+                    </th>
+                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                      Status
+                    </th>
+                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                      Last Activity
+                    </th>
+                    <th className="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">
+                      Actions
+                    </th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="bg-white divide-y divide-gray-200">
+                  {agents.map((agent) => (
+                    <tr key={agent.id} className="hover:bg-gray-50">
+                      <td className="px-6 py-4 whitespace-nowrap">
+                        <div className="flex items-center">
+                          <Bot className="w-5 h-5 text-primary-600 mr-3 flex-shrink-0" />
+                          <div className="min-w-0">
+                            <div className="text-sm font-medium text-gray-900 truncate">
+                              {agent.name || agent.id}
+                            </div>
+                            {agent.taskId && (
+                              <div className="text-sm text-gray-500 truncate">
+                                Task: {agent.taskId}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap">
+                        <div className="text-sm text-gray-900 font-mono truncate max-w-xs">
+                          {agent.workspacePath || '-'}
+                        </div>
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap">
+                        <span
+                          className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${
+                            STATUS_COLORS[agent.status as keyof typeof STATUS_COLORS] ||
+                            STATUS_COLORS.pending
+                          }`}
+                        >
+                          {getStatusIcon(agent.status)}
+                          <span className="ml-1.5">{agent.status || 'Unknown'}</span>
+                        </span>
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                        {agent.lastActivity
+                          ? formatDistanceToNow(new Date(agent.lastActivity), { addSuffix: true })
+                          : '-'}
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
+                        {agent.status === 'running' && (
+                          <Button
+                            variant="danger"
+                            size="sm"
+                            onClick={() => handleStopAgent(agent.id)}
+                            isLoading={isStopping}
+                            disabled={isStopping}
+                          >
+                            <Square size={14} className="mr-1" />
+                            Stop
+                          </Button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         ) : (
           <div className="text-center py-12 bg-white rounded-lg border border-gray-200">

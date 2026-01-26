@@ -29,7 +29,8 @@ export class ProjectService {
     workspacePath: string,
     githubProjectId: string | null,
     analysis: CodebaseAnalysis,
-    agents: AgentSetup[]
+    agents: AgentSetup[],
+    config?: Record<string, any>
   ): Promise<ProjectWithAgents> {
     const resolvedWorkspacePath = path.resolve(workspacePath);
     const projectDir = path.join(resolvedWorkspacePath, '.opencode');
@@ -80,7 +81,7 @@ export class ProjectService {
       snapshotsDir,
       sessionsFile,
       analysis: JSON.stringify(analysis),
-      config: JSON.stringify({}),
+      config: JSON.stringify(config || {}),
     };
 
     const project = projectRepo.create(projectInput);
@@ -160,7 +161,27 @@ export class ProjectService {
 
     // Get all projects and find one matching workspace
     const projects = projectRepo.getAll();
-    const project = projects.find((p) => p.workspacePath === resolvedPath);
+    // Try exact match first
+    let project = projects.find((p) => p.workspacePath === resolvedPath);
+    
+    // If no exact match, try path resolution comparison
+    if (!project) {
+      project = projects.find((p) => {
+        try {
+          const pPath = path.resolve(p.workspacePath);
+          return pPath === resolvedPath;
+        } catch {
+          return false;
+        }
+      });
+    }
+    
+    // Log for debugging
+    if (projects.length > 0 && !project) {
+      console.debug(`Project not found in ${resolvedPath}. Available projects:`, 
+        projects.map(p => ({ id: p.id, name: p.name, workspacePath: p.workspacePath }))
+      );
+    }
 
     if (!project) {
       dbManager.close();

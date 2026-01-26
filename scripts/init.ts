@@ -12,6 +12,7 @@ import { analyzeCodebase } from '../src/services/codebase-analysis.service';
 import { setupAgents } from '../src/services/agent-setup.service';
 import { githubCLI } from '../src/services/github-cli.service';
 import { projectService } from '../src/services/project.service';
+import { config } from '../src/config/index.js';
 
 interface ProjectConfig {
   name: string;
@@ -73,7 +74,11 @@ async function init() {
       type: 'input',
       name: 'workspacePath',
       message: 'Workspace path (where to clone/store):',
-      default: (answers: any) => `./workspaces/${answers.name}`,
+      default: (answers: any) => {
+        // Use WORKSPACES_DIR from config if available, otherwise default to ./workspaces
+        const workspacesDir = config.workspacesDir || './workspaces';
+        return path.join(workspacesDir, answers.name);
+      },
       validate: async (input) => {
         if (!input || input.trim().length === 0) {
           return 'Workspace path is required';

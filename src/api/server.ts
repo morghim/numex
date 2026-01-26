@@ -6,9 +6,14 @@
 import express, { Express, Request, Response, NextFunction } from 'express';
 import { config } from '../config/index.js';
 import { securityHeaders, apiRateLimit, configureCORS, sanitizeInput } from '../middleware/security.middleware.js';
+import { errorHandler } from './middleware/error-handler.middleware.js';
 import apiRoutes from './routes/index.js';
 
 const app: Express = express();
+
+// Trust proxy - Required when running behind nginx or other reverse proxy
+// This allows Express to properly read X-Forwarded-For headers
+app.set('trust proxy', true);
 
 // Security middleware (must be first)
 app.use(securityHeaders);
@@ -43,14 +48,8 @@ app.use((req: Request, res: Response) => {
   res.status(404).json({ error: 'Not found' });
 });
 
-// Error handler
-app.use((err: Error, req: Request, res: Response, next: NextFunction) => {
-  console.error('API Error:', err);
-  res.status(500).json({
-    error: 'Internal server error',
-    message: process.env.NODE_ENV === 'development' ? err.message : undefined,
-  });
-});
+// Error handler (must be last)
+app.use(errorHandler);
 
 /**
  * Start API server

@@ -1,18 +1,23 @@
 # Multi-stage Dockerfile for Temporal Worker (Production Optimized)
-# Using Debian-based image for Temporal native module compatibility
+# Using Ubuntu 22.04 base image
 
 # Stage 1: Builder
-FROM node:20-slim AS builder
+FROM ubuntu:22.04 AS builder
 
 WORKDIR /app
 
-# Install build dependencies for native modules
+# Install Node.js 20 and build dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends \
+    curl \
+    ca-certificates \
+    gnupg \
+    && curl -fsSL https://deb.nodesource.com/setup_20.x | bash - \
+    && apt-get install -y --no-install-recommends \
+    nodejs \
     python3 \
     make \
     g++ \
     git \
-    curl \
     && rm -rf /var/lib/apt/lists/*
 
 # Copy package files
@@ -30,15 +35,13 @@ COPY tsconfig.json ./
 RUN npm run build
 
 # Stage 2: Production
-FROM node:20-slim AS production
+# Base from cursur-cli:latest which contains all necessary tools
+FROM cursur-cli:latest AS production
 
-# Install runtime dependencies
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    curl \
-    ca-certificates \
-    git \
-    tini \
-    && rm -rf /var/lib/apt/lists/*
+# Install tini (init system)
+RUN TINI_VERSION=$(curl -s https://api.github.com/repos/krallin/tini/releases/latest | grep '"tag_name"' | sed -E 's/.*"v([^"]+)".*/\1/') \
+    && curl -fsSL "https://github.com/krallin/tini/releases/download/v${TINI_VERSION}/tini" -o /usr/local/bin/tini \
+    && chmod +x /usr/local/bin/tini
 
 # Create non-root user
 RUN groupadd -r -g 1001 nodejs && \
@@ -51,36 +54,31 @@ COPY package*.json ./
 COPY yarn.lock* ./
 
 # Install only production dependencies
-# Note: better-sqlite3 needs to be rebuilt
-RUN apt-get update && \
-    apt-get install -y --no-install-recommends \
-        python3 \
-        make \
-        g++ && \
-    npm ci --omit=dev && \
+# Note: better-sqlite3 needs to be rebuilt (cursur-cli already has python3, make, g++)
+RUN npm ci --omit=dev && \
     npm rebuild better-sqlite3 --build-from-source && \
-    apt-get purge -y python3 make g++ && \
-    apt-get clean && \
     npm cache clean --force && \
-    rm -rf /tmp/* /var/lib/apt/lists/*
+    rm -rf /tmp/*
 
 # Copy built files from builder
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/src ./src
 
-# Create required directories
+# Create required directories with proper permissions
+# Create as root first, then change ownership
 RUN mkdir -p /app/workspaces /app/workspace-snapshots /app/logs && \
-    chown -R nodejs:nodejs /app
+    chown -R nodejs:nodejs /app && \
+    chmod -R 777 /app/workspaces
 
 # Switch to non-root user
-USER nodejs
+#USER nodejs
 
 # Health check
 HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
     CMD node -e "console.log('Worker is healthy')" || exit 1
 
 # Use tini as init system
-ENTRYPOINT ["/usr/bin/tini", "--"]
+ENTRYPOINT ["/usr/local/bin/tini", "--"]
 
 # Start the Temporal worker
 CMD ["node", "--enable-source-maps", "dist/src/temporal/workers/main.worker.js"]

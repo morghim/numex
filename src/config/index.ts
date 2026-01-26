@@ -11,6 +11,7 @@ export const config = {
   
   // Workspace configuration
   workspacePath: process.env.WORKSPACE_PATH || '/home/github/numrh-platform',
+  workspacesDir: process.env.WORKSPACES_DIR || (process.env.DOCKER_CONTAINER ? '/workspaces' : join(process.cwd(), 'workspaces')),
   snapshotsDir: process.env.SNAPSHOTS_DIR || join(process.cwd(), 'workspace-snapshots'),
   
   // Session storage

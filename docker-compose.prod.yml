@@ -109,6 +109,9 @@ services:
       - TEMPORAL_TASK_QUEUE=${TEMPORAL_TASK_QUEUE:-opencode-tasks}
       # Workspace configuration
       - WORKSPACE_PATH=/workspace
+      # Workspaces directory (where multiple project workspaces are stored)
+      # Can be overridden with WORKSPACES_DIR environment variable
+      - WORKSPACES_DIR=/workspaces
       - AGENT_CMD=/usr/local/bin/agent
       # Node environment
       - NODE_ENV=production
@@ -120,14 +123,15 @@ services:
       - MODEL=${MODEL:-anthropic/claude-3-5-sonnet-20241022}
       - OPENCODE_SERVER_URL=${OPENCODE_SERVER_URL:-http://localhost:8080}
     volumes:
-      # Mount workspace path from host
-      - ${WORKSPACE_PATH:-./workspaces/numrh-platform}:/workspace:rw
-      # Mount workspaces directory for project databases
-      - ./workspaces:/app/workspaces:rw
-      # Mount snapshots
-      - ./workspace-snapshots:/app/workspace-snapshots:rw
-      # Mount logs
-      - ./logs:/app/logs:rw
+      # Use named volumes to avoid permission issues
+      - worker-workspace:/workspace:rw
+      # Workspaces directory - use named volume (default) or host directory mount
+      # Option 1: Named volume (default - data persists in Docker volume)
+      - worker-workspaces:/workspaces:rw
+      # Option 2: Host directory mount (uncomment to use host directory instead)
+      # - ${WORKSPACES_HOST_DIR:-./workspaces}:/workspaces:rw
+      - worker-snapshots:/app/workspace-snapshots:rw
+      - worker-logs:/app/logs:rw
     networks:
       - opencode-network
     depends_on:
@@ -170,6 +174,9 @@ services:
       - TEMPORAL_TASK_QUEUE=${TEMPORAL_TASK_QUEUE:-opencode-tasks}
       # Workspace configuration
       - WORKSPACE_PATH=/workspace
+      # Workspaces directory (where multiple project workspaces are stored)
+      # Can be overridden with WORKSPACES_DIR environment variable
+      - WORKSPACES_DIR=/workspaces
       - SESSIONS_FILE=/app/data/sessions.json
       # Snapshot cleanup
       - SNAPSHOT_RETENTION_DAYS=${SNAPSHOT_RETENTION_DAYS:-7}
@@ -179,14 +186,13 @@ services:
     ports:
       - "${PORT:-8081}:8081"
     volumes:
-      # Mount workspace
-      - ${WORKSPACE_PATH:-./workspaces/numrh-platform}:/workspace:rw
-      # Mount data directory
-      - ./data:/app/data:rw
-      # Mount logs
-      - ./logs:/app/logs:rw
-      # Mount snapshots
-      - ./workspace-snapshots:/app/workspace-snapshots:rw
+      # Use named volumes to avoid permission issues
+      - webhook-workspace:/workspace:rw
+      # Share workspaces directory with worker service
+      - worker-workspaces:/workspaces:rw
+      - webhook-data:/app/data:rw
+      - webhook-logs:/app/logs:rw
+      - webhook-snapshots:/app/workspace-snapshots:rw
     networks:
       - opencode-network
     depends_on:
@@ -207,7 +213,84 @@ services:
           cpus: '0.5'
           memory: 512M
 
-  # Nginx Reverse Proxy (Optional - for SSL and load balancing)
+  # API Service - Dedicated API server for management operations
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+      args:
+        NODE_ENV: production
+    restart: unless-stopped
+    environment:
+      # Server configuration
+      - NODE_ENV=production
+      - API_PORT=3001
+      - PORT=3001
+      # GitHub configuration
+      - GITHUB_TOKEN=${GITHUB_TOKEN}
+      - GITHUB_WEBHOOK_SECRET=${GITHUB_WEBHOOK_SECRET}
+      # Temporal configuration
+      - TEMPORAL_ADDRESS=temporal:7233
+      - TEMPORAL_NAMESPACE=${TEMPORAL_NAMESPACE:-default}
+      - TEMPORAL_TASK_QUEUE=${TEMPORAL_TASK_QUEUE:-opencode-tasks}
+      # Workspace configuration
+      - WORKSPACE_PATH=/workspace
+      - SESSIONS_FILE=/app/data/sessions.json
+      # Database configuration
+      - DATABASE_PATH=/app/data/database.db
+    volumes:
+      # Use named volumes to avoid permission issues
+      - api-workspace:/workspace:rw
+      # Share workspaces directory with worker service
+      - worker-workspaces:/workspaces:rw
+      - api-data:/app/data:rw
+      - api-logs:/app/logs:rw
+      - api-snapshots:/app/workspace-snapshots:rw
+    networks:
+      - opencode-network
+    depends_on:
+      temporal:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3001/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    deploy:
+      resources:
+        limits:
+          cpus: '2'
+          memory: 2G
+        reservations:
+          cpus: '0.5'
+          memory: 512M
+      replicas: ${API_REPLICAS:-1}
+
+  # Frontend Service - Static file server for React application
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+    restart: unless-stopped
+    networks:
+      - opencode-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 512M
+        reservations:
+          cpus: '0.25'
+          memory: 256M
+
+  # Nginx Reverse Proxy - Routes HTTP traffic to appropriate services
   nginx:
     image: nginx:alpine
     container_name: opencode-nginx
@@ -222,8 +305,18 @@ services:
     networks:
       - opencode-network
     depends_on:
+      api:
+        condition: service_healthy
+      frontend:
+        condition: service_healthy
       webhook:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
     deploy:
       resources:
         limits:
@@ -232,13 +325,38 @@ services:
         reservations:
           cpus: '0.25'
           memory: 128M
-    profiles:
-      - production-with-nginx
 
 volumes:
   postgres-data:
     driver: local
   temporal-data:
+    driver: local
+  # API service volumes
+  api-workspace:
+    driver: local
+  api-data:
+    driver: local
+  api-logs:
+    driver: local
+  api-snapshots:
+    driver: local
+  # Worker service volumes
+  worker-workspace:
+    driver: local
+  worker-workspaces:
+    driver: local
+  worker-snapshots:
+    driver: local
+  worker-logs:
+    driver: local
+  # Webhook service volumes
+  webhook-workspace:
+    driver: local
+  webhook-data:
+    driver: local
+  webhook-logs:
+    driver: local
+  webhook-snapshots:
     driver: local
 
 networks:

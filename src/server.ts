@@ -15,6 +15,10 @@ import { sessionManager } from './services/session-manager.js';
 
 const app: Express = express();
 
+// Trust proxy - Required when running behind nginx or other reverse proxy
+// This allows Express to properly read X-Forwarded-For headers
+app.set('trust proxy', true);
+
 // ============================================================================
 // Middleware Configuration
 // ============================================================================

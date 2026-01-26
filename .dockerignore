@@ -73,6 +73,7 @@ CHANGELOG.md
 
 # Scripts (not needed in production containers)
 scripts/*.sh
+!scripts/docker-entrypoint.sh
 tests
 test-*.js
 *.test.ts

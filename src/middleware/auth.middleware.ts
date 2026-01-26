@@ -32,6 +32,7 @@ function extractToken(req: Request): string | null {
 /**
  * Authentication middleware
  * Verifies access token and attaches user to request
+ * Enhanced with better error handling and token refresh support
  */
 export async function authenticate(
   req: AuthenticatedRequest,
@@ -42,21 +43,79 @@ export async function authenticate(
     const token = extractToken(req);
 
     if (!token) {
-      res.status(401).json({ error: 'Authentication required' });
+      res.status(401).json({ 
+        error: 'Authentication required',
+        code: 'AUTH_REQUIRED',
+        message: 'Please provide a valid access token'
+      });
       return;
     }
 
-    const session = authService.verifyAccessToken(token);
+    // Verify token
+    let session = authService.verifyAccessToken(token);
+    
+    // If token is expired, try to refresh it
+    if (!session) {
+      const refreshToken = req.cookies?.refreshToken;
+      if (refreshToken) {
+        try {
+          const newTokens = await authService.refreshAccessToken(refreshToken, {
+            ipAddress: req.headers['x-forwarded-for'] as string || req.socket.remoteAddress,
+            userAgent: req.headers['user-agent']
+          });
+          if (newTokens) {
+            // Set new tokens in response
+            res.cookie('accessToken', newTokens.accessToken, {
+              httpOnly: true,
+              secure: process.env.NODE_ENV === 'production',
+              sameSite: 'strict',
+              maxAge: 15 * 60 * 1000 // 15 minutes
+            });
+            res.cookie('refreshToken', newTokens.refreshToken, {
+              httpOnly: true,
+              secure: process.env.NODE_ENV === 'production',
+              sameSite: 'strict',
+              maxAge: 7 * 24 * 60 * 60 * 1000 // 7 days
+            });
+            
+            // Verify new token
+            session = authService.verifyAccessToken(newTokens.accessToken);
+          }
+        } catch (refreshError) {
+          // Refresh failed, continue with original error
+        }
+      }
+    }
 
     if (!session) {
-      res.status(401).json({ error: 'Invalid or expired token' });
+      res.status(401).json({ 
+        error: 'Invalid or expired token',
+        code: 'TOKEN_INVALID',
+        message: 'Your session has expired. Please log in again.'
+      });
       return;
     }
+
+    // Session validation is handled by verifyAccessToken
+    // No need to check expiresAt separately
 
     const user = await authService.getUserById(session.userId);
 
-    if (!user || user.status !== 'active') {
-      res.status(401).json({ error: 'User not found or inactive' });
+    if (!user) {
+      res.status(401).json({ 
+        error: 'User not found',
+        code: 'USER_NOT_FOUND',
+        message: 'User account not found'
+      });
+      return;
+    }
+
+    if (user.status !== 'active') {
+      res.status(403).json({ 
+        error: 'User account inactive',
+        code: 'USER_INACTIVE',
+        message: 'Your account has been deactivated. Please contact support.'
+      });
       return;
     }
 
@@ -64,8 +123,13 @@ export async function authenticate(
     req.user = user;
 
     next();
-  } catch (error) {
-    res.status(401).json({ error: 'Authentication failed' });
+  } catch (error: any) {
+    console.error('Authentication error:', error);
+    res.status(401).json({ 
+      error: 'Authentication failed',
+      code: 'AUTH_ERROR',
+      message: error.message || 'An error occurred during authentication'
+    });
   }
 }
 

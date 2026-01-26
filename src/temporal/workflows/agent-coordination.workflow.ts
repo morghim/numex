@@ -269,6 +269,11 @@ export interface AgentCoordinationInput {
   triggerCommand?: string;
   agentActivityTimeoutMs?: number;
   agentProcessTimeoutMs?: number;
+  /**
+   * Subagent configuration
+   */
+  subagentComplexityThreshold?: number;
+  enableSubagents?: boolean;
 }
 
 export interface AgentCoordinationOutput {
@@ -408,15 +413,18 @@ export async function agentCoordinationWorkflow(
 
     // Check if task should use subagents
     log.info('🤖 Step 5.5: Checking if task should use subagents', { taskId: input.taskId });
+    const complexityThreshold = input.subagentComplexityThreshold ?? 5;
+    const enableSubagents = input.enableSubagents ?? true;
+    
     const subagentConfig = await createSubagentsActivity({
       workspacePath: input.workspacePath,
       task: task as Task,
-      complexityThreshold: parseInt(process.env.SUBAGENT_COMPLEXITY_THRESHOLD || '5', 10),
+      complexityThreshold,
     });
 
     const shouldUseSubagents = subagentConfig.shouldUseSubagents && 
                                subagentConfig.subagentConfigs.length > 0 &&
-                               process.env.ENABLE_SUBAGENTS !== 'false';
+                               enableSubagents;
 
     if (shouldUseSubagents) {
       log.info('✅ Task will use subagents', {
@@ -630,7 +638,7 @@ export async function agentCoordinationWorkflow(
         workspacePath: agentWorkspacePath,
         task: task as Task,
         basePrompt: enhancedPrompt,
-        complexityThreshold: parseInt(process.env.SUBAGENT_COMPLEXITY_THRESHOLD || '5', 10),
+        complexityThreshold: input.subagentComplexityThreshold ?? 5,
       });
 
       if (subagentResult.success) {

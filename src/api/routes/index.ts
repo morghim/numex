@@ -6,6 +6,7 @@
 import { Router } from 'express';
 import authRoutes from './auth.routes.js';
 import projectRoutes from './project.routes.js';
+import backlogRoutes from './backlog.routes.js';
 import agentRoutes from './agent.routes.js';
 import workflowRoutes from './workflow.routes.js';
 import settingsRoutes from './settings.routes.js';
@@ -18,5 +19,6 @@ router.use('/projects', projectRoutes);
 router.use('/agents', agentRoutes);
 router.use('/workflows', workflowRoutes);
 router.use('/settings', settingsRoutes);
+router.use('/backlog', backlogRoutes);
 
 export default router;

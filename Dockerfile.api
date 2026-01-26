@@ -1,0 +1,104 @@
+# Multi-stage Dockerfile for API Service (Production Optimized)
+# Using Ubuntu 22.04 base image
+
+# Stage 1: Builder
+FROM ubuntu:22.04 AS builder
+
+WORKDIR /app
+
+# Install Node.js 20 and build dependencies
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    curl \
+    ca-certificates \
+    gnupg \
+    && curl -fsSL https://deb.nodesource.com/setup_20.x | bash - \
+    && apt-get install -y --no-install-recommends \
+    nodejs \
+    python3 \
+    make \
+    g++ \
+    git \
+    && rm -rf /var/lib/apt/lists/*
+
+# Copy package files
+COPY package*.json ./
+COPY yarn.lock* ./
+
+# Install dependencies (including dev for TypeScript)
+RUN npm ci && npm cache clean --force
+
+# Copy source code
+COPY src/ ./src/
+COPY tsconfig.json ./
+
+# Build TypeScript
+RUN npm run build
+
+# Stage 2: Production Runtime
+# Base from cursur-cli:latest which contains all necessary tools
+FROM cursur-cli:latest AS production
+
+# Install tini (init system)
+RUN TINI_VERSION=$(curl -s https://api.github.com/repos/krallin/tini/releases/latest | grep '"tag_name"' | sed -E 's/.*"v([^"]+)".*/\1/') \
+    && curl -fsSL "https://github.com/krallin/tini/releases/download/v${TINI_VERSION}/tini" -o /usr/local/bin/tini \
+    && chmod +x /usr/local/bin/tini
+
+# Install gosu (for user switching, alternative to su-exec)
+RUN GOSU_VERSION=1.16 \
+    && curl -fsSL "https://github.com/tianon/gosu/releases/download/${GOSU_VERSION}/gosu-$(dpkg --print-architecture)" -o /usr/local/bin/gosu \
+    && chmod +x /usr/local/bin/gosu
+
+# Create non-root user
+RUN groupadd -r -g 1001 nodejs && \
+    useradd -r -u 1001 -g nodejs nodejs && \
+    usermod -aG root nodejs || true
+
+WORKDIR /app
+
+# Copy package files
+COPY package*.json ./
+COPY yarn.lock* ./
+
+# Install only production dependencies
+RUN npm ci --only=production && \
+    npm cache clean --force && \
+    rm -rf /tmp/*
+
+# Copy built backend from builder
+COPY --from=builder /app/dist ./dist
+COPY --from=builder /app/src ./src
+
+# Copy necessary runtime files
+COPY templates/ ./templates/
+# Copy entrypoint script first (before scripts/ copy which excludes .sh files)
+COPY scripts/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+RUN chmod +x /usr/local/bin/docker-entrypoint.sh
+# Copy scripts directory for admin user creation and other utilities
+COPY scripts/ ./scripts/
+# Copy tsconfig.json for tsx to work properly
+COPY tsconfig.json ./
+
+# Create required directories with proper permissions
+RUN mkdir -p /app/workspace-snapshots /app/workspaces /app/logs /app/data /workspace && \
+    chown -R nodejs:nodejs /app /workspace && \
+    chmod -R 755 /app/data && \
+    chmod -R 755 /app/logs && \
+    chmod -R 755 /app/workspace-snapshots && \
+    chmod -R 755 /workspace
+
+# Keep as root - entrypoint will switch to nodejs after fixing permissions
+# USER nodejs
+
+# Expose API port
+EXPOSE 3001
+
+# Health check
+HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
+    CMD curl -f http://localhost:3001/health || exit 1
+
+# Use tini as init to handle signals properly
+# Run entrypoint as root to fix permissions, then switch to nodejs user
+ENTRYPOINT ["/usr/local/bin/tini", "--", "/usr/local/bin/docker-entrypoint.sh"]
+
+# Start the API server
+CMD ["node", "--enable-source-maps", "dist/src/api/index.js"]

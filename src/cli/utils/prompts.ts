@@ -7,6 +7,7 @@ import inquirer from 'inquirer';
 import { projectService } from '../../services/project.service.js';
 import { promises as fs } from 'fs';
 import path from 'path';
+import { config } from '../../config/index.js';
 
 /**
  * Prompt for project selection
@@ -17,11 +18,14 @@ export async function selectProject(workspacePath?: string): Promise<string | nu
   }
 
   // Try to find projects in common locations
+  // Use WORKSPACES_DIR from config if available
+  const workspacesDir = config.workspacesDir;
   const commonPaths = [
+    workspacesDir, // Use configured workspaces directory first
     './workspaces',
     '../workspaces',
     process.cwd(),
-  ];
+  ].filter(Boolean); // Remove undefined values
 
   const projects: string[] = [];
 

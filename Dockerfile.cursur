@@ -1,0 +1,345 @@
+# Complete Cursor CLI Docker Image with All Tools
+FROM ubuntu:22.04
+
+# Prevent interactive prompts during installation
+ENV DEBIAN_FRONTEND=noninteractive
+ENV CURSOR_API_KEY=""
+ENV TZ=UTC
+
+# Set up locale
+RUN apt-get update && apt-get install -y locales \
+    && locale-gen en_US.UTF-8 \
+    && update-locale LANG=en_US.UTF-8
+
+ENV LANG=en_US.UTF-8
+ENV LANGUAGE=en_US:en
+ENV LC_ALL=en_US.UTF-8
+
+# Install system dependencies and essential tools
+RUN apt-get update && apt-get install -y \
+    curl \
+    wget \
+    bash \
+    ca-certificates \
+    git \
+    jq \
+    vim \
+    nano \
+    unzip \
+    zip \
+    tar \
+    gzip \
+    build-essential \
+    gcc \
+    g++ \
+    make \
+    cmake \
+    software-properties-common \
+    apt-transport-https \
+    gnupg \
+    lsb-release \
+    net-tools \
+    iputils-ping \
+    telnet \
+    netcat \
+    htop \
+    procps \
+    psmisc \
+    tree \
+    rsync \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install Node.js (LTS version)
+RUN curl -fsSL https://deb.nodesource.com/setup_20.x | bash - \
+    && apt-get install -y nodejs \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install Yarn and pnpm
+RUN npm install -g yarn pnpm
+
+# Install Python and pip
+RUN apt-get update && apt-get install -y \
+    python3 \
+    python3-pip \
+    python3-dev \
+    python3-venv \
+    && rm -rf /var/lib/apt/lists/*
+
+# Create symlinks for python
+RUN ln -s /usr/bin/python3 /usr/bin/python
+
+# Install Python development tools
+RUN pip3 install --no-cache-dir \
+    setuptools \
+    wheel \
+    virtualenv \
+    pipenv \
+    poetry \
+    black \
+    pylint \
+    flake8 \
+    pytest \
+    ipython \
+    jupyter \
+    requests
+
+# Install Go
+ENV GO_VERSION=1.21.5
+RUN wget https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz \
+    && tar -C /usr/local -xzf go${GO_VERSION}.linux-amd64.tar.gz \
+    && rm go${GO_VERSION}.linux-amd64.tar.gz
+
+ENV PATH="/usr/local/go/bin:${PATH}"
+ENV GOPATH="/root/go"
+ENV PATH="${GOPATH}/bin:${PATH}"
+
+# Install Rust
+RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+ENV PATH="/root/.cargo/bin:${PATH}"
+
+# Install Java (OpenJDK)
+RUN apt-get update && apt-get install -y \
+    openjdk-17-jdk \
+    openjdk-17-jre \
+    maven \
+    gradle \
+    && rm -rf /var/lib/apt/lists/*
+
+ENV JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
+ENV PATH="${JAVA_HOME}/bin:${PATH}"
+
+# Install Docker CLI
+RUN curl -fsSL https://download.docker.com/linux/ubuntu/gpg | gpg --dearmor -o /usr/share/keyrings/docker-archive-keyring.gpg \
+    && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/docker-archive-keyring.gpg] https://download.docker.com/linux/ubuntu $(lsb_release -cs) stable" | tee /etc/apt/sources.list.d/docker.list > /dev/null \
+    && apt-get update \
+    && apt-get install -y docker-ce-cli \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install kubectl
+RUN curl -LO "https://dl.k8s.io/release/$(curl -L -s https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl" \
+    && install -o root -g root -m 0755 kubectl /usr/local/bin/kubectl \
+    && rm kubectl
+
+# Install Terraform
+ENV TERRAFORM_VERSION=1.6.6
+RUN wget https://releases.hashicorp.com/terraform/${TERRAFORM_VERSION}/terraform_${TERRAFORM_VERSION}_linux_amd64.zip \
+    && unzip terraform_${TERRAFORM_VERSION}_linux_amd64.zip \
+    && mv terraform /usr/local/bin/ \
+    && rm terraform_${TERRAFORM_VERSION}_linux_amd64.zip
+
+# Install AWS CLI
+RUN curl "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o "awscliv2.zip" \
+    && unzip awscliv2.zip \
+    && ./aws/install \
+    && rm -rf aws awscliv2.zip
+
+# Install GitHub CLI
+RUN curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg | dd of=/usr/share/keyrings/githubcli-archive-keyring.gpg \
+    && chmod go+r /usr/share/keyrings/githubcli-archive-keyring.gpg \
+    && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" | tee /etc/apt/sources.list.d/github-cli.list > /dev/null \
+    && apt-get update \
+    && apt-get install -y gh \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install popular code formatters and linters
+RUN npm install -g \
+    eslint \
+    prettier \
+    typescript \
+    ts-node \
+    @typescript-eslint/parser \
+    @typescript-eslint/eslint-plugin \
+    jest \
+    mocha \
+    nodemon \
+    pm2
+
+# Install Cursor CLI
+RUN curl https://cursor.com/install -fsS | bash
+
+# Add Cursor CLI to PATH
+ENV PATH="/root/.cursor/bin:/root/.local/bin:${PATH}"
+
+# Verify and create symlink for agent command
+RUN if [ -f /root/.cursor/bin/agent ]; then \
+        ln -sf /root/.cursor/bin/agent /usr/local/bin/agent; \
+    elif [ -f /root/.local/bin/agent ]; then \
+        ln -sf /root/.local/bin/agent /usr/local/bin/agent; \
+    fi
+
+# Create workspace directory
+WORKDIR /workspace
+
+# Create helper script: cursor-review
+RUN cat > /usr/local/bin/cursor-review << 'SCRIPT_EOF'
+#!/bin/bash
+if ! command -v agent &> /dev/null; then
+  echo "Error: agent command not found. Please check Cursor CLI installation."
+  exit 1
+fi
+agent -p --force --output-format text "$@"
+SCRIPT_EOF
+
+# Create helper script: cursor-analyze-image
+RUN cat > /usr/local/bin/cursor-analyze-image << 'SCRIPT_EOF'
+#!/bin/bash
+if ! command -v agent &> /dev/null; then
+  echo "Error: agent command not found. Please check Cursor CLI installation."
+  exit 1
+fi
+if [ -z "$1" ]; then
+  echo "Usage: cursor-analyze-image <image-path> [prompt]"
+  exit 1
+fi
+IMAGE_PATH="$1"
+PROMPT="${2:-Analyze this image and describe what you see}"
+agent -p "Analyze this image and describe what you see: $IMAGE_PATH"
+SCRIPT_EOF
+
+# Create helper script: cursor-batch-process
+RUN cat > /usr/local/bin/cursor-batch-process << 'SCRIPT_EOF'
+#!/bin/bash
+if ! command -v agent &> /dev/null; then
+  echo "Error: agent command not found. Please check Cursor CLI installation."
+  exit 1
+fi
+if [ -z "$1" ] || [ -z "$2" ]; then
+  echo "Usage: cursor-batch-process <file-pattern> <prompt>"
+  echo "Example: cursor-batch-process 'src/*.js' 'Add JSDoc comments'"
+  exit 1
+fi
+PATTERN="$1"
+PROMPT="$2"
+for file in $PATTERN; do
+  echo "Processing $file..."
+  agent -p --force "$PROMPT to $file"
+done
+SCRIPT_EOF
+
+# Create helper script: cursor-stream
+RUN cat > /usr/local/bin/cursor-stream << 'SCRIPT_EOF'
+#!/bin/bash
+if ! command -v agent &> /dev/null; then
+  echo "Error: agent command not found. Please check Cursor CLI installation."
+  exit 1
+fi
+echo "🚀 Starting stream processing..."
+accumulated_text=""
+tool_count=0
+start_time=$(date +%s)
+
+agent -p --force --output-format stream-json --stream-partial-output "$@" | \
+  while IFS= read -r line; do
+    type=$(echo "$line" | jq -r '.type // empty')
+    subtype=$(echo "$line" | jq -r '.subtype // empty')
+    
+    case "$type" in
+      "system")
+        if [ "$subtype" = "init" ]; then
+          model=$(echo "$line" | jq -r '.model // "unknown"')
+          echo "🤖 Using model: $model"
+        fi
+        ;;
+        
+      "assistant")
+        content=$(echo "$line" | jq -r '.message.content[0].text // empty')
+        accumulated_text="$accumulated_text$content"
+        printf "\r📝 Generating: %d chars" ${#accumulated_text}
+        ;;
+
+      "tool_call")
+        if [ "$subtype" = "started" ]; then
+          tool_count=$((tool_count + 1))
+          if echo "$line" | jq -e '.tool_call.writeToolCall' > /dev/null 2>&1; then
+            path=$(echo "$line" | jq -r '.tool_call.writeToolCall.args.path // "unknown"')
+            echo -e "\n🔧 Tool #$tool_count: Creating $path"
+          elif echo "$line" | jq -e '.tool_call.readToolCall' > /dev/null 2>&1; then
+            path=$(echo "$line" | jq -r '.tool_call.readToolCall.args.path // "unknown"')
+            echo -e "\n📖 Tool #$tool_count: Reading $path"
+          fi
+        elif [ "$subtype" = "completed" ]; then
+          if echo "$line" | jq -e '.tool_call.writeToolCall.result.success' > /dev/null 2>&1; then
+            lines=$(echo "$line" | jq -r '.tool_call.writeToolCall.result.success.linesCreated // 0')
+            size=$(echo "$line" | jq -r '.tool_call.writeToolCall.result.success.fileSize // 0')
+            echo "   ✅ Created $lines lines ($size bytes)"
+          elif echo "$line" | jq -e '.tool_call.readToolCall.result.success' > /dev/null 2>&1; then
+            lines=$(echo "$line" | jq -r '.tool_call.readToolCall.result.success.totalLines // 0')
+            echo "   ✅ Read $lines lines"
+          fi
+        fi
+        ;;
+
+      "result")
+        duration=$(echo "$line" | jq -r '.duration_ms // 0')
+        end_time=$(date +%s)
+        total_time=$((end_time - start_time))
+        echo -e "\n\n🎯 Completed in ${duration}ms (${total_time}s total)"
+        echo "📊 Final stats: $tool_count tools, ${#accumulated_text} chars generated"
+        ;;
+    esac
+  done
+SCRIPT_EOF
+
+# Create helper script: cursor-info
+RUN cat > /usr/local/bin/cursor-info << 'SCRIPT_EOF'
+#!/bin/bash
+echo "═══════════════════════════════════════════════════════════"
+echo "  Cursor CLI Docker Environment"
+echo "═══════════════════════════════════════════════════════════"
+echo ""
+echo "Cursor CLI:"
+agent_version=$(agent --version 2>/dev/null || echo 'Not found - Check installation')
+echo "  Version: $agent_version"
+echo ""
+echo "Languages & Runtimes:"
+echo "  Node.js:     $(node --version 2>/dev/null || echo 'Not installed')"
+echo "  npm:         $(npm --version 2>/dev/null || echo 'Not installed')"
+echo "  Yarn:        $(yarn --version 2>/dev/null || echo 'Not installed')"
+echo "  Python:      $(python --version 2>/dev/null || echo 'Not installed')"
+echo "  Go:          $(go version 2>/dev/null | awk '{print $3}' || echo 'Not installed')"
+echo "  Rust:        $(rustc --version 2>/dev/null | awk '{print $2}' || echo 'Not installed')"
+echo "  Java:        $(java -version 2>&1 | head -n 1 | awk -F '"' '{print $2}' || echo 'Not installed')"
+echo ""
+echo "Tools:"
+echo "  Docker:      $(docker --version 2>/dev/null | awk '{print $3}' | tr -d ',' || echo 'Not installed')"
+echo "  kubectl:     $(kubectl version --client --short 2>/dev/null | awk '{print $3}' || echo 'Not installed')"
+echo "  Terraform:   $(terraform version 2>/dev/null | head -n 1 | awk '{print $2}' || echo 'Not installed')"
+echo "  AWS CLI:     $(aws --version 2>/dev/null | awk '{print $1}' | cut -d'/' -f2 || echo 'Not installed')"
+echo "  GitHub CLI:  $(gh --version 2>/dev/null | head -n 1 | awk '{print $3}' || echo 'Not installed')"
+echo ""
+echo "Helper Scripts:"
+echo "  cursor-review           - Run code review"
+echo "  cursor-analyze-image    - Analyze images"
+echo "  cursor-batch-process    - Batch process files"
+echo "  cursor-stream           - Stream with progress tracking"
+echo "  cursor-info             - Show this information"
+echo ""
+echo "Environment:"
+if [ -n "$CURSOR_API_KEY" ]; then
+  echo "  CURSOR_API_KEY: Set (hidden)"
+else
+  echo "  CURSOR_API_KEY: Not set - Please set via: -e CURSOR_API_KEY=your_key"
+fi
+echo "  Working Dir:    $(pwd)"
+echo ""
+echo "Quick Start:"
+echo "  1. Set your API key: export CURSOR_API_KEY=your_key"
+echo "  2. Test: agent -p 'What does this codebase do?'"
+echo "  3. Review code: cursor-review 'Review this code for security'"
+echo ""
+echo "═══════════════════════════════════════════════════════════"
+SCRIPT_EOF
+
+# Make all helper scripts executable
+RUN chmod +x /usr/local/bin/cursor-review \
+    /usr/local/bin/cursor-analyze-image \
+    /usr/local/bin/cursor-batch-process \
+    /usr/local/bin/cursor-stream \
+    /usr/local/bin/cursor-info
+
+# Health check
+HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
+  CMD agent --version || exit 1
+
+# Display info on startup and start bash
+CMD ["bash", "-c", "cursor-info && exec bash"]

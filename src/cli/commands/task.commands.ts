@@ -274,6 +274,8 @@ export function registerTaskCommands(program: Command) {
               prompt,
               agentActivityTimeoutMs: temporalTimeouts.agentActivityTimeoutMs,
               agentProcessTimeoutMs: temporalTimeouts.agentProcessTimeoutMs,
+              subagentComplexityThreshold: parseInt(process.env.SUBAGENT_COMPLEXITY_THRESHOLD || '5', 10),
+              enableSubagents: process.env.ENABLE_SUBAGENTS !== 'false',
             },
           ],
         });
@@ -752,6 +754,8 @@ export function registerTaskCommands(program: Command) {
                   prompt,
                   agentActivityTimeoutMs: temporalTimeouts.agentActivityTimeoutMs,
                   agentProcessTimeoutMs: temporalTimeouts.agentProcessTimeoutMs,
+                  subagentComplexityThreshold: parseInt(process.env.SUBAGENT_COMPLEXITY_THRESHOLD || '5', 10),
+                  enableSubagents: process.env.ENABLE_SUBAGENTS !== 'false',
                 },
               ],
             });

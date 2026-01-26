@@ -22,12 +22,39 @@ export class DatabaseManager {
 
   /**
    * Initialize database connection
+   * 
+   * Best Practice: Ensures directory exists with proper error handling
+   * and permission checks before creating database connection.
    */
   async initialize(): Promise<void> {
     try {
       // Ensure directory exists
       const dbDir = path.dirname(this.dbPath);
-      await fs.mkdir(dbDir, { recursive: true });
+      
+      // Validate directory path
+      if (!dbDir || dbDir === '.' || dbDir === '/') {
+        throw new Error(`Invalid database directory path: ${dbDir}`);
+      }
+      
+      try {
+        // Create directory recursively with proper permissions
+        await fs.mkdir(dbDir, { 
+          recursive: true,
+          mode: 0o755  // rwxr-xr-x permissions
+        });
+        
+        // Verify directory is writable
+        await fs.access(dbDir, fs.constants.W_OK);
+      } catch (mkdirError: any) {
+        // If directory already exists, that's fine
+        if (mkdirError.code !== 'EEXIST') {
+          // Check if it's a permission error
+          if (mkdirError.code === 'EACCES' || mkdirError.code === 'EPERM') {
+            throw new Error(`Permission denied creating database directory: ${dbDir}. Check directory permissions.`);
+          }
+          throw mkdirError;
+        }
+      }
 
       // Create database connection
       this.db = new Database(this.dbPath);
