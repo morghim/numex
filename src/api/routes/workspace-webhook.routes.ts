@@ -86,9 +86,11 @@ async function validateWorkspace(
   res: Response,
   next: NextFunction
 ): Promise<void> {
+  console.log(`🔍 [VALIDATE] validateWorkspace called: path="${req.path}", params:`, req.params);
   const { workspace_name } = req.params;
 
   if (!workspace_name) {
+    console.warn(`⚠️ [VALIDATE] Missing workspace_name in params`);
     res.status(400).json({
       error: 'Missing workspace name',
       message: 'Workspace name is required in the URL path',
@@ -449,6 +451,10 @@ async function handleIssueCommentEvent(
  */
 router.post(
   '/event',
+  (req, res, next) => {
+    console.log(`🔍 [ROUTE DEBUG] POST /event handler called: path="${req.path}", params:`, req.params);
+    next();
+  },
   webhookRateLimit,
   validateWorkspace,
   verifyWebhookSignature,

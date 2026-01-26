@@ -111,10 +111,16 @@ app.get('/health', (req: Request, res: Response) => {
 // Workspace-specific webhook routes: /api/:workspace_name/github/event
 // This must be registered BEFORE the general /api route to ensure proper matching
 // This allows each workspace to have its own dedicated GitHub webhook endpoint
-app.use('/api/:workspace_name/github', workspaceWebhookRoutes);
+app.use('/api/:workspace_name/github', (req, res, next) => {
+  console.log(`🔍 [ROUTE DEBUG] Workspace webhook route matched: ${req.method} ${req.path}, params:`, req.params);
+  workspaceWebhookRoutes(req, res, next);
+});
 
 // API routes (must be before UI catch-all)
-app.use('/api', apiRoutes);
+app.use('/api', (req, res, next) => {
+  console.log(`🔍 [ROUTE DEBUG] General /api route matched: ${req.method} ${req.path}`);
+  apiRoutes(req, res, next);
+});
 
 // Simple test route to verify routing works
 app.get('/test-simple', (req: Request, res: Response) => {
@@ -227,7 +233,8 @@ app.use((req: Request, res: Response) => {
     return;
   }
   
-  console.log(`🔍 404 handler: path="${req.path}", method="${req.method}"`);
+  console.log(`🔍 404 handler: path="${req.path}", method="${req.method}", originalUrl="${req.originalUrl}"`);
+  console.log(`🔍 404 handler: route stack:`, req.route ? 'matched' : 'no route matched');
   res.status(404).json({ error: 'Not found', path: req.path });
 });
 
