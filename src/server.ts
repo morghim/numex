@@ -11,6 +11,7 @@ import { config } from './config/index.js';
 import { securityHeaders, apiRateLimit, configureCORS, sanitizeInput } from './middleware/security.middleware.js';
 import apiRoutes from './api/routes/index.js';
 import webhookRoutes from './api/routes/webhook.routes.js';
+import workspaceWebhookRoutes from './api/routes/workspace-webhook.routes.js';
 import { sessionManager } from './services/session-manager.js';
 
 const app: Express = express();
@@ -28,9 +29,18 @@ const allowedOrigins = process.env.ALLOWED_ORIGINS
   ? process.env.ALLOWED_ORIGINS.split(',')
   : ['http://localhost:5173', 'http://localhost:3000', 'http://localhost:8081'];
 
+// Helper to check if path is a webhook route
+function isWebhookPath(path: string): boolean {
+  return (
+    path.startsWith('/github/event') ||
+    path.startsWith('/event/github') ||
+    /^\/api\/[^/]+\/github\/event/.test(path) // workspace-specific webhook
+  );
+}
+
 // Apply CORS to non-webhook routes
 app.use((req, res, next) => {
-  if (req.path.startsWith('/github/event') || req.path.startsWith('/event/github')) {
+  if (isWebhookPath(req.path)) {
     return next();
   }
   configureCORS(allowedOrigins)(req, res, next);
@@ -41,7 +51,7 @@ app.use(cookieParser());
 
 // Body parsing - webhooks need raw body for signature verification
 app.use((req, res, next) => {
-  if (req.path === '/github/event' || req.path === '/event/github') {
+  if (isWebhookPath(req.path)) {
     express.raw({ type: 'application/json' })(req, res, next);
   } else {
     express.json({ limit: '10mb' })(req, res, next);
@@ -51,7 +61,7 @@ app.use((req, res, next) => {
 
 // Input sanitization (skip webhooks)
 app.use((req, res, next) => {
-  if (req.path.startsWith('/github/event') || req.path.startsWith('/event/github')) {
+  if (isWebhookPath(req.path)) {
     return next();
   }
   sanitizeInput(req, res, next);
@@ -59,17 +69,16 @@ app.use((req, res, next) => {
 
 // Security headers (skip webhooks)
 app.use((req, res, next) => {
-  if (req.path.startsWith('/github/event') || req.path.startsWith('/event/github')) {
+  if (isWebhookPath(req.path)) {
     return next();
   }
   securityHeaders(req, res, next);
 });
 
-// Rate limiting (API routes only)
+// Rate limiting (API routes only, skip webhooks)
 app.use((req, res, next) => {
   if (
-    req.path.startsWith('/github/event') ||
-    req.path.startsWith('/event/github') ||
+    isWebhookPath(req.path) ||
     req.path.startsWith('/health') ||
     req.path.startsWith('/assets') ||
     req.path === '/' ||
@@ -130,8 +139,7 @@ if (existsSync(frontendBuildPath)) {
     // Skip API, webhook, and health routes
     if (
       req.path.startsWith('/api') ||
-      req.path.startsWith('/github/event') ||
-      req.path.startsWith('/event/github') ||
+      isWebhookPath(req.path) ||
       req.path === '/health'
     ) {
       console.log(`[UI ROUTE] Skipping: ${req.path}`);
@@ -174,8 +182,7 @@ if (existsSync(frontendBuildPath)) {
   app.get('*', (req: Request, res: Response) => {
     if (
       req.path.startsWith('/api') ||
-      req.path.startsWith('/github/event') ||
-      req.path.startsWith('/event/github') ||
+      isWebhookPath(req.path) ||
       req.path === '/health'
     ) {
       if (!res.headersSent) {
@@ -202,6 +209,10 @@ if (existsSync(frontendBuildPath)) {
 // Webhook routes (POST only, won't interfere with GET requests)
 app.post('/github/event', webhookRoutes);
 app.post('/event/github', webhookRoutes);
+
+// Workspace-specific webhook routes: /api/:workspace_name/github/event
+// This allows each workspace to have its own dedicated GitHub webhook endpoint
+app.use('/api/:workspace_name/github', workspaceWebhookRoutes);
 
 // ============================================================================
 // Error Handling
@@ -248,6 +259,7 @@ export async function startServer(): Promise<void> {
       console.log(`   📱 UI: http://localhost:${config.port}/`);
       console.log(`   🔌 API: http://localhost:${config.port}/api`);
       console.log(`   📡 Webhook: http://localhost:${config.port}/github/event`);
+      console.log(`   📡 Workspace Webhook: http://localhost:${config.port}/api/{workspace_name}/github/event`);
       console.log(`   ❤️  Health: http://localhost:${config.port}/health`);
       console.log(`\n✅ Workspace snapshots will be created to protect original repo`);
 
