@@ -86,7 +86,9 @@ async function validateWorkspace(
   res: Response,
   next: NextFunction
 ): Promise<void> {
-  console.log(`🔍 [VALIDATE] validateWorkspace called: path="${req.path}", params:`, req.params);
+  process.stdout.write(`\n🔐 [VALIDATE] validateWorkspace middleware called!\n`);
+  process.stdout.write(`   Path: ${req.path}\n`);
+  process.stdout.write(`   Params: ${JSON.stringify(req.params)}\n`);
   const { workspace_name } = req.params;
 
   if (!workspace_name) {
@@ -116,6 +118,9 @@ async function validateWorkspace(
     const projectData = await projectService.getProjectByWorkspace(workspacePath);
 
     if (!projectData) {
+      process.stdout.write(`\n❌ [VALIDATE] Workspace not found or no project!\n`);
+      process.stdout.write(`   Workspace path: ${workspacePath}\n`);
+      process.stdout.write(`   Sanitized name: ${sanitizedName}\n`);
       console.warn(`⚠️ Workspace not found or no project: ${workspacePath}`);
       res.status(404).json({
         error: 'Workspace not found',
@@ -452,7 +457,9 @@ async function handleIssueCommentEvent(
 router.post(
   '/event',
   (req, res, next) => {
-    console.log(`🔍 [ROUTE DEBUG] POST /event handler called: path="${req.path}", params:`, req.params);
+    process.stdout.write(`\n🎯 [ROUTER] POST /event handler called!\n`);
+    process.stdout.write(`   Path: ${req.path}\n`);
+    process.stdout.write(`   Params: ${JSON.stringify(req.params)}\n`);
     next();
   },
   webhookRateLimit,
