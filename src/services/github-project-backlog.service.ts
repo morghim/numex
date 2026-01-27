@@ -15,6 +15,12 @@ export interface AddTaskToBacklogOptions {
   title?: string;
   body?: string;
   labels?: string[];
+  // Structured task details
+  description?: string;
+  acceptanceCriteria?: string[];
+  requirements?: string;
+  implementationNotes?: string;
+  complexity?: string;
 }
 
 export interface AddTaskToBacklogResult {
@@ -22,6 +28,72 @@ export interface AddTaskToBacklogResult {
   issueNumber: number;
   projectItemId?: string;
   error?: string;
+}
+
+/**
+ * Generate structured markdown body from task details
+ */
+function generateStructuredBody(options: AddTaskToBacklogOptions): string {
+  // Normalize empty strings to undefined for consistent handling
+  const description = options.description?.trim() || undefined;
+  const body = options.body?.trim() || undefined;
+  const requirements = options.requirements?.trim() || undefined;
+  const implementationNotes = options.implementationNotes?.trim() || undefined;
+  const complexity = options.complexity?.trim() || undefined;
+  const acceptanceCriteria = options.acceptanceCriteria?.filter(c => c?.trim()).length > 0 
+    ? options.acceptanceCriteria.filter(c => c?.trim())
+    : undefined;
+
+  // If body is explicitly provided without structured fields, use it as-is (backward compatibility)
+  if (body && !description && !acceptanceCriteria && !requirements && !implementationNotes && !complexity) {
+    return body;
+  }
+
+  const sections: string[] = [];
+
+  // Description section - prefer description over body
+  if (description) {
+    sections.push(`## Description\n\n${description}`);
+  } else if (body) {
+    sections.push(`## Description\n\n${body}`);
+  }
+
+  // Acceptance Criteria section
+  if (acceptanceCriteria && acceptanceCriteria.length > 0) {
+    const criteriaList = acceptanceCriteria
+      .map(criteria => criteria.trim())
+      .filter(c => c.length > 0)
+      .map(criteria => `- [ ] ${criteria}`);
+    
+    if (criteriaList.length > 0) {
+      sections.push(`## Acceptance Criteria\n\n${criteriaList.join('\n')}`);
+    }
+  }
+
+  // Requirements section
+  if (requirements) {
+    sections.push(`## Requirements\n\n${requirements}`);
+  }
+
+  // Implementation Notes section
+  if (implementationNotes) {
+    sections.push(`## Implementation Notes\n\n${implementationNotes}`);
+  }
+
+  // Complexity/Effort section
+  if (complexity) {
+    sections.push(`## Estimated Complexity\n\n${complexity}`);
+  }
+
+  // Additional Context (if body was provided alongside structured fields and differs from description)
+  if (body && description && body !== description) {
+    sections.push(`## Additional Context\n\n${body}`);
+  } else if (body && !description && (acceptanceCriteria || requirements || implementationNotes || complexity)) {
+    // If body was provided but no description, and we have structured fields, body goes to Additional Context
+    sections.push(`## Additional Context\n\n${body}`);
+  }
+
+  return sections.length > 0 ? sections.join('\n\n') : '';
 }
 
 export class GitHubProjectBacklogService {
@@ -45,7 +117,7 @@ export class GitHubProjectBacklogService {
         // Issue doesn't exist, create it
         console.log(`📝 Creating issue #${issueNumber}...`);
         const title = options.title || `Task ${issueNumber}`;
-        const body = options.body || '';
+        const body = generateStructuredBody(options);
         const labels = options.labels?.length ? `--label ${options.labels.join(',')}` : '';
         
         const createCmd = `gh issue create --repo ${options.repo} --title ${escapeShell(title)} --body ${escapeShell(body)} ${labels}`;

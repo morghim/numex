@@ -29,8 +29,13 @@ export function registerBacklogCommands(program: Command) {
     .option('--project-id <id>', 'GitHub Project ID')
     .option('--issue <number>', 'Issue number (if adding existing issue)')
     .option('--title <title>', 'Task title (if creating new issue)')
-    .option('--body <body>', 'Task description')
+    .option('--body <body>', 'Task description (plain text, for backward compatibility)')
     .option('--labels <labels>', 'Comma-separated labels')
+    .option('--acceptance-criteria <criteria>', 'Acceptance criteria (comma-separated or JSON array)')
+    .option('--requirements <requirements>', 'Requirements/dependencies')
+    .option('--implementation-notes <notes>', 'Implementation notes')
+    .option('--complexity <complexity>', 'Estimated complexity/effort')
+    .option('--interactive', 'Enable interactive prompts for structured task details')
     .action(async (options) => {
       try {
         const workspacePath = options.workspace || (await selectProject());
@@ -75,14 +80,134 @@ export function registerBacklogCommands(program: Command) {
         } else if (options.title) {
           // Create new issue and add to backlog
           formatInfo(`Creating new issue and adding to backlog...`);
+          
+          // Parse acceptance criteria (supports comma-separated or JSON array)
+          let acceptanceCriteria: string[] | undefined;
+          if (options.acceptanceCriteria) {
+            try {
+              // Try parsing as JSON first
+              const parsed = JSON.parse(options.acceptanceCriteria);
+              if (Array.isArray(parsed)) {
+                // Filter out empty strings and trim
+                acceptanceCriteria = parsed
+                  .map(c => typeof c === 'string' ? c.trim() : String(c).trim())
+                  .filter(c => c.length > 0);
+              } else if (typeof parsed === 'string' && parsed.trim().length > 0) {
+                acceptanceCriteria = [parsed.trim()];
+              } else {
+                // Invalid JSON structure, treat as comma-separated
+                acceptanceCriteria = options.acceptanceCriteria.split(',').map(c => c.trim()).filter(Boolean);
+              }
+            } catch {
+              // If not JSON, treat as comma-separated
+              acceptanceCriteria = options.acceptanceCriteria.split(',').map(c => c.trim()).filter(Boolean);
+            }
+            
+            // Ensure we have valid criteria
+            if (acceptanceCriteria && acceptanceCriteria.length === 0) {
+              acceptanceCriteria = undefined;
+            }
+          }
+
+          // Collect structured task details
+          let taskDetails: {
+            description?: string;
+            acceptanceCriteria?: string[];
+            requirements?: string;
+            implementationNotes?: string;
+            complexity?: string;
+          } = {};
+
+          // Determine if we should use interactive prompts
+          // Prompt if: --interactive flag is set, OR title is provided without any structured options
+          const hasStructuredOptions = options.acceptanceCriteria || options.requirements || 
+                                       options.implementationNotes || options.complexity;
+          const shouldPrompt = options.interactive || 
+            (options.title && !options.body && !hasStructuredOptions);
+
+          if (shouldPrompt) {
+            formatInfo('Collecting structured task details...');
+            
+            const prompts = await inquirer.prompt([
+              {
+                type: 'input',
+                name: 'description',
+                message: 'Task description:',
+                default: options.body || '',
+                validate: (input) => input.trim().length > 0 || 'Description is required',
+              },
+              {
+                type: 'input',
+                name: 'acceptanceCriteria',
+                message: 'Acceptance criteria (comma-separated, or press Enter to skip):',
+                default: acceptanceCriteria?.join(', ') || '',
+                filter: (input) => {
+                  if (!input || !input.trim()) return [];
+                  return input.split(',').map(c => c.trim()).filter(Boolean);
+                },
+              },
+              {
+                type: 'input',
+                name: 'requirements',
+                message: 'Requirements/dependencies (press Enter to skip):',
+                default: options.requirements || '',
+              },
+              {
+                type: 'input',
+                name: 'implementationNotes',
+                message: 'Implementation notes (press Enter to skip):',
+                default: options.implementationNotes || '',
+              },
+              {
+                type: 'input',
+                name: 'complexity',
+                message: 'Estimated complexity/effort (e.g., "Small", "Medium", "Large", press Enter to skip):',
+                default: options.complexity || '',
+              },
+            ]);
+
+            taskDetails = {
+              description: prompts.description,
+              acceptanceCriteria: prompts.acceptanceCriteria.length > 0 ? prompts.acceptanceCriteria : undefined,
+              requirements: prompts.requirements || undefined,
+              implementationNotes: prompts.implementationNotes || undefined,
+              complexity: prompts.complexity || undefined,
+            };
+          } else {
+            // Use provided options - handle backward compatibility
+            // If body is provided without structured fields, use it as body (backward compatibility)
+            // If structured fields are provided, use body as description
+            if (options.body && !hasStructuredOptions) {
+              // Backward compatibility: use body as-is
+              taskDetails = {
+                description: undefined, // Don't pass description when using legacy body
+                acceptanceCriteria,
+                requirements: options.requirements,
+                implementationNotes: options.implementationNotes,
+                complexity: options.complexity,
+              };
+            } else {
+              // Use structured fields, with body as description if provided
+              taskDetails = {
+                description: options.body,
+                acceptanceCriteria,
+                requirements: options.requirements,
+                implementationNotes: options.implementationNotes,
+                complexity: options.complexity,
+              };
+            }
+          }
+
           result = await githubProjectBacklogService.createIssueAndAddToBacklog({
             projectNumber,
             projectOwner,
             repo,
             issueNumber: 0, // Auto-assigned
             title: options.title,
-            body: options.body,
+            // Pass body only for backward compatibility when not using structured fields
+            body: (shouldPrompt || hasStructuredOptions) ? undefined : options.body,
             labels: options.labels ? options.labels.split(',') : undefined,
+            ...taskDetails,
           });
         } else {
           formatError('Either --issue or --title must be provided');
