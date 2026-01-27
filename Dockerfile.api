@@ -103,7 +103,7 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
 
 # Use tini as init to handle signals properly
 # Run entrypoint as root to fix permissions, then switch to nodejs user
-ENTRYPOINT ["/usr/local/bin/tini", "--", "/usr/local/bin/docker-entrypoint.sh"]
+#ENTRYPOINT ["/usr/local/bin/tini", "--", "/usr/local/bin/docker-entrypoint.sh"]
 
 # Start the API server
 CMD ["node", "--enable-source-maps", "dist/src/api/index.js"]

@@ -79,6 +79,7 @@ export class AgentService {
     options?: {
       resumeSessionId?: string;
       mode?: 'plan' | 'ask';
+      model?: string; // Model to use (e.g., "anthropic/claude-3-5-sonnet-20241022")
       onSessionId?: (sessionId: string) => void;
       onError?: (error: Error) => void;
     }
@@ -99,6 +100,21 @@ export class AgentService {
     const args: string[] = ['--workspace', workspacePath];
     if (options?.resumeSessionId) args.push('--resume', options.resumeSessionId);
     if (options?.mode) args.push('--mode', options.mode);
+    // Add model argument: use options.model, then config.model, default to 'auto'
+    // Check for both undefined and empty string values
+    const modelToUse = (options?.model && options.model.trim()) || 
+                       (config.model && config.model.trim()) || 
+                       'auto';
+    
+    // Always pass --model flag to ensure agent uses explicit value
+    args.push('--model', modelToUse);
+    
+    if (modelToUse.toLowerCase() === 'auto') {
+      console.log(`✅ Model: auto (default, explicitly passed to agent)`);
+    } else {
+      console.log(`✅ Model configured: ${modelToUse}`);
+    }
+    
     args.push('--print', '--output-format', 'stream-json', prompt);
 
     // Enhanced logging with full command details
@@ -107,6 +123,11 @@ export class AgentService {
     console.log(`🔐 Using --workspace flag: ${workspacePath}`);
     if (options?.mode) {
       console.log(`⚙️  Mode: ${options.mode}`);
+    }
+    if (modelToUse.toLowerCase() === 'auto') {
+      console.log(`🤖 Model: auto (using agent's default)`);
+    } else {
+      console.log(`🤖 Model: ${modelToUse}`);
     }
     console.log(`📝 Prompt length: ${prompt.length} characters`);
     
@@ -193,6 +214,7 @@ export class AgentService {
       resumeSessionId?: string;
       timeout?: number;
       mode?: 'plan' | 'ask';
+      model?: string; // Model to use (e.g., "anthropic/claude-3-5-sonnet-20241022")
     }
   ): Promise<string> {
     await this.verifyAgent();
@@ -210,6 +232,21 @@ export class AgentService {
     const args: string[] = ['--workspace', workspacePath];
     if (options?.resumeSessionId) args.push('--resume', options.resumeSessionId);
     if (options?.mode) args.push('--mode', options.mode);
+    // Add model argument: use options.model, then config.model, default to 'auto'
+    // Check for both undefined and empty string values
+    const modelToUse = (options?.model && options.model.trim()) || 
+                       (config.model && config.model.trim()) || 
+                       'auto';
+    
+    // Always pass --model flag to ensure agent uses explicit value
+    args.push('--model', modelToUse);
+    
+    if (modelToUse.toLowerCase() === 'auto') {
+      console.log(`✅ Model: auto (default, explicitly passed to agent)`);
+    } else {
+      console.log(`✅ Model configured: ${modelToUse}`);
+    }
+    
     args.push('--print', '--output-format', 'stream-json', prompt);
 
     // Enhanced logging with full command details
@@ -219,6 +256,11 @@ export class AgentService {
     console.log(`🔐 Agent will ONLY work in: ${workspacePath}`);
     if (options?.mode) {
       console.log(`⚙️  Mode: ${options.mode}`);
+    }
+    if (modelToUse.toLowerCase() === 'auto') {
+      console.log(`🤖 Model: auto (using agent's default)`);
+    } else {
+      console.log(`🤖 Model: ${modelToUse}`);
     }
     console.log(`📝 Prompt length: ${prompt.length} characters`);
     

@@ -11,6 +11,8 @@ interface DatabaseRow {
   name: string;
   github_repo: string;
   github_project_id: string | null;
+  github_project_number: number | null;
+  github_project_owner: string | null;
   workspace_path: string;
   database_path: string;
   snapshots_dir: string;
@@ -27,6 +29,8 @@ export interface Project {
   name: string;
   githubRepo: string;
   githubProjectId: string | null;
+  githubProjectNumber: number | null;
+  githubProjectOwner: string | null;
   workspacePath: string;
   databasePath: string;
   snapshotsDir: string;
@@ -43,6 +47,8 @@ export interface CreateProjectInput {
   name: string;
   githubRepo: string;
   githubProjectId?: string | null;
+  githubProjectNumber?: number | null;
+  githubProjectOwner?: string | null;
   workspacePath: string;
   databasePath: string;
   snapshotsDir: string;
@@ -78,9 +84,9 @@ export class ProjectRepository {
     
     const stmt = this.db.prepare(`
       INSERT INTO projects (
-        id, name, github_repo, github_project_id, workspace_path,
-        database_path, snapshots_dir, sessions_file, analysis, config
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        id, name, github_repo, github_project_id, github_project_number, github_project_owner,
+        workspace_path, database_path, snapshots_dir, sessions_file, analysis, config
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 
     stmt.run(
@@ -88,6 +94,8 @@ export class ProjectRepository {
       input.name,
       input.githubRepo,
       input.githubProjectId || null,
+      input.githubProjectNumber || null,
+      input.githubProjectOwner || null,
       input.workspacePath,
       input.databasePath,
       input.snapshotsDir,
@@ -154,7 +162,7 @@ export class ProjectRepository {
     }
     
     const fields: string[] = [];
-    const values: (string | null)[] = [];
+    const values: (string | number | null)[] = [];
 
     if (updates.name !== undefined) {
       fields.push('name = ?');
@@ -167,6 +175,14 @@ export class ProjectRepository {
     if (updates.githubProjectId !== undefined) {
       fields.push('github_project_id = ?');
       values.push(updates.githubProjectId);
+    }
+    if (updates.githubProjectNumber !== undefined) {
+      fields.push('github_project_number = ?');
+      values.push(updates.githubProjectNumber);
+    }
+    if (updates.githubProjectOwner !== undefined) {
+      fields.push('github_project_owner = ?');
+      values.push(updates.githubProjectOwner);
     }
     if (updates.workspacePath !== undefined) {
       fields.push('workspace_path = ?');
@@ -229,6 +245,8 @@ export class ProjectRepository {
       name: row.name,
       githubRepo: row.github_repo,
       githubProjectId: row.github_project_id,
+      githubProjectNumber: row.github_project_number ?? null,
+      githubProjectOwner: row.github_project_owner ?? null,
       workspacePath: row.workspace_path,
       databasePath: row.database_path,
       snapshotsDir: row.snapshots_dir,

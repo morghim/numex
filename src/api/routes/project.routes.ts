@@ -388,7 +388,9 @@ router.post(
       projectName,
       githubRepo || '',
       finalWorkspacePath,
-      null,
+      null, // githubProjectId
+      null, // githubProjectNumber
+      null, // githubProjectOwner
       analysis,
       agents,
       projectConfig

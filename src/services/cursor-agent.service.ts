@@ -128,25 +128,19 @@ export class CursorAgentService {
     if (options?.mode) {
       args.push('--mode', options.mode);
     }
-    // Add model argument if provided in options, otherwise use config.model
+    // Add model argument: use options.model, then config.model, default to 'auto'
     // Check for both undefined and empty string values
-    // If model is 'auto', explicitly pass --model auto to agent
-    const modelToUse = (options?.model && options.model.trim()) || (config.model && config.model.trim());
+    const modelToUse = (options?.model && options.model.trim()) || 
+                       (config.model && config.model.trim()) || 
+                       'auto';
     
-    // Debug logging for model configuration
-    if (!modelToUse) {
-      console.warn(`⚠️  WARNING: No model specified!`);
-      console.warn(`   options.model = ${JSON.stringify(options?.model)}`);
-      console.warn(`   config.model = ${JSON.stringify(config.model)}`);
-      console.warn(`   Set MODEL environment variable or pass model in options.`);
+    // Always pass --model flag to ensure agent uses explicit value
+    args.push('--model', modelToUse);
+    
+    if (modelToUse.toLowerCase() === 'auto') {
+      console.log(`✅ Model: auto (default, explicitly passed to agent)`);
     } else {
-      // Always pass --model flag, even for 'auto' to ensure agent uses explicit value
-      args.push('--model', modelToUse);
-      if (modelToUse.toLowerCase() === 'auto') {
-        console.log(`✅ Model: auto (explicitly passed to agent)`);
-      } else {
-        console.log(`✅ Model configured: ${modelToUse}`);
-      }
+      console.log(`✅ Model configured: ${modelToUse}`);
     }
     
     args.push('--print', '--output-format', 'stream-json', prompt);
@@ -155,12 +149,10 @@ export class CursorAgentService {
     console.log(`🔧 Spawning agent: ${this.agentCmd}`);
     console.log(`📂 Working directory: ${workspacePath}`);
     console.log(`⚙️  Mode: ${options?.mode || 'plan'}`);
-    if (modelToUse && modelToUse.toLowerCase() === 'auto') {
+    if (modelToUse.toLowerCase() === 'auto') {
       console.log(`🤖 Model: auto (using agent's default)`);
-    } else if (modelToUse) {
-      console.log(`🤖 Model: ${modelToUse}`);
     } else {
-      console.log(`🤖 Model: (not specified, using default)`);
+      console.log(`🤖 Model: ${modelToUse}`);
     }
     console.log(`📝 Prompt length: ${prompt.length} characters`);
     
@@ -254,11 +246,6 @@ export class CursorAgentService {
   ): Promise<string | AgentResponse> {
     await this.verifyAgent();
 
-    // Debug: Log model configuration at start
-    console.log(`🔍 Model configuration check:`);
-    console.log(`   options?.model = ${JSON.stringify(options?.model)}`);
-    console.log(`   config.model = ${JSON.stringify(config.model)}`);
-
     // Convert workspace path to absolute path to prevent path resolution issues
     workspacePath = path.resolve(workspacePath);
 
@@ -326,25 +313,19 @@ export class CursorAgentService {
     if (options?.mode) {
       args.push('--mode', options.mode);
     }
-    // Add model argument if provided in options, otherwise use config.model
+    // Add model argument: use options.model, then config.model, default to 'auto'
     // Check for both undefined and empty string values
-    // If model is 'auto', explicitly pass --model auto to agent
-    const modelToUse = (options?.model && options.model.trim()) || (config.model && config.model.trim());
+    const modelToUse = (options?.model && options.model.trim()) || 
+                       (config.model && config.model.trim()) || 
+                       'auto';
     
-    // Debug logging for model configuration
-    if (!modelToUse) {
-      console.warn(`⚠️  WARNING: No model specified!`);
-      console.warn(`   options.model = ${JSON.stringify(options?.model)}`);
-      console.warn(`   config.model = ${JSON.stringify(config.model)}`);
-      console.warn(`   Set MODEL environment variable or pass model in options.`);
+    // Always pass --model flag to ensure agent uses explicit value
+    args.push('--model', modelToUse);
+    
+    if (modelToUse.toLowerCase() === 'auto') {
+      console.log(`✅ Model: auto (default, explicitly passed to agent)`);
     } else {
-      // Always pass --model flag, even for 'auto' to ensure agent uses explicit value
-      args.push('--model', modelToUse);
-      if (modelToUse.toLowerCase() === 'auto') {
-        console.log(`✅ Model: auto (explicitly passed to agent)`);
-      } else {
-        console.log(`✅ Model configured: ${modelToUse}`);
-      }
+      console.log(`✅ Model configured: ${modelToUse}`);
     }
     
     // FIX: Use enhancedPrompt instead of prompt to ensure agent receives all instructions
@@ -354,12 +335,10 @@ export class CursorAgentService {
     console.log(`🔧 Spawning agent: ${this.agentCmd}`);
     console.log(`📂 Working directory: ${workspacePath}`);
     console.log(`⚙️  Mode: ${options?.mode || 'plan'}`);
-    if (modelToUse && modelToUse.toLowerCase() === 'auto') {
+    if (modelToUse.toLowerCase() === 'auto') {
       console.log(`🤖 Model: auto (using agent's default)`);
-    } else if (modelToUse) {
-      console.log(`🤖 Model: ${modelToUse}`);
     } else {
-      console.log(`🤖 Model: (not specified, using default)`);
+      console.log(`🤖 Model: ${modelToUse}`);
     }
     console.log(`📝 Prompt length: ${enhancedPrompt.length} characters`);
     

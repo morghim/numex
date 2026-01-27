@@ -146,13 +146,15 @@ export async function updateIssueStatus(input: {
     
     // Use first project (or find matching one)
     const project = projects[0];
+    const projectNumber = project.number;
+    const projectOwner = project.owner.login;
     
     // Get issue content ID
     const issue = await githubCLI.getIssue(input.repo, input.issueNumber);
     
     // Add to project if not already there
     try {
-      await githubCLI.addIssueToProject(project.id, issue.number.toString());
+      await githubCLI.addIssueToProject(projectNumber, projectOwner, issue.url);
     } catch {
       // Already in project, that's okay
     }
@@ -173,20 +175,17 @@ export async function updateIssueStatus(input: {
       // Try to add issue to project first
       try {
         const issue = await githubCLI.getIssue(input.repo, input.issueNumber);
-        const issueNodeId = (issue as any).node_id || (issue as any).id?.toString() || issue.number?.toString();
-        if (issueNodeId) {
-          await githubCLI.addIssueToProject(project.id, issueNodeId);
-          console.log(`✅ Added issue #${input.issueNumber} to project`);
-          
-          // Try again to update status
-          const itemsAfter = await githubCLI.listProjectItems(project.id);
-          const itemAfter = itemsAfter.find(i => {
-            const content = i.content as any;
-            return content?.number === input.issueNumber;
-          });
-          if (itemAfter) {
-            await githubCLI.setItemStatus(project.id, itemAfter.id, input.status);
-          }
+        await githubCLI.addIssueToProject(projectNumber, projectOwner, issue.url);
+        console.log(`✅ Added issue #${input.issueNumber} to project`);
+        
+        // Try again to update status
+        const itemsAfter = await githubCLI.listProjectItems(project.id);
+        const itemAfter = itemsAfter.find(i => {
+          const content = i.content as any;
+          return content?.number === input.issueNumber;
+        });
+        if (itemAfter) {
+          await githubCLI.setItemStatus(project.id, itemAfter.id, input.status);
         }
       } catch (addError: any) {
         console.warn(`Could not add issue to project: ${addError.message}`);
@@ -345,7 +344,9 @@ async function assignToAgent(item: BacklogItem, workType: string): Promise<void>
         repoName,
         item.repository,
         workspacePath,
-        null,
+        null, // githubProjectId
+        null, // githubProjectNumber
+        null, // githubProjectOwner
         analysis,
         agents
       );

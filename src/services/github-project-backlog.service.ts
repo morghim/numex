@@ -8,7 +8,8 @@ import { execCommand } from '../utils/shell.js';
 import { escapeShell } from '../utils/shell.js';
 
 export interface AddTaskToBacklogOptions {
-  projectId: string;
+  projectNumber: number;
+  projectOwner: string;
   issueNumber: number;
   repo: string;
   title?: string;
@@ -61,22 +62,55 @@ export class GitHubProjectBacklogService {
       // Step 2: Get issue content ID and URL (needed for adding to project)
       const issue = await githubCLI.getIssue(options.repo, issueNumber);
       
-      // Step 3: Add issue to project using issue URL
-      console.log(`📋 Adding issue #${issueNumber} to project ${options.projectId}...`);
-      const projectItem = await githubCLI.addIssueToProject(
-        options.projectId,
-        issue.number.toString(),
-        issue.url // Pass issue URL to use --url flag
-      );
+      // Step 3: Add issue to project using project number and owner
+      console.log(`📋 Adding issue #${issueNumber} to project ${options.projectNumber}...`);
+      let projectItem: GitHubProjectItem;
+      
+      try {
+        projectItem = await githubCLI.addIssueToProject(
+          options.projectNumber,
+          options.projectOwner,
+          issue.url // Pass issue URL to use --url flag
+        );
+      } catch (addError: any) {
+        // Check if issue might already be in project
+        const errorMsg = addError.message?.toLowerCase() || '';
+        if (errorMsg.includes('already') || errorMsg.includes('duplicate')) {
+          console.log(`ℹ️  Issue may already be in project, attempting to find it...`);
+          // Try to find the item in the project
+          const items = await githubCLI.listProjectItems(
+            options.projectNumber.toString(),
+            options.projectOwner
+          );
+          const existingItem = items.find(item => 
+            item.content?.url === issue.url || 
+            item.content?.number === issueNumber
+          );
+          
+          if (existingItem) {
+            projectItem = existingItem;
+            console.log(`✅ Found existing item in project`);
+          } else {
+            throw addError;
+          }
+        } else {
+          throw addError;
+        }
+      }
       
       // Step 4: Set item to backlog
       console.log(`📥 Setting item to backlog...`);
-      await githubCLI.setItemToBacklog(
-        options.projectId,
-        projectItem.id
-      );
-      
-      console.log(`✅ Successfully added issue #${issueNumber} to backlog`);
+      try {
+        await githubCLI.setItemToBacklog(
+          options.projectNumber.toString(),
+          projectItem.id
+        );
+        console.log(`✅ Successfully added issue #${issueNumber} to backlog`);
+      } catch (backlogError: any) {
+        // If setting to backlog fails, the item is still added to project
+        console.warn(`⚠️  Issue added to project but failed to set to backlog: ${backlogError.message}`);
+        console.log(`✅ Issue #${issueNumber} added to project (status may need manual update)`);
+      }
       
       return {
         success: true,
@@ -99,7 +133,8 @@ export class GitHubProjectBacklogService {
    * Add existing issue to project backlog
    */
   async addExistingIssueToBacklog(
-    projectId: string,
+    projectNumber: number,
+    projectOwner: string,
     repo: string,
     issueNumber: number
   ): Promise<AddTaskToBacklogResult> {
@@ -107,18 +142,18 @@ export class GitHubProjectBacklogService {
       // Get issue details to get URL
       const issue = await githubCLI.getIssue(repo, issueNumber);
       
-      // Add to project using issue URL
-      console.log(`📋 Adding issue #${issueNumber} to project ${projectId}...`);
+      // Add to project using project number and owner
+      console.log(`📋 Adding issue #${issueNumber} to project ${projectNumber}...`);
       const projectItem = await githubCLI.addIssueToProject(
-        projectId,
-        issue.number.toString(),
+        projectNumber,
+        projectOwner,
         issue.url // Pass issue URL to use --url flag
       );
       
       // Set to backlog
       console.log(`📥 Setting item to backlog...`);
       await githubCLI.setItemToBacklog(
-        projectId,
+        projectNumber.toString(),
         projectItem.id
       );
       
@@ -145,7 +180,8 @@ export class GitHubProjectBacklogService {
    * Add multiple tasks to backlog
    */
   async addMultipleTasksToBacklog(
-    projectId: string,
+    projectNumber: number,
+    projectOwner: string,
     repo: string,
     tasks: Array<{
       title: string;
@@ -158,7 +194,8 @@ export class GitHubProjectBacklogService {
     for (const task of tasks) {
       // Create issue and add to backlog
       const result = await this.createIssueAndAddToBacklog({
-        projectId,
+        projectNumber,
+        projectOwner,
         repo,
         issueNumber: 0, // Will be auto-assigned
         title: task.title,
@@ -179,11 +216,12 @@ export class GitHubProjectBacklogService {
    * Move existing project item to backlog
    */
   async moveItemToBacklog(
-    projectId: string,
+    projectNumber: number,
+    projectOwner: string,
     itemId: string
   ): Promise<void> {
     try {
-      await githubCLI.setItemToBacklog(projectId, itemId);
+      await githubCLI.setItemToBacklog(projectNumber.toString(), itemId);
       console.log(`✅ Moved item ${itemId} to backlog`);
     } catch (error: unknown) {
       const errorMessage = error instanceof Error ? error.message : String(error);
@@ -194,9 +232,9 @@ export class GitHubProjectBacklogService {
   /**
    * Get backlog items from project
    */
-  async getBacklogItems(projectId: string): Promise<GitHubProjectItem[]> {
+  async getBacklogItems(projectNumber: number, projectOwner: string): Promise<GitHubProjectItem[]> {
     try {
-      const items = await githubCLI.listProjectItems(projectId);
+      const items = await githubCLI.listProjectItems(projectNumber.toString(), projectOwner);
       
       // Filter items in backlog status
       // Note: This requires checking the status field value

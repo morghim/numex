@@ -28,6 +28,8 @@ export class ProjectService {
     githubRepo: string,
     workspacePath: string,
     githubProjectId: string | null,
+    githubProjectNumber: number | null,
+    githubProjectOwner: string | null,
     analysis: CodebaseAnalysis,
     agents: AgentSetup[],
     config?: Record<string, any>
@@ -76,6 +78,8 @@ export class ProjectService {
       name,
       githubRepo,
       githubProjectId,
+      githubProjectNumber,
+      githubProjectOwner,
       workspacePath: resolvedWorkspacePath,
       databasePath,
       snapshotsDir,

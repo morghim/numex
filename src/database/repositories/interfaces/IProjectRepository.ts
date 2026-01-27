@@ -13,6 +13,8 @@ export interface Project {
   name: string;
   githubRepo: string;
   githubProjectId: string | null;
+  githubProjectNumber: number | null;
+  githubProjectOwner: string | null;
   workspacePath: string;
   databasePath: string;
   snapshotsDir: string;
@@ -29,6 +31,8 @@ export interface Project {
  */
 export interface CreateProjectInput {
   id?: string;
+  githubProjectNumber?: number | null;
+  githubProjectOwner?: string | null;
   name: string;
   githubRepo: string;
   githubProjectId?: string | null;
@@ -47,6 +51,8 @@ export interface UpdateProjectInput {
   name?: string;
   githubRepo?: string;
   githubProjectId?: string | null;
+  githubProjectNumber?: number | null;
+  githubProjectOwner?: string | null;
   workspacePath?: string;
   analysis?: string | null;
   config?: string | null;

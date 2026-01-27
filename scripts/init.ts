@@ -148,8 +148,10 @@ async function init() {
     process.exit(1);
   }
 
-  // Step 5: Get GitHub Project ID
+  // Step 5: Get GitHub Project ID, Number, and Owner
   let projectId: string | undefined;
+  let projectNumber: number | undefined;
+  let projectOwner: string | undefined;
   const { useGitHubProject } = await inquirer.prompt([
     {
       type: 'confirm',
@@ -175,12 +177,23 @@ async function init() {
             message: 'Select GitHub Project:',
             choices: projects.map((p: any) => ({
               name: `${p.title} (${p.number})`,
-              value: p.id,
+              value: JSON.stringify({
+                id: p.id,
+                number: p.number,
+                owner: p.owner.login,
+              }),
             })),
           },
         ]);
-        projectId = selectedProject;
+        
+        const projectData = JSON.parse(selectedProject);
+        projectId = projectData.id;
+        projectNumber = projectData.number;
+        projectOwner = projectData.owner;
+        
         console.log('✅ GitHub Project selected');
+        console.log(`   Project Number: ${projectNumber}`);
+        console.log(`   Project Owner: ${projectOwner}`);
       }
     } catch (error: any) {
       console.warn(`⚠️  Could not fetch projects: ${error.message}`);
@@ -191,14 +204,16 @@ async function init() {
   // Step 6: Create project structure
   console.log('\n💾 Creating project structure...');
   try {
-    const result = await projectService.createProject(
-      name,
-      githubRepo,
-      resolvedWorkspacePath,
-      projectId || null,
-      analysis,
-      agents
-    );
+        const result = await projectService.createProject(
+          name,
+          githubRepo,
+          resolvedWorkspacePath,
+          projectId || null,
+          projectNumber || null,
+          projectOwner || null,
+          analysis,
+          agents
+        );
 
     console.log('✅ Project structure created');
     console.log(`   - Project ID: ${result.project.id}`);

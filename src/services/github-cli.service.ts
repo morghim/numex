@@ -53,7 +53,17 @@ export class GitHubCLIService {
       });
       return parseJson ? JSON.parse(output) : output.trim();
     } catch (error: any) {
-      const errorMessage = error.stderr?.toString() || error.message || 'Unknown error';
+      const stderr = error.stderr?.toString() || '';
+      const stdout = error.stdout?.toString() || '';
+      const errorMessage = stderr || error.message || 'Unknown error';
+      
+      // Log more details for debugging
+      if (process.env.DEBUG_GITHUB_CLI) {
+        console.error(`GitHub CLI command failed: gh ${command}`);
+        console.error(`STDERR: ${stderr}`);
+        console.error(`STDOUT: ${stdout}`);
+      }
+      
       throw new Error(`GitHub CLI error: ${errorMessage}`);
     }
   }
@@ -63,12 +73,23 @@ export class GitHubCLIService {
    */
   private execGhRaw(command: string): string {
     try {
-      return execSync(`gh ${command}`, {
+      const output = execSync(`gh ${command}`, {
         encoding: 'utf-8',
         stdio: ['pipe', 'pipe', 'pipe'],
-      }).trim();
+      });
+      return output.trim();
     } catch (error: any) {
-      const errorMessage = error.stderr?.toString() || error.message || 'Unknown error';
+      const stderr = error.stderr?.toString() || '';
+      const stdout = error.stdout?.toString() || '';
+      const errorMessage = stderr || error.message || 'Unknown error';
+      
+      // Log more details for debugging
+      if (process.env.DEBUG_GITHUB_CLI) {
+        console.error(`GitHub CLI command failed: gh ${command}`);
+        console.error(`STDERR: ${stderr}`);
+        console.error(`STDOUT: ${stdout}`);
+      }
+      
       throw new Error(`GitHub CLI error: ${errorMessage}`);
     }
   }
@@ -113,9 +134,72 @@ export class GitHubCLIService {
 
   /**
    * Get project details
+   * Uses GraphQL API via gh api command to get project by ID
    */
   async getProject(projectId: string): Promise<GitHubProject> {
     try {
+      // Try using GraphQL API first (more reliable for project IDs)
+      try {
+        const query = `
+          query($id: ID!) {
+            node(id: $id) {
+              ... on ProjectV2 {
+                id
+                number
+                title
+                url
+                owner {
+                  ... on Organization {
+                    login
+                  }
+                  ... on User {
+                    login
+                  }
+                }
+              }
+            }
+          }
+        `.replace(/\s+/g, ' ').trim();
+        
+        const variables = JSON.stringify({ id: projectId });
+        const response = this.execGh(`api graphql -f query="${query}" -f variables='${variables}'`);
+        
+        if (response?.data?.node) {
+          const project = response.data.node;
+          return {
+            id: project.id,
+            number: project.number,
+            title: project.title,
+            url: project.url,
+            owner: {
+              login: project.owner.login,
+            },
+          };
+        }
+      } catch (graphqlError: any) {
+        // Fallback: try to find project in list by ID
+        console.log(`GraphQL query failed, trying fallback method: ${graphqlError.message}`);
+      }
+      
+      // Fallback: Search in projects list
+      // Extract owner from project ID or try common owners
+      // For now, try to list projects and find by ID
+      const owners = ['morghim']; // Could be made configurable
+      
+      for (const owner of owners) {
+        try {
+          const projects = await this.listProjects(owner);
+          const project = projects.find((p: any) => p.id === projectId);
+          if (project) {
+            return project;
+          }
+        } catch (listError: any) {
+          // Continue to next owner
+          continue;
+        }
+      }
+      
+      // Last resort: try direct view command (might work if projectId is actually a number)
       return this.execGh(`project view ${projectId} --format json`);
     } catch (error: any) {
       throw new Error(`Failed to get project ${projectId}: ${error.message}`);
@@ -173,42 +257,69 @@ export class GitHubCLIService {
 
   /**
    * Add issue to GitHub Project
+   * Uses project number with --owner flag (required by GitHub CLI)
+   * @param projectNumber - GitHub Project number (e.g., 2)
+   * @param owner - Project owner (e.g., "morghim")
+   * @param issueUrl - Full URL of the issue to add
    */
   async addIssueToProject(
-    projectId: string,
-    issueId: string,
-    issueUrl?: string
+    projectNumber: number | string,
+    owner: string,
+    issueUrl: string
   ): Promise<GitHubProjectItem> {
     try {
-      // Add issue to project using --url flag (recommended) or --owner-id
-      // GitHub CLI prefers --url for adding issues to projects
-      if (issueUrl) {
-        // Use --url flag with full issue URL
-        this.execGhRaw(`project item-add ${projectId} --url ${issueUrl}`);
-      } else {
-        // Fallback: try using issue number directly (may not work in all cases)
-        // Note: --owner-id is deprecated, but we'll try it as fallback
-        try {
-          this.execGhRaw(`project item-add ${projectId} --url https://github.com/${issueId}`);
-        } catch {
-          // If that fails, we need the repo and issue number to construct URL
-          throw new Error('Issue URL is required. Please provide repo and issue number.');
+      // GitHub CLI requires project number with --owner flag
+      // Format: gh project item-add <number> --owner <owner> --url <issueUrl>
+      const cmd = `project item-add ${projectNumber} --owner ${owner} --url ${issueUrl}`;
+      
+      // Execute the add command
+      try {
+        this.execGhRaw(cmd);
+      } catch (addError: any) {
+        // Check if issue is already in project
+        const errorMsg = addError.message?.toLowerCase() || '';
+        if (errorMsg.includes('already') || errorMsg.includes('duplicate')) {
+          console.log(`ℹ️  Issue already in project, finding existing item...`);
+        } else {
+          throw addError;
         }
       }
       
-      // Get the newly added item
-      // Note: We need to list items and find the one we just added
-      const items = await this.listProjectItems(projectId);
-      const addedItem = items.find(item => item.content.id === issueId);
+      // Get the newly added item by listing project items
+      // We need to find the item by matching the issue URL
+      const items = await this.listProjectItems(projectNumber.toString(), owner);
+      
+      // Try exact URL match first
+      let addedItem = items.find(item => item.content?.url === issueUrl);
+      
+      // If not found, try matching by issue number from URL
+      if (!addedItem) {
+        const issueNumberMatch = issueUrl.match(/issues\/(\d+)/);
+        if (issueNumberMatch) {
+          const issueNumber = parseInt(issueNumberMatch[1], 10);
+          addedItem = items.find(item => item.content?.number === issueNumber);
+        }
+      }
+      
+      // If still not found, try case-insensitive URL match
+      if (!addedItem) {
+        const normalizedUrl = issueUrl.toLowerCase();
+        addedItem = items.find(item => 
+          item.content?.url?.toLowerCase() === normalizedUrl
+        );
+      }
       
       if (!addedItem) {
-        throw new Error('Failed to find added item in project');
+        throw new Error(
+          `Failed to find added item in project. ` +
+          `Issue URL: ${issueUrl}. The item may have been added but is not yet visible in the API.`
+        );
       }
       
       return addedItem;
     } catch (error: any) {
       throw new Error(
-        `Failed to add issue ${issueId} to project ${projectId}: ${error.message}`
+        `Failed to add issue to project ${projectNumber}: ${error.message}`
       );
     }
   }

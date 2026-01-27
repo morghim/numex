@@ -18,7 +18,7 @@ export const config = {
   sessionsFile: process.env.SESSIONS_FILE || join(process.cwd(), 'sessions.json'),
   
   // Agent configuration
-  agentCmd: process.env.AGENT_CMD || '/home/github/.local/bin/agent',
+  agentCmd: process.env.AGENT_CMD || '/usr/local/bin/agent',
   
   // GitHub configuration
   githubToken: process.env.TOKEN,

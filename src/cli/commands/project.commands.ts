@@ -240,6 +240,52 @@ export function registerProjectCommands(program: Command) {
           }
         }
 
+        // Fetch project details to get number and owner
+        let projectNumber: number | undefined;
+        let projectOwner: string | undefined;
+
+        if (githubProjectId) {
+          try {
+            const { githubCLI } = await import('../../services/github-cli.service.js');
+            formatInfo('Fetching project details from GitHub...');
+            
+            // Try to get project details
+            try {
+              const ghProject = await githubCLI.getProject(githubProjectId);
+              projectNumber = ghProject.number;
+              projectOwner = ghProject.owner.login;
+              formatInfo(`   Found: Project #${projectNumber}, Owner: ${projectOwner}`);
+            } catch (getProjectError: any) {
+              // Fallback: Try to find project in list
+              formatInfo('   Trying alternative method to find project...');
+              const [repoOwner] = (githubRepo || project.project.githubRepo || '').split('/');
+              
+              if (repoOwner) {
+                try {
+                  const projects = await githubCLI.listProjects(repoOwner);
+                  const foundProject = projects.find((p: any) => p.id === githubProjectId);
+                  
+                  if (foundProject) {
+                    projectNumber = foundProject.number;
+                    projectOwner = foundProject.owner?.login || repoOwner;
+                    formatInfo(`   Found: Project #${projectNumber}, Owner: ${projectOwner}`);
+                  } else {
+                    throw new Error('Project not found in list');
+                  }
+                } catch (listError: any) {
+                  throw new Error(`Both methods failed: ${getProjectError.message}, ${listError.message}`);
+                }
+              } else {
+                throw getProjectError;
+              }
+            }
+          } catch (error: any) {
+            formatError(`Failed to fetch project details: ${error.message}`);
+            formatInfo('   Continuing without number and owner. You can update them later.');
+            formatInfo('   Tip: You can manually set them using the database or update script.');
+          }
+        }
+
         // Update project
         const { createProjectDatabase } = await import('../../database/db.js');
         const { ProjectRepository } = await import('../../database/repositories/project.repository.js');
@@ -254,6 +300,14 @@ export function registerProjectCommands(program: Command) {
             githubProjectId,
           };
           
+          if (projectNumber !== undefined) {
+            updates.githubProjectNumber = projectNumber;
+          }
+          
+          if (projectOwner !== undefined) {
+            updates.githubProjectOwner = projectOwner;
+          }
+          
           if (githubRepo && githubRepo !== project.project.githubRepo) {
             updates.githubRepo = githubRepo;
           }
@@ -262,6 +316,12 @@ export function registerProjectCommands(program: Command) {
 
           formatSuccess('✅ GitHub Project configured successfully!');
           console.log(`   Project ID: ${githubProjectId}`);
+          if (projectNumber) {
+            console.log(`   Project Number: ${projectNumber}`);
+          }
+          if (projectOwner) {
+            console.log(`   Project Owner: ${projectOwner}`);
+          }
           if (githubRepo) {
             console.log(`   Repository: ${githubRepo}`);
           }

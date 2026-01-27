@@ -52,9 +52,11 @@ export function registerBacklogCommands(program: Command) {
           process.exit(1);
         }
 
-        const projectId = options.projectId || project.project.githubProjectId;
-        if (!projectId) {
-          formatError('GitHub Project ID not configured');
+        const projectNumber = project.project.githubProjectNumber;
+        const projectOwner = project.project.githubProjectOwner || repo.split('/')[0];
+        
+        if (!projectNumber) {
+          formatError('GitHub Project Number not configured. Please run: npm run init');
           process.exit(1);
         }
 
@@ -65,7 +67,8 @@ export function registerBacklogCommands(program: Command) {
           // Add existing issue
           formatInfo(`Adding existing issue #${options.issue} to backlog...`);
           result = await githubProjectBacklogService.addExistingIssueToBacklog(
-            projectId,
+            projectNumber,
+            projectOwner,
             repo,
             parseInt(options.issue, 10)
           );
@@ -73,7 +76,8 @@ export function registerBacklogCommands(program: Command) {
           // Create new issue and add to backlog
           formatInfo(`Creating new issue and adding to backlog...`);
           result = await githubProjectBacklogService.createIssueAndAddToBacklog({
-            projectId,
+            projectNumber,
+            projectOwner,
             repo,
             issueNumber: 0, // Auto-assigned
             title: options.title,
@@ -132,9 +136,11 @@ export function registerBacklogCommands(program: Command) {
           process.exit(1);
         }
 
-        const projectId = project.project.githubProjectId;
-        if (!projectId) {
-          formatError('GitHub Project ID not configured');
+        const projectNumber = project.project.githubProjectNumber;
+        const projectOwner = project.project.githubProjectOwner || repo.split('/')[0];
+        
+        if (!projectNumber) {
+          formatError('GitHub Project Number not configured. Please run: npm run init');
           process.exit(1);
         }
 
@@ -442,7 +448,8 @@ Analyze the idea and respond accordingly.`;
         formatInfo('Creating GitHub issue and adding to backlog...');
 
         const result = await githubProjectBacklogService.createIssueAndAddToBacklog({
-          projectId,
+          projectNumber,
+          projectOwner,
           repo,
           issueNumber: 0,
           title: taskTitle,
@@ -490,15 +497,17 @@ Analyze the idea and respond accordingly.`;
           process.exit(1);
         }
 
-        const projectId = options.projectId || project.project.githubProjectId;
-        if (!projectId) {
-          formatError('GitHub Project ID not configured');
+        const projectNumber = project.project.githubProjectNumber;
+        const projectOwner = project.project.githubProjectOwner || project.project.githubRepo.split('/')[0];
+        
+        if (!projectNumber) {
+          formatError('GitHub Project Number not configured. Please run: npm run init');
           process.exit(1);
         }
 
         formatSection('Backlog Items');
 
-        const items = await githubProjectBacklogService.getBacklogItems(projectId);
+        const items = await githubProjectBacklogService.getBacklogItems(projectNumber, projectOwner);
 
         if (options.json) {
           console.log(JSON.stringify(items, null, 2));
@@ -547,16 +556,18 @@ Analyze the idea and respond accordingly.`;
           process.exit(1);
         }
 
-        const projectId = options.projectId || project.project.githubProjectId;
-        if (!projectId) {
-          formatError('GitHub Project ID not configured');
+        const projectNumber = project.project.githubProjectNumber;
+        const projectOwner = project.project.githubProjectOwner || project.project.githubRepo.split('/')[0];
+        
+        if (!projectNumber) {
+          formatError('GitHub Project Number not configured. Please run: npm run init');
           process.exit(1);
         }
 
         formatSection('Moving Item to Backlog');
         formatInfo(`Moving item ${itemId} to backlog...`);
 
-        await githubProjectBacklogService.moveItemToBacklog(projectId, itemId);
+        await githubProjectBacklogService.moveItemToBacklog(projectNumber, projectOwner, itemId);
 
         formatSuccess(`✅ Item moved to backlog`);
       } catch (error: unknown) {
@@ -595,9 +606,11 @@ Analyze the idea and respond accordingly.`;
           process.exit(1);
         }
 
-        const projectId = options.projectId || project.project.githubProjectId;
-        if (!projectId) {
-          formatError('GitHub Project ID not configured');
+        const projectNumber = project.project.githubProjectNumber;
+        const projectOwner = project.project.githubProjectOwner || repo.split('/')[0];
+        
+        if (!projectNumber) {
+          formatError('GitHub Project Number not configured. Please run: npm run init');
           process.exit(1);
         }
 
@@ -620,7 +633,8 @@ Analyze the idea and respond accordingly.`;
         formatInfo(`Adding ${tasks.length} task(s)...`);
 
         const results = await githubProjectBacklogService.addMultipleTasksToBacklog(
-          projectId,
+          projectNumber,
+          projectOwner,
           repo,
           tasks
         );
