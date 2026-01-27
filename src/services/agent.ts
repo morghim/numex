@@ -27,14 +27,45 @@ export class AgentService {
 
   /**
    * Verify agent command exists
+   * Checks multiple possible paths as fallback
    */
   async verifyAgent(): Promise<void> {
-    try {
-      await fs.access(this.agentCmd);
+    // List of possible agent paths to check (in order of preference)
+    const possiblePaths = [
+      this.agentCmd, // User-specified or config path
+      '/usr/local/bin/agent', // Common container path
+      '/root/.local/bin/agent', // Root user path in containers
+      '/home/github/.local/bin/agent', // Host development path
+    ];
+
+    // Remove duplicates while preserving order
+    const uniquePaths = Array.from(new Set(possiblePaths));
+
+    let foundPath: string | null = null;
+    const checkedPaths: string[] = [];
+
+    for (const path of uniquePaths) {
+      checkedPaths.push(path);
+      try {
+        await fs.access(path);
+        foundPath = path;
+        break;
+      } catch (e) {
+        // Continue to next path
+        continue;
+      }
+    }
+
+    if (foundPath) {
+      // Update agentCmd to the found path if it's different
+      if (foundPath !== this.agentCmd) {
+        console.log(`ℹ️  Agent command found at alternative path: ${foundPath} (was looking for: ${this.agentCmd})`);
+        this.agentCmd = foundPath;
+      }
       console.log(`✅ Agent command found: ${this.agentCmd}`);
-    } catch (e) {
+    } else {
       throw new Error(
-        `Agent command not found at ${this.agentCmd}. Please set AGENT_CMD environment variable.`
+        `Agent command not found. Checked paths:\n${checkedPaths.map(p => `  - ${p}`).join('\n')}\n\nPlease set AGENT_CMD environment variable to the correct path.`
       );
     }
   }
@@ -70,9 +101,23 @@ export class AgentService {
     if (options?.mode) args.push('--mode', options.mode);
     args.push('--print', '--output-format', 'stream-json', prompt);
 
-    console.log(`🔧 Spawning agent: ${this.agentCmd} (args: ${args.slice(0, 6).join(' ')} ...)`);
+    // Enhanced logging with full command details
+    console.log(`🔧 Spawning agent: ${this.agentCmd}`);
     console.log(`📂 Working directory: ${workspacePath}`);
     console.log(`🔐 Using --workspace flag: ${workspacePath}`);
+    if (options?.mode) {
+      console.log(`⚙️  Mode: ${options.mode}`);
+    }
+    console.log(`📝 Prompt length: ${prompt.length} characters`);
+    
+    // Display command args (truncate prompt in display if too long)
+    const displayArgs = [...args];
+    const promptIndex = displayArgs.length - 1;
+    if (displayArgs[promptIndex] && displayArgs[promptIndex].length > 200) {
+      const truncatedPrompt = displayArgs[promptIndex].substring(0, 200) + '...';
+      displayArgs[promptIndex] = truncatedPrompt;
+    }
+    console.log(`🔨 Command args: ${displayArgs.join(' ')}`);
     
     let sessionId: string | null = null;
     let sessionIdFound = false;
@@ -167,10 +212,24 @@ export class AgentService {
     if (options?.mode) args.push('--mode', options.mode);
     args.push('--print', '--output-format', 'stream-json', prompt);
 
-    console.log(`🔧 Spawning agent: ${this.agentCmd} (args: ${args.slice(0, 6).join(' ')} ...)`);
+    // Enhanced logging with full command details
+    console.log(`🔧 Spawning agent: ${this.agentCmd}`);
     console.log(`📂 Working directory: ${workspacePath}`);
     console.log(`🔐 Using --workspace flag: ${workspacePath}`);
     console.log(`🔐 Agent will ONLY work in: ${workspacePath}`);
+    if (options?.mode) {
+      console.log(`⚙️  Mode: ${options.mode}`);
+    }
+    console.log(`📝 Prompt length: ${prompt.length} characters`);
+    
+    // Display command args (truncate prompt in display if too long)
+    const displayArgs = [...args];
+    const promptIndex = displayArgs.length - 1;
+    if (displayArgs[promptIndex] && displayArgs[promptIndex].length > 200) {
+      const truncatedPrompt = displayArgs[promptIndex].substring(0, 200) + '...';
+      displayArgs[promptIndex] = truncatedPrompt;
+    }
+    console.log(`🔨 Command args: ${displayArgs.join(' ')}`);
 
     let collectedText = '';
     let hasError = false;

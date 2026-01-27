@@ -176,11 +176,25 @@ export class GitHubCLIService {
    */
   async addIssueToProject(
     projectId: string,
-    issueId: string
+    issueId: string,
+    issueUrl?: string
   ): Promise<GitHubProjectItem> {
     try {
-      // Add issue to project using content ID
-      this.execGhRaw(`project item-add ${projectId} --owner-id ${issueId}`);
+      // Add issue to project using --url flag (recommended) or --owner-id
+      // GitHub CLI prefers --url for adding issues to projects
+      if (issueUrl) {
+        // Use --url flag with full issue URL
+        this.execGhRaw(`project item-add ${projectId} --url ${issueUrl}`);
+      } else {
+        // Fallback: try using issue number directly (may not work in all cases)
+        // Note: --owner-id is deprecated, but we'll try it as fallback
+        try {
+          this.execGhRaw(`project item-add ${projectId} --url https://github.com/${issueId}`);
+        } catch {
+          // If that fails, we need the repo and issue number to construct URL
+          throw new Error('Issue URL is required. Please provide repo and issue number.');
+        }
+      }
       
       // Get the newly added item
       // Note: We need to list items and find the one we just added

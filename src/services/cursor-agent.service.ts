@@ -26,8 +26,10 @@ export interface AgentStreamEvent {
 export interface SpawnAgentOptions {
   resumeSessionId?: string;
   mode?: 'plan' | 'ask';
+  model?: string; // Model to use (e.g., "anthropic/claude-3-5-sonnet-20241022")
   onSessionId?: (sessionId: string) => void;
   onError?: (error: Error) => void;
+  customEnv?: Record<string, string>; // Custom environment variables to merge
 }
 
 export interface SpawnAgentResult {
@@ -54,14 +56,45 @@ export class CursorAgentService {
 
   /**
    * Verify agent command exists
+   * Checks multiple possible paths as fallback
    */
   async verifyAgent(): Promise<void> {
-    try {
-      await fs.access(this.agentCmd);
+    // List of possible agent paths to check (in order of preference)
+    const possiblePaths = [
+      this.agentCmd, // User-specified or config path
+      '/usr/local/bin/agent', // Common container path
+      '/root/.local/bin/agent', // Root user path in containers
+      '/home/github/.local/bin/agent', // Host development path
+    ];
+
+    // Remove duplicates while preserving order
+    const uniquePaths = Array.from(new Set(possiblePaths));
+
+    let foundPath: string | null = null;
+    const checkedPaths: string[] = [];
+
+    for (const path of uniquePaths) {
+      checkedPaths.push(path);
+      try {
+        await fs.access(path);
+        foundPath = path;
+        break;
+      } catch (e) {
+        // Continue to next path
+        continue;
+      }
+    }
+
+    if (foundPath) {
+      // Update agentCmd to the found path if it's different
+      if (foundPath !== this.agentCmd) {
+        console.log(`ℹ️  Agent command found at alternative path: ${foundPath} (was looking for: ${this.agentCmd})`);
+        this.agentCmd = foundPath;
+      }
       console.log(`✅ Agent command found: ${this.agentCmd}`);
-    } catch (e) {
+    } else {
       throw new Error(
-        `Agent command not found at ${this.agentCmd}. Please set AGENT_CMD environment variable.`
+        `Agent command not found. Checked paths:\n${checkedPaths.map(p => `  - ${p}`).join('\n')}\n\nPlease set AGENT_CMD environment variable to the correct path.`
       );
     }
   }
@@ -95,10 +128,50 @@ export class CursorAgentService {
     if (options?.mode) {
       args.push('--mode', options.mode);
     }
+    // Add model argument if provided in options, otherwise use config.model
+    // Check for both undefined and empty string values
+    // If model is 'auto', explicitly pass --model auto to agent
+    const modelToUse = (options?.model && options.model.trim()) || (config.model && config.model.trim());
+    
+    // Debug logging for model configuration
+    if (!modelToUse) {
+      console.warn(`⚠️  WARNING: No model specified!`);
+      console.warn(`   options.model = ${JSON.stringify(options?.model)}`);
+      console.warn(`   config.model = ${JSON.stringify(config.model)}`);
+      console.warn(`   Set MODEL environment variable or pass model in options.`);
+    } else {
+      // Always pass --model flag, even for 'auto' to ensure agent uses explicit value
+      args.push('--model', modelToUse);
+      if (modelToUse.toLowerCase() === 'auto') {
+        console.log(`✅ Model: auto (explicitly passed to agent)`);
+      } else {
+        console.log(`✅ Model configured: ${modelToUse}`);
+      }
+    }
+    
     args.push('--print', '--output-format', 'stream-json', prompt);
 
-    console.log(`🔧 Spawning agent: ${this.agentCmd} (args: ${args.slice(0, 6).join(' ')} ...)`);
+    // Enhanced logging with full command details
+    console.log(`🔧 Spawning agent: ${this.agentCmd}`);
     console.log(`📂 Working directory: ${workspacePath}`);
+    console.log(`⚙️  Mode: ${options?.mode || 'plan'}`);
+    if (modelToUse && modelToUse.toLowerCase() === 'auto') {
+      console.log(`🤖 Model: auto (using agent's default)`);
+    } else if (modelToUse) {
+      console.log(`🤖 Model: ${modelToUse}`);
+    } else {
+      console.log(`🤖 Model: (not specified, using default)`);
+    }
+    console.log(`📝 Prompt length: ${prompt.length} characters`);
+    
+    // Display command args (truncate prompt in display if too long)
+    const displayArgs = [...args];
+    const promptIndex = displayArgs.length - 1;
+    if (displayArgs[promptIndex] && displayArgs[promptIndex].length > 200) {
+      const truncatedPrompt = displayArgs[promptIndex].substring(0, 200) + '...';
+      displayArgs[promptIndex] = truncatedPrompt;
+    }
+    console.log(`🔨 Command args: ${displayArgs.join(' ')}`);
 
     let sessionId: string | null = null;
     let sessionIdFound = false;
@@ -110,6 +183,7 @@ export class CursorAgentService {
       stdio: ['ignore', 'pipe', 'pipe'],
       env: {
         ...process.env,
+        ...(options?.customEnv || {}), // Merge custom environment variables
         PATH: `${process.env.PATH || ''}:/home/github/.local/bin`,
         PWD: workspacePath,
       },
@@ -171,12 +245,19 @@ export class CursorAgentService {
       resumeSessionId?: string;
       timeout?: number;
       mode?: 'plan' | 'ask';
+      model?: string; // Model to use (e.g., "anthropic/claude-3-5-sonnet-20241022")
       taskId?: string;
       returnToolCallInfo?: boolean; // If true, return AgentResponse instead of string
       subagentConfigs?: SubagentConfig[]; // Subagent configurations for parallel execution
+      customEnv?: Record<string, string>; // Custom environment variables to merge
     }
   ): Promise<string | AgentResponse> {
     await this.verifyAgent();
+
+    // Debug: Log model configuration at start
+    console.log(`🔍 Model configuration check:`);
+    console.log(`   options?.model = ${JSON.stringify(options?.model)}`);
+    console.log(`   config.model = ${JSON.stringify(config.model)}`);
 
     // Convert workspace path to absolute path to prevent path resolution issues
     workspacePath = path.resolve(workspacePath);
@@ -245,13 +326,60 @@ export class CursorAgentService {
     if (options?.mode) {
       args.push('--mode', options.mode);
     }
+    // Add model argument if provided in options, otherwise use config.model
+    // Check for both undefined and empty string values
+    // If model is 'auto', explicitly pass --model auto to agent
+    const modelToUse = (options?.model && options.model.trim()) || (config.model && config.model.trim());
+    
+    // Debug logging for model configuration
+    if (!modelToUse) {
+      console.warn(`⚠️  WARNING: No model specified!`);
+      console.warn(`   options.model = ${JSON.stringify(options?.model)}`);
+      console.warn(`   config.model = ${JSON.stringify(config.model)}`);
+      console.warn(`   Set MODEL environment variable or pass model in options.`);
+    } else {
+      // Always pass --model flag, even for 'auto' to ensure agent uses explicit value
+      args.push('--model', modelToUse);
+      if (modelToUse.toLowerCase() === 'auto') {
+        console.log(`✅ Model: auto (explicitly passed to agent)`);
+      } else {
+        console.log(`✅ Model configured: ${modelToUse}`);
+      }
+    }
+    
     // FIX: Use enhancedPrompt instead of prompt to ensure agent receives all instructions
     args.push('--print', '--output-format', 'stream-json', enhancedPrompt);
 
-    console.log(`🔧 Spawning agent: ${this.agentCmd} (args: ${args.slice(0, 6).join(' ')} ...)`);
+    // Enhanced logging with full command details
+    console.log(`🔧 Spawning agent: ${this.agentCmd}`);
     console.log(`📂 Working directory: ${workspacePath}`);
+    console.log(`⚙️  Mode: ${options?.mode || 'plan'}`);
+    if (modelToUse && modelToUse.toLowerCase() === 'auto') {
+      console.log(`🤖 Model: auto (using agent's default)`);
+    } else if (modelToUse) {
+      console.log(`🤖 Model: ${modelToUse}`);
+    } else {
+      console.log(`🤖 Model: (not specified, using default)`);
+    }
+    console.log(`📝 Prompt length: ${enhancedPrompt.length} characters`);
+    
+    // Display command args (truncate prompt in display if too long)
+    const displayArgs = [...args];
+    const promptIndex = displayArgs.length - 1;
+    if (displayArgs[promptIndex] && displayArgs[promptIndex].length > 200) {
+      const truncatedPrompt = displayArgs[promptIndex].substring(0, 200) + '...';
+      displayArgs[promptIndex] = truncatedPrompt;
+    }
+    console.log(`🔨 Command args: ${displayArgs.join(' ')}`);
+    
     if (hasGitHubMCP) {
       console.log(`✅ GitHub MCP instructions preserved in prompt`);
+    }
+    if (options?.taskId) {
+      console.log(`📋 Task ID: ${options.taskId}`);
+    }
+    if (options?.subagentConfigs && options.subagentConfigs.length > 0) {
+      console.log(`👥 Subagents: ${options.subagentConfigs.length} configured`);
     }
 
     let collectedText = '';
@@ -537,6 +665,7 @@ export class CursorAgentService {
         stdio: ['ignore', 'pipe', 'pipe'],
         env: {
           ...process.env,
+          ...(options?.customEnv || {}), // Merge custom environment variables
           PATH: `${process.env.PATH || ''}:/home/github/.local/bin`,
           PWD: workspacePath,
         },

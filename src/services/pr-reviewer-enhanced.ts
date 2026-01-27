@@ -86,12 +86,27 @@ export class EnhancedPRReviewerService {
       // Enhance prompt with GitHub MCP instructions
       const enhancedPrompt = enhancePromptWithGitHubMCP(reviewPrompt, repo, prNumber);
 
+      // Use review token if available, otherwise fall back to main token
+      const { config } = await import('../config/index.js');
+      const reviewToken = config.githubReviewToken;
+      const customEnv: Record<string, string> = {};
+      
+      // Set GITHUB_TOKEN for the agent process to use review token
+      if (reviewToken) {
+        customEnv.GITHUB_TOKEN = reviewToken;
+        customEnv.GH_TOKEN = reviewToken; // Also set GH_TOKEN for GitHub CLI
+        console.log(`🔐 Using separate review token for PR review (token length: ${reviewToken.length})`);
+      } else {
+        console.log(`ℹ️  No review token configured, using main token`);
+      }
+
       // Use agent to perform review (with longer timeout for comprehensive review)
       const reviewResponse = await cursorAgentService.spawnAgentAndCollectResponse(
         enhancedPrompt,
         workspacePath,
         {
           timeout: 15 * 60 * 1000, // 15 minutes for comprehensive review
+          customEnv, // Pass custom environment with review token
         }
       );
 

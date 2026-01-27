@@ -22,6 +22,7 @@ export const config = {
   
   // GitHub configuration
   githubToken: process.env.TOKEN,
+  githubReviewToken: process.env.GITHUB_REVIEW_TOKEN || process.env.TOKEN, // Falls back to main token if not set
   githubWebhookSecret: process.env.GITHUB_WEBHOOK_SECRET,
   shareUrl: process.env.SHARE_URL || (process.env.NODE_ENV === 'development' ? 'https://dev.opencode.ai' : 'https://opencode.ai'),
   
@@ -30,7 +31,8 @@ export const config = {
   opencodePort: parseInt(process.env.OPENCODE_PORT || '4096', 10),
   
   // Model configuration
-  model: process.env.MODEL,
+  // Default to 'auto' if MODEL env var is not set (agent will use its default model)
+  model: process.env.MODEL || 'auto',
   agent: process.env.AGENT,
   
   // Share configuration
@@ -39,11 +41,13 @@ export const config = {
 
 /**
  * Get model configuration
+ * Note: config.model now has a default value, so this will always return a value
  */
 export function getModelConfig() {
   const value = config.model;
+  // This check is now redundant since we have a default, but kept for safety
   if (!value) {
-    throw new Error('Environment variable "MODEL" is not set');
+    throw new Error('Model configuration is not set (this should not happen with default fallback)');
   }
 
   const [providerID, ...rest] = value.split('/');

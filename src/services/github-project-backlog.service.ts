@@ -58,14 +58,15 @@ export class GitHubProjectBacklogService {
         console.log(`✅ Created issue #${issueNumber}`);
       }
 
-      // Step 2: Get issue content ID (needed for adding to project)
+      // Step 2: Get issue content ID and URL (needed for adding to project)
       const issue = await githubCLI.getIssue(options.repo, issueNumber);
       
-      // Step 3: Add issue to project
+      // Step 3: Add issue to project using issue URL
       console.log(`📋 Adding issue #${issueNumber} to project ${options.projectId}...`);
       const projectItem = await githubCLI.addIssueToProject(
         options.projectId,
-        issue.number.toString()
+        issue.number.toString(),
+        issue.url // Pass issue URL to use --url flag
       );
       
       // Step 4: Set item to backlog
@@ -103,14 +104,15 @@ export class GitHubProjectBacklogService {
     issueNumber: number
   ): Promise<AddTaskToBacklogResult> {
     try {
-      // Get issue
+      // Get issue details to get URL
       const issue = await githubCLI.getIssue(repo, issueNumber);
       
-      // Add to project
+      // Add to project using issue URL
       console.log(`📋 Adding issue #${issueNumber} to project ${projectId}...`);
       const projectItem = await githubCLI.addIssueToProject(
         projectId,
-        issue.number.toString()
+        issue.number.toString(),
+        issue.url // Pass issue URL to use --url flag
       );
       
       // Set to backlog

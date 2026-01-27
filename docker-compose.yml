@@ -140,6 +140,7 @@ services:
       - PYTHONUNBUFFERED=1
       # GitHub configuration
       - GITHUB_TOKEN=${GITHUB_TOKEN}
+      - GITHUB_REVIEW_TOKEN=${GITHUB_REVIEW_TOKEN:-${GITHUB_TOKEN}}  # Separate token for PR reviews (falls back to main token)
       - GITHUB_WEBHOOK_SECRET=${GITHUB_WEBHOOK_SECRET}
       # Temporal configuration
       - TEMPORAL_ADDRESS=temporal:7233
@@ -153,7 +154,7 @@ services:
       - SESSIONS_FILE=/app/data/sessions.json
       # Database configuration
       # Agent command configuration
-#      - AGENT_CMD=${AGENT_CMD:-/usr/local/bin/agent}
+      - AGENT_CMD=${AGENT_CMD:-/usr/local/bin/agent}
       - DATABASE_PATH=/app/data/database.db
       # Cursor configuration
       - CURSOR_API_KEY=${CURSOR_API_KEY:-}
@@ -238,6 +239,7 @@ services:
       - NODE_ENV=production
       # GitHub configuration
       - GITHUB_TOKEN=${GITHUB_TOKEN}
+      - GITHUB_REVIEW_TOKEN=${GITHUB_REVIEW_TOKEN:-${GITHUB_TOKEN}}  # Separate token for PR reviews (falls back to main token)
       - GITHUB_WEBHOOK_SECRET=${GITHUB_WEBHOOK_SECRET}
       # Temporal configuration
       - TEMPORAL_ADDRESS=temporal:7233
