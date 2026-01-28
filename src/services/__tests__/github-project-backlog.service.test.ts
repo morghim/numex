@@ -4,6 +4,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
+import { githubProjectBacklogService, StructuredTaskDetails } from '../github-project-backlog.service.js';
 
 // Type definitions
 interface AddTaskToBacklogOptions {
@@ -13,6 +14,7 @@ interface AddTaskToBacklogOptions {
   title?: string;
   body?: string;
   labels?: string[];
+  structuredDetails?: StructuredTaskDetails;
 }
 
 interface AddTaskToBacklogResult {
@@ -302,6 +304,147 @@ describe('GitHub Project Backlog Service', () => {
       expect(result.success).toBe(true);
       expect(result.issueNumber).toBeDefined();
       expect(result.projectItemId).toBeDefined();
+    });
+  });
+
+  describe('Structured body generation', () => {
+    it('should generate body with description only', () => {
+      const details: StructuredTaskDetails = {
+        description: 'This is a test task',
+      };
+
+      const body = githubProjectBacklogService.generateStructuredBody(details);
+
+      expect(body).toContain('## Description');
+      expect(body).toContain('This is a test task');
+    });
+
+    it('should generate body with acceptance criteria', () => {
+      const details: StructuredTaskDetails = {
+        description: 'Test task',
+        acceptanceCriteria: [
+          'Criterion 1',
+          'Criterion 2',
+          'Criterion 3',
+        ],
+      };
+
+      const body = githubProjectBacklogService.generateStructuredBody(details);
+
+      expect(body).toContain('## Acceptance Criteria');
+      expect(body).toContain('- [ ] Criterion 1');
+      expect(body).toContain('- [ ] Criterion 2');
+      expect(body).toContain('- [ ] Criterion 3');
+    });
+
+    it('should generate body with all sections', () => {
+      const details: StructuredTaskDetails = {
+        description: 'Complete task description',
+        acceptanceCriteria: ['AC1', 'AC2'],
+        requirements: 'Some requirements',
+        implementationNotes: 'Implementation notes here',
+        estimatedComplexity: 'Medium',
+        additionalContext: 'Additional context',
+      };
+
+      const body = githubProjectBacklogService.generateStructuredBody(details);
+
+      expect(body).toContain('## Description');
+      expect(body).toContain('Complete task description');
+      expect(body).toContain('## Acceptance Criteria');
+      expect(body).toContain('- [ ] AC1');
+      expect(body).toContain('- [ ] AC2');
+      expect(body).toContain('## Requirements');
+      expect(body).toContain('Some requirements');
+      expect(body).toContain('## Implementation Notes');
+      expect(body).toContain('Implementation notes here');
+      expect(body).toContain('## Estimated Complexity');
+      expect(body).toContain('Medium');
+      expect(body).toContain('## Additional Context');
+      expect(body).toContain('Additional context');
+    });
+
+    it('should handle empty details', () => {
+      const details: StructuredTaskDetails = {};
+      const body = githubProjectBacklogService.generateStructuredBody(details);
+      expect(body).toBe('');
+    });
+
+    it('should handle partial details', () => {
+      const details: StructuredTaskDetails = {
+        requirements: 'Only requirements',
+        estimatedComplexity: 'High',
+      };
+
+      const body = githubProjectBacklogService.generateStructuredBody(details);
+
+      expect(body).not.toContain('## Description');
+      expect(body).toContain('## Requirements');
+      expect(body).toContain('Only requirements');
+      expect(body).toContain('## Estimated Complexity');
+      expect(body).toContain('High');
+    });
+
+    it('should filter empty acceptance criteria', () => {
+      const details: StructuredTaskDetails = {
+        description: 'Test',
+        acceptanceCriteria: ['Valid', '', '   ', 'Also valid'],
+      };
+
+      const body = githubProjectBacklogService.generateStructuredBody(details);
+
+      expect(body).toContain('- [ ] Valid');
+      expect(body).toContain('- [ ] Also valid');
+      expect(body.split('- [ ]').length - 1).toBe(2); // Should have exactly 2 criteria
+    });
+
+    it('should trim whitespace from sections', () => {
+      const details: StructuredTaskDetails = {
+        description: '  Padded description  ',
+        requirements: '  Padded requirements  ',
+      };
+
+      const body = githubProjectBacklogService.generateStructuredBody(details);
+
+      expect(body).toContain('Padded description');
+      expect(body).not.toContain('  Padded description  ');
+      expect(body).toContain('Padded requirements');
+      expect(body).not.toContain('  Padded requirements  ');
+    });
+  });
+
+  describe('Structured task details support', () => {
+    it('should support structuredDetails in options', () => {
+      const details: StructuredTaskDetails = {
+        description: 'Structured task',
+        acceptanceCriteria: ['AC1'],
+      };
+
+      const options: AddTaskToBacklogOptions = {
+        projectId: 'PVT_123',
+        issueNumber: 1,
+        repo: 'owner/repo',
+        structuredDetails: details,
+      };
+
+      expect(options.structuredDetails).toBeDefined();
+      expect(options.structuredDetails?.description).toBe('Structured task');
+      expect(options.structuredDetails?.acceptanceCriteria).toHaveLength(1);
+    });
+
+    it('should support both body and structuredDetails', () => {
+      const options: AddTaskToBacklogOptions = {
+        projectId: 'PVT_123',
+        issueNumber: 1,
+        repo: 'owner/repo',
+        body: 'Plain body',
+        structuredDetails: {
+          description: 'Structured description',
+        },
+      };
+
+      expect(options.body).toBe('Plain body');
+      expect(options.structuredDetails).toBeDefined();
     });
   });
 });
