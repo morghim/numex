@@ -334,4 +334,240 @@ export class MetricsRepository {
       })),
     };
   }
+
+  /**
+   * Get task completion trends over time
+   */
+  getTaskCompletionTrends(
+    timeRange?: { start: Date; end: Date },
+    groupBy: 'day' | 'week' | 'month' = 'day'
+  ): Array<{ date: string; completed: number; failed: number; total: number }> {
+    let dateFormat = "strftime('%Y-%m-%d', created_at)";
+    if (groupBy === 'week') {
+      dateFormat = "strftime('%Y-W%W', created_at)";
+    } else if (groupBy === 'month') {
+      dateFormat = "strftime('%Y-%m', created_at)";
+    }
+
+    let query = `
+      SELECT 
+        ${dateFormat} as date,
+        SUM(CASE WHEN success = 1 THEN 1 ELSE 0 END) as completed,
+        SUM(CASE WHEN success = 0 THEN 1 ELSE 0 END) as failed,
+        COUNT(*) as total
+      FROM task_metrics
+      WHERE 1=1
+    `;
+    const params: any[] = [];
+
+    if (timeRange) {
+      query += ' AND created_at >= ? AND created_at <= ?';
+      params.push(timeRange.start.toISOString(), timeRange.end.toISOString());
+    }
+
+    query += ` GROUP BY ${dateFormat} ORDER BY date ASC`;
+
+    const stmt = this.db.prepare(query);
+    const rows = stmt.all(...params) as any[];
+
+    return rows.map((row) => ({
+      date: row.date,
+      completed: row.completed || 0,
+      failed: row.failed || 0,
+      total: row.total || 0,
+    }));
+  }
+
+  /**
+   * Get agent performance comparison
+   */
+  getAllAgentsMetrics(
+    timeRange?: { start: Date; end: Date }
+  ): Array<{
+    agentId: string;
+    successRate: number;
+    averageCompletionTime: number;
+    totalTasks: number;
+    completedTasks: number;
+    failedTasks: number;
+    efficiency: number; // tasks per hour
+  }> {
+    let query = `
+      SELECT 
+        am.agent_id,
+        am.total_tasks,
+        am.completed_tasks,
+        am.failed_tasks,
+        am.total_duration,
+        CASE 
+          WHEN am.total_tasks > 0 THEN (am.completed_tasks * 100.0 / am.total_tasks)
+          ELSE 0
+        END as success_rate,
+        CASE
+          WHEN am.completed_tasks > 0 THEN (am.total_duration / am.completed_tasks)
+          ELSE 0
+        END as avg_completion_time
+      FROM agent_metrics am
+      WHERE am.total_tasks > 0
+    `;
+    const params: any[] = [];
+
+    if (timeRange) {
+      query += ` AND EXISTS (
+        SELECT 1 FROM task_metrics tm
+        WHERE tm.agent_id = am.agent_id
+        AND tm.created_at >= ?
+        AND tm.created_at <= ?
+      )`;
+      params.push(timeRange.start.toISOString(), timeRange.end.toISOString());
+    }
+
+    query += ' ORDER BY success_rate DESC, avg_completion_time ASC';
+
+    const stmt = this.db.prepare(query);
+    const rows = stmt.all(...params) as any[];
+
+    return rows.map((row) => {
+      const avgTimeHours = (row.avg_completion_time || 0) / (1000 * 60 * 60);
+      const efficiency = avgTimeHours > 0 ? row.completed_tasks / avgTimeHours : 0;
+
+      return {
+        agentId: row.agent_id,
+        successRate: row.success_rate || 0,
+        averageCompletionTime: row.avg_completion_time || 0,
+        totalTasks: row.total_tasks || 0,
+        completedTasks: row.completed_tasks || 0,
+        failedTasks: row.failed_tasks || 0,
+        efficiency: efficiency || 0,
+      };
+    });
+  }
+
+  /**
+   * Get cost trends over time
+   */
+  getCostTrends(
+    timeRange?: { start: Date; end: Date },
+    groupBy: 'day' | 'week' | 'month' = 'day'
+  ): Array<{ date: string; cost: number; currency: string }> {
+    let dateFormat = "strftime('%Y-%m-%d', date)";
+    if (groupBy === 'week') {
+      dateFormat = "strftime('%Y-W%W', date)";
+    } else if (groupBy === 'month') {
+      dateFormat = "strftime('%Y-%m', date)";
+    }
+
+    let query = `
+      SELECT 
+        ${dateFormat} as date,
+        SUM(cost) as cost,
+        currency
+      FROM cost_metrics
+      WHERE 1=1
+    `;
+    const params: any[] = [];
+
+    if (timeRange) {
+      query += ' AND date >= ? AND date <= ?';
+      params.push(timeRange.start.toISOString().split('T')[0], timeRange.end.toISOString().split('T')[0]);
+    }
+
+    query += ` GROUP BY ${dateFormat}, currency ORDER BY date ASC`;
+
+    const stmt = this.db.prepare(query);
+    const rows = stmt.all(...params) as any[];
+
+    return rows.map((row) => ({
+      date: row.date,
+      cost: row.cost || 0,
+      currency: row.currency || 'USD',
+    }));
+  }
+
+  /**
+   * Get efficiency metrics (tasks per hour, average time, etc.)
+   */
+  getEfficiencyMetrics(
+    timeRange?: { start: Date; end: Date }
+  ): {
+    averageTasksPerHour: number;
+    averageCompletionTime: number;
+    peakEfficiencyHour: number;
+    totalResourceUsage: {
+      tokens: number;
+      apiCalls: number;
+    };
+  } {
+    let query = `
+      SELECT 
+        COUNT(*) as total_tasks,
+        AVG(CASE WHEN success = 1 THEN duration ELSE NULL END) as avg_completion_time,
+        SUM(CASE WHEN resource_usage IS NOT NULL THEN 1 ELSE 0 END) as tasks_with_resources
+      FROM task_metrics
+      WHERE 1=1
+    `;
+    const params: any[] = [];
+
+    if (timeRange) {
+      query += ' AND created_at >= ? AND created_at <= ?';
+      params.push(timeRange.start.toISOString(), timeRange.end.toISOString());
+    }
+
+    const summary = this.db.prepare(query).get(...params) as any;
+
+    // Calculate tasks per hour
+    const timeSpanMs = timeRange
+      ? timeRange.end.getTime() - timeRange.start.getTime()
+      : Date.now() - (30 * 24 * 60 * 60 * 1000); // Default to 30 days
+    const timeSpanHours = timeSpanMs / (1000 * 60 * 60);
+    const averageTasksPerHour = timeSpanHours > 0 ? (summary?.total_tasks || 0) / timeSpanHours : 0;
+
+    // Get peak efficiency hour
+    const peakHourQuery = `
+      SELECT 
+        CAST(strftime('%H', created_at) AS INTEGER) as hour,
+        COUNT(*) as task_count
+      FROM task_metrics
+      WHERE success = 1
+      ${timeRange ? 'AND created_at >= ? AND created_at <= ?' : ''}
+      GROUP BY hour
+      ORDER BY task_count DESC
+      LIMIT 1
+    `;
+    const peakHourParams = timeRange
+      ? [timeRange.start.toISOString(), timeRange.end.toISOString()]
+      : [];
+    const peakHour = this.db.prepare(peakHourQuery).get(...peakHourParams) as any;
+
+    // Get resource usage
+    const resourceQuery = `
+      SELECT resource_usage
+      FROM task_metrics
+      WHERE resource_usage IS NOT NULL
+      ${timeRange ? 'AND created_at >= ? AND created_at <= ?' : ''}
+    `;
+    const resourceRows = this.db.prepare(resourceQuery).all(...peakHourParams) as any[];
+    
+    let totalTokens = 0;
+    let totalApiCalls = 0;
+    resourceRows.forEach((row) => {
+      try {
+        const usage = JSON.parse(row.resource_usage);
+        totalTokens += usage.tokens || 0;
+        totalApiCalls += usage.apiCalls || 0;
+      } catch {
+        // Ignore parse errors
+      }
+    });
+
+    return {
+      averageTasksPerHour: averageTasksPerHour,
+      averageCompletionTime: summary?.avg_completion_time || 0,
+      peakEfficiencyHour: peakHour?.hour || 0,
+      totalResourceUsage: {
+        tokens: totalTokens,
+        apiCalls: totalApiCalls,
+      },
+    };
+  }
 }

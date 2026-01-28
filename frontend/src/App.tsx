@@ -13,6 +13,7 @@ import { Projects } from './pages/Projects';
 import { Agents } from './pages/Agents';
 import { Workflows } from './pages/Workflows';
 import { Settings } from './pages/Settings';
+import { Analytics } from './pages/Analytics';
 import { ROUTES } from './lib/constants';
 
 const queryClient = new QueryClient({
@@ -90,6 +91,14 @@ function App() {
               element={
                 <ProtectedRoute>
                   <Settings />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path={ROUTES.ANALYTICS}
+              element={
+                <ProtectedRoute>
+                  <Analytics />
                 </ProtectedRoute>
               }
             />

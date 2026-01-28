@@ -27,6 +27,7 @@ import * as subagentActivities from '../activities/subagent.activities.js';
 import * as skillActivities from '../activities/skill.activities.js';
 import * as taskIntelligenceActivities from '../activities/task-intelligence.activities.js';
 import * as backlogProcessorActivities from '../activities/backlog-processor.activities.js';
+import * as metricsActivities from '../activities/metrics.activities.js';
 
 // Import workflows
 import { taskLifecycleWorkflow } from '../workflows/task-lifecycle.workflow.js';
@@ -156,6 +157,9 @@ async function run() {
       analyzeTaskActivity: taskIntelligenceActivities.analyzeTaskActivity,
       decomposeTaskActivity: taskIntelligenceActivities.decomposeTaskActivity,
       detectDependenciesActivity: taskIntelligenceActivities.detectDependenciesActivity,
+      // Metrics activities
+      recordAgentMetricsActivity: metricsActivities.recordAgentMetricsActivity,
+      recordCostMetricsActivity: metricsActivities.recordCostMetricsActivity,
     },
   });
 
@@ -177,6 +181,7 @@ async function run() {
   console.log('   - Subagent activities');
   console.log('   - Skill activities');
   console.log('   - Task intelligence activities');
+  console.log('   - Metrics activities');
   console.log('📋 Registered workflows:');
   console.log('   - taskLifecycleWorkflow');
   console.log('   - githubSyncWorkflow');

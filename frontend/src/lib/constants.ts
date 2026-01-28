@@ -11,6 +11,7 @@ export const ROUTES = {
   AGENTS: '/agents',
   WORKFLOWS: '/workflows',
   SETTINGS: '/settings',
+  ANALYTICS: '/analytics',
 } as const;
 
 export const QUERY_KEYS = {
@@ -26,12 +27,22 @@ export const QUERY_KEYS = {
   WORKFLOW_METRICS: ['workflows', 'metrics'] as const,
   SETTINGS: ['settings'] as const,
   HEALTH: ['health'] as const,
+  ANALYTICS_DASHBOARD: ['analytics', 'dashboard'] as const,
+  ANALYTICS_AGENTS: ['analytics', 'agents'] as const,
+  ANALYTICS_AGENT: (id: string) => ['analytics', 'agents', id] as const,
+  ANALYTICS_TASK_TRENDS: ['analytics', 'tasks', 'trends'] as const,
+  ANALYTICS_TASK: (id: string) => ['analytics', 'tasks', id] as const,
+  ANALYTICS_COSTS: ['analytics', 'costs'] as const,
+  ANALYTICS_COST_TRENDS: ['analytics', 'costs', 'trends'] as const,
+  ANALYTICS_EFFICIENCY: ['analytics', 'efficiency'] as const,
+  ANALYTICS_REPORT: ['analytics', 'report'] as const,
 } as const;
 
 export const REFETCH_INTERVALS = {
   AGENTS: 5000, // 5 seconds
   WORKFLOWS: 10000, // 10 seconds
   HEALTH: 30000, // 30 seconds
+  ANALYTICS: 30000, // 30 seconds
 } as const;
 
 export const STATUS_COLORS = {

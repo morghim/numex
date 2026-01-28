@@ -10,6 +10,7 @@ import {
   Settings, 
   Bot, 
   Workflow,
+  BarChart3,
   LogOut,
   Menu,
   X
@@ -38,6 +39,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
     { path: '/projects', label: 'Projects', icon: FolderOpen },
     { path: '/agents', label: 'Agents', icon: Bot },
     { path: '/workflows', label: 'Workflows', icon: Workflow },
+    { path: '/analytics', label: 'Analytics', icon: BarChart3 },
     { path: '/settings', label: 'Settings', icon: Settings },
   ];
 

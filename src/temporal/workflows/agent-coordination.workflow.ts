@@ -15,6 +15,7 @@ import type * as contextPackActivities from '../activities/context-pack.activiti
 import type * as todoActivities from '../activities/todo.activities.js';
 import type * as subagentActivities from '../activities/subagent.activities.js';
 import type * as skillActivities from '../activities/skill.activities.js';
+import type * as metricsActivities from '../activities/metrics.activities.js';
 import { subagentOrchestrationWorkflow } from './subagent.workflow.js';
 
 const DEFAULT_AGENT_ACTIVITY_TIMEOUT_MS = 10 * 60 * 1000;
@@ -107,6 +108,16 @@ const {
   applySkillsToPromptActivity,
 } = proxyActivities<typeof skillActivities>({
   startToCloseTimeout: '2 minutes',
+  retry: {
+    maximumAttempts: 2,
+  },
+});
+
+const {
+  recordAgentMetricsActivity,
+  recordCostMetricsActivity,
+} = proxyActivities<typeof metricsActivities>({
+  startToCloseTimeout: '1 minute',
   retry: {
     maximumAttempts: 2,
   },
@@ -328,6 +339,8 @@ export async function agentCoordinationWorkflow(
   let workspaceLabel: string | undefined;
   let agentId: string | null = null;
   let taskForError: Task | null = null;
+  const workflowStartTime = new Date();
+  let resourceUsage: { tokens?: number; apiCalls?: number } | undefined;
 
   try {
     // Get task details
@@ -842,6 +855,28 @@ export async function agentCoordinationWorkflow(
       finalState: 'TESTING',
     });
 
+    // Record metrics for successful completion
+    if (agentId) {
+      try {
+        await recordAgentMetricsActivity(
+          input.workspacePath,
+          agentId,
+          input.taskId,
+          {
+            startTime: workflowStartTime,
+            endTime: new Date(),
+            success: true,
+            resourceUsage,
+          }
+        );
+      } catch (metricsError: any) {
+        log.warn('⚠️ Failed to record success metrics', {
+          taskId: input.taskId,
+          error: metricsError.message,
+        });
+      }
+    }
+
     return {
       success: true,
       sessionId: task.sessionId || null,
@@ -918,6 +953,28 @@ export async function agentCoordinationWorkflow(
         log.warn('Failed to post error comment to GitHub', {
           taskId: input.taskId,
           error: commentError?.message,
+        });
+      }
+    }
+
+    // Record metrics for failed completion
+    if (agentId) {
+      try {
+        await recordAgentMetricsActivity(
+          input.workspacePath,
+          agentId,
+          input.taskId,
+          {
+            startTime: workflowStartTime,
+            endTime: new Date(),
+            success: false,
+            resourceUsage,
+          }
+        );
+      } catch (metricsError: any) {
+        log.warn('⚠️ Failed to record failure metrics', {
+          taskId: input.taskId,
+          error: metricsError.message,
         });
       }
     }

@@ -191,6 +191,96 @@ export class MetricsService {
       dbManager.close();
     }
   }
+
+  /**
+   * Get task completion trends over time
+   */
+  async getTaskCompletionTrends(
+    workspacePath: string,
+    timeRange?: { start: Date; end: Date },
+    groupBy: 'day' | 'week' | 'month' = 'day'
+  ): Promise<Array<{ date: string; completed: number; failed: number; total: number }>> {
+    const dbManager = this.getDbManager(workspacePath);
+    await dbManager.initialize();
+
+    try {
+      const metricsRepo = new MetricsRepository(dbManager);
+      return await metricsRepo.getTaskCompletionTrends(timeRange, groupBy);
+    } finally {
+      dbManager.close();
+    }
+  }
+
+  /**
+   * Get all agents performance metrics
+   */
+  async getAllAgentsMetrics(
+    workspacePath: string,
+    timeRange?: { start: Date; end: Date }
+  ): Promise<Array<{
+    agentId: string;
+    successRate: number;
+    averageCompletionTime: number;
+    totalTasks: number;
+    completedTasks: number;
+    failedTasks: number;
+    efficiency: number;
+  }>> {
+    const dbManager = this.getDbManager(workspacePath);
+    await dbManager.initialize();
+
+    try {
+      const metricsRepo = new MetricsRepository(dbManager);
+      return await metricsRepo.getAllAgentsMetrics(timeRange);
+    } finally {
+      dbManager.close();
+    }
+  }
+
+  /**
+   * Get cost trends over time
+   */
+  async getCostTrends(
+    workspacePath: string,
+    timeRange?: { start: Date; end: Date },
+    groupBy: 'day' | 'week' | 'month' = 'day'
+  ): Promise<Array<{ date: string; cost: number; currency: string }>> {
+    const dbManager = this.getDbManager(workspacePath);
+    await dbManager.initialize();
+
+    try {
+      const metricsRepo = new MetricsRepository(dbManager);
+      return await metricsRepo.getCostTrends(timeRange, groupBy);
+    } finally {
+      dbManager.close();
+    }
+  }
+
+  /**
+   * Get efficiency metrics
+   */
+  async getEfficiencyMetrics(
+    workspacePath: string,
+    timeRange?: { start: Date; end: Date }
+  ): Promise<{
+    averageTasksPerHour: number;
+    averageCompletionTime: number;
+    peakEfficiencyHour: number;
+    totalResourceUsage: {
+      tokens: number;
+      apiCalls: number;
+    };
+  }> {
+    const dbManager = this.getDbManager(workspacePath);
+    await dbManager.initialize();
+
+    try {
+      const metricsRepo = new MetricsRepository(dbManager);
+      return await metricsRepo.getEfficiencyMetrics(timeRange);
+    } finally {
+      dbManager.close();
+    }
+  }
 }
 
 export const metricsService = new MetricsService();

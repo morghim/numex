@@ -21,6 +21,15 @@ import type {
   SettingsResponse,
   HealthResponse,
   ApiError,
+  AnalyticsDashboardResponse,
+  AnalyticsAgentsResponse,
+  AnalyticsAgentResponse,
+  AnalyticsTaskTrendsResponse,
+  AnalyticsTaskResponse,
+  AnalyticsCostsResponse,
+  AnalyticsCostTrendsResponse,
+  AnalyticsEfficiencyResponse,
+  AnalyticsReportResponse,
 } from '../types/api';
 import { API_BASE_URL } from './constants';
 import { getErrorMessage } from './utils';
@@ -212,6 +221,52 @@ class APIClient {
 
   async getHealth(): Promise<HealthResponse> {
     const response = await this.client.get<HealthResponse>('/settings/health');
+    return response.data;
+  }
+
+  // Analytics endpoints
+  async getAnalyticsDashboard(params?: Record<string, any>): Promise<AnalyticsDashboardResponse> {
+    const response = await this.client.get<AnalyticsDashboardResponse>('/analytics/dashboard', { params });
+    return response.data;
+  }
+
+  async getAnalyticsAgents(params?: Record<string, any>): Promise<AnalyticsAgentsResponse> {
+    const response = await this.client.get<AnalyticsAgentsResponse>('/analytics/agents', { params });
+    return response.data;
+  }
+
+  async getAnalyticsAgent(agentId: string, params?: Record<string, any>): Promise<AnalyticsAgentResponse> {
+    const response = await this.client.get<AnalyticsAgentResponse>(`/analytics/agents/${agentId}`, { params });
+    return response.data;
+  }
+
+  async getAnalyticsTaskTrends(params?: Record<string, any>): Promise<AnalyticsTaskTrendsResponse> {
+    const response = await this.client.get<AnalyticsTaskTrendsResponse>('/analytics/tasks/trends', { params });
+    return response.data;
+  }
+
+  async getAnalyticsTask(taskId: string, params?: Record<string, any>): Promise<AnalyticsTaskResponse> {
+    const response = await this.client.get<AnalyticsTaskResponse>(`/analytics/tasks/${taskId}`, { params });
+    return response.data;
+  }
+
+  async getAnalyticsCosts(params?: Record<string, any>): Promise<AnalyticsCostsResponse> {
+    const response = await this.client.get<AnalyticsCostsResponse>('/analytics/costs', { params });
+    return response.data;
+  }
+
+  async getAnalyticsCostTrends(params?: Record<string, any>): Promise<AnalyticsCostTrendsResponse> {
+    const response = await this.client.get<AnalyticsCostTrendsResponse>('/analytics/costs/trends', { params });
+    return response.data;
+  }
+
+  async getAnalyticsEfficiency(params?: Record<string, any>): Promise<AnalyticsEfficiencyResponse> {
+    const response = await this.client.get<AnalyticsEfficiencyResponse>('/analytics/efficiency', { params });
+    return response.data;
+  }
+
+  async getAnalyticsReport(params?: Record<string, any>): Promise<AnalyticsReportResponse> {
+    const response = await this.client.get<AnalyticsReportResponse>('/analytics/report', { params });
     return response.data;
   }
 }

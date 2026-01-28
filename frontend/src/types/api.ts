@@ -173,3 +173,112 @@ export interface HealthStatus {
 export interface HealthResponse {
   health: HealthStatus;
 }
+
+// Analytics types
+export interface DashboardMetrics {
+  totalTasks: number;
+  completedTasks: number;
+  failedTasks: number;
+  averageCompletionTime: number;
+  totalCost: number;
+  topAgents: Array<{ agentId: string; successRate: number }>;
+}
+
+export interface AgentPerformanceMetrics {
+  agentId: string;
+  successRate: number;
+  averageCompletionTime: number;
+  totalTasks: number;
+  completedTasks: number;
+  failedTasks: number;
+  efficiency: number;
+}
+
+export interface TaskTrend {
+  date: string;
+  completed: number;
+  failed: number;
+  total: number;
+}
+
+export interface CostTrend {
+  date: string;
+  cost: number;
+  currency: string;
+}
+
+export interface EfficiencyMetrics {
+  averageTasksPerHour: number;
+  averageCompletionTime: number;
+  peakEfficiencyHour: number;
+  totalResourceUsage: {
+    tokens: number;
+    apiCalls: number;
+  };
+}
+
+export interface AnalyticsReport {
+  dashboard: DashboardMetrics;
+  agents: AgentPerformanceMetrics[];
+  taskTrends: TaskTrend[];
+  costTrends: CostTrend[];
+  efficiency: EfficiencyMetrics;
+  generatedAt: string;
+  timeRange: { start: string; end: string } | null;
+}
+
+export interface AnalyticsDashboardResponse {
+  dashboard: DashboardMetrics;
+}
+
+export interface AnalyticsAgentsResponse {
+  agents: AgentPerformanceMetrics[];
+}
+
+export interface AnalyticsAgentResponse {
+  metrics: AgentPerformanceMetrics;
+}
+
+export interface AnalyticsTaskTrendsResponse {
+  trends: TaskTrend[];
+}
+
+export interface AnalyticsTaskResponse {
+  metrics: {
+    taskId: string;
+    duration: number;
+    success: boolean;
+    agentId: string;
+    resourceUsage?: {
+      tokens?: number;
+      apiCalls?: number;
+    };
+  };
+}
+
+export interface AnalyticsCostsResponse {
+  costs: Array<{
+    date: string;
+    agentId?: string;
+    projectId?: string;
+    cost: number;
+    currency: string;
+    breakdown?: Array<{
+      model: string;
+      tokens: number;
+      cost: number;
+    }>;
+  }>;
+}
+
+export interface AnalyticsCostTrendsResponse {
+  trends: CostTrend[];
+}
+
+export interface AnalyticsEfficiencyResponse {
+  efficiency: EfficiencyMetrics;
+}
+
+export interface AnalyticsReportResponse {
+  report: AnalyticsReport;
+}
