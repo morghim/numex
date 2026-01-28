@@ -24,6 +24,8 @@ export const QUERY_KEYS = {
   WORKFLOWS: ['workflows'] as const,
   WORKFLOW: (id: string) => ['workflows', id] as const,
   WORKFLOW_METRICS: ['workflows', 'metrics'] as const,
+  TASKS: ['tasks'] as const,
+  TASK: (id: string) => ['tasks', id] as const,
   SETTINGS: ['settings'] as const,
   HEALTH: ['health'] as const,
 } as const;
@@ -46,6 +48,13 @@ export const STATUS_COLORS = {
   FAILED: 'bg-red-100 text-red-800',
   CANCELLED: 'bg-gray-100 text-gray-800',
   TERMINATED: 'bg-gray-100 text-gray-800',
+  // Task statuses
+  'pending': 'bg-yellow-100 text-yellow-800',
+  'in_progress': 'bg-blue-100 text-blue-800',
+  'completed': 'bg-green-100 text-green-800',
+  'failed': 'bg-red-100 text-red-800',
+  'cancelled': 'bg-gray-100 text-gray-800',
+  'blocked': 'bg-orange-100 text-orange-800',
   // Health statuses
   ok: 'bg-green-100 text-green-800',
   degraded: 'bg-yellow-100 text-yellow-800',

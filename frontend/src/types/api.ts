@@ -173,3 +173,90 @@ export interface HealthStatus {
 export interface HealthResponse {
   health: HealthStatus;
 }
+
+// Task types
+export interface Task {
+  id: string;
+  projectId: string;
+  githubItemId: string | null;
+  githubIssueNumber: number | null;
+  title: string;
+  description: string | null;
+  state: string;
+  priority: string | null;
+  assignedAgent: string | null;
+  workspacePath: string | null;
+  sessionId: string | null;
+  filesToModify: string[];
+  filesToRead: string[];
+  filesToIgnore: string[];
+  dependencies: string[];
+  blockers: string[];
+  createdAt: string;
+  updatedAt: string;
+  agent?: {
+    id: string;
+    type: string;
+    name: string;
+  } | null;
+}
+
+export interface TasksResponse {
+  tasks: Task[];
+}
+
+export interface TaskResponse {
+  task: Task;
+}
+
+export interface CreateTaskRequest {
+  workspacePath: string;
+  projectId: string;
+  title: string;
+  description?: string | null;
+  state?: string;
+  priority?: string | null;
+  githubItemId?: string | null;
+  githubIssueNumber?: number | null;
+  filesToModify?: string[];
+  filesToRead?: string[];
+  filesToIgnore?: string[];
+  dependencies?: string[];
+  blockers?: string[];
+}
+
+export interface UpdateTaskStateRequest {
+  state: string;
+}
+
+export interface UpdateTaskRequest {
+  title?: string;
+  description?: string | null;
+  state?: string;
+  priority?: string | null;
+  assignedAgent?: string | null;
+  filesToModify?: string[];
+  filesToRead?: string[];
+  filesToIgnore?: string[];
+  dependencies?: string[];
+  blockers?: string[];
+}
+
+// WebSocket message types
+export interface WebSocketMessage {
+  type: 'connected' | 'subscribed' | 'unsubscribed' | 'task.update' | 'error' | 'pong';
+  clientId?: string;
+  event?: TaskUpdateEvent;
+  error?: string;
+  timestamp: string;
+  projectId?: string;
+  workspacePath?: string;
+}
+
+export interface TaskUpdateEvent {
+  type: 'task.created' | 'task.updated' | 'task.state-changed' | 'task.deleted';
+  task: Task;
+  previousState?: string;
+  workspacePath: string;
+  projectId: string;
+}

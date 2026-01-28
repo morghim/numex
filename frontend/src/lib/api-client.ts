@@ -18,6 +18,11 @@ import type {
   WorkflowsResponse,
   WorkflowResponse,
   WorkflowMetricsResponse,
+  TasksResponse,
+  TaskResponse,
+  CreateTaskRequest,
+  UpdateTaskStateRequest,
+  UpdateTaskRequest,
   SettingsResponse,
   HealthResponse,
   ApiError,
@@ -197,6 +202,50 @@ class APIClient {
 
   async terminateWorkflow(id: string): Promise<void> {
     await this.client.post(`/workflows/${id}/terminate`);
+  }
+
+  // Task endpoints
+  async getTasks(workspacePath: string, state?: string, projectId?: string): Promise<TasksResponse> {
+    const response = await this.client.get<TasksResponse>('/tasks', {
+      params: {
+        workspacePath,
+        ...(state && { state }),
+        ...(projectId && { projectId }),
+      },
+    });
+    return response.data;
+  }
+
+  async getTask(id: string, workspacePath: string): Promise<TaskResponse> {
+    const response = await this.client.get<TaskResponse>(`/tasks/${id}`, {
+      params: { workspacePath },
+    });
+    return response.data;
+  }
+
+  async createTask(data: CreateTaskRequest): Promise<TaskResponse> {
+    const response = await this.client.post<TaskResponse>('/tasks', data);
+    return response.data;
+  }
+
+  async updateTaskState(id: string, workspacePath: string, data: UpdateTaskStateRequest): Promise<TaskResponse> {
+    const response = await this.client.patch<TaskResponse>(`/tasks/${id}/state`, data, {
+      params: { workspacePath },
+    });
+    return response.data;
+  }
+
+  async updateTask(id: string, workspacePath: string, data: UpdateTaskRequest): Promise<TaskResponse> {
+    const response = await this.client.patch<TaskResponse>(`/tasks/${id}`, data, {
+      params: { workspacePath },
+    });
+    return response.data;
+  }
+
+  async deleteTask(id: string, workspacePath: string): Promise<void> {
+    await this.client.delete(`/tasks/${id}`, {
+      params: { workspacePath },
+    });
   }
 
   // Settings endpoints

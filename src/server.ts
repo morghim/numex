@@ -4,6 +4,7 @@
  */
 
 import express, { Express, Request, Response, NextFunction } from 'express';
+import { createServer, Server as HTTPServer } from 'http';
 import { join } from 'path';
 import { existsSync } from 'fs';
 import cookieParser from 'cookie-parser';
@@ -12,6 +13,7 @@ import { securityHeaders, apiRateLimit, configureCORS, sanitizeInput } from './m
 import apiRoutes from './api/routes/index.js';
 import webhookRoutes from './api/routes/webhook.routes.js';
 import { sessionManager } from './services/session-manager.js';
+import { webSocketService } from './services/websocket.service.js';
 
 const app: Express = express();
 
@@ -239,7 +241,13 @@ app.use((err: Error, req: Request, res: Response, next: NextFunction) => {
  */
 export async function startServer(): Promise<void> {
   return new Promise((resolve) => {
-    app.listen(config.port, async () => {
+    // Create HTTP server from Express app
+    const httpServer: HTTPServer = createServer(app);
+
+    // Initialize WebSocket server
+    webSocketService.initialize(httpServer);
+
+    httpServer.listen(config.port, async () => {
       console.log(`🚀 OpenCode Bridge Server Active`);
       console.log(`📂 Original Workspace: ${config.workspacePath}`);
       console.log(`📸 Snapshots Directory: ${config.snapshotsDir}`);
@@ -248,6 +256,7 @@ export async function startServer(): Promise<void> {
       console.log(`   📱 UI: http://localhost:${config.port}/`);
       console.log(`   🔌 API: http://localhost:${config.port}/api`);
       console.log(`   📡 Webhook: http://localhost:${config.port}/github/event`);
+      console.log(`   🔌 WebSocket: ws://localhost:${config.port}/ws`);
       console.log(`   ❤️  Health: http://localhost:${config.port}/health`);
       console.log(`\n✅ Workspace snapshots will be created to protect original repo`);
 
