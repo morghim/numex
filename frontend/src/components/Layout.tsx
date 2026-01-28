@@ -12,16 +12,21 @@ import {
   Workflow,
   LogOut,
   Menu,
-  X
+  X,
+  CheckSquare,
+  Wifi,
+  WifiOff
 } from 'lucide-react';
 import { useState } from 'react';
 import { useAuthStore } from '../store/auth.store';
 import { api } from '../lib/api';
+import { useWebSocket } from '../hooks/useWebSocket';
 
 export function Layout({ children }: { children: React.ReactNode }) {
   const location = useLocation();
   const { logout } = useAuthStore();
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const { status: wsStatus } = useWebSocket({ autoConnect: true });
 
   const handleLogout = async () => {
     try {
@@ -36,6 +41,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const navItems = [
     { path: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { path: '/projects', label: 'Projects', icon: FolderOpen },
+    { path: '/tasks', label: 'Tasks', icon: CheckSquare },
     { path: '/agents', label: 'Agents', icon: Bot },
     { path: '/workflows', label: 'Workflows', icon: Workflow },
     { path: '/settings', label: 'Settings', icon: Settings },
@@ -98,6 +104,31 @@ export function Layout({ children }: { children: React.ReactNode }) {
                 );
               })}
             </nav>
+
+            {/* WebSocket Status */}
+            <div className="px-4 py-3 border-t border-gray-200">
+              <div className="flex items-center justify-between px-2 py-1">
+                <span className="text-xs text-gray-600">Real-time</span>
+                <div className="flex items-center space-x-2">
+                  {wsStatus === 'connected' ? (
+                    <>
+                      <Wifi size={14} className="text-green-500" />
+                      <span className="text-xs text-green-600 font-medium">Connected</span>
+                    </>
+                  ) : wsStatus === 'connecting' ? (
+                    <>
+                      <div className="w-2 h-2 bg-yellow-500 rounded-full animate-pulse" />
+                      <span className="text-xs text-yellow-600 font-medium">Connecting</span>
+                    </>
+                  ) : (
+                    <>
+                      <WifiOff size={14} className="text-gray-400" />
+                      <span className="text-xs text-gray-500 font-medium">Disconnected</span>
+                    </>
+                  )}
+                </div>
+              </div>
+            </div>
 
             {/* Logout */}
             <div className="px-4 py-4 border-t border-gray-200">

@@ -8,6 +8,7 @@ export const ROUTES = {
   LOGIN: '/login',
   DASHBOARD: '/dashboard',
   PROJECTS: '/projects',
+  TASKS: '/tasks',
   AGENTS: '/agents',
   WORKFLOWS: '/workflows',
   SETTINGS: '/settings',

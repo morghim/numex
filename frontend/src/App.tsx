@@ -10,6 +10,7 @@ import { useAuth } from './hooks/useAuth';
 import { Login } from './pages/Login';
 import { Dashboard } from './pages/Dashboard';
 import { Projects } from './pages/Projects';
+import { Tasks } from './pages/Tasks';
 import { Agents } from './pages/Agents';
 import { Workflows } from './pages/Workflows';
 import { Settings } from './pages/Settings';
@@ -66,6 +67,14 @@ function App() {
               element={
                 <ProtectedRoute>
                   <Projects />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path={ROUTES.TASKS}
+              element={
+                <ProtectedRoute>
+                  <Tasks />
                 </ProtectedRoute>
               }
             />
