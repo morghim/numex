@@ -18,11 +18,36 @@ vi.mock('../../services/github-cli.service', () => ({
 vi.mock('../../services/github', () => ({
   githubService: {
     postComment: vi.fn(),
+    createDraftPullRequest: vi.fn(),
+  },
+}));
+
+vi.mock('../../services/sync.service', () => ({
+  syncService: {
+    syncFromGitHub: vi.fn(),
+    getSyncState: vi.fn(),
+  },
+}));
+
+vi.mock('../../services/project.service', () => ({
+  projectService: {
+    getProjectByWorkspace: vi.fn(),
+  },
+}));
+
+vi.mock('../../services/workspace-snapshot', () => ({
+  workspaceSnapshot: {
+    createPRSnapshot: vi.fn(),
   },
 }));
 
 vi.mock('../../utils/workspace-path', () => ({
   mapWorkspacePath: vi.fn((path) => path),
+}));
+
+vi.mock('../../utils/shell', () => ({
+  execCommand: vi.fn(),
+  escapeShell: vi.fn((str) => str),
 }));
 
 import {
@@ -31,9 +56,19 @@ import {
   createIssueComment,
   createIssueCommentActivity,
   getIssueDetails,
+  getIssueDetailsForPromptActivity,
+  syncFromGitHubActivity,
+  getSyncStateActivity,
+  createDraftPullRequestActivity,
+  getProjectRepoActivity,
+  getPRFilesSummaryActivity,
+  getPRDetailsActivity,
 } from '../github.activities';
 import { githubCLI } from '../../services/github-cli.service';
 import { githubService } from '../../services/github';
+import { syncService } from '../../services/sync.service';
+import { projectService } from '../../services/project.service';
+import { execCommand } from '../../utils/shell';
 
 describe('GitHub Activities', () => {
   beforeEach(() => {
@@ -219,6 +254,248 @@ describe('GitHub Activities', () => {
       const result = await fetchProjectItems('empty-project');
 
       expect(result).toHaveLength(0);
+    });
+  });
+
+  describe('getIssueDetailsForPromptActivity', () => {
+    it('should get issue details for prompt', async () => {
+      vi.mocked(execCommand).mockResolvedValue({
+        stdout: JSON.stringify({
+          title: 'Test Issue',
+          body: 'Test body',
+          url: 'https://github.com/owner/repo/issues/123',
+          number: 123,
+        }),
+        stderr: '',
+        exitCode: 0,
+      } as any);
+
+      const result = await getIssueDetailsForPromptActivity('owner/repo', 123);
+
+      expect(result).toEqual({
+        title: 'Test Issue',
+        body: 'Test body',
+        url: 'https://github.com/owner/repo/issues/123',
+      });
+    });
+
+    it('should handle error and return defaults', async () => {
+      vi.mocked(execCommand).mockRejectedValue(new Error('Command failed'));
+
+      const result = await getIssueDetailsForPromptActivity('owner/repo', 123);
+
+      expect(result).toEqual({
+        title: 'Issue #123',
+        body: '',
+      });
+    });
+  });
+
+  describe('syncFromGitHubActivity', () => {
+    it('should sync from GitHub', async () => {
+      vi.mocked(syncService.syncFromGitHub).mockResolvedValue({ synced: true } as any);
+
+      const result = await syncFromGitHubActivity('/workspace');
+
+      expect(result).toEqual({ synced: true });
+    });
+
+    it('should throw on error', async () => {
+      vi.mocked(syncService.syncFromGitHub).mockRejectedValue(new Error('Sync failed'));
+
+      await expect(syncFromGitHubActivity('/workspace')).rejects.toThrow('Failed to sync from GitHub');
+    });
+  });
+
+  describe('getSyncStateActivity', () => {
+    it('should get sync state', async () => {
+      vi.mocked(syncService.getSyncState).mockResolvedValue({ state: 'synced' } as any);
+
+      const result = await getSyncStateActivity('/workspace');
+
+      expect(result).toEqual({ state: 'synced' });
+    });
+
+    it('should throw on error', async () => {
+      vi.mocked(syncService.getSyncState).mockRejectedValue(new Error('Get state failed'));
+
+      await expect(getSyncStateActivity('/workspace')).rejects.toThrow('Failed to get sync state');
+    });
+  });
+
+  describe('createDraftPullRequestActivity', () => {
+    it('should create draft pull request', async () => {
+      vi.mocked(githubService.createDraftPullRequest).mockResolvedValue({
+        number: 456,
+        url: 'https://github.com/owner/repo/pull/456',
+        title: 'Draft PR',
+      });
+
+      const result = await createDraftPullRequestActivity('owner/repo', 123, '/workspace', {
+        title: 'Draft PR',
+      });
+
+      expect(result).toEqual({
+        number: 456,
+        url: 'https://github.com/owner/repo/pull/456',
+        title: 'Draft PR',
+      });
+    });
+
+    it('should return null when no changes', async () => {
+      vi.mocked(githubService.createDraftPullRequest).mockResolvedValue(null);
+
+      const result = await createDraftPullRequestActivity('owner/repo', 123, '/workspace');
+
+      expect(result).toBeNull();
+    });
+
+    it('should throw on error', async () => {
+      vi.mocked(githubService.createDraftPullRequest).mockRejectedValue(new Error('PR creation failed'));
+
+      await expect(
+        createDraftPullRequestActivity('owner/repo', 123, '/workspace')
+      ).rejects.toThrow('Failed to create draft pull request');
+    });
+  });
+
+  describe('getProjectRepoActivity', () => {
+    it('should get project repo', async () => {
+      vi.mocked(projectService.getProjectByWorkspace).mockResolvedValue({
+        project: {
+          id: 'project-1',
+          githubRepo: 'owner/repo',
+        },
+      } as any);
+
+      const result = await getProjectRepoActivity('/workspace');
+
+      expect(result).toBe('owner/repo');
+    });
+
+    it('should return null when no project', async () => {
+      vi.mocked(projectService.getProjectByWorkspace).mockResolvedValue(null);
+
+      const result = await getProjectRepoActivity('/workspace');
+
+      expect(result).toBeNull();
+    });
+
+    it('should return null when no github repo', async () => {
+      vi.mocked(projectService.getProjectByWorkspace).mockResolvedValue({
+        project: {
+          id: 'project-1',
+          githubRepo: null,
+        },
+      } as any);
+
+      const result = await getProjectRepoActivity('/workspace');
+
+      expect(result).toBeNull();
+    });
+  });
+
+  describe('getPRFilesSummaryActivity', () => {
+    it('should get PR files summary', async () => {
+      vi.mocked(execCommand).mockResolvedValue({
+        stdout: JSON.stringify([
+          {
+            filename: 'file1.ts',
+            additions: 10,
+            deletions: 5,
+            status: 'modified',
+          },
+          {
+            filename: 'file2.ts',
+            additions: 20,
+            deletions: 2,
+            status: 'added',
+          },
+        ]),
+        stderr: '',
+        exitCode: 0,
+      } as any);
+
+      const result = await getPRFilesSummaryActivity('owner/repo', 123);
+
+      expect(result).toEqual({
+        totalFiles: 2,
+        totalAdditions: 30,
+        totalDeletions: 7,
+        files: [
+          {
+            filename: 'file1.ts',
+            additions: 10,
+            deletions: 5,
+            status: 'modified',
+          },
+          {
+            filename: 'file2.ts',
+            additions: 20,
+            deletions: 2,
+            status: 'added',
+          },
+        ],
+      });
+    });
+
+    it('should handle empty files', async () => {
+      vi.mocked(execCommand).mockResolvedValue({
+        stdout: JSON.stringify([]),
+        stderr: '',
+        exitCode: 0,
+      } as any);
+
+      const result = await getPRFilesSummaryActivity('owner/repo', 123);
+
+      expect(result).toEqual({
+        totalFiles: 0,
+        totalAdditions: 0,
+        totalDeletions: 0,
+        files: [],
+      });
+    });
+
+    it('should throw on error', async () => {
+      vi.mocked(execCommand).mockRejectedValue(new Error('API error'));
+
+      await expect(getPRFilesSummaryActivity('owner/repo', 123)).rejects.toThrow(
+        'Failed to get PR files summary'
+      );
+    });
+  });
+
+  describe('getPRDetailsActivity', () => {
+    it('should get PR details', async () => {
+      vi.mocked(execCommand).mockResolvedValue({
+        stdout: JSON.stringify({
+          title: 'Test PR',
+          body: 'PR body',
+          url: 'https://github.com/owner/repo/pull/123',
+          number: 123,
+        }),
+        stderr: '',
+        exitCode: 0,
+      } as any);
+
+      const result = await getPRDetailsActivity('owner/repo', 123);
+
+      expect(result).toEqual({
+        title: 'Test PR',
+        body: 'PR body',
+        url: 'https://github.com/owner/repo/pull/123',
+      });
+    });
+
+    it('should handle error and return defaults', async () => {
+      vi.mocked(execCommand).mockRejectedValue(new Error('Command failed'));
+
+      const result = await getPRDetailsActivity('owner/repo', 123);
+
+      expect(result).toEqual({
+        title: 'PR #123',
+        body: '',
+      });
     });
   });
 });
