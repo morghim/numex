@@ -7,6 +7,15 @@ import { githubCLI, GitHubProjectItem } from './github-cli.service.js';
 import { execCommand } from '../utils/shell.js';
 import { escapeShell } from '../utils/shell.js';
 
+export interface StructuredTaskDetails {
+  description?: string;
+  acceptanceCriteria?: string[];
+  requirements?: string;
+  implementationNotes?: string;
+  estimatedComplexity?: string;
+  additionalContext?: string;
+}
+
 export interface AddTaskToBacklogOptions {
   projectId: string;
   issueNumber: number;
@@ -14,6 +23,8 @@ export interface AddTaskToBacklogOptions {
   title?: string;
   body?: string;
   labels?: string[];
+  // Structured task details (used to generate body if body is not provided)
+  structuredDetails?: StructuredTaskDetails;
 }
 
 export interface AddTaskToBacklogResult {
@@ -24,6 +35,61 @@ export interface AddTaskToBacklogResult {
 }
 
 export class GitHubProjectBacklogService {
+  /**
+   * Generate structured markdown body from task details
+   */
+  generateStructuredBody(details: StructuredTaskDetails): string {
+    const sections: string[] = [];
+
+    // Description section
+    if (details.description) {
+      sections.push('## Description\n');
+      sections.push(details.description.trim());
+      sections.push('');
+    }
+
+    // Acceptance Criteria section
+    if (details.acceptanceCriteria && details.acceptanceCriteria.length > 0) {
+      sections.push('## Acceptance Criteria\n');
+      details.acceptanceCriteria.forEach(criterion => {
+        if (criterion.trim()) {
+          sections.push(`- [ ] ${criterion.trim()}`);
+        }
+      });
+      sections.push('');
+    }
+
+    // Requirements section
+    if (details.requirements) {
+      sections.push('## Requirements\n');
+      sections.push(details.requirements.trim());
+      sections.push('');
+    }
+
+    // Implementation Notes section
+    if (details.implementationNotes) {
+      sections.push('## Implementation Notes\n');
+      sections.push(details.implementationNotes.trim());
+      sections.push('');
+    }
+
+    // Estimated Complexity section
+    if (details.estimatedComplexity) {
+      sections.push('## Estimated Complexity\n');
+      sections.push(details.estimatedComplexity.trim());
+      sections.push('');
+    }
+
+    // Additional Context section
+    if (details.additionalContext) {
+      sections.push('## Additional Context\n');
+      sections.push(details.additionalContext.trim());
+      sections.push('');
+    }
+
+    return sections.join('\n').trim();
+  }
+
   /**
    * Create issue and add to project backlog
    */
@@ -44,7 +110,14 @@ export class GitHubProjectBacklogService {
         // Issue doesn't exist, create it
         console.log(`📝 Creating issue #${issueNumber}...`);
         const title = options.title || `Task ${issueNumber}`;
-        const body = options.body || '';
+        
+        // Generate body: use provided body, or generate from structured details, or empty
+        let body = options.body;
+        if (!body && options.structuredDetails) {
+          body = this.generateStructuredBody(options.structuredDetails);
+        }
+        body = body || '';
+        
         const labels = options.labels?.length ? `--label ${options.labels.join(',')}` : '';
         
         const createCmd = `gh issue create --repo ${options.repo} --title ${escapeShell(title)} --body ${escapeShell(body)} ${labels}`;
