@@ -20,6 +20,7 @@ vi.mock('../../../services/cursor-agent.service', () => ({
 vi.mock('../../../services/agent.service', () => ({
   agentService: {
     matchAgentToTask: vi.fn(),
+    getAgentByType: vi.fn(),
   },
 }));
 
@@ -32,6 +33,7 @@ import {
   spawnAgentActivity,
   getAgentResponseActivity,
   matchAgentToTaskActivity,
+  getAgentByTypeActivity,
 } from '../agent.activities';
 
 describe('Agent Activities', () => {
@@ -321,6 +323,54 @@ describe('Agent Activities', () => {
 
       expect(result.score).toBe(2);
       expect(result.agentId).toBe('agent-1');
+    });
+  });
+
+  describe('getAgentByTypeActivity', () => {
+    it('should get agent by type successfully', async () => {
+      const mockAgent = {
+        id: 'agent-1',
+        name: 'TypeScript Agent',
+        type: 'typescript',
+      };
+
+      vi.mocked(agentService.getAgentByType).mockResolvedValue(mockAgent);
+
+      const result = await getAgentByTypeActivity('/workspace', 'typescript');
+
+      expect(workspacePathUtil.mapWorkspacePath).toHaveBeenCalledWith('/workspace');
+      expect(agentService.getAgentByType).toHaveBeenCalledWith('/workspace', 'typescript');
+      expect(result).toEqual(mockAgent);
+    });
+
+    it('should return null when agent not found', async () => {
+      vi.mocked(agentService.getAgentByType).mockResolvedValue(null);
+
+      const result = await getAgentByTypeActivity('/workspace', 'nonexistent');
+
+      expect(result).toBeNull();
+    });
+
+    it('should map workspace path', async () => {
+      vi.mocked(workspacePathUtil.mapWorkspacePath).mockReturnValue('/mapped/workspace');
+      vi.mocked(agentService.getAgentByType).mockResolvedValue({
+        id: 'agent-1',
+        name: 'Agent',
+        type: 'python',
+      });
+
+      await getAgentByTypeActivity('/original/workspace', 'python');
+
+      expect(workspacePathUtil.mapWorkspacePath).toHaveBeenCalledWith('/original/workspace');
+      expect(agentService.getAgentByType).toHaveBeenCalledWith('/mapped/workspace', 'python');
+    });
+
+    it('should throw error on failure', async () => {
+      vi.mocked(agentService.getAgentByType).mockRejectedValue(new Error('Service error'));
+
+      await expect(getAgentByTypeActivity('/workspace', 'typescript')).rejects.toThrow(
+        'Failed to get agent: Service error'
+      );
     });
   });
 });

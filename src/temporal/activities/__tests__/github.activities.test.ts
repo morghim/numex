@@ -35,10 +35,16 @@ vi.mock('../../services/project.service', () => ({
   },
 }));
 
+const mockWorkspaceSnapshot = {
+  createPRSnapshot: vi.fn(),
+};
+
 vi.mock('../../services/workspace-snapshot', () => ({
-  workspaceSnapshot: {
-    createPRSnapshot: vi.fn(),
-  },
+  workspaceSnapshot: mockWorkspaceSnapshot,
+}));
+
+vi.mock('../../services/workspace-snapshot.js', () => ({
+  workspaceSnapshot: mockWorkspaceSnapshot,
 }));
 
 vi.mock('../../utils/workspace-path', () => ({
@@ -61,8 +67,11 @@ import {
   getSyncStateActivity,
   createDraftPullRequestActivity,
   getProjectRepoActivity,
+  createPRCheckoutWorktreeActivity,
+  getPRDiffLineMapActivity,
   getPRFilesSummaryActivity,
   getPRDetailsActivity,
+  getPRDiffWithContextActivity,
 } from '../github.activities';
 import { githubCLI } from '../../services/github-cli.service';
 import { githubService } from '../../services/github';
@@ -496,6 +505,211 @@ describe('GitHub Activities', () => {
         title: 'PR #123',
         body: '',
       });
+    });
+  });
+
+  describe('createPRCheckoutWorktreeActivity', () => {
+    it('should create PR checkout worktree', async () => {
+      vi.mocked(execCommand).mockResolvedValue({
+        stdout: JSON.stringify({
+          headRefName: 'feature-branch',
+          headRepository: { nameWithOwner: 'owner/repo' },
+        }),
+        stderr: '',
+        exitCode: 0,
+      } as any);
+      vi.mocked(mockWorkspaceSnapshot.createPRSnapshot).mockResolvedValue('/tmp/snapshot-123');
+
+      const result = await createPRCheckoutWorktreeActivity('owner/repo', 456);
+
+      expect(execCommand).toHaveBeenCalledWith(
+        'gh pr view 456 --repo owner/repo --json headRefName,headRepository'
+      );
+      expect(mockWorkspaceSnapshot.createPRSnapshot).toHaveBeenCalledWith(
+        'owner/repo',
+        456,
+        'feature-branch',
+        'origin'
+      );
+      expect(result).toBe('/tmp/snapshot-123');
+    });
+
+    it('should handle fork repositories', async () => {
+      vi.mocked(execCommand).mockResolvedValue({
+        stdout: JSON.stringify({
+          headRefName: 'feature-branch',
+          headRepository: { nameWithOwner: 'fork-owner/repo' },
+        }),
+        stderr: '',
+        exitCode: 0,
+      } as any);
+      vi.mocked(mockWorkspaceSnapshot.createPRSnapshot).mockResolvedValue('/tmp/snapshot-456');
+
+      await createPRCheckoutWorktreeActivity('owner/repo', 789);
+
+      expect(mockWorkspaceSnapshot.createPRSnapshot).toHaveBeenCalledWith(
+        'owner/repo',
+        789,
+        'feature-branch',
+        'fork-owner'
+      );
+    });
+
+    it('should throw on error', async () => {
+      vi.mocked(execCommand).mockRejectedValue(new Error('PR not found'));
+
+      await expect(createPRCheckoutWorktreeActivity('owner/repo', 999)).rejects.toThrow(
+        'Failed to create PR checkout worktree'
+      );
+    });
+  });
+
+  describe('getPRDiffLineMapActivity', () => {
+    it('should get PR diff line map', async () => {
+      const mockPatch = `@@ -10,5 +10,7 @@
+ unchanged line
+-old line
++new line 1
++new line 2
+ unchanged line`;
+      vi.mocked(execCommand).mockResolvedValue({
+        stdout: JSON.stringify([
+          {
+            filename: 'file1.ts',
+            patch: mockPatch,
+          },
+          {
+            filename: 'file2.ts',
+            patch: null, // binary file
+          },
+        ]),
+        stderr: '',
+        exitCode: 0,
+      } as any);
+
+      const result = await getPRDiffLineMapActivity('owner/repo', 123);
+
+      expect(result).toBeInstanceOf(Map);
+      expect(result.has('file1.ts')).toBe(true);
+      expect(result.get('file1.ts')).toBeInstanceOf(Set);
+      expect(result.get('file1.ts')?.has(11)).toBe(true); // new line 1
+      expect(result.get('file1.ts')?.has(12)).toBe(true); // new line 2
+      expect(result.has('file2.ts')).toBe(false); // binary file skipped
+    });
+
+    it('should handle empty files', async () => {
+      vi.mocked(execCommand).mockResolvedValue({
+        stdout: JSON.stringify([]),
+        stderr: '',
+        exitCode: 0,
+      } as any);
+
+      const result = await getPRDiffLineMapActivity('owner/repo', 123);
+
+      expect(result.size).toBe(0);
+    });
+
+    it('should handle files without patch', async () => {
+      vi.mocked(execCommand).mockResolvedValue({
+        stdout: JSON.stringify([
+          {
+            filename: 'file1.ts',
+            patch: null,
+          },
+        ]),
+        stderr: '',
+        exitCode: 0,
+      } as any);
+
+      const result = await getPRDiffLineMapActivity('owner/repo', 123);
+
+      expect(result.size).toBe(0);
+    });
+
+    it('should throw on error', async () => {
+      vi.mocked(execCommand).mockRejectedValue(new Error('API error'));
+
+      await expect(getPRDiffLineMapActivity('owner/repo', 123)).rejects.toThrow(
+        'Failed to get PR diff line map'
+      );
+    });
+  });
+
+  describe('getPRDiffWithContextActivity', () => {
+    it('should get PR diff with context', async () => {
+      const mockPatch = `@@ -10,5 +10,7 @@
+ context before 1
+ context before 2
+-old line
++new line
+ context after 1
+ context after 2`;
+      vi.mocked(execCommand).mockResolvedValue({
+        stdout: JSON.stringify([
+          {
+            filename: 'file1.ts',
+            patch: mockPatch,
+            additions: 1,
+            deletions: 1,
+          },
+        ]),
+        stderr: '',
+        exitCode: 0,
+      } as any);
+
+      const result = await getPRDiffWithContextActivity('owner/repo', 123, 2);
+
+      expect(result).toBeInstanceOf(Map);
+      expect(result.has('file1.ts')).toBe(true);
+      const changes = result.get('file1.ts');
+      expect(changes).toBeDefined();
+      expect(changes?.length).toBeGreaterThan(0);
+      if (changes && changes.length > 0) {
+        const change = changes[0];
+        expect(change.changeType).toBe('modified');
+        expect(change.newLineNumber).toBeDefined();
+        expect(change.contextBefore.length).toBeGreaterThan(0);
+        expect(change.contextAfter.length).toBeGreaterThan(0);
+      }
+    });
+
+    it('should handle default context lines', async () => {
+      vi.mocked(execCommand).mockResolvedValue({
+        stdout: JSON.stringify([
+          {
+            filename: 'file1.ts',
+            patch: '@@ -1,1 +1,1 @@\n-old\n+new',
+            additions: 1,
+            deletions: 1,
+          },
+        ]),
+        stderr: '',
+        exitCode: 0,
+      } as any);
+
+      const result = await getPRDiffWithContextActivity('owner/repo', 123);
+
+      expect(result.size).toBe(1);
+    });
+
+    it('should handle empty files', async () => {
+      vi.mocked(execCommand).mockResolvedValue({
+        stdout: JSON.stringify([]),
+        stderr: '',
+        exitCode: 0,
+      } as any);
+
+      const result = await getPRDiffWithContextActivity('owner/repo', 123);
+
+      expect(result.size).toBe(0);
+    });
+
+    it('should throw on error', async () => {
+      vi.mocked(execCommand).mockRejectedValue(new Error('API error'));
+
+      await expect(getPRDiffWithContextActivity('owner/repo', 123)).rejects.toThrow(
+        'Failed to get PR diff with context'
+      );
     });
   });
 });
