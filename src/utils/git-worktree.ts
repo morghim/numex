@@ -96,14 +96,16 @@ async function configureSafeDirectory(workspacePath: string): Promise<void> {
  * Create a git worktree
  * @param baseRepoPath - Path to the main repository (config.workspacePath)
  * @param worktreePath - Path where the worktree should be created
- * @param branchName - Branch name for the worktree (will be created if doesn't exist)
+ * @param branchName - Branch name for the worktree (will be created if doesn't exist, unless requireExistingBranch is true)
  * @param baseBranch - Base branch to create from (default: current branch or 'main')
+ * @param requireExistingBranch - If true, throw when branchName does not exist locally or on origin (default: false)
  */
 export async function createWorktree(
   baseRepoPath: string,
   worktreePath: string,
   branchName: string,
-  baseBranch?: string
+  baseBranch?: string,
+  requireExistingBranch?: boolean
 ): Promise<void> {
   try {
     // Ensure base repo exists
@@ -195,6 +197,34 @@ export async function createWorktree(
         } catch {
           actualBaseBranch = 'master';
         }
+      }
+    }
+
+    // If requireExistingBranch, fail early when branch does not exist locally or on origin
+    if (requireExistingBranch) {
+      let exists = false;
+      try {
+        await execCommand(
+          `git -C ${escapeShell(baseRepoPath)} show-ref --verify --quiet refs/heads/${escapeShell(branchName)}`,
+          { cwd: baseRepoPath }
+        );
+        exists = true;
+      } catch {
+        // try origin
+      }
+      if (!exists) {
+        try {
+          await execCommand(
+            `git -C ${escapeShell(baseRepoPath)} show-ref --verify --quiet refs/remotes/origin/${escapeShell(branchName)}`,
+            { cwd: baseRepoPath }
+          );
+          exists = true;
+        } catch {
+          // not on origin
+        }
+      }
+      if (!exists) {
+        throw new Error(`Branch '${branchName}' does not exist locally or on origin.`);
       }
     }
 

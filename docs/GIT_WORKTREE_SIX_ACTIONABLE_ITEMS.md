@@ -20,14 +20,14 @@ Six actionable items aligned with **required** and **optional** work for `create
 | # | Priority | Item | Status |
 |---|----------|------|--------|
 | 5 | **MEDIUM** | Handle `ls-remote` edge cases: distinguish “branch missing” (empty stdout) from network/remote errors; do not mask network/auth errors as “branch missing”. | ✅ Done (network/auth errors are rethrown as-is; only empty stdout triggers branch-missing error) |
-| 6 | **LOW** | (Optional) Add strict mode to `createWorktree`, e.g. `requireExistingBranch?: boolean`, so callers can require “existing branch only” and get an early, clear error when the local branch does not exist. Document and keep default `false` for backward compatibility. | ⏳ Pending (optional enhancement) |
+| 6 | **LOW** | (Optional) Add strict mode to `createWorktree`, e.g. `requireExistingBranch?: boolean`, so callers can require “existing branch only” and get an early, clear error when the local branch does not exist. Document and keep default `false` for backward compatibility. | ✅ Done (`src/utils/git-worktree.ts`: optional 5th param; throws when true and branch missing locally and on origin) |
 
 ---
 
 ## Summary
 
 - **Required**: Items 1–4 are implemented and tested.
-- **Optional**: Item 5 is implemented; item 6 is the only remaining optional enhancement (strict mode for `createWorktree`).
+- **Optional**: Item 5 and item 6 are implemented (strict mode `requireExistingBranch` added to `createWorktree`).
 
 ## Network / auth
 

@@ -10,6 +10,7 @@ import {
   generateSnapshotBranchName,
   generateAgentBranchName,
   worktreeExists,
+  createWorktree,
   createWorktreeOnRemoteBranch,
   listWorktrees,
 } from '../git-worktree';
@@ -247,6 +248,82 @@ describe('Git Worktree Utilities', () => {
       const result = generateAgentBranchName('repo', 'main', 'agent', 't1', 123);
 
       expect(result).toContain('t1');
+    });
+  });
+
+  describe('createWorktree (requireExistingBranch)', () => {
+    const baseRepoPath = '/repo';
+    const worktreePath = '/repo/.worktrees/agent-1';
+    const branchName = 'feature/my-branch';
+
+    beforeEach(() => {
+      execCommandMock.mockReset();
+      fsAccessMock.mockReset();
+      fsMkdirMock.mockReset();
+      fsStatMock.mockReset();
+      // baseRepoPath exists; worktreePath does not (avoid cleanup path)
+      fsAccessMock.mockImplementation((path: string) =>
+        path === baseRepoPath ? Promise.resolve() : Promise.reject(new Error('ENOENT'))
+      );
+      fsMkdirMock.mockResolvedValue(undefined);
+      fsStatMock.mockRejectedValue(new Error('ENOENT'));
+    });
+
+    it('throws when requireExistingBranch is true and branch does not exist locally or on origin', async () => {
+      execCommandMock
+        .mockResolvedValueOnce({ stdout: '', stderr: '' }) // configureSafeDirectory
+        .mockResolvedValueOnce({ stdout: '', stderr: '' }) // fetch origin
+        .mockResolvedValueOnce({ stdout: 'main', stderr: '' }) // rev-parse HEAD
+        .mockRejectedValueOnce(new Error('show-ref exit 1')) // show-ref refs/heads/feature/my-branch (requireExistingBranch)
+        .mockRejectedValueOnce(new Error('show-ref exit 1')); // show-ref refs/remotes/origin/feature/my-branch
+
+      await expect(
+        createWorktree(baseRepoPath, worktreePath, branchName, undefined, true)
+      ).rejects.toThrow("Branch 'feature/my-branch' does not exist locally or on origin.");
+    });
+
+    it('succeeds when requireExistingBranch is true and branch exists locally', async () => {
+      execCommandMock
+        .mockResolvedValueOnce({ stdout: '', stderr: '' }) // configureSafeDirectory
+        .mockResolvedValueOnce({ stdout: '', stderr: '' }) // fetch origin
+        .mockResolvedValueOnce({ stdout: 'main', stderr: '' }) // rev-parse HEAD
+        .mockResolvedValueOnce({ stdout: '', stderr: '' }) // show-ref refs/heads/... (requireExistingBranch)
+        .mockResolvedValueOnce({ stdout: '', stderr: '' }) // show-ref refs/heads/... (branchExists)
+        .mockResolvedValueOnce({ stdout: '', stderr: '' }); // worktree add
+
+      await expect(
+        createWorktree(baseRepoPath, worktreePath, branchName, undefined, true)
+      ).resolves.toBeUndefined();
+    });
+
+    it('succeeds when requireExistingBranch is true and branch exists on origin only', async () => {
+      execCommandMock
+        .mockResolvedValueOnce({ stdout: '', stderr: '' }) // configureSafeDirectory
+        .mockResolvedValueOnce({ stdout: '', stderr: '' }) // fetch origin
+        .mockResolvedValueOnce({ stdout: 'main', stderr: '' }) // rev-parse HEAD
+        .mockRejectedValueOnce(new Error('show-ref exit 1')) // show-ref refs/heads/... (requireExistingBranch - local missing)
+        .mockResolvedValueOnce({ stdout: '', stderr: '' }) // show-ref refs/remotes/origin/... (requireExistingBranch - origin exists)
+        .mockRejectedValueOnce(new Error('show-ref exit 1')) // show-ref refs/heads/... (branchExists - local still missing)
+        .mockResolvedValueOnce({ stdout: '', stderr: '' }) // show-ref refs/remotes/origin/main (baseRef)
+        .mockResolvedValueOnce({ stdout: '', stderr: '' }); // worktree add -b
+
+      await expect(
+        createWorktree(baseRepoPath, worktreePath, branchName, undefined, true)
+      ).resolves.toBeUndefined();
+    });
+
+    it('does not throw when requireExistingBranch is false and branch does not exist (default behavior)', async () => {
+      execCommandMock
+        .mockResolvedValueOnce({ stdout: '', stderr: '' }) // configureSafeDirectory
+        .mockResolvedValueOnce({ stdout: '', stderr: '' }) // fetch origin
+        .mockResolvedValueOnce({ stdout: 'main', stderr: '' }) // rev-parse HEAD
+        .mockRejectedValueOnce(new Error('show-ref exit 1')) // show-ref refs/heads/... (branchExists)
+        .mockRejectedValueOnce(new Error('show-ref exit 1')) // show-ref refs/remotes/origin/main (baseRef)
+        .mockResolvedValueOnce({ stdout: '', stderr: '' }); // worktree add -b
+
+      await expect(
+        createWorktree(baseRepoPath, worktreePath, branchName)
+      ).resolves.toBeUndefined();
     });
   });
 
