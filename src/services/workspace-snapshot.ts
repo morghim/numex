@@ -10,6 +10,7 @@ import { getSnapshotPath } from '../utils/paths.js';
 import { config } from '../config/index.js';
 import {
   createWorktree,
+  createWorktreeOnRemoteBranch,
   removeWorktree,
   generateSnapshotBranchName,
   worktreeExists,
@@ -322,11 +323,7 @@ export class WorkspaceSnapshotService {
       console.log(`📸 Creating optimized PR snapshot worktree at: ${snapshotPath}`);
       console.log(`📸 PR branch: ${prBranchName} from ${prRemote}`);
 
-      // Import optimized function
-      const { createWorktreeOnRemoteBranch } = await import('../utils/git-worktree.js');
-      const { execCommand, escapeShell } = await import('../utils/shell.js');
-
-      // Try to create worktree directly on PR branch (OPTIMIZED PATH)
+      // Try to create worktree directly on PR branch (PR path using createWorktreeOnRemoteBranch)
       try {
         const baseRepoPath = await this.getBaseRepoPath();
         console.log(`📸 Base repository: ${baseRepoPath}`);
