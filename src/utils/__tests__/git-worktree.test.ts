@@ -269,6 +269,7 @@ describe('Git Worktree Utilities', () => {
     it('succeeds when remote branch is fetched and worktree is created', async () => {
       execCommandMock
         .mockResolvedValueOnce({ stdout: '', stderr: '' }) // configureSafeDirectory
+        .mockResolvedValueOnce({ stdout: 'abc123\trefs/heads/feature-branch', stderr: '' }) // ls-remote (branch exists)
         .mockResolvedValueOnce({ stdout: '', stderr: '' }) // fetch
         .mockRejectedValueOnce(new Error('show-ref exit 1')) // show-ref (branch not local)
         .mockResolvedValueOnce({ stdout: '', stderr: '' }); // worktree add -b
@@ -279,10 +280,15 @@ describe('Git Worktree Utilities', () => {
 
       expect(execCommandMock).toHaveBeenNthCalledWith(
         2,
+        expect.stringContaining('ls-remote'),
+        expect.any(Object)
+      );
+      expect(execCommandMock).toHaveBeenNthCalledWith(
+        3,
         expect.stringContaining('fetch'),
         expect.any(Object)
       );
-      const fetchCall = execCommandMock.mock.calls[1][0];
+      const fetchCall = execCommandMock.mock.calls[2][0];
       expect(fetchCall).toContain('origin');
       expect(fetchCall).toContain('feature-branch');
     });
@@ -290,6 +296,7 @@ describe('Git Worktree Utilities', () => {
     it('uses correct ref for branch names with slashes (e.g. feature/sub-branch)', async () => {
       execCommandMock
         .mockResolvedValueOnce({ stdout: '', stderr: '' }) // configureSafeDirectory
+        .mockResolvedValueOnce({ stdout: 'abc123\trefs/heads/feature/sub-branch', stderr: '' }) // ls-remote
         .mockResolvedValueOnce({ stdout: '', stderr: '' }) // fetch
         .mockRejectedValueOnce(new Error('show-ref exit 1')) // show-ref (branch not local)
         .mockResolvedValueOnce({ stdout: '', stderr: '' }); // worktree add -b
@@ -298,7 +305,7 @@ describe('Git Worktree Utilities', () => {
         createWorktreeOnRemoteBranch(baseRepoPath, worktreePath, 'origin/feature/sub-branch')
       ).resolves.toBeUndefined();
 
-      const fetchCall = execCommandMock.mock.calls[1][0];
+      const fetchCall = execCommandMock.mock.calls[2][0];
       expect(fetchCall).toContain('feature/sub-branch');
     });
 
@@ -316,6 +323,7 @@ describe('Git Worktree Utilities', () => {
     it('succeeds when local branch already exists (worktree add without -b)', async () => {
       execCommandMock
         .mockResolvedValueOnce({ stdout: '', stderr: '' }) // configureSafeDirectory
+        .mockResolvedValueOnce({ stdout: 'abc123\trefs/heads/feature-branch', stderr: '' }) // ls-remote
         .mockResolvedValueOnce({ stdout: '', stderr: '' }) // fetch
         .mockResolvedValueOnce({ stdout: '', stderr: '' }) // show-ref (branch exists)
         .mockResolvedValueOnce({ stdout: '', stderr: '' }); // worktree add (no -b)
@@ -329,6 +337,48 @@ describe('Git Worktree Utilities', () => {
       );
       expect(worktreeAddCall).toBeDefined();
       expect(worktreeAddCall![0]).not.toContain('worktree add -b');
+    });
+
+    it('throws when remote branch is missing (ls-remote returns empty)', async () => {
+      execCommandMock
+        .mockResolvedValueOnce({ stdout: '', stderr: '' }) // configureSafeDirectory
+        .mockResolvedValueOnce({ stdout: '', stderr: '' }); // ls-remote (no ref = branch missing)
+
+      await expect(
+        createWorktreeOnRemoteBranch(baseRepoPath, worktreePath, remoteBranch)
+      ).rejects.toThrow("Branch 'feature-branch' does not exist on remote 'origin'.");
+    });
+
+    it('throws network/remote error when ls-remote fails (does not mask as branch missing)', async () => {
+      execCommandMock
+        .mockResolvedValueOnce({ stdout: '', stderr: '' }) // configureSafeDirectory
+        .mockRejectedValueOnce(new Error('fatal: Could not read from remote repository.')); // ls-remote fails
+
+      await expect(
+        createWorktreeOnRemoteBranch(baseRepoPath, worktreePath, remoteBranch)
+      ).rejects.toThrow(/Could not reach remote 'origin' to verify branch \(network or remote error\)/);
+    });
+
+    it('throws network/remote error when remote does not exist (e.g. typo in remote name)', async () => {
+      execCommandMock
+        .mockResolvedValueOnce({ stdout: '', stderr: '' }) // configureSafeDirectory
+        .mockRejectedValueOnce(
+          new Error("fatal: 'badremote' does not appear to be a git repository")
+        ); // ls-remote: remote not found
+
+      await expect(
+        createWorktreeOnRemoteBranch(baseRepoPath, worktreePath, 'badremote/feature-branch')
+      ).rejects.toThrow(/Could not reach remote 'badremote' to verify branch \(network or remote error\)/);
+    });
+
+    it('throws for malformed remoteBranch (empty or missing branch part)', async () => {
+      await expect(
+        createWorktreeOnRemoteBranch(baseRepoPath, worktreePath, 'origin')
+      ).rejects.toThrow(/Invalid remoteBranch.*expected format remote\/branch/);
+
+      await expect(
+        createWorktreeOnRemoteBranch(baseRepoPath, worktreePath, '')
+      ).rejects.toThrow(/Invalid remoteBranch/);
     });
   });
 

@@ -337,8 +337,41 @@ export async function createWorktreeOnRemoteBranch(
     const remoteName = (remoteParts[0] ?? '').trim();
     const branchName = remoteParts.slice(1).join('/').trim();
 
+    if (!remoteName || !branchName) {
+      throw new Error(
+        `Invalid remoteBranch "${remoteBranch}": expected format remote/branch (e.g. origin/feature-branch) with non-empty remote and branch.`
+      );
+    }
+
     // Configure safe.directory before fetch
     await configureSafeDirectory(baseRepoPath);
+
+    // Check remote branch existence with ls-remote; distinguish "branch missing" from "network/remote error".
+    // Only "branch missing" when ls-remote succeeds but ref is absent; any thrown error (network, auth, remote not found, timeout) is reported as network/remote error.
+    const refToFind = `refs/heads/${branchName}`;
+    try {
+      const { stdout } = await execCommand(
+        `git -C ${escapeShell(baseRepoPath)} ls-remote ${escapeShell(remoteName)} ${escapeShell(refToFind)}`,
+        { cwd: baseRepoPath }
+      );
+      const lines = stdout.trim().split(/\r?\n/);
+      const refFound = lines.some((line) => {
+        const tab = line.indexOf('\t');
+        if (tab === -1) return false;
+        return line.slice(tab + 1).trim() === refToFind;
+      });
+      if (!refFound) {
+        throw new Error(`Branch '${branchName}' does not exist on remote '${remoteName}'.`);
+      }
+    } catch (lsRemoteError: unknown) {
+      const msg = lsRemoteError instanceof Error ? lsRemoteError.message : String(lsRemoteError);
+      if (msg.includes("does not exist on remote")) {
+        throw lsRemoteError;
+      }
+      throw new Error(
+        `Could not reach remote '${remoteName}' to verify branch (network or remote error): ${msg}`
+      );
+    }
 
     // Fetch the remote branch
     console.log(`📥 Fetching remote branch: ${remoteBranch}...`);
