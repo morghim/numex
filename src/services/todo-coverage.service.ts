@@ -7,6 +7,7 @@ import path from 'path';
 import { createProjectDatabase } from '../database/db.js';
 import { TodoRepository, Todo } from '../database/repositories/todo.repository.js';
 import { TaskRepository } from '../database/repositories/task.repository.js';
+import { logger } from '../utils/logger.js';
 
 export interface CoverageAnalysis {
   todo: Todo;
@@ -51,14 +52,14 @@ export class TodoCoverageService {
     prNumber: number,
     workspacePath: string
   ): Promise<TodoCoverageResult> {
-    console.log(`🔍 Checking todo coverage for PR #${prNumber}`);
+    logger.info(`🔍 Checking todo coverage for PR #${prNumber}`);
     
     try {
       // Get todos associated with PR
       const todos = await this.getTodosForPR(repo, prNumber, workspacePath);
       
       if (todos.length === 0) {
-        console.log(`ℹ️  No todos found for PR #${prNumber}`);
+        logger.info(`ℹ️  No todos found for PR #${prNumber}`);
         return {
           totalTodos: 0,
           coveredTodos: 0,
@@ -67,7 +68,7 @@ export class TodoCoverageService {
         };
       }
 
-      console.log(`📋 Found ${todos.length} todo(s) for PR #${prNumber}`);
+      logger.info(`📋 Found ${todos.length} todo(s) for PR #${prNumber}`);
 
       // Get PR details and files
       const { execCommand } = await import('../utils/shell.js');
@@ -106,7 +107,7 @@ export class TodoCoverageService {
       // Generate coverage report
       return this.generateCoverageReport(todos, coverageResults);
     } catch (error: any) {
-      console.error(`❌ Error checking todo coverage:`, error);
+      logger.error(`❌ Error checking todo coverage:`, error);
       // Return empty result on error
       return {
         totalTodos: 0,
@@ -143,7 +144,7 @@ export class TodoCoverageService {
       });
 
       if (!project) {
-        console.log(`ℹ️  No project found for workspace: ${workspacePath}`);
+        logger.info(`ℹ️  No project found for workspace: ${workspacePath}`);
         return [];
       }
 
@@ -152,7 +153,7 @@ export class TodoCoverageService {
       const task = tasks.find((t) => t.githubIssueNumber === prNumber);
 
       if (!task) {
-        console.log(`ℹ️  No task found for PR #${prNumber}`);
+        logger.info(`ℹ️  No task found for PR #${prNumber}`);
         return [];
       }
 

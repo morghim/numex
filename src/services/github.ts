@@ -3,6 +3,7 @@
  * Handles GitHub API interactions including PR creation
  */
 
+import { logger } from '../utils/logger.js';
 import { execCommand } from '../utils/shell.js';
 import { escapeShell } from '../utils/shell.js';
 import { promises as fs } from 'fs';
@@ -50,11 +51,11 @@ export class GitHubService {
       } finally {
         await tmp.cleanup();
       }
-      console.log(`✅ Posted comment to Issue #${issueNum}`);
+      logger.info(`✅ Posted comment to Issue #${issueNum}`);
     } catch (e: any) {
-      console.error('❌ Error posting GitHub comment:', e);
+      logger.error('❌ Error posting GitHub comment:', e);
       // Log the error but don't throw - we don't want to fail the whole process
-      console.error('Command output:', e.stdout || e.stderr || e.message);
+      logger.error('Command output:', e.stdout || e.stderr || e.message);
     }
   }
 
@@ -71,10 +72,10 @@ export class GitHubService {
       } finally {
         await tmp.cleanup();
       }
-      console.log(`✅ Posted comment to PR #${prNumber}`);
+      logger.info(`✅ Posted comment to PR #${prNumber}`);
     } catch (e: any) {
-      console.error('❌ Error posting PR comment:', e);
-      console.error('Command output:', e.stdout || e.stderr || e.message);
+      logger.error('❌ Error posting PR comment:', e);
+      logger.error('Command output:', e.stdout || e.stderr || e.message);
     }
   }
 
@@ -119,8 +120,8 @@ export class GitHubService {
         id: typeof parsed.id === 'number' ? parsed.id : null,
       };
     } catch (e: any) {
-      console.error('❌ Error submitting PR review:', e);
-      console.error('Command output:', e.stdout || e.stderr || e.message);
+      logger.error('❌ Error submitting PR review:', e);
+      logger.error('Command output:', e.stdout || e.stderr || e.message);
       return { url: null, id: null };
     }
   }
@@ -167,7 +168,7 @@ export class GitHubService {
       }
       return null;
     } catch (e: any) {
-      console.warn(`⚠️ Could not check for existing PR: ${e.message}`);
+      logger.warn(`⚠️ Could not check for existing PR: ${e.message}`);
       return null;
     }
   }
@@ -186,7 +187,7 @@ export class GitHubService {
         baseRefName: pr.baseRefName ? String(pr.baseRefName) : undefined,
       };
     } catch (e: any) {
-      console.warn(`⚠️ Could not get PR details: ${e.message}`);
+      logger.warn(`⚠️ Could not get PR details: ${e.message}`);
       return null;
     }
   }
@@ -201,7 +202,7 @@ export class GitHubService {
       if (!prNumber) return null;
       return await this.getPullRequestDetails(repo, prNumber);
     } catch (e: any) {
-      console.warn(`⚠️ Could not check for existing PR details: ${e.message}`);
+      logger.warn(`⚠️ Could not check for existing PR details: ${e.message}`);
       return null;
     }
   }
@@ -210,12 +211,12 @@ export class GitHubService {
     try {
       const remoteResult = await execCommand(`cd ${escapeShell(workspacePath)} && git remote get-url origin`);
       const remoteUrl = remoteResult.stdout.trim();
-      if (remoteUrl) console.log(`🔗 Remote origin: ${remoteUrl}`);
+      if (remoteUrl) logger.info(`🔗 Remote origin: ${remoteUrl}`);
       return;
     } catch {
       const [owner, repoName] = repo.split('/');
       const remoteUrl = `https://github.com/${owner}/${repoName}.git`;
-      console.log(`⚠️ No remote configured, setting to: ${remoteUrl}`);
+      logger.info(`⚠️ No remote configured, setting to: ${remoteUrl}`);
       await execCommand(
         `cd ${escapeShell(workspacePath)} && git remote add origin ${remoteUrl} || git remote set-url origin ${remoteUrl}`
       );
@@ -237,7 +238,7 @@ export class GitHubService {
     try {
       await execCommand(`cd ${escapeShell(workspacePath)} && git pull --rebase origin ${escapeShell(branchName)}`);
     } catch (e: any) {
-      console.warn(`⚠️ Could not rebase from origin/${branchName}: ${e.message}`);
+      logger.warn(`⚠️ Could not rebase from origin/${branchName}: ${e.message}`);
       // Let the caller decide how to handle push failure; keep going.
     }
   }
@@ -253,7 +254,7 @@ export class GitHubService {
 
     const hasChanges = await this.hasUncommittedChanges(workspacePath);
     if (!hasChanges) {
-      console.log(`ℹ️ No uncommitted changes found; nothing to push for PR #${prNumber}`);
+      logger.info(`ℹ️ No uncommitted changes found; nothing to push for PR #${prNumber}`);
       return { number: pr.number, url: pr.url, title: pr.title };
     }
 
@@ -263,18 +264,18 @@ export class GitHubService {
     // Ensure git user config is set before committing
     await this.ensureGitUserConfig();
 
-    console.log(`📋 Staging all changes for PR #${prNumber}...`);
+    logger.info(`📋 Staging all changes for PR #${prNumber}...`);
     await execCommand(`cd ${escapeShell(workspacePath)} && git add -A`);
     const statusAfterStage = await execCommand(`cd ${escapeShell(workspacePath)} && git status --porcelain`);
     if (!statusAfterStage.stdout.trim()) {
-      console.log(`ℹ️ No changes to commit after staging (PR update)`);
+      logger.info(`ℹ️ No changes to commit after staging (PR update)`);
       return { number: pr.number, url: pr.url, title: pr.title };
     }
 
-    console.log(`💾 Committing PR update: ${commitMessage}`);
+    logger.info(`💾 Committing PR update: ${commitMessage}`);
     await execCommand(`cd ${escapeShell(workspacePath)} && git commit -m ${escapeShell(commitMessage)}`);
 
-    console.log(`📤 Pushing PR updates to branch: ${pr.headRefName}`);
+    logger.info(`📤 Pushing PR updates to branch: ${pr.headRefName}`);
     await execCommand(`cd ${escapeShell(workspacePath)} && git push -u origin ${escapeShell(pr.headRefName)}`);
 
     // Best-effort: comment on PR
@@ -356,31 +357,31 @@ export class GitHubService {
     // Set email if not configured
     if (!emailSet) {
       if (envEmail) {
-        console.log(`📧 Setting git user.email from environment: ${envEmail}`);
+        logger.info(`📧 Setting git user.email from environment: ${envEmail}`);
         await execCommand(`git config --global user.email ${escapeShell(envEmail)}`);
       } else {
         const defaultEmail = 'agent@opencode.dev';
-        console.log(`⚠️ Git user.email not configured and no GIT_USER_EMAIL env var found. Setting default: ${defaultEmail}`);
+        logger.info(`⚠️ Git user.email not configured and no GIT_USER_EMAIL env var found. Setting default: ${defaultEmail}`);
         await execCommand(`git config --global user.email ${escapeShell(defaultEmail)}`);
       }
     } else {
       const currentEmail = await this.getGitUserEmail();
-      console.log(`✅ Git user.email already configured: ${currentEmail}`);
+      logger.info(`✅ Git user.email already configured: ${currentEmail}`);
     }
 
     // Set name if not configured
     if (!nameSet) {
       if (envName) {
-        console.log(`👤 Setting git user.name from environment: ${envName}`);
+        logger.info(`👤 Setting git user.name from environment: ${envName}`);
         await execCommand(`git config --global user.name ${escapeShell(envName)}`);
       } else {
         const defaultName = 'OpenCode Agent';
-        console.log(`⚠️ Git user.name not configured and no GIT_USER_NAME env var found. Setting default: ${defaultName}`);
+        logger.info(`⚠️ Git user.name not configured and no GIT_USER_NAME env var found. Setting default: ${defaultName}`);
         await execCommand(`git config --global user.name ${escapeShell(defaultName)}`);
       }
     } else {
       const currentName = await this.getGitUserName();
-      console.log(`✅ Git user.name already configured: ${currentName}`);
+      logger.info(`✅ Git user.name already configured: ${currentName}`);
     }
   }
 
@@ -393,7 +394,7 @@ export class GitHubService {
       const result = await execCommand(cmd);
       return result.stdout.trim().length > 0;
     } catch (e: any) {
-      console.warn(`⚠️ Could not check git status: ${e.message}`);
+      logger.warn(`⚠️ Could not check git status: ${e.message}`);
       return false;
     }
   }
@@ -436,19 +437,19 @@ export class GitHubService {
       
       // Filter out empty strings and duplicates
       const uniqueFiles = [...new Set(files.filter(f => f && f.length > 0))];
-      console.log(`📋 Found ${uniqueFiles.length} changed files`);
+      logger.info(`📋 Found ${uniqueFiles.length} changed files`);
       return uniqueFiles;
     } catch (e: any) {
-      console.warn(`⚠️ Could not get changed files: ${e.message}`);
+      logger.warn(`⚠️ Could not get changed files: ${e.message}`);
       // Fallback: try git diff
       try {
         const diffCmd = `cd ${escapeShell(workspacePath)} && git diff --name-only HEAD`;
         const diffResult = await execCommand(diffCmd);
         const diffFiles = diffResult.stdout.trim().split('\n').filter(f => f && f.length > 0);
-        console.log(`📋 Found ${diffFiles.length} changed files (via git diff)`);
+        logger.info(`📋 Found ${diffFiles.length} changed files (via git diff)`);
         return diffFiles;
       } catch (fallbackError: any) {
-        console.warn(`⚠️ Fallback also failed: ${fallbackError.message}`);
+        logger.warn(`⚠️ Fallback also failed: ${fallbackError.message}`);
         return [];
       }
     }
@@ -473,11 +474,11 @@ export class GitHubService {
       // If a PR already exists for this issue, update its head branch with new commits (if any).
       const existing = await this.getExistingPRDetailsByIssue(repo, issueNum);
       if (existing) {
-        console.log(`ℹ️ PR already exists for issue #${issueNum}: ${existing.url}`);
+        logger.info(`ℹ️ PR already exists for issue #${issueNum}: ${existing.url}`);
 
         const hasChanges = await this.hasUncommittedChanges(workspacePath);
         if (!hasChanges) {
-          console.log(`ℹ️ No uncommitted changes found in workspace; nothing to push to existing PR`);
+          logger.info(`ℹ️ No uncommitted changes found in workspace; nothing to push to existing PR`);
           return { number: existing.number, url: existing.url, title: existing.title };
         }
 
@@ -488,19 +489,19 @@ export class GitHubService {
         await this.ensureGitUserConfig();
 
         // Stage + commit + push to the existing PR branch
-        console.log(`📋 Staging all changes for existing PR...`);
+        logger.info(`📋 Staging all changes for existing PR...`);
         await execCommand(`cd ${escapeShell(workspacePath)} && git add -A`);
         const statusAfterStage = await execCommand(`cd ${escapeShell(workspacePath)} && git status --porcelain`);
         if (!statusAfterStage.stdout.trim()) {
-          console.log(`ℹ️ No changes to commit after staging (existing PR update)`);
+          logger.info(`ℹ️ No changes to commit after staging (existing PR update)`);
           return { number: existing.number, url: existing.url, title: existing.title };
         }
 
         const commitMessage = options.commitMessage || `Update for issue #${issueNum}`;
-        console.log(`💾 Committing changes to existing PR branch: ${commitMessage}`);
+        logger.info(`💾 Committing changes to existing PR branch: ${commitMessage}`);
         await execCommand(`cd ${escapeShell(workspacePath)} && git commit -m ${escapeShell(commitMessage)}`);
 
-        console.log(`📤 Pushing updates to existing PR branch: ${existing.headRefName}`);
+        logger.info(`📤 Pushing updates to existing PR branch: ${existing.headRefName}`);
         await execCommand(`cd ${escapeShell(workspacePath)} && git push -u origin ${escapeShell(existing.headRefName)}`);
 
         // Best-effort: comment on issue with update info
@@ -520,7 +521,7 @@ export class GitHubService {
       // Check if there are changes to commit
       const hasChanges = await this.hasUncommittedChanges(workspacePath);
       if (!hasChanges) {
-        console.log(`ℹ️ No uncommitted changes found in workspace, skipping PR creation`);
+        logger.info(`ℹ️ No uncommitted changes found in workspace, skipping PR creation`);
         return null;
       }
 
@@ -532,17 +533,17 @@ export class GitHubService {
         const diffCmd = `cd ${escapeShell(workspacePath)} && git diff --name-only ${baseBranch}..HEAD`;
         const diffResult = await execCommand(diffCmd);
         changedFiles = diffResult.stdout.trim().split('\n').filter(f => f && f.trim().length > 0);
-        console.log(`📋 Found ${changedFiles.length} changed files (via git diff ${baseBranch}..HEAD)`);
+        logger.info(`📋 Found ${changedFiles.length} changed files (via git diff ${baseBranch}..HEAD)`);
       } catch (e: any) {
-        console.warn(`⚠️ Could not get changed files from diff: ${e.message}`);
+        logger.warn(`⚠️ Could not get changed files from diff: ${e.message}`);
         // Fallback to uncommitted changes
         changedFiles = await this.getChangedFiles(workspacePath);
       }
       
       if (changedFiles.length > 0) {
-        console.log(`📋 Sample files: ${changedFiles.slice(0, 5).join(', ')}`);
+        logger.info(`📋 Sample files: ${changedFiles.slice(0, 5).join(', ')}`);
       } else {
-        console.warn(`⚠️ No changed files detected for PR`);
+        logger.warn(`⚠️ No changed files detected for PR`);
       }
       
       // Get current branch name (might already be on a branch)
@@ -559,15 +560,15 @@ export class GitHubService {
       
       // Only create new branch if we're not already on a feature branch
       if (currentBranch === 'main' || currentBranch === 'master') {
-        console.log(`📝 Creating branch: ${branchName}`);
+        logger.info(`📝 Creating branch: ${branchName}`);
         await execCommand(`cd ${escapeShell(workspacePath)} && git checkout -b ${branchName}`);
       } else if (currentBranch.startsWith('issue-')) {
         // Already on a feature branch, use it
-        console.log(`ℹ️ Already on feature branch: ${currentBranch}, using it for PR`);
+        logger.info(`ℹ️ Already on feature branch: ${currentBranch}, using it for PR`);
         branchName = currentBranch;
       } else {
         // On some other branch, create new one
-        console.log(`📝 Creating new branch: ${branchName} (was on ${currentBranch})`);
+        logger.info(`📝 Creating new branch: ${branchName} (was on ${currentBranch})`);
         await execCommand(`cd ${escapeShell(workspacePath)} && git checkout -b ${branchName}`);
       }
       
@@ -575,30 +576,30 @@ export class GitHubService {
       await this.ensureGitUserConfig();
 
       // Stage all changes
-      console.log(`📋 Staging all changes...`);
+      logger.info(`📋 Staging all changes...`);
       await execCommand(`cd ${escapeShell(workspacePath)} && git add -A`);
       
       // Verify there are still changes after staging (in case they were already staged)
       const statusAfterStage = await execCommand(`cd ${escapeShell(workspacePath)} && git status --porcelain`);
       if (!statusAfterStage.stdout.trim()) {
-        console.log(`ℹ️ No changes to commit after staging`);
+        logger.info(`ℹ️ No changes to commit after staging`);
         return null;
       }
       
       // Commit changes
       const commitMessage = options.commitMessage || options.title || `Fix for issue #${issueNum}`;
-      console.log(`💾 Committing changes: ${commitMessage}`);
+      logger.info(`💾 Committing changes: ${commitMessage}`);
       await execCommand(`cd ${escapeShell(workspacePath)} && git commit -m ${escapeShell(commitMessage)}`);
       
       await this.ensureOriginRemote(repo, workspacePath);
       
       // Push branch
-      console.log(`📤 Pushing branch: ${branchName}`);
+      logger.info(`📤 Pushing branch: ${branchName}`);
       try {
         await execCommand(`cd ${escapeShell(workspacePath)} && git push -u origin ${branchName}`);
       } catch (pushError: any) {
         // If push fails, try to set upstream
-        console.warn(`⚠️ Push failed, trying to set upstream: ${pushError.message}`);
+        logger.warn(`⚠️ Push failed, trying to set upstream: ${pushError.message}`);
         await execCommand(`cd ${escapeShell(workspacePath)} && git push --set-upstream origin ${branchName}`);
       }
 
@@ -610,7 +611,7 @@ export class GitHubService {
       const prTitle = options.title || `[Draft] Fix for issue #${issueNum}`;
       
       const cmd = `gh pr create --repo ${repo} --draft --title ${escapeShell(prTitle)} --body ${escapeShell(prBody)} --base ${baseBranch} --head ${branchName}`;
-      console.log(`🔨 Creating draft PR: ${cmd}`);
+      logger.info(`🔨 Creating draft PR: ${cmd}`);
       const result = await execCommand(cmd);
       
       // Extract PR number and URL from output
@@ -626,7 +627,7 @@ export class GitHubService {
       const linkComment = `🔗 **Pull Request Created**\n\nThis PR addresses issue #${issueNum}.\n\n**PR:** ${prUrl}\n\n**Changed Files:**\n${changedFiles.map(f => `- \`${f}\``).join('\n')}`;
       await this.postComment(repo, issueNum, linkComment);
 
-      console.log(`✅ Created draft PR #${prNumber}: ${prUrl}`);
+      logger.info(`✅ Created draft PR #${prNumber}: ${prUrl}`);
       
       return {
         number: prNumber,
@@ -634,8 +635,8 @@ export class GitHubService {
         title: prTitle,
       };
     } catch (e: any) {
-      console.error('❌ Error creating draft PR:', e);
-      console.error('Command output:', e.stdout || e.stderr || e.message);
+      logger.error('❌ Error creating draft PR:', e);
+      logger.error('Command output:', e.stdout || e.stderr || e.message);
       throw e;
     }
   }

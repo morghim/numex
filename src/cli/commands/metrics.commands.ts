@@ -5,6 +5,7 @@
 import { Command } from 'commander';
 import { metricsService } from '../../services/metrics.service.js';
 import { formatTable, formatSuccess, formatError, formatInfo, formatSection } from '../utils/output.js';
+import { logger } from '../../utils/logger.js';
 
 export function registerMetricsCommands(program: Command) {
   const metricsCmd = program
@@ -29,16 +30,16 @@ export function registerMetricsCommands(program: Command) {
         }
 
         if (options.json) {
-          console.log(JSON.stringify(metrics, null, 2));
+          logger.info(JSON.stringify(metrics, null, 2));
           return;
         }
 
         formatSection(`Agent Metrics: ${agentId}`);
-        console.log(`\nSuccess Rate: ${metrics.successRate.toFixed(2)}%`);
-        console.log(`Average Completion Time: ${(metrics.averageCompletionTime / 1000).toFixed(2)}s`);
-        console.log(`Total Tasks: ${metrics.totalTasks}`);
-        console.log(`Completed: ${metrics.completedTasks}`);
-        console.log(`Failed: ${metrics.failedTasks}\n`);
+        logger.info(`\nSuccess Rate: ${metrics.successRate.toFixed(2)}%`);
+        logger.info(`Average Completion Time: ${(metrics.averageCompletionTime / 1000).toFixed(2)}s`);
+        logger.info(`Total Tasks: ${metrics.totalTasks}`);
+        logger.info(`Completed: ${metrics.completedTasks}`);
+        logger.info(`Failed: ${metrics.failedTasks}\n`);
       } catch (error: any) {
         formatError(`Failed to get agent metrics: ${error.message}`);
         process.exit(1);
@@ -62,24 +63,24 @@ export function registerMetricsCommands(program: Command) {
         }
 
         if (options.json) {
-          console.log(JSON.stringify(metrics, null, 2));
+          logger.info(JSON.stringify(metrics, null, 2));
           return;
         }
 
         formatSection(`Task Metrics: ${taskId}`);
-        console.log(`\nDuration: ${(metrics.duration / 1000).toFixed(2)}s`);
-        console.log(`Success: ${metrics.success ? 'Yes' : 'No'}`);
-        console.log(`Agent: ${metrics.agentId}`);
+        logger.info(`\nDuration: ${(metrics.duration / 1000).toFixed(2)}s`);
+        logger.info(`Success: ${metrics.success ? 'Yes' : 'No'}`);
+        logger.info(`Agent: ${metrics.agentId}`);
         if (metrics.resourceUsage) {
-          console.log(`\nResource Usage:`);
+          logger.info(`\nResource Usage:`);
           if (metrics.resourceUsage.tokens) {
-            console.log(`  Tokens: ${metrics.resourceUsage.tokens}`);
+            logger.info(`  Tokens: ${metrics.resourceUsage.tokens}`);
           }
           if (metrics.resourceUsage.apiCalls) {
-            console.log(`  API Calls: ${metrics.resourceUsage.apiCalls}`);
+            logger.info(`  API Calls: ${metrics.resourceUsage.apiCalls}`);
           }
         }
-        console.log('');
+        logger.info('');
       } catch (error: any) {
         formatError(`Failed to get task metrics: ${error.message}`);
         process.exit(1);
@@ -98,17 +99,17 @@ export function registerMetricsCommands(program: Command) {
         const dashboard = await metricsService.getDashboardMetrics(workspacePath);
 
         if (options.json) {
-          console.log(JSON.stringify(dashboard, null, 2));
+          logger.info(JSON.stringify(dashboard, null, 2));
           return;
         }
 
         formatSection('Metrics Dashboard');
-        console.log(`\nTotal Tasks: ${dashboard.totalTasks}`);
-        console.log(`Completed: ${dashboard.completedTasks}`);
-        console.log(`Failed: ${dashboard.failedTasks}`);
-        console.log(`Average Completion Time: ${(dashboard.averageCompletionTime / 1000).toFixed(2)}s`);
-        console.log(`Total Cost: $${dashboard.totalCost.toFixed(2)}`);
-        console.log(`\nTop Agents:`);
+        logger.info(`\nTotal Tasks: ${dashboard.totalTasks}`);
+        logger.info(`Completed: ${dashboard.completedTasks}`);
+        logger.info(`Failed: ${dashboard.failedTasks}`);
+        logger.info(`Average Completion Time: ${(dashboard.averageCompletionTime / 1000).toFixed(2)}s`);
+        logger.info(`Total Cost: $${dashboard.totalCost.toFixed(2)}`);
+        logger.info(`\nTop Agents:`);
         const agentTable = dashboard.topAgents.map((a) => ({
           Agent: a.agentId,
           'Success Rate': `${a.successRate.toFixed(2)}%`,

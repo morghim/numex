@@ -3,13 +3,13 @@
  * Handles application configuration and settings
  */
 
-import { Router, Request, Response } from 'express';
+import { Router, Response } from 'express';
 import { authenticate } from '../../middleware/auth.middleware.js';
 import { auditLog } from '../../middleware/security.middleware.js';
 import { AuthenticatedRequest } from '../../middleware/auth.middleware.js';
+import { asyncHandler } from '../middleware/error-handler.middleware.js';
+import { toApiError } from '../../utils/errors.js';
 import { config } from '../../config/index.js';
-import { readFile, writeFile } from 'fs/promises';
-import { join } from 'path';
 
 const router = Router();
 
@@ -21,7 +21,7 @@ router.get(
   '/',
   authenticate,
   auditLog('get_settings'),
-  async (req: AuthenticatedRequest, res: Response) => {
+  asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
     try {
       // Return non-sensitive configuration
       const settings = {
@@ -47,11 +47,10 @@ router.get(
       };
 
       res.json({ settings });
-    } catch (error: any) {
-      console.error('Error getting settings:', error);
-      res.status(500).json({ error: 'Failed to get settings', message: error.message });
+    } catch (err) {
+      throw toApiError(err, 'Failed to get settings', 500, 'GET_SETTINGS_FAILED');
     }
-  }
+  })
 );
 
 /**
@@ -62,7 +61,7 @@ router.put(
   '/',
   authenticate,
   auditLog('update_settings'),
-  async (req: AuthenticatedRequest, res: Response) => {
+  asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
     try {
       // Note: In a production system, you'd want to:
       // 1. Validate the settings
@@ -84,11 +83,10 @@ router.put(
           agent,
         },
       });
-    } catch (error: any) {
-      console.error('Error updating settings:', error);
-      res.status(500).json({ error: 'Failed to update settings', message: error.message });
+    } catch (err) {
+      throw toApiError(err, 'Failed to update settings', 500, 'UPDATE_SETTINGS_FAILED');
     }
-  }
+  })
 );
 
 /**
@@ -99,7 +97,7 @@ router.get(
   '/health',
   authenticate,
   auditLog('get_system_health'),
-  async (req: AuthenticatedRequest, res: Response) => {
+  asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
     try {
       const health = {
         status: 'ok',
@@ -121,11 +119,10 @@ router.get(
       };
 
       res.json({ health });
-    } catch (error: any) {
-      console.error('Error getting system health:', error);
-      res.status(500).json({ error: 'Failed to get system health', message: error.message });
+    } catch (err) {
+      throw toApiError(err, 'Failed to get system health', 500, 'GET_SYSTEM_HEALTH_FAILED');
     }
-  }
+  })
 );
 
 export default router;

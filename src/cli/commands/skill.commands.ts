@@ -8,6 +8,7 @@ import { skillService } from '../../services/skill.service.js';
 import { formatTable, formatSuccess, formatError, formatInfo, formatSection } from '../utils/output.js';
 import { promises as fs } from 'fs';
 import path from 'path';
+import { logger } from '../../utils/logger.js';
 
 export function registerSkillCommands(program: Command) {
   const skillCmd = program
@@ -28,7 +29,7 @@ export function registerSkillCommands(program: Command) {
         const skills = await skillService.discoverSkills(workspacePath);
 
         if (options.json) {
-          console.log(JSON.stringify(skills, null, 2));
+          logger.info(JSON.stringify(skills, null, 2));
           return;
         }
 
@@ -69,38 +70,38 @@ export function registerSkillCommands(program: Command) {
         }
 
         formatSection(`Skill: ${skill.name}`);
-        console.log(`\nDescription: ${skill.description}\n`);
+        logger.info(`\nDescription: ${skill.description}\n`);
 
         if (skill.instructions && skill.instructions.length > 0) {
-          console.log('Instructions:');
+          logger.info('Instructions:');
           skill.instructions.forEach((instruction) => {
-            console.log(`  - ${instruction}`);
+            logger.info(`  - ${instruction}`);
           });
-          console.log('');
+          logger.info('');
         }
 
         if (skill.commands && skill.commands.length > 0) {
-          console.log('Commands:');
+          logger.info('Commands:');
           skill.commands.forEach((command) => {
-            console.log(`  - ${command}`);
+            logger.info(`  - ${command}`);
           });
-          console.log('');
+          logger.info('');
         }
 
         if (skill.scripts && skill.scripts.length > 0) {
-          console.log('Scripts:');
+          logger.info('Scripts:');
           skill.scripts.forEach((script) => {
-            console.log(`  - ${script}`);
+            logger.info(`  - ${script}`);
           });
-          console.log('');
+          logger.info('');
         }
 
         if (skill.triggers && skill.triggers.length > 0) {
-          console.log('Triggers:');
+          logger.info('Triggers:');
           skill.triggers.forEach((trigger) => {
-            console.log(`  - ${trigger}`);
+            logger.info(`  - ${trigger}`);
           });
-          console.log('');
+          logger.info('');
         }
       } catch (error: any) {
         formatError(`Failed to show skill: ${error.message}`);
@@ -201,7 +202,7 @@ export function registerSkillCommands(program: Command) {
         }
 
         const applied = skillService.applySkill(skill);
-        console.log(applied);
+        logger.info(applied);
       } catch (error: any) {
         formatError(`Failed to apply skill: ${error.message}`);
         process.exit(1);

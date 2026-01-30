@@ -4,6 +4,7 @@
  */
 
 import { createProjectDatabase } from '../database/db.js';
+import { logger } from '../utils/logger.js';
 import {
   KnowledgeBaseRepository,
   KnowledgeBaseEntry,
@@ -232,7 +233,7 @@ export class KnowledgeBaseService {
       },
     });
 
-    console.log(`📤 Knowledge shared from agent ${fromAgentId} to ${toAgentIds.length} agent(s)`);
+    logger.info(`📤 Knowledge shared from agent ${fromAgentId} to ${toAgentIds.length} agent(s)`);
     return entry;
   }
 

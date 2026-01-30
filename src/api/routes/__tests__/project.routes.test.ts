@@ -7,6 +7,7 @@ import request from 'supertest';
 import express from 'express';
 import projectRoutes from '../project.routes.js';
 import { projectService } from '../../../services/project.service.js';
+import { logger } from '../../../utils/logger.js';
 // fs is mocked above
 
 // Mock services
@@ -190,8 +191,8 @@ describe('Project Routes', () => {
         });
 
       if (response.status !== 201) {
-        console.log('Response status:', response.status);
-        console.log('Response body:', response.body);
+        logger.info('Response status:', response.status);
+        logger.info('Response body:', response.body);
       }
       
       expect(response.status).toBe(201);

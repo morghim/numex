@@ -13,6 +13,7 @@ import { AgentSetup } from './agent-setup.service.js';
 
 import { Project } from '../database/repositories/project.repository.js';
 import { Agent } from '../database/repositories/agent.repository.js';
+import { logger } from '../utils/logger.js';
 
 export interface ProjectWithAgents {
   project: Project;
@@ -182,7 +183,7 @@ export class ProjectService {
     
     // Log for debugging
     if (projects.length > 0 && !project) {
-      console.debug(`Project not found in ${resolvedPath}. Available projects:`, 
+      logger.debug(`Project not found in ${resolvedPath}. Available projects:`, 
         projects.map(p => ({ id: p.id, name: p.name, workspacePath: p.workspacePath }))
       );
     }

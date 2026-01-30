@@ -5,6 +5,7 @@
 
 import { Agent } from '../database/repositories/agent.repository.js';
 import { Task } from '../database/repositories/task.repository.js';
+import { logger } from '../utils/logger.js';
 
 export interface AgentCoordinationConfig {
   agents: Agent[];
@@ -43,9 +44,9 @@ export class AgentCoordinationService {
     const coordinationPlan = this.buildCoordinationPlan(task, agents);
     const agentAssignments = this.assignWorkToAgents(task, agents);
 
-    console.log(`✅ Coordinated ${agents.length} agent(s) for task ${task.id}`);
-    console.log(`   Protocol: ${communicationProtocol}`);
-    console.log(`   Assignments: ${Array.from(agentAssignments.entries()).length}`);
+    logger.info(`✅ Coordinated ${agents.length} agent(s) for task ${task.id}`);
+    logger.info(`   Protocol: ${communicationProtocol}`);
+    logger.info(`   Assignments: ${Array.from(agentAssignments.entries()).length}`);
 
     return {
       coordinationPlan,
@@ -67,7 +68,7 @@ export class AgentCoordinationService {
     }
     this.sharedKnowledge.get(key)!.push(knowledge);
 
-    console.log(`📤 Knowledge shared from ${fromAgentId} to ${toAgentId || 'all agents'}`);
+    logger.info(`📤 Knowledge shared from ${fromAgentId} to ${toAgentId || 'all agents'}`);
   }
 
   /**

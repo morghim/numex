@@ -7,6 +7,7 @@ import Database from 'better-sqlite3';
 import { promises as fs } from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { logger } from '../utils/logger.js';
 
 // Get __dirname equivalent in ES modules
 const __filename = fileURLToPath(import.meta.url);
@@ -101,7 +102,7 @@ export class DatabaseManager {
             }
             // Store error for later reporting
             lastError = error instanceof Error ? error : new Error(String(error));
-            console.warn(`Failed to run migrations from ${migrationsPath}: ${errorMessage}`);
+            logger.warn(`Failed to run migrations from ${migrationsPath}: ${errorMessage}`);
           }
         }
         
@@ -137,7 +138,7 @@ export class DatabaseManager {
         }
       }
 
-      console.log(`✅ Database initialized: ${this.dbPath}`);
+      logger.info(`✅ Database initialized: ${this.dbPath}`);
     } catch (error: unknown) {
       const errorMessage = error instanceof Error ? error.message : String(error);
       throw new Error(`Failed to initialize database: ${errorMessage}`);
@@ -178,7 +179,7 @@ export class DatabaseManager {
       }
 
       // If we get here, it's a duplicate column error - split and execute individually
-      console.log('⚠️  Duplicate column detected, executing statements individually...');
+      logger.info('⚠️  Duplicate column detected, executing statements individually...');
     }
 
     // Split SQL by semicolons, handling comments properly
@@ -221,7 +222,7 @@ export class DatabaseManager {
           error?.message?.includes('duplicate column')
         ) {
           const columnName = error.message.split("'")[1] || 'unknown';
-          console.log(`⚠️  Skipping duplicate column: ${columnName}`);
+          logger.info(`⚠️  Skipping duplicate column: ${columnName}`);
           continue;
         }
         // Re-throw other errors
@@ -252,7 +253,7 @@ export class DatabaseManager {
         
         // Execute migration with error handling for duplicate columns
         this.executeMigrationSQL(migrationSQL);
-        console.log(`✅ Applied migration: ${file}`);
+        logger.info(`✅ Applied migration: ${file}`);
       }
     } catch (error: unknown) {
       const errorMessage = error instanceof Error ? error.message : String(error);

@@ -6,6 +6,7 @@ import { Command } from 'commander';
 import { formatSuccess, formatError, formatInfo, formatSection } from '../utils/output.js';
 import { getTemporalConfig } from '../../config/temporal.config.js';
 import { execSync } from 'child_process';
+import { logger } from '../../utils/logger.js';
 
 export function registerSystemCommands(program: Command) {
   const systemCmd = program
@@ -23,35 +24,35 @@ export function registerSystemCommands(program: Command) {
 
         // Check Temporal
         const temporalConfig = getTemporalConfig();
-        console.log(`Temporal Address: ${temporalConfig.address}`);
-        console.log(`Temporal Namespace: ${temporalConfig.namespace}`);
-        console.log(`Temporal Task Queue: ${temporalConfig.taskQueue}`);
+        logger.info(`Temporal Address: ${temporalConfig.address}`);
+        logger.info(`Temporal Namespace: ${temporalConfig.namespace}`);
+        logger.info(`Temporal Task Queue: ${temporalConfig.taskQueue}`);
 
         // Check Docker (Temporal)
         try {
           const dockerStatus = execSync('docker ps --filter name=temporal --format "{{.Names}}: {{.Status}}"', {
             encoding: 'utf-8',
           }).trim();
-          console.log(`\nDocker Containers:`);
-          console.log(dockerStatus || '  No Temporal containers running');
+          logger.info(`\nDocker Containers:`);
+          logger.info(dockerStatus || '  No Temporal containers running');
         } catch {
-          console.log(`\nDocker: Not available or Temporal not running`);
+          logger.info(`\nDocker: Not available or Temporal not running`);
         }
 
         // Check GitHub CLI
         try {
           execSync('gh --version', { stdio: 'ignore' });
-          console.log(`\nGitHub CLI: ✅ Installed`);
+          logger.info(`\nGitHub CLI: ✅ Installed`);
         } catch {
-          console.log(`\nGitHub CLI: ❌ Not installed`);
+          logger.info(`\nGitHub CLI: ❌ Not installed`);
         }
 
         // Check Cursor CLI
         try {
           execSync('which agent', { stdio: 'ignore' });
-          console.log(`Cursor CLI: ✅ Available`);
+          logger.info(`Cursor CLI: ✅ Available`);
         } catch {
-          console.log(`Cursor CLI: ⚠️  Check AGENT_CMD environment variable`);
+          logger.info(`Cursor CLI: ⚠️  Check AGENT_CMD environment variable`);
         }
       } catch (error: any) {
         formatError(error.message);
@@ -85,16 +86,16 @@ export function registerSystemCommands(program: Command) {
         formatSection('System Configuration');
 
         const temporalConfig = getTemporalConfig();
-        console.log('Temporal:');
-        console.log(`  Address: ${temporalConfig.address}`);
-        console.log(`  Namespace: ${temporalConfig.namespace}`);
-        console.log(`  Task Queue: ${temporalConfig.taskQueue}`);
+        logger.info('Temporal:');
+        logger.info(`  Address: ${temporalConfig.address}`);
+        logger.info(`  Namespace: ${temporalConfig.namespace}`);
+        logger.info(`  Task Queue: ${temporalConfig.taskQueue}`);
 
-        console.log('\nEnvironment Variables:');
-        console.log(`  TEMPORAL_ADDRESS: ${process.env.TEMPORAL_ADDRESS || 'not set'}`);
-        console.log(`  TEMPORAL_NAMESPACE: ${process.env.TEMPORAL_NAMESPACE || 'not set'}`);
-        console.log(`  TEMPORAL_TASK_QUEUE: ${process.env.TEMPORAL_TASK_QUEUE || 'not set'}`);
-        console.log(`  AGENT_CMD: ${process.env.AGENT_CMD || 'not set'}`);
+        logger.info('\nEnvironment Variables:');
+        logger.info(`  TEMPORAL_ADDRESS: ${process.env.TEMPORAL_ADDRESS || 'not set'}`);
+        logger.info(`  TEMPORAL_NAMESPACE: ${process.env.TEMPORAL_NAMESPACE || 'not set'}`);
+        logger.info(`  TEMPORAL_TASK_QUEUE: ${process.env.TEMPORAL_TASK_QUEUE || 'not set'}`);
+        logger.info(`  AGENT_CMD: ${process.env.AGENT_CMD || 'not set'}`);
       } catch (error: any) {
         formatError(error.message);
         process.exit(1);

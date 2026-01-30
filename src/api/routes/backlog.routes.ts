@@ -6,6 +6,7 @@
 import { Router, Request, Response } from 'express';
 import { authenticate, AuthenticatedRequest } from '../../middleware/auth.middleware.js';
 import { asyncHandler } from '../middleware/error-handler.middleware.js';
+import { toApiError } from '../../utils/errors.js';
 import { createTemporalClient } from '../../temporal/client.js';
 import { processBacklogWorkflow } from '../../temporal/workflows/backlog-processor.workflow.js';
 
@@ -77,13 +78,9 @@ router.get(
         status: 'completed',
         result,
       });
-    } catch (error: any) {
+    } catch (err: unknown) {
       await client.connection.close();
-      
-      res.status(404).json({
-        error: 'Workflow not found or not completed',
-        message: error.message,
-      });
+      throw toApiError(err, 'Workflow not found or not completed', 404, 'WORKFLOW_NOT_FOUND');
     }
   })
 );

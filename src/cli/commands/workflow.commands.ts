@@ -8,6 +8,7 @@ import { createTemporalClient } from '../../temporal/client.js';
 import { taskSchedulerWorkflow, scheduledTaskSchedulerWorkflow } from '../../temporal/workflows/task-scheduler.workflow.js';
 import { getTemporalConfig } from '../../config/temporal.config.js';
 import { selectProject } from '../utils/prompts.js';
+import { logger } from '../../utils/logger.js';
 
 export function registerWorkflowCommands(program: Command) {
   const workflowCmd = program
@@ -47,12 +48,12 @@ export function registerWorkflowCommands(program: Command) {
         const description = await handle.describe();
 
         formatSection('Workflow Status');
-        console.log(`ID: ${description.workflowId}`);
-        console.log(`Type: ${(description as any).workflowType?.name || (description as any).workflowType || 'Unknown'}`);
-        console.log(`Status: ${description.status?.name || description.status || 'Unknown'}`);
-        console.log(`Start Time: ${description.startTime || 'Unknown'}`);
+        logger.info(`ID: ${description.workflowId}`);
+        logger.info(`Type: ${(description as any).workflowType?.name || (description as any).workflowType || 'Unknown'}`);
+        logger.info(`Status: ${description.status?.name || description.status || 'Unknown'}`);
+        logger.info(`Start Time: ${description.startTime || 'Unknown'}`);
         if (description.closeTime) {
-          console.log(`Close Time: ${description.closeTime}`);
+          logger.info(`Close Time: ${description.closeTime}`);
         }
       } catch (error: any) {
         formatError(error.message);
@@ -136,11 +137,11 @@ export function registerWorkflowCommands(program: Command) {
         });
 
         formatSuccess('✅ Task Scheduler started!');
-        console.log(`   Workflow ID: ${handle.workflowId}`);
-        console.log(`   Workspace: ${workspacePath}`);
-        console.log(`\n📊 Monitor:`);
-        console.log(`   Temporal UI: http://localhost:8080`);
-        console.log(`   CLI: npm run cli workflow status ${handle.workflowId}`);
+        logger.info(`   Workflow ID: ${handle.workflowId}`);
+        logger.info(`   Workspace: ${workspacePath}`);
+        logger.info(`\n📊 Monitor:`);
+        logger.info(`   Temporal UI: http://localhost:8080`);
+        logger.info(`   CLI: npm run cli workflow status ${handle.workflowId}`);
       } catch (error: any) {
         formatError(error.message);
         process.exit(1);

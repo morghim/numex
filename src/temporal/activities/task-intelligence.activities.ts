@@ -6,6 +6,7 @@
 import { taskAnalysisService, TaskAnalysis } from '../../services/task-analysis.service.js';
 import { Task } from '../../database/repositories/task.repository.js';
 import { taskService } from '../../services/task.service.js';
+import { logger } from '../../utils/logger.js';
 
 export interface AnalyzeTaskInput {
   workspacePath: string;
@@ -30,7 +31,7 @@ export async function analyzeTaskActivity(
 ): Promise<TaskAnalysis> {
   const { workspacePath, taskId } = input;
   const analysis = await taskService.analyzeTask(workspacePath, taskId);
-  console.log(`✅ Analyzed task ${taskId}: ${analysis.complexity.level} complexity`);
+  logger.info(`✅ Analyzed task ${taskId}: ${analysis.complexity.level} complexity`);
   return analysis;
 }
 
@@ -48,7 +49,7 @@ export async function decomposeTaskActivity(
   }
 
   const subtasks = taskAnalysisService.decomposeTask(task);
-  console.log(`✅ Decomposed task ${taskId} into ${subtasks.length} subtask(s)`);
+  logger.info(`✅ Decomposed task ${taskId} into ${subtasks.length} subtask(s)`);
   return subtasks;
 }
 
@@ -77,6 +78,6 @@ export async function detectDependenciesActivity(
     dbManager.close();
   }
 
-  console.log(`✅ Detected ${dependencies.length} dependency/dependencies for task ${taskId}`);
+  logger.info(`✅ Detected ${dependencies.length} dependency/dependencies for task ${taskId}`);
   return dependencies;
 }

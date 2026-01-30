@@ -43,17 +43,17 @@ export async function updateTaskStateActivity(
     };
     
     const result = await taskService.updateTaskState(actualWorkspacePath, taskId, newState, callerContext);
-    console.log(`✅ [Activity] Task state updated successfully`);
-    console.log(`   Task ID: ${taskId}`);
-    console.log(`   State: ${newState}`);
-    console.log(`   Status: STATE_UPDATED`);
+    logger.info(`✅ [Activity] Task state updated successfully`);
+    logger.info(`   Task ID: ${taskId}`);
+    logger.info(`   State: ${newState}`);
+    logger.info(`   Status: STATE_UPDATED`);
     return result;
   } catch (error: any) {
-    console.error(`❌ [Activity] Failed to update task state`);
-    console.error(`   Task ID: ${taskId}`);
-    console.error(`   New state: ${newState}`);
-    console.error(`   Error: ${error.message}`);
-    console.error(`   Status: STATE_UPDATE_FAILED`);
+    logger.error(`❌ [Activity] Failed to update task state`);
+    logger.error(`   Task ID: ${taskId}`);
+    logger.error(`   New state: ${newState}`);
+    logger.error(`   Error: ${error.message}`);
+    logger.error(`   Status: STATE_UPDATE_FAILED`);
     throw new Error(`Failed to update task state: ${error.message}`);
   }
 }
@@ -94,17 +94,17 @@ export async function assignTaskActivity(
     };
     
     const result = await taskService.assignTask(actualWorkspacePath, taskId, agentId, callerContext);
-    console.log(`✅ [Activity] Task assigned successfully`);
-    console.log(`   Task ID: ${taskId}`);
-    console.log(`   Agent ID: ${agentId}`);
-    console.log(`   Status: TASK_ASSIGNED`);
+    logger.info(`✅ [Activity] Task assigned successfully`);
+    logger.info(`   Task ID: ${taskId}`);
+    logger.info(`   Agent ID: ${agentId}`);
+    logger.info(`   Status: TASK_ASSIGNED`);
     return result;
   } catch (error: any) {
-    console.error(`❌ [Activity] Failed to assign task`);
-    console.error(`   Task ID: ${taskId}`);
-    console.error(`   Agent ID: ${agentId}`);
-    console.error(`   Error: ${error.message}`);
-    console.error(`   Status: ASSIGNMENT_FAILED`);
+    logger.error(`❌ [Activity] Failed to assign task`);
+    logger.error(`   Task ID: ${taskId}`);
+    logger.error(`   Agent ID: ${agentId}`);
+    logger.error(`   Error: ${error.message}`);
+    logger.error(`   Status: ASSIGNMENT_FAILED`);
     throw new Error(`Failed to assign task: ${error.message}`);
   }
 }
@@ -229,20 +229,20 @@ export async function createTaskActivity(
     timestamp: new Date().toISOString(),
   });
   
-  console.log('═══════════════════════════════════════════════════════════════');
-  console.log('📝 [Activity] createTaskActivity CALLED FROM:');
-  console.log('═══════════════════════════════════════════════════════════════');
-  console.log(`   Workflow Name: ${workflowName || 'NOT_PROVIDED'} ${!workflowName ? '⚠️  MISSING!' : '✅'}`);
-  console.log(`   Called from Workflow: ${isFromWorkflow ? 'YES ✅' : 'NO ❌'}`);
-  console.log(`   Direct Caller: ${directCallerInfo.file}:${directCallerInfo.line}`);
-  console.log(`   Direct Caller Path: ${directCallerInfo.fullPath}`);
-  console.log(`   Indirect Caller: ${indirectCallerInfo.file}:${indirectCallerInfo.line}`);
-  console.log(`   Workflow Caller: ${workflowCallerInfo.file}:${workflowCallerInfo.line}`);
-  console.log(`   Workspace Path: ${workspacePath}`);
-  console.log(`   Project ID: ${input.projectId || 'NOT PROVIDED'}`);
-  console.log(`   GitHub Issue: ${input.githubIssueNumber || 'none'}`);
-  console.log(`   Task Title: ${input.title || 'NOT PROVIDED'}`);
-  console.log('═══════════════════════════════════════════════════════════════');
+  logger.info('═══════════════════════════════════════════════════════════════');
+  logger.info('📝 [Activity] createTaskActivity CALLED FROM:');
+  logger.info('═══════════════════════════════════════════════════════════════');
+  logger.info(`   Workflow Name: ${workflowName || 'NOT_PROVIDED'} ${!workflowName ? '⚠️  MISSING!' : '✅'}`);
+  logger.info(`   Called from Workflow: ${isFromWorkflow ? 'YES ✅' : 'NO ❌'}`);
+  logger.info(`   Direct Caller: ${directCallerInfo.file}:${directCallerInfo.line}`);
+  logger.info(`   Direct Caller Path: ${directCallerInfo.fullPath}`);
+  logger.info(`   Indirect Caller: ${indirectCallerInfo.file}:${indirectCallerInfo.line}`);
+  logger.info(`   Workflow Caller: ${workflowCallerInfo.file}:${workflowCallerInfo.line}`);
+  logger.info(`   Workspace Path: ${workspacePath}`);
+  logger.info(`   Project ID: ${input.projectId || 'NOT PROVIDED'}`);
+  logger.info(`   GitHub Issue: ${input.githubIssueNumber || 'none'}`);
+  logger.info(`   Task Title: ${input.title || 'NOT PROVIDED'}`);
+  logger.info('═══════════════════════════════════════════════════════════════');
   
   // Validate projectId
   if (!input.projectId) {
@@ -306,7 +306,7 @@ export async function createTaskActivity(
       },
     };
     
-    console.log('🔍 [Activity] Caller context created', {
+    logger.info('🔍 [Activity] Caller context created', {
       workflowName: callerContext.workflowName,
       activityName: callerContext.activityName,
       source: callerContext.source,
@@ -314,7 +314,7 @@ export async function createTaskActivity(
       additionalInfo: callerContext.additionalInfo,
     });
     
-    console.log('📋 [Activity] Full caller context details:', {
+    logger.info('📋 [Activity] Full caller context details:', {
       workflowName: callerContext.workflowName,
       activityName: callerContext.activityName,
       source: callerContext.source,
@@ -342,17 +342,17 @@ export async function createTaskActivity(
       status: 'TASK_CREATED',
     });
     
-    console.log('═══════════════════════════════════════════════════════════════');
-    console.log('✅ [Activity] Task created successfully');
-    console.log('═══════════════════════════════════════════════════════════════');
-    console.log(`   Task ID: ${task.id}`);
-    console.log(`   Title: ${task.title}`);
-    console.log(`   Project ID: ${task.projectId}`);
-    console.log(`   State: ${task.state}`);
-    console.log(`   Workflow Name: ${workflowName || 'NOT_PROVIDED'} ${!workflowName ? '⚠️  MISSING!' : '✅'}`);
-    console.log(`   Called From: ${directCallerInfo.file}:${directCallerInfo.line}`);
-    console.log(`   Full Path: ${directCallerInfo.fullPath}`);
-    console.log('═══════════════════════════════════════════════════════════════');
+    logger.info('═══════════════════════════════════════════════════════════════');
+    logger.info('✅ [Activity] Task created successfully');
+    logger.info('═══════════════════════════════════════════════════════════════');
+    logger.info(`   Task ID: ${task.id}`);
+    logger.info(`   Title: ${task.title}`);
+    logger.info(`   Project ID: ${task.projectId}`);
+    logger.info(`   State: ${task.state}`);
+    logger.info(`   Workflow Name: ${workflowName || 'NOT_PROVIDED'} ${!workflowName ? '⚠️  MISSING!' : '✅'}`);
+    logger.info(`   Called From: ${directCallerInfo.file}:${directCallerInfo.line}`);
+    logger.info(`   Full Path: ${directCallerInfo.fullPath}`);
+    logger.info('═══════════════════════════════════════════════════════════════');
     
     return task;
   } catch (error: any) {
@@ -374,17 +374,17 @@ export async function createTaskActivity(
       status: 'TASK_CREATION_FAILED',
     });
     
-    console.error('═══════════════════════════════════════════════════════════════');
-    console.error('❌ [Activity] Failed to create task');
-    console.error('═══════════════════════════════════════════════════════════════');
-    console.error(`   Title: ${input.title || 'NOT PROVIDED'}`);
-    console.error(`   Project ID: ${input.projectId || 'NOT PROVIDED'}`);
-    console.error(`   Workflow Name: ${workflowName || 'NOT_PROVIDED'} ${!workflowName ? '⚠️  MISSING!' : '✅'}`);
-    console.error(`   Called From: ${directCallerInfo.file}:${directCallerInfo.line}`);
-    console.error(`   Full Path: ${directCallerInfo.fullPath}`);
-    console.error(`   Error: ${error.message}`);
-    console.error(`   Stack: ${error.stack || 'no stack trace'}`);
-    console.error('═══════════════════════════════════════════════════════════════');
+    logger.error('═══════════════════════════════════════════════════════════════');
+    logger.error('❌ [Activity] Failed to create task');
+    logger.error('═══════════════════════════════════════════════════════════════');
+    logger.error(`   Title: ${input.title || 'NOT PROVIDED'}`);
+    logger.error(`   Project ID: ${input.projectId || 'NOT PROVIDED'}`);
+    logger.error(`   Workflow Name: ${workflowName || 'NOT_PROVIDED'} ${!workflowName ? '⚠️  MISSING!' : '✅'}`);
+    logger.error(`   Called From: ${directCallerInfo.file}:${directCallerInfo.line}`);
+    logger.error(`   Full Path: ${directCallerInfo.fullPath}`);
+    logger.error(`   Error: ${error.message}`);
+    logger.error(`   Stack: ${error.stack || 'no stack trace'}`);
+    logger.error('═══════════════════════════════════════════════════════════════');
     
     throw new Error(`Failed to create task: ${error.message}`);
   }
@@ -396,8 +396,8 @@ export async function createTaskActivity(
 export async function getReadyTasksActivity(
   workspacePath: string
 ): Promise<any[]> {
-  console.log('📋 [Activity] Getting ready tasks');
-  console.log(`   Workspace: ${workspacePath}`);
+  logger.info('📋 [Activity] Getting ready tasks');
+  logger.info(`   Workspace: ${workspacePath}`);
   
   try {
     // Map workspace path for Docker container
@@ -409,13 +409,13 @@ export async function getReadyTasksActivity(
       (task) => !task.assignedAgent && task.state === 'READY'
     );
     
-    console.log(`✅ [Activity] Found ${readyTasks.length} ready task(s)`);
-    console.log(`   Task IDs: ${readyTasks.map((t) => t.id).join(', ')}`);
+    logger.info(`✅ [Activity] Found ${readyTasks.length} ready task(s)`);
+    logger.info(`   Task IDs: ${readyTasks.map((t) => t.id).join(', ')}`);
     
     return readyTasks;
   } catch (error: any) {
-    console.error('❌ [Activity] Failed to get ready tasks');
-    console.error(`   Error: ${error.message}`);
+    logger.error('❌ [Activity] Failed to get ready tasks');
+    logger.error(`   Error: ${error.message}`);
     throw new Error(`Failed to get ready tasks: ${error.message}`);
   }
 }

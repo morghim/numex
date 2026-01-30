@@ -8,6 +8,7 @@ import { formatTable, formatSuccess, formatError, formatInfo, formatSection } fr
 import { selectProject } from '../utils/prompts.js';
 import { validateProjectName, validateGitHubRepo } from '../utils/validators.js';
 import path from 'path';
+import { logger } from '../../utils/logger.js';
 
 export function registerProjectCommands(program: Command) {
   const projectCmd = program
@@ -85,13 +86,13 @@ export function registerProjectCommands(program: Command) {
         }
 
         formatSection('Project Details');
-        console.log(`Name: ${project.project.name}`);
-        console.log(`GitHub Repo: ${project.project.githubRepo}`);
-        console.log(`GitHub Project ID: ${project.project.githubProjectId || 'Not configured'}`);
-        console.log(`Workspace: ${project.project.workspacePath}`);
-        console.log(`Database: ${project.project.databasePath}`);
-        console.log(`Agents: ${project.agents.length}`);
-        console.log(`Created: ${project.project.createdAt}`);
+        logger.info(`Name: ${project.project.name}`);
+        logger.info(`GitHub Repo: ${project.project.githubRepo}`);
+        logger.info(`GitHub Project ID: ${project.project.githubProjectId || 'Not configured'}`);
+        logger.info(`Workspace: ${project.project.workspacePath}`);
+        logger.info(`Database: ${project.project.databasePath}`);
+        logger.info(`Agents: ${project.agents.length}`);
+        logger.info(`Created: ${project.project.createdAt}`);
       } catch (error: any) {
         formatError(error.message);
         process.exit(1);
@@ -160,9 +161,9 @@ export function registerProjectCommands(program: Command) {
         }
 
         formatSection('Project Status');
-        console.log(`Status: ${project.project.active ? 'Active' : 'Inactive'}`);
-        console.log(`Agents: ${project.agents.length} (${project.agents.filter((a) => a.enabled).length} enabled)`);
-        console.log(`Last Updated: ${project.project.updatedAt}`);
+        logger.info(`Status: ${project.project.active ? 'Active' : 'Inactive'}`);
+        logger.info(`Agents: ${project.agents.length} (${project.agents.filter((a) => a.enabled).length} enabled)`);
+        logger.info(`Last Updated: ${project.project.updatedAt}`);
       } catch (error: any) {
         formatError(error.message);
         process.exit(1);
@@ -191,9 +192,9 @@ export function registerProjectCommands(program: Command) {
         }
 
         formatSection('Configure GitHub Project');
-        console.log(`Project: ${project.project.name}`);
-        console.log(`Current GitHub Repo: ${project.project.githubRepo || 'Not set'}`);
-        console.log(`Current GitHub Project ID: ${project.project.githubProjectId || 'Not configured'}\n`);
+        logger.info(`Project: ${project.project.name}`);
+        logger.info(`Current GitHub Repo: ${project.project.githubRepo || 'Not set'}`);
+        logger.info(`Current GitHub Project ID: ${project.project.githubProjectId || 'Not configured'}\n`);
 
         // Get GitHub Project ID
         let githubProjectId = options.projectId;
@@ -315,26 +316,26 @@ export function registerProjectCommands(program: Command) {
           projectRepo.update(project.project.id, updates);
 
           formatSuccess('✅ GitHub Project configured successfully!');
-          console.log(`   Project ID: ${githubProjectId}`);
+          logger.info(`   Project ID: ${githubProjectId}`);
           if (projectNumber) {
-            console.log(`   Project Number: ${projectNumber}`);
+            logger.info(`   Project Number: ${projectNumber}`);
           }
           if (projectOwner) {
-            console.log(`   Project Owner: ${projectOwner}`);
+            logger.info(`   Project Owner: ${projectOwner}`);
           }
           if (githubRepo) {
-            console.log(`   Repository: ${githubRepo}`);
+            logger.info(`   Repository: ${githubRepo}`);
           }
-          console.log(`\n📋 You can now:`);
-          console.log(`   - Sync tasks: npm run cli sync now --workspace ${workspacePath}`);
-          console.log(`   - Add to backlog: npm run cli backlog add --workspace ${workspacePath}`);
+          logger.info(`\n📋 You can now:`);
+          logger.info(`   - Sync tasks: npm run cli sync now --workspace ${workspacePath}`);
+          logger.info(`   - Add to backlog: npm run cli backlog add --workspace ${workspacePath}`);
         } finally {
           dbManager.close();
         }
       } catch (error: any) {
         formatError(error.message);
         if (error.stack) {
-          console.error(error.stack);
+          logger.error(error.stack);
         }
         process.exit(1);
       }

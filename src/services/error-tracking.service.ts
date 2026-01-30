@@ -8,6 +8,7 @@ import { knowledgeBaseService } from './knowledge-base.service.js';
 import { createProjectDatabase } from '../database/db.js';
 import { KnowledgeBaseRepository } from '../database/repositories/knowledge-base.repository.js';
 import { ProjectRepository } from '../database/repositories/project.repository.js';
+import { logger } from '../utils/logger.js';
 
 export interface AgentError {
   id: string;
@@ -94,7 +95,7 @@ export class ErrorTrackingService {
         });
       }
     } catch (err: any) {
-      console.error('Failed to track error:', err.message);
+      logger.error('Failed to track error:', err.message);
       // Don't throw - error tracking shouldn't break the flow
     }
   }
@@ -128,7 +129,7 @@ export class ErrorTrackingService {
 
       return errors;
     } catch (err: any) {
-      console.error('Failed to get errors:', err.message);
+      logger.error('Failed to get errors:', err.message);
       return [];
     }
   }
@@ -146,7 +147,7 @@ export class ErrorTrackingService {
 
       return errorEntries.map((e) => this.mapEntryToError(e));
     } catch (err: any) {
-      console.error('Failed to get task errors:', err.message);
+      logger.error('Failed to get task errors:', err.message);
       return [];
     }
   }
@@ -212,7 +213,7 @@ export class ErrorTrackingService {
 
       return contextLines.join('\n');
     } catch (err: any) {
-      console.error('Failed to get prevention context:', err.message);
+      logger.error('Failed to get prevention context:', err.message);
       return '';
     }
   }
@@ -264,7 +265,7 @@ export class ErrorTrackingService {
 
       return patterns;
     } catch (err: any) {
-      console.error('Failed to get error patterns:', err.message);
+      logger.error('Failed to get error patterns:', err.message);
       return [];
     }
   }
@@ -305,7 +306,7 @@ export class ErrorTrackingService {
         dbManager.close();
       }
     } catch (err: any) {
-      console.error('Failed to update error count:', err.message);
+      logger.error('Failed to update error count:', err.message);
     }
   }
 

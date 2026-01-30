@@ -6,6 +6,7 @@
 import { projectService } from './project.service.js';
 import { taskService } from './task.service.js';
 import { githubCLI } from './github-cli.service.js';
+import { logger } from '../utils/logger.js';
 
 export interface StateMapping {
   localState: string;
@@ -48,14 +49,14 @@ export class GitHubSyncService {
       // Get project
       const project = await projectService.getProjectByWorkspace(workspacePath);
       if (!project || !project.project.githubProjectId) {
-        console.log('⚠️  GitHub Project not configured, skipping sync');
+        logger.info('⚠️  GitHub Project not configured, skipping sync');
         return;
       }
 
       // Get task
       const task = await taskService.getTask(workspacePath, taskId);
       if (!task || !task.githubItemId) {
-        console.log('⚠️  Task not linked to GitHub, skipping sync');
+        logger.info('⚠️  Task not linked to GitHub, skipping sync');
         return;
       }
 
@@ -64,7 +65,7 @@ export class GitHubSyncService {
       const ghProject = projects.find((p: any) => p.id === project.project.githubProjectId);
       
       if (!ghProject) {
-        console.log('⚠️  GitHub project not found, skipping sync');
+        logger.info('⚠️  GitHub project not found, skipping sync');
         return;
       }
 
@@ -77,7 +78,7 @@ export class GitHubSyncService {
         fields = await githubCLI.getProjectFields(projectNumber.toString());
       } catch {
         // If that fails, we'll skip sync
-        console.log('⚠️  Could not get project fields, skipping sync');
+        logger.info('⚠️  Could not get project fields, skipping sync');
         return;
       }
       const statusField = fields.find((f: any) => 
@@ -86,7 +87,7 @@ export class GitHubSyncService {
       );
 
       if (!statusField || !statusField.options) {
-        console.log('⚠️  Status field not found in GitHub Project, skipping sync');
+        logger.info('⚠️  Status field not found in GitHub Project, skipping sync');
         return;
       }
 
@@ -100,7 +101,7 @@ export class GitHubSyncService {
       );
 
       if (!statusOption) {
-        console.log(`⚠️  Status option "${githubStatus}" not found in GitHub Project, skipping sync`);
+        logger.info(`⚠️  Status option "${githubStatus}" not found in GitHub Project, skipping sync`);
         return;
       }
 
@@ -112,10 +113,10 @@ export class GitHubSyncService {
         statusOption.id
       );
 
-      console.log(`✅ Synced task state to GitHub: ${task.state} → ${githubStatus}`);
+      logger.info(`✅ Synced task state to GitHub: ${task.state} → ${githubStatus}`);
     } catch (error: unknown) {
       const errorMessage = error instanceof Error ? error.message : String(error);
-      console.warn(`⚠️  Failed to sync task state to GitHub: ${errorMessage}`);
+      logger.warn(`⚠️  Failed to sync task state to GitHub: ${errorMessage}`);
       // Don't throw - sync failures shouldn't break the flow
     }
   }

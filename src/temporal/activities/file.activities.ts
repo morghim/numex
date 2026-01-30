@@ -8,6 +8,7 @@ import path from 'path';
 import { execCommand } from '../../utils/shell.js';
 import { removeWorktree, worktreeExists } from '../../utils/git-worktree.js';
 import { config } from '../../config/index.js';
+import { logger } from '../../utils/logger.js';
 
 /**
  * Create workspace snapshot
@@ -70,7 +71,7 @@ async function linkSharedDirs(sourcePath: string, destinationPath: string): Prom
       await fs.symlink(source, destination, 'dir');
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : String(error);
-      console.warn(`Failed to link ${dir}: ${message}`);
+      logger.warn(`Failed to link ${dir}: ${message}`);
     }
   }
 
@@ -95,7 +96,7 @@ async function linkSharedDirs(sourcePath: string, destinationPath: string): Prom
         await fs.symlink(source, destination, linkType);
       } catch (error: unknown) {
         const message = error instanceof Error ? error.message : String(error);
-        console.warn(`Failed to link .opencode/${entry.name}: ${message}`);
+        logger.warn(`Failed to link .opencode/${entry.name}: ${message}`);
       }
     }
   } catch {
@@ -150,7 +151,7 @@ export async function cleanupWorkspaceSnapshotActivity(
     }
   } catch (error: any) {
     // Don't throw - cleanup failures shouldn't break the flow
-    console.warn(`Failed to cleanup snapshot ${snapshotPath}: ${error.message}`);
+    logger.warn(`Failed to cleanup snapshot ${snapshotPath}: ${error.message}`);
   }
 }
 
@@ -166,9 +167,9 @@ export async function resolveSnapshotWorkspaceForIssueActivity(
   sessionId: string | null;
   cleanupWorkspace: boolean;
 }> {
-  console.log(`🔨 [Activity] Resolving snapshot workspace for issue`);
-  console.log(`   Repo: ${repo}`);
-  console.log(`   Issue #: ${issueNum}`);
+  logger.info(`🔨 [Activity] Resolving snapshot workspace for issue`);
+  logger.info(`   Repo: ${repo}`);
+  logger.info(`   Issue #: ${issueNum}`);
   
   try {
     const { sessionManager } = await import('../../services/session-manager.js');
@@ -176,7 +177,7 @@ export async function resolveSnapshotWorkspaceForIssueActivity(
     
     const sessionInfo = await sessionManager.getSessionInfo(repo, issueNum);
     if (sessionInfo?.snapshotWorkspacePath) {
-      console.log(`✅ [Activity] Using existing session workspace: ${sessionInfo.snapshotWorkspacePath}`);
+      logger.info(`✅ [Activity] Using existing session workspace: ${sessionInfo.snapshotWorkspacePath}`);
       return { 
         workspacePath: sessionInfo.snapshotWorkspacePath, 
         sessionId: sessionInfo.sessionId, 
@@ -184,9 +185,9 @@ export async function resolveSnapshotWorkspaceForIssueActivity(
       };
     }
     
-    console.log(`📸 [Activity] Creating new temp snapshot workspace`);
+    logger.info(`📸 [Activity] Creating new temp snapshot workspace`);
     const tempSnapshotPath = await workspaceSnapshot.createTempSnapshot(repo, issueNum);
-    console.log(`✅ [Activity] Temp snapshot created: ${tempSnapshotPath}`);
+    logger.info(`✅ [Activity] Temp snapshot created: ${tempSnapshotPath}`);
     
     return { 
       workspacePath: tempSnapshotPath, 
@@ -195,10 +196,10 @@ export async function resolveSnapshotWorkspaceForIssueActivity(
     };
   } catch (error: unknown) {
     const errorMessage = error instanceof Error ? error.message : String(error);
-    console.error(`❌ [Activity] Failed to resolve snapshot workspace`);
-    console.error(`   Repo: ${repo}`);
-    console.error(`   Issue #: ${issueNum}`);
-    console.error(`   Error: ${errorMessage}`);
+    logger.error(`❌ [Activity] Failed to resolve snapshot workspace`);
+    logger.error(`   Repo: ${repo}`);
+    logger.error(`   Issue #: ${issueNum}`);
+    logger.error(`   Error: ${errorMessage}`);
     throw new Error(`Failed to resolve snapshot workspace: ${errorMessage}`);
   }
 }

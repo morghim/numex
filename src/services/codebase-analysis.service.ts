@@ -6,6 +6,7 @@
 import { promises as fs } from 'fs';
 import path from 'path';
 import { glob } from 'glob';
+import { logger } from '../utils/logger.js';
 
 export interface CodebaseAnalysis {
   primaryLanguage: string;
@@ -272,7 +273,7 @@ export async function analyzeCodebase(workspacePath: string): Promise<CodebaseAn
     analysis.suggestions.agents = [...new Set(analysis.suggestions.agents)];
 
   } catch (error) {
-    console.error('Error analyzing codebase:', error);
+    logger.error('Error analyzing codebase:', error);
     // Return minimal analysis
   }
 

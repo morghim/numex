@@ -4,9 +4,10 @@
  */
 
 import { startServer } from './server.js';
+import { logger } from './utils/logger.js';
 
 // Start the server
 startServer().catch((err) => {
-  console.error('❌ Failed to start server:', err);
+  logger.error('❌ Failed to start server:', err);
   process.exit(1);
 });

@@ -8,6 +8,7 @@ import { syncService } from '../../services/sync.service.js';
 import { githubService } from '../../services/github.js';
 import { projectService } from '../../services/project.service.js';
 import { mapWorkspacePath } from '../../utils/workspace-path.js';
+import { logger } from '../../utils/logger.js';
 
 /**
  * Fetch project items from GitHub
@@ -90,9 +91,9 @@ export async function getIssueDetailsForPromptActivity(
   repo: string,
   issueNumber: number
 ): Promise<{ title: string; body: string; url?: string }> {
-  console.log(`🔨 [Activity] Getting issue details for prompt`);
-  console.log(`   Repo: ${repo}`);
-  console.log(`   Issue #: ${issueNumber}`);
+  logger.info(`🔨 [Activity] Getting issue details for prompt`);
+  logger.info(`   Repo: ${repo}`);
+  logger.info(`   Issue #: ${issueNumber}`);
   
   try {
     const { execCommand } = await import('../../utils/shell.js');
@@ -106,11 +107,11 @@ export async function getIssueDetailsForPromptActivity(
       url: parsed.url ? String(parsed.url) : undefined,
     };
     
-    console.log(`✅ [Activity] Issue details retrieved: ${details.title}`);
+    logger.info(`✅ [Activity] Issue details retrieved: ${details.title}`);
     return details;
   } catch (error: unknown) {
     const errorMessage = error instanceof Error ? error.message : String(error);
-    console.warn(`⚠️  [Activity] Failed to get issue details, using defaults: ${errorMessage}`);
+    logger.warn(`⚠️  [Activity] Failed to get issue details, using defaults: ${errorMessage}`);
     return { title: `Issue #${issueNumber}`, body: '' };
   }
 }
@@ -161,39 +162,39 @@ export async function createDraftPullRequestActivity(
   url: string;
   title: string;
 } | null> {
-  console.log(`🔨 [Activity] Creating draft pull request`);
-  console.log(`   Repo: ${repo}`);
-  console.log(`   Issue #: ${issueNum}`);
-  console.log(`   Workspace: ${workspacePath}`);
-  console.log(`   PR Title: ${options?.title || 'N/A'}`);
-  console.log(`   Status: CREATING_PR`);
+  logger.info(`🔨 [Activity] Creating draft pull request`);
+  logger.info(`   Repo: ${repo}`);
+  logger.info(`   Issue #: ${issueNum}`);
+  logger.info(`   Workspace: ${workspacePath}`);
+  logger.info(`   PR Title: ${options?.title || 'N/A'}`);
+  logger.info(`   Status: CREATING_PR`);
   
   try {
     const { githubService } = await import('../../services/github.js');
     const prInfo = await githubService.createDraftPullRequest(repo, issueNum, workspacePath, options || {});
     
     if (prInfo) {
-      console.log(`✅ [Activity] Draft pull request created successfully`);
-      console.log(`   PR #: ${prInfo.number}`);
-      console.log(`   PR URL: ${prInfo.url}`);
-      console.log(`   PR Title: ${prInfo.title}`);
-      console.log(`   Status: PR_CREATED`);
+      logger.info(`✅ [Activity] Draft pull request created successfully`);
+      logger.info(`   PR #: ${prInfo.number}`);
+      logger.info(`   PR URL: ${prInfo.url}`);
+      logger.info(`   PR Title: ${prInfo.title}`);
+      logger.info(`   Status: PR_CREATED`);
     } else {
-      console.log(`⚠️ [Activity] No PR created (no changes detected)`);
-      console.log(`   Repo: ${repo}`);
-      console.log(`   Issue #: ${issueNum}`);
-      console.log(`   Workspace: ${workspacePath}`);
-      console.log(`   Status: NO_CHANGES_DETECTED`);
+      logger.info(`⚠️ [Activity] No PR created (no changes detected)`);
+      logger.info(`   Repo: ${repo}`);
+      logger.info(`   Issue #: ${issueNum}`);
+      logger.info(`   Workspace: ${workspacePath}`);
+      logger.info(`   Status: NO_CHANGES_DETECTED`);
     }
     
     return prInfo;
   } catch (error: unknown) {
     const errorMessage = error instanceof Error ? error.message : String(error);
-    console.error(`❌ [Activity] Failed to create draft pull request`);
-    console.error(`   Repo: ${repo}`);
-    console.error(`   Issue #: ${issueNum}`);
-    console.error(`   Error: ${errorMessage}`);
-    console.error(`   Status: PR_CREATION_FAILED`);
+    logger.error(`❌ [Activity] Failed to create draft pull request`);
+    logger.error(`   Repo: ${repo}`);
+    logger.error(`   Issue #: ${issueNum}`);
+    logger.error(`   Error: ${errorMessage}`);
+    logger.error(`   Status: PR_CREATION_FAILED`);
     throw new Error(`Failed to create draft pull request: ${errorMessage}`);
   }
 }
@@ -216,40 +217,40 @@ export async function getProjectRepoActivity(workspacePath: string): Promise<str
  * Get project by workspace path (returns full project with projectId)
  */
 export async function getProjectByWorkspaceActivity(workspacePath: string): Promise<{ id: string; name: string; githubRepo: string } | null> {
-  console.log(`🔍 [Activity] Getting project by workspace`);
-  console.log(`   Workspace: ${workspacePath}`);
-  console.log(`   Status: GETTING_PROJECT`);
+  logger.info(`🔍 [Activity] Getting project by workspace`);
+  logger.info(`   Workspace: ${workspacePath}`);
+  logger.info(`   Status: GETTING_PROJECT`);
   
   try {
     const actualWorkspacePath = mapWorkspacePath(workspacePath);
-    console.log(`   Mapped workspace: ${actualWorkspacePath}`);
+    logger.info(`   Mapped workspace: ${actualWorkspacePath}`);
     
     const project = await projectService.getProjectByWorkspace(actualWorkspacePath);
     
     if (project) {
-      console.log(`✅ [Activity] Project found`);
-      console.log(`   Project ID: ${project.project.id}`);
-      console.log(`   Project name: ${project.project.name}`);
-      console.log(`   GitHub repo: ${project.project.githubRepo}`);
-      console.log(`   Workspace path: ${project.project.workspacePath}`);
-      console.log(`   Status: PROJECT_FOUND`);
+      logger.info(`✅ [Activity] Project found`);
+      logger.info(`   Project ID: ${project.project.id}`);
+      logger.info(`   Project name: ${project.project.name}`);
+      logger.info(`   GitHub repo: ${project.project.githubRepo}`);
+      logger.info(`   Workspace path: ${project.project.workspacePath}`);
+      logger.info(`   Status: PROJECT_FOUND`);
       return {
         id: project.project.id,
         name: project.project.name,
         githubRepo: project.project.githubRepo,
       };
     } else {
-      console.log(`❌ [Activity] Project not found`);
-      console.log(`   Workspace: ${actualWorkspacePath}`);
-      console.log(`   Status: PROJECT_NOT_FOUND`);
+      logger.info(`❌ [Activity] Project not found`);
+      logger.info(`   Workspace: ${actualWorkspacePath}`);
+      logger.info(`   Status: PROJECT_NOT_FOUND`);
       return null;
     }
   } catch (error: unknown) {
     const errorMessage = error instanceof Error ? error.message : String(error);
-    console.error(`❌ [Activity] Failed to get project`);
-    console.error(`   Workspace: ${workspacePath}`);
-    console.error(`   Error: ${errorMessage}`);
-    console.error(`   Status: GET_PROJECT_FAILED`);
+    logger.error(`❌ [Activity] Failed to get project`);
+    logger.error(`   Workspace: ${workspacePath}`);
+    logger.error(`   Error: ${errorMessage}`);
+    logger.error(`   Status: GET_PROJECT_FAILED`);
     throw new Error(`Failed to get project by workspace: ${errorMessage}`);
   }
 }
@@ -263,16 +264,16 @@ export async function createPRCheckoutWorktreeActivity(
   repo: string,
   prNumber: number
 ): Promise<string> {
-  console.log(`🔨 [Activity] Creating optimized PR checkout worktree`);
-  console.log(`   Repo: ${repo}`);
-  console.log(`   PR #: ${prNumber}`);
+  logger.info(`🔨 [Activity] Creating optimized PR checkout worktree`);
+  logger.info(`   Repo: ${repo}`);
+  logger.info(`   PR #: ${prNumber}`);
   
   try {
     const { workspaceSnapshot } = await import('../../services/workspace-snapshot.js');
     const { execCommand, escapeShell } = await import('../../utils/shell.js');
     
     // Get PR branch information first
-    console.log(`📋 Fetching PR branch information...`);
+    logger.info(`📋 Fetching PR branch information...`);
     const { stdout: prInfoJson } = await execCommand(
       `gh pr view ${prNumber} --repo ${repo} --json headRefName,headRepository`
     );
@@ -281,7 +282,7 @@ export async function createPRCheckoutWorktreeActivity(
     const headRepo = prInfo.headRepository?.nameWithOwner || repo;
     const prRemote = headRepo === repo ? 'origin' : headRepo.split('/')[0] || 'origin';
     
-    console.log(`📋 PR branch: ${branchName} from ${headRepo} (remote: ${prRemote})`);
+    logger.info(`📋 PR branch: ${branchName} from ${headRepo} (remote: ${prRemote})`);
     
     // Use optimized PR snapshot creation
     // This tries to create worktree directly on PR branch (one operation)
@@ -293,14 +294,14 @@ export async function createPRCheckoutWorktreeActivity(
       prRemote
     );
     
-    console.log(`✅ [Activity] Optimized PR checkout worktree created: ${tempSnapshotPath}`);
+    logger.info(`✅ [Activity] Optimized PR checkout worktree created: ${tempSnapshotPath}`);
     return tempSnapshotPath;
   } catch (error: unknown) {
     const errorMessage = error instanceof Error ? error.message : String(error);
-    console.error(`❌ [Activity] Failed to create PR checkout worktree`);
-    console.error(`   Repo: ${repo}`);
-    console.error(`   PR #: ${prNumber}`);
-    console.error(`   Error: ${errorMessage}`);
+    logger.error(`❌ [Activity] Failed to create PR checkout worktree`);
+    logger.error(`   Repo: ${repo}`);
+    logger.error(`   PR #: ${prNumber}`);
+    logger.error(`   Error: ${errorMessage}`);
     throw new Error(`Failed to create PR checkout worktree: ${errorMessage}`);
   }
 }
@@ -313,9 +314,9 @@ export async function getPRDiffLineMapActivity(
   repo: string,
   prNumber: number
 ): Promise<Map<string, Set<number>>> {
-  console.log(`🔨 [Activity] Getting PR diff line map`);
-  console.log(`   Repo: ${repo}`);
-  console.log(`   PR #: ${prNumber}`);
+  logger.info(`🔨 [Activity] Getting PR diff line map`);
+  logger.info(`   Repo: ${repo}`);
+  logger.info(`   PR #: ${prNumber}`);
   
   try {
     const { execCommand } = await import('../../utils/shell.js');
@@ -351,14 +352,14 @@ export async function getPRDiffLineMapActivity(
       if (set.size > 0) map.set(f.filename, set);
     }
     
-    console.log(`✅ [Activity] PR diff line map created: ${map.size} files`);
+    logger.info(`✅ [Activity] PR diff line map created: ${map.size} files`);
     return map;
   } catch (error: unknown) {
     const errorMessage = error instanceof Error ? error.message : String(error);
-    console.error(`❌ [Activity] Failed to get PR diff line map`);
-    console.error(`   Repo: ${repo}`);
-    console.error(`   PR #: ${prNumber}`);
-    console.error(`   Error: ${errorMessage}`);
+    logger.error(`❌ [Activity] Failed to get PR diff line map`);
+    logger.error(`   Repo: ${repo}`);
+    logger.error(`   PR #: ${prNumber}`);
+    logger.error(`   Error: ${errorMessage}`);
     throw new Error(`Failed to get PR diff line map: ${errorMessage}`);
   }
 }
@@ -376,9 +377,9 @@ export async function getPRFilesSummaryActivity(
   totalDeletions: number;
   files: Array<{ filename: string; additions: number; deletions: number; status: string }>;
 }> {
-  console.log(`🔨 [Activity] Getting PR files summary`);
-  console.log(`   Repo: ${repo}`);
-  console.log(`   PR #: ${prNumber}`);
+  logger.info(`🔨 [Activity] Getting PR files summary`);
+  logger.info(`   Repo: ${repo}`);
+  logger.info(`   PR #: ${prNumber}`);
   
   try {
     const { execCommand } = await import('../../utils/shell.js');
@@ -401,14 +402,14 @@ export async function getPRFilesSummaryActivity(
       files: mapped,
     };
     
-    console.log(`✅ [Activity] PR files summary: ${summary.totalFiles} files, +${summary.totalAdditions}/-${summary.totalDeletions}`);
+    logger.info(`✅ [Activity] PR files summary: ${summary.totalFiles} files, +${summary.totalAdditions}/-${summary.totalDeletions}`);
     return summary;
   } catch (error: unknown) {
     const errorMessage = error instanceof Error ? error.message : String(error);
-    console.error(`❌ [Activity] Failed to get PR files summary`);
-    console.error(`   Repo: ${repo}`);
-    console.error(`   PR #: ${prNumber}`);
-    console.error(`   Error: ${errorMessage}`);
+    logger.error(`❌ [Activity] Failed to get PR files summary`);
+    logger.error(`   Repo: ${repo}`);
+    logger.error(`   PR #: ${prNumber}`);
+    logger.error(`   Error: ${errorMessage}`);
     throw new Error(`Failed to get PR files summary: ${errorMessage}`);
   }
 }
@@ -421,9 +422,9 @@ export async function getPRDetailsActivity(
   repo: string,
   prNumber: number
 ): Promise<{ title: string; body: string; url?: string }> {
-  console.log(`🔨 [Activity] Getting PR details`);
-  console.log(`   Repo: ${repo}`);
-  console.log(`   PR #: ${prNumber}`);
+  logger.info(`🔨 [Activity] Getting PR details`);
+  logger.info(`   Repo: ${repo}`);
+  logger.info(`   PR #: ${prNumber}`);
   
   try {
     const { execCommand } = await import('../../utils/shell.js');
@@ -437,11 +438,11 @@ export async function getPRDetailsActivity(
       url: parsed.url ? String(parsed.url) : undefined,
     };
     
-    console.log(`✅ [Activity] PR details retrieved: ${details.title}`);
+    logger.info(`✅ [Activity] PR details retrieved: ${details.title}`);
     return details;
   } catch (error: unknown) {
     const errorMessage = error instanceof Error ? error.message : String(error);
-    console.warn(`⚠️  [Activity] Failed to get PR details, using defaults: ${errorMessage}`);
+    logger.warn(`⚠️  [Activity] Failed to get PR details, using defaults: ${errorMessage}`);
     return { title: `PR #${prNumber}`, body: '' };
   }
 }
@@ -465,10 +466,10 @@ export async function getPRDiffWithContextActivity(
   contextAfter: string[];
   changeType: 'added' | 'deleted' | 'modified';
 }>>> {
-  console.log(`🔨 [Activity] Getting PR diff with context`);
-  console.log(`   Repo: ${repo}`);
-  console.log(`   PR #: ${prNumber}`);
-  console.log(`   Context lines: ${contextLines}`);
+  logger.info(`🔨 [Activity] Getting PR diff with context`);
+  logger.info(`   Repo: ${repo}`);
+  logger.info(`   PR #: ${prNumber}`);
+  logger.info(`   Context lines: ${contextLines}`);
   
   try {
     const { execCommand } = await import('../../utils/shell.js');
@@ -657,14 +658,14 @@ export async function getPRDiffWithContextActivity(
       }
     }
     
-    console.log(`✅ [Activity] PR diff with context created: ${diffMap.size} files, ${Array.from(diffMap.values()).reduce((sum, arr) => sum + arr.length, 0)} changes`);
+    logger.info(`✅ [Activity] PR diff with context created: ${diffMap.size} files, ${Array.from(diffMap.values()).reduce((sum, arr) => sum + arr.length, 0)} changes`);
     return diffMap;
   } catch (error: unknown) {
     const errorMessage = error instanceof Error ? error.message : String(error);
-    console.error(`❌ [Activity] Failed to get PR diff with context`);
-    console.error(`   Repo: ${repo}`);
-    console.error(`   PR #: ${prNumber}`);
-    console.error(`   Error: ${errorMessage}`);
+    logger.error(`❌ [Activity] Failed to get PR diff with context`);
+    logger.error(`   Repo: ${repo}`);
+    logger.error(`   PR #: ${prNumber}`);
+    logger.error(`   Error: ${errorMessage}`);
     throw new Error(`Failed to get PR diff with context: ${errorMessage}`);
   }
 }
@@ -683,7 +684,7 @@ export async function commitAndPushTodoChangesActivity(
   const { githubService } = await import('../../services/github.js');
 
   try {
-    console.log('💾 [Activity] Committing and pushing todo changes', {
+    logger.info('💾 [Activity] Committing and pushing todo changes', {
       workspacePath: actualWorkspacePath,
       todoTitle,
       taskId,
@@ -693,7 +694,7 @@ export async function commitAndPushTodoChangesActivity(
     // Check if there are uncommitted changes
     const hasChanges = await githubService.hasUncommittedChanges(actualWorkspacePath);
     if (!hasChanges) {
-      console.log('ℹ️  [Activity] No uncommitted changes to commit');
+      logger.info('ℹ️  [Activity] No uncommitted changes to commit');
       return { committed: false, pushed: false };
     }
 
@@ -706,18 +707,18 @@ export async function commitAndPushTodoChangesActivity(
       const branchResult = await execCommand(`cd ${escapeShell(actualWorkspacePath)} && git rev-parse --abbrev-ref HEAD`);
       currentBranch = branchResult.stdout.trim();
     } catch (error: any) {
-      console.warn(`⚠️  [Activity] Could not get current branch: ${error.message}`);
+      logger.warn(`⚠️  [Activity] Could not get current branch: ${error.message}`);
       return { committed: false, pushed: false };
     }
 
     // Stage all changes
-    console.log('📋 [Activity] Staging all changes...');
+    logger.info('📋 [Activity] Staging all changes...');
     await execCommand(`cd ${escapeShell(actualWorkspacePath)} && git add -A`);
 
     // Check if there are changes after staging
     const statusAfterStage = await execCommand(`cd ${escapeShell(actualWorkspacePath)} && git status --porcelain`);
     if (!statusAfterStage.stdout.trim()) {
-      console.log('ℹ️  [Activity] No changes to commit after staging');
+      logger.info('ℹ️  [Activity] No changes to commit after staging');
       return { committed: false, pushed: false };
     }
 
@@ -726,14 +727,14 @@ export async function commitAndPushTodoChangesActivity(
     const taskRef = taskId ? ` [task: ${taskId}]` : '';
     const commitMessage = `feat: ${todoTitle}${issueRef}${taskRef}`;
 
-    console.log(`💾 [Activity] Committing changes: ${commitMessage}`);
+    logger.info(`💾 [Activity] Committing changes: ${commitMessage}`);
     await execCommand(`cd ${escapeShell(actualWorkspacePath)} && git commit -m ${escapeShell(commitMessage)}`);
 
     // Push to current branch
-    console.log(`📤 [Activity] Pushing changes to branch: ${currentBranch}`);
+    logger.info(`📤 [Activity] Pushing changes to branch: ${currentBranch}`);
     try {
       await execCommand(`cd ${escapeShell(actualWorkspacePath)} && git push -u origin ${escapeShell(currentBranch)}`);
-      console.log('✅ [Activity] Successfully committed and pushed changes');
+      logger.info('✅ [Activity] Successfully committed and pushed changes');
       return {
         committed: true,
         pushed: true,
@@ -741,7 +742,7 @@ export async function commitAndPushTodoChangesActivity(
         branch: currentBranch,
       };
     } catch (pushError: any) {
-      console.warn(`⚠️  [Activity] Commit succeeded but push failed: ${pushError.message}`);
+      logger.warn(`⚠️  [Activity] Commit succeeded but push failed: ${pushError.message}`);
       return {
         committed: true,
         pushed: false,
@@ -751,7 +752,7 @@ export async function commitAndPushTodoChangesActivity(
     }
   } catch (error: any) {
     const errorMessage = error instanceof Error ? error.message : String(error);
-    console.error('❌ [Activity] Failed to commit and push todo changes', {
+    logger.error('❌ [Activity] Failed to commit and push todo changes', {
       workspacePath: actualWorkspacePath,
       todoTitle,
       error: errorMessage,

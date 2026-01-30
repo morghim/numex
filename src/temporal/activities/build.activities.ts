@@ -4,6 +4,7 @@
  */
 
 import { execCommand } from '../../utils/shell.js';
+import { logger } from '../../utils/logger.js';
 
 /**
  * Run allowlisted build checks
@@ -14,10 +15,10 @@ export async function runBuildChecksActivity(input: {
   mode: 'check' | 'tests-default' | 'tests-full';
   timeoutMs: number;
 }): Promise<{ ok: boolean; steps: Array<{ label: string; ok: boolean; stdout: string; stderr: string }> }> {
-  console.log(`🔨 [Activity] Running build checks`);
-  console.log(`   Workspace: ${input.workspacePath}`);
-  console.log(`   Mode: ${input.mode}`);
-  console.log(`   Timeout: ${input.timeoutMs}ms`);
+  logger.info(`🔨 [Activity] Running build checks`);
+  logger.info(`   Workspace: ${input.workspacePath}`);
+  logger.info(`   Mode: ${input.mode}`);
+  logger.info(`   Timeout: ${input.timeoutMs}ms`);
   
   const steps: Array<{ label: string; ok: boolean; stdout: string; stderr: string }> = [];
   const commands: Array<{ label: string; cmd: string }> = [];
@@ -30,14 +31,14 @@ export async function runBuildChecksActivity(input: {
 
   for (const c of commands) {
     try {
-      console.log(`   Running: ${c.label}`);
+      logger.info(`   Running: ${c.label}`);
       const res = await runWithTimeout(
         execCommand(c.cmd, { cwd: input.workspacePath }),
         input.timeoutMs,
         c.label
       );
       steps.push({ label: c.label, ok: true, stdout: res.stdout || '', stderr: res.stderr || '' });
-      console.log(`   ✅ ${c.label} completed`);
+      logger.info(`   ✅ ${c.label} completed`);
     } catch (e: any) {
       const stdout = typeof e?.stdout === 'string' ? e.stdout : '';
       const stderr = typeof e?.stderr === 'string' ? e.stderr : '';
@@ -47,13 +48,13 @@ export async function runBuildChecksActivity(input: {
         stdout, 
         stderr: stderr || (e instanceof Error ? e.message : String(e)) 
       });
-      console.error(`   ❌ ${c.label} failed: ${stderr || (e instanceof Error ? e.message : String(e))}`);
-      console.log(`✅ [Activity] Build checks completed with failures`);
+      logger.error(`   ❌ ${c.label} failed: ${stderr || (e instanceof Error ? e.message : String(e))}`);
+      logger.info(`✅ [Activity] Build checks completed with failures`);
       return { ok: false, steps };
     }
   }
 
-  console.log(`✅ [Activity] Build checks completed successfully`);
+  logger.info(`✅ [Activity] Build checks completed successfully`);
   return { ok: true, steps };
 }
 

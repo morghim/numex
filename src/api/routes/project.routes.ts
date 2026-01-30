@@ -12,6 +12,7 @@ import { config } from '../../config/index.js';
 import { CodebaseAnalysis } from '../../services/codebase-analysis.service.js';
 import { AgentSetup } from '../../services/agent-setup.service.js';
 import { ApiError } from '../../utils/errors.js';
+import { logger } from '../../utils/logger.js';
 import { asyncHandler } from '../middleware/error-handler.middleware.js';
 import { validateBody, validateParams, validateQuery } from '../middleware/validation.middleware.js';
 import { createProjectSchema, projectParamsSchema, projectQuerySchema } from '../schemas/project.schemas.js';
@@ -52,7 +53,7 @@ async function getAllProjects(): Promise<any[]> {
         try {
           const project = await projectService.getProjectByWorkspace(workspacePath);
           if (project) {
-            console.log(`Found project in ${workspacePath}:`, project.project.name);
+            logger.info('Found project', { workspacePath, name: project.project.name });
             projects.push({
               id: project.project.id,
               name: project.project.name,
@@ -70,10 +71,13 @@ async function getAllProjects(): Promise<any[]> {
               updatedAt: project.project.updatedAt,
             });
           } else {
-            console.debug(`No project found in ${workspacePath} (database exists but no project record)`);
+            logger.debug('No project found in workspace (database exists but no project record)', { workspacePath });
           }
-        } catch (projectError: any) {
-          console.warn(`Error loading project from ${workspacePath}:`, projectError.message);
+        } catch (projectError: unknown) {
+          logger.warn('Error loading project from workspace', {
+            workspacePath,
+            error: projectError instanceof Error ? projectError.message : String(projectError),
+          });
           // Continue to next directory
         }
       } catch (error: any) {
@@ -100,13 +104,16 @@ async function getAllProjects(): Promise<any[]> {
           });
         }
       }
-    } catch (error: any) {
+    } catch {
       // Workspaces directory itself might not have a project, that's okay
-      console.debug(`No project in workspaces directory: ${workspacesDir}`);
+      logger.debug('No project in workspaces directory', { workspacesDir });
     }
     
-  } catch (error: any) {
-    console.warn(`Failed to scan workspaces directory ${workspacesDir}:`, error.message);
+  } catch (error: unknown) {
+    logger.warn('Failed to scan workspaces directory', {
+      workspacesDir,
+      error: error instanceof Error ? error.message : String(error),
+    });
     
     // Fallback: try default workspace path
     try {
@@ -123,12 +130,15 @@ async function getAllProjects(): Promise<any[]> {
           updatedAt: project.project.updatedAt,
         });
       }
-    } catch (fallbackError: any) {
-      console.warn(`Failed to get project from ${config.workspacePath}:`, fallbackError.message);
+    } catch (fallbackError: unknown) {
+      logger.warn('Failed to get project from default workspace', {
+        workspacePath: config.workspacePath,
+        error: fallbackError instanceof Error ? fallbackError.message : String(fallbackError),
+      });
     }
   }
 
-  console.log(`Found ${projects.length} project(s) in workspaces directory ${workspacesDir}`);
+  logger.info('Projects scanned', { count: projects.length, workspacesDir });
   return projects;
 }
 
@@ -218,7 +228,7 @@ router.post(
       description,
     } = req.body;
 
-    console.log('Create project request body:', JSON.stringify(req.body, null, 2));
+    logger.debug('Create project request body', { body: req.body });
 
     // Use provided workspacePath or fall back to config default
     let finalWorkspacePath = workspacePath || config.workspacePath;
@@ -242,21 +252,21 @@ router.post(
       finalWorkspacePath = path.join(workspaceRoot, finalWorkspacePath);
     } else if (!finalWorkspacePath.startsWith(workspaceRoot) && !finalWorkspacePath.startsWith('/workspace')) {
       // Absolute path outside workspace - suggest using workspace root
-      console.warn(`Path ${finalWorkspacePath} is outside workspace root ${workspaceRoot}, using workspace root instead`);
+      logger.warn('Path outside workspace root, using workspace root', { finalWorkspacePath, workspaceRoot });
       finalWorkspacePath = path.join(workspaceRoot, path.basename(finalWorkspacePath));
     }
 
     // Resolve to absolute path
     finalWorkspacePath = path.resolve(finalWorkspacePath);
     
-    console.log(`Using workspace path: ${finalWorkspacePath}`);
+    logger.debug('Using workspace path', { finalWorkspacePath });
 
     // Verify workspace path exists or create it if parent exists
     try {
       await fs.access(finalWorkspacePath);
-      console.log(`Workspace path exists: ${finalWorkspacePath}`);
-    } catch (error: any) {
-      console.log(`Workspace path does not exist: ${finalWorkspacePath}, attempting to create...`);
+      logger.debug('Workspace path exists', { finalWorkspacePath });
+    } catch {
+      logger.debug('Workspace path does not exist, attempting to create', { finalWorkspacePath });
       
       // Check if parent directory exists
       const parentDir = path.dirname(finalWorkspacePath);
@@ -264,9 +274,9 @@ router.post(
       try {
         await fs.access(parentDir);
         parentExists = true;
-        console.log(`Parent directory exists: ${parentDir}`);
+        logger.debug('Parent directory exists', { parentDir });
       } catch {
-        console.log(`Parent directory does not exist: ${parentDir}`);
+        logger.debug('Parent directory does not exist', { parentDir });
       }
 
       // If parent exists and we're within the workspace root, create the directory
@@ -283,17 +293,24 @@ router.post(
             await fs.chmod(finalWorkspacePath, 0o755);
             // Also set permissions on parent if needed
             await fs.chmod(parentDir, 0o755);
-          } catch (chmodError: any) {
+          } catch (chmodError: unknown) {
             // chmod might fail in some environments, but directory creation succeeded
-            console.warn(`Could not set permissions on ${finalWorkspacePath}: ${chmodError.message}`);
+            logger.warn('Could not set permissions on workspace directory', {
+              finalWorkspacePath,
+              error: chmodError instanceof Error ? chmodError.message : String(chmodError),
+            });
           }
           
-          console.log(`✅ Created workspace directory: ${finalWorkspacePath}`);
-        } catch (createError: any) {
-          console.error(`Failed to create workspace directory: ${createError.message}`);
+          logger.info('Created workspace directory', { finalWorkspacePath });
+        } catch (createError: unknown) {
+          const msg = createError instanceof Error ? createError.message : String(createError);
+          logger.error('Failed to create workspace directory', { finalWorkspacePath, error: msg });
           
           // Provide more helpful error message
-          if (createError.code === 'EACCES') {
+          const code = createError && typeof (createError as NodeJS.ErrnoException).code === 'string'
+            ? (createError as NodeJS.ErrnoException).code
+            : undefined;
+          if (code === 'EACCES') {
             throw new ApiError(
               'Permission denied creating workspace directory',
               500,
@@ -301,7 +318,7 @@ router.post(
               {
                 path: finalWorkspacePath,
                 parentDir: parentDir,
-                message: createError.message,
+                message: createError instanceof Error ? createError.message : msg,
                 suggestion: 'The workspace volume may need proper permissions. Try: docker compose down && docker compose up -d to recreate volumes',
               }
             );
@@ -397,7 +414,7 @@ router.post(
       projectConfig
     );
 
-    console.log(`✅ Project created successfully:`, {
+    logger.info('Project created successfully', {
       id: project.project.id,
       name: project.project.name,
       workspacePath: project.project.workspacePath,
@@ -449,8 +466,11 @@ router.delete(
     const projectDir = path.join(workspacePath as string, '.opencode');
     try {
       await fs.rm(projectDir, { recursive: true, force: true });
-    } catch (error: any) {
-      console.warn('Failed to delete project directory:', error.message);
+    } catch (error: unknown) {
+      logger.warn('Failed to delete project directory', {
+        projectDir,
+        error: error instanceof Error ? error.message : String(error),
+      });
     }
 
     res.json({ message: 'Project deleted successfully' });

@@ -4,6 +4,7 @@
  */
 
 import crypto from 'crypto';
+import { logger } from './logger.js';
 
 /**
  * Verify GitHub webhook signature
@@ -20,13 +21,13 @@ export function verifyGitHubWebhook(
 ): boolean {
   // If no secret is configured, skip verification (for development)
   if (!secret) {
-    console.warn('⚠️  GITHUB_WEBHOOK_SECRET not set - webhook verification disabled');
+    logger.warn('⚠️  GITHUB_WEBHOOK_SECRET not set - webhook verification disabled');
     return true; // Allow in development, but warn
   }
 
   // If no signature provided, reject
   if (!signature) {
-    console.error('❌ Missing X-Hub-Signature-256 header');
+    logger.error('❌ Missing X-Hub-Signature-256 header');
     return false;
   }
 
@@ -35,7 +36,7 @@ export function verifyGitHubWebhook(
 
   // GitHub sends signature as "sha256=<hex>"
   if (!sig.startsWith('sha256=')) {
-    console.error('❌ Invalid signature format - expected sha256= prefix');
+    logger.error('❌ Invalid signature format - expected sha256= prefix');
     return false;
   }
 
@@ -56,11 +57,11 @@ export function verifyGitHubWebhook(
   );
 
   if (!isValid) {
-    console.error('❌ Webhook signature verification failed');
-    console.error(`   Expected: ${expectedSignature.substring(0, 16)}...`);
-    console.error(`   Received: ${receivedSignature.substring(0, 16)}...`);
+    logger.error('❌ Webhook signature verification failed');
+    logger.error(`   Expected: ${expectedSignature.substring(0, 16)}...`);
+    logger.error(`   Received: ${receivedSignature.substring(0, 16)}...`);
   } else {
-    console.log('✅ Webhook signature verified');
+    logger.info('✅ Webhook signature verified');
   }
 
   return isValid;
@@ -85,7 +86,7 @@ export function githubWebhookVerification(secret: string | undefined) {
     const isValid = verifyGitHubWebhook(payload, signature, secret);
 
     if (!isValid) {
-      console.error('❌ Webhook signature verification failed - rejecting request');
+      logger.error('❌ Webhook signature verification failed - rejecting request');
       return res.status(401).json({
         error: 'Invalid webhook signature',
         message: 'Request signature does not match expected signature',

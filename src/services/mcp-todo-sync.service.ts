@@ -10,6 +10,7 @@ import path from 'path';
 import { createProjectDatabase } from '../database/db.js';
 import { TodoRepository, Todo, TodoStatus, TodoPriority } from '../database/repositories/todo.repository.js';
 import { TaskRepository } from '../database/repositories/task.repository.js';
+import { logger } from '../utils/logger.js';
 
 export interface MCPTodoOperation {
   operation: 'create' | 'update' | 'delete' | 'complete';
@@ -46,7 +47,7 @@ export class MCPTodoSyncService {
   ): Promise<MCPTodoSyncResult> {
     const resolvedPath = path.resolve(workspacePath);
     
-    console.log('🔄 [MCP Todo Sync] Starting sync operation', {
+    logger.info('🔄 [MCP Todo Sync] Starting sync operation', {
       operation: operation.operation,
       taskId: operation.taskId,
       todoId: operation.todoId,
@@ -70,7 +71,7 @@ export class MCPTodoSyncService {
       // Get task to ensure it exists and get project ID
       const task = taskRepo.getById(operation.taskId);
       if (!task) {
-        console.error('❌ [MCP Todo Sync] Task not found', {
+        logger.error('❌ [MCP Todo Sync] Task not found', {
           taskId: operation.taskId,
           workspacePath: resolvedPath,
         });
@@ -80,7 +81,7 @@ export class MCPTodoSyncService {
         };
       }
 
-      console.log('✅ [MCP Todo Sync] Task found', {
+      logger.info('✅ [MCP Todo Sync] Task found', {
         taskId: task.id,
         taskWorkspacePath: task.workspacePath,
         projectId: task.projectId,
@@ -92,7 +93,7 @@ export class MCPTodoSyncService {
       switch (operation.operation) {
         case 'create':
           if (!operation.title) {
-            console.error('❌ [MCP Todo Sync] Create failed: title required', {
+            logger.error('❌ [MCP Todo Sync] Create failed: title required', {
               taskId: operation.taskId,
               workspacePath: resolvedPath,
             });
@@ -103,7 +104,7 @@ export class MCPTodoSyncService {
           }
           
           const todoWorkspacePath = task.workspacePath || resolvedPath;
-          console.log('📝 [MCP Todo Sync] Creating todo', {
+          logger.info('📝 [MCP Todo Sync] Creating todo', {
             taskId: operation.taskId,
             title: operation.title,
             description: operation.description,
@@ -127,7 +128,7 @@ export class MCPTodoSyncService {
             assignedAgent: task.assignedAgent || null,
           });
           
-          console.log('✅ [MCP Todo Sync] Todo created successfully', {
+          logger.info('✅ [MCP Todo Sync] Todo created successfully', {
             todoId: newTodo.id,
             title: newTodo.title,
             status: newTodo.status,
@@ -142,7 +143,7 @@ export class MCPTodoSyncService {
 
         case 'update':
           if (!operation.todoId) {
-            console.error('❌ [MCP Todo Sync] Update failed: todoId required', {
+            logger.error('❌ [MCP Todo Sync] Update failed: todoId required', {
               taskId: operation.taskId,
               workspacePath: resolvedPath,
             });
@@ -154,7 +155,7 @@ export class MCPTodoSyncService {
           
           // Get existing todo to log workspace path
           const existingTodoForUpdate = todoRepo.getById(operation.todoId);
-          console.log('📝 [MCP Todo Sync] Updating todo', {
+          logger.info('📝 [MCP Todo Sync] Updating todo', {
             todoId: operation.todoId,
             taskId: operation.taskId,
             existingWorkspacePath: existingTodoForUpdate?.workspacePath,
@@ -176,7 +177,7 @@ export class MCPTodoSyncService {
 
           const updatedTodo = todoRepo.update(operation.todoId, updateData);
           if (!updatedTodo) {
-            console.error('❌ [MCP Todo Sync] Update failed: todo not found', {
+            logger.error('❌ [MCP Todo Sync] Update failed: todo not found', {
               todoId: operation.todoId,
               workspacePath: resolvedPath,
             });
@@ -186,7 +187,7 @@ export class MCPTodoSyncService {
             };
           }
           
-          console.log('✅ [MCP Todo Sync] Todo updated successfully', {
+          logger.info('✅ [MCP Todo Sync] Todo updated successfully', {
             todoId: updatedTodo.id,
             title: updatedTodo.title,
             status: updatedTodo.status,
@@ -201,7 +202,7 @@ export class MCPTodoSyncService {
 
         case 'complete':
           if (!operation.todoId) {
-            console.error('❌ [MCP Todo Sync] Complete failed: todoId required', {
+            logger.error('❌ [MCP Todo Sync] Complete failed: todoId required', {
               taskId: operation.taskId,
               workspacePath: resolvedPath,
             });
@@ -212,7 +213,7 @@ export class MCPTodoSyncService {
           }
           
           const existingTodoForComplete = todoRepo.getById(operation.todoId);
-          console.log('✅ [MCP Todo Sync] Completing todo', {
+          logger.info('✅ [MCP Todo Sync] Completing todo', {
             todoId: operation.todoId,
             taskId: operation.taskId,
             workspacePath: resolvedPath,
@@ -222,7 +223,7 @@ export class MCPTodoSyncService {
 
           const completedTodo = todoRepo.update(operation.todoId, { status: 'completed' });
           if (!completedTodo) {
-            console.error('❌ [MCP Todo Sync] Complete failed: todo not found', {
+            logger.error('❌ [MCP Todo Sync] Complete failed: todo not found', {
               todoId: operation.todoId,
               workspacePath: resolvedPath,
             });
@@ -232,7 +233,7 @@ export class MCPTodoSyncService {
             };
           }
           
-          console.log('✅ [MCP Todo Sync] Todo completed successfully', {
+          logger.info('✅ [MCP Todo Sync] Todo completed successfully', {
             todoId: completedTodo.id,
             title: completedTodo.title,
             workspacePath: completedTodo.workspacePath,
@@ -245,7 +246,7 @@ export class MCPTodoSyncService {
 
         case 'delete':
           if (!operation.todoId) {
-            console.error('❌ [MCP Todo Sync] Delete failed: todoId required', {
+            logger.error('❌ [MCP Todo Sync] Delete failed: todoId required', {
               taskId: operation.taskId,
               workspacePath: resolvedPath,
             });
@@ -257,7 +258,7 @@ export class MCPTodoSyncService {
           
           const existingTodo = todoRepo.getById(operation.todoId);
           if (!existingTodo) {
-            console.error('❌ [MCP Todo Sync] Delete failed: todo not found', {
+            logger.error('❌ [MCP Todo Sync] Delete failed: todo not found', {
               todoId: operation.todoId,
               workspacePath: resolvedPath,
             });
@@ -267,7 +268,7 @@ export class MCPTodoSyncService {
             };
           }
           
-          console.log('🗑️  [MCP Todo Sync] Deleting todo', {
+          logger.info('🗑️  [MCP Todo Sync] Deleting todo', {
             todoId: operation.todoId,
             taskId: operation.taskId,
             title: existingTodo.title,
@@ -277,7 +278,7 @@ export class MCPTodoSyncService {
           
           todoRepo.delete(operation.todoId);
           
-          console.log('✅ [MCP Todo Sync] Todo deleted successfully', {
+          logger.info('✅ [MCP Todo Sync] Todo deleted successfully', {
             todoId: operation.todoId,
           });
           
@@ -287,7 +288,7 @@ export class MCPTodoSyncService {
           };
 
         default:
-          console.error('❌ [MCP Todo Sync] Unknown operation', {
+          logger.error('❌ [MCP Todo Sync] Unknown operation', {
             operation: operation.operation,
             taskId: operation.taskId,
             workspacePath: resolvedPath,
@@ -298,7 +299,7 @@ export class MCPTodoSyncService {
           };
       }
     } catch (error: any) {
-      console.error('❌ [MCP Todo Sync] Sync operation failed with error', {
+      logger.error('❌ [MCP Todo Sync] Sync operation failed with error', {
         operation: operation.operation,
         taskId: operation.taskId,
         todoId: operation.todoId,
@@ -325,7 +326,7 @@ export class MCPTodoSyncService {
   ): Promise<Todo[]> {
     const resolvedPath = path.resolve(workspacePath);
     
-    console.log('📖 [MCP Todo Sync] Getting todos for task', {
+    logger.info('📖 [MCP Todo Sync] Getting todos for task', {
       taskId,
       status,
       inputWorkspacePath: workspacePath,
@@ -339,7 +340,7 @@ export class MCPTodoSyncService {
       const todoRepo = new TodoRepository(dbManager);
       const todos = todoRepo.getByTaskId(taskId, status);
       
-      console.log('✅ [MCP Todo Sync] Retrieved todos', {
+      logger.info('✅ [MCP Todo Sync] Retrieved todos', {
         taskId,
         status,
         count: todos.length,
@@ -357,13 +358,13 @@ export class MCPTodoSyncService {
       const errorMessage = error instanceof Error ? error.message : String(error);
       // Handle missing table gracefully
       if (errorMessage.includes('no such table: todos')) {
-        console.warn(`⚠️  [MCP Todo Sync] Todos table does not exist for workspace ${resolvedPath}, returning empty array`, {
+        logger.warn(`⚠️  [MCP Todo Sync] Todos table does not exist for workspace ${resolvedPath}, returning empty array`, {
           taskId,
           workspacePath: resolvedPath,
         });
         return [];
       }
-      console.error('❌ [MCP Todo Sync] Failed to get todos', {
+      logger.error('❌ [MCP Todo Sync] Failed to get todos', {
         taskId,
         workspacePath: resolvedPath,
         error: errorMessage,
@@ -380,7 +381,7 @@ export class MCPTodoSyncService {
   async getTodoById(workspacePath: string, todoId: string): Promise<Todo | null> {
     const resolvedPath = path.resolve(workspacePath);
     
-    console.log('📖 [MCP Todo Sync] Getting todo by ID', {
+    logger.info('📖 [MCP Todo Sync] Getting todo by ID', {
       todoId,
       inputWorkspacePath: workspacePath,
       resolvedWorkspacePath: resolvedPath,
@@ -394,7 +395,7 @@ export class MCPTodoSyncService {
       const todo = todoRepo.getById(todoId);
       
       if (todo) {
-        console.log('✅ [MCP Todo Sync] Retrieved todo', {
+        logger.info('✅ [MCP Todo Sync] Retrieved todo', {
           todoId: todo.id,
           title: todo.title,
           status: todo.status,
@@ -403,7 +404,7 @@ export class MCPTodoSyncService {
           workspacePathMatch: todo.workspacePath === resolvedPath,
         });
       } else {
-        console.log('⚠️  [MCP Todo Sync] Todo not found', {
+        logger.info('⚠️  [MCP Todo Sync] Todo not found', {
           todoId,
           workspacePath: resolvedPath,
         });
@@ -414,12 +415,12 @@ export class MCPTodoSyncService {
       const errorMessage = error instanceof Error ? error.message : String(error);
       // Handle missing table gracefully
       if (errorMessage.includes('no such table: todos')) {
-        console.warn(`⚠️  [MCP Todo Sync] Todos table does not exist for workspace ${resolvedPath}, returning null`, {
+        logger.warn(`⚠️  [MCP Todo Sync] Todos table does not exist for workspace ${resolvedPath}, returning null`, {
           todoId,
         });
         return null;
       }
-      console.error('❌ [MCP Todo Sync] Failed to get todo', {
+      logger.error('❌ [MCP Todo Sync] Failed to get todo', {
         todoId,
         workspacePath: resolvedPath,
         error: errorMessage,
@@ -444,7 +445,7 @@ export class MCPTodoSyncService {
   ): Promise<Todo[]> {
     const resolvedPath = path.resolve(workspacePath);
     
-    console.log('🔍 [MCP Todo Sync] Checking for MCP updates', {
+    logger.info('🔍 [MCP Todo Sync] Checking for MCP updates', {
       taskId,
       lastCheckTime: lastCheckTime.toISOString(),
       inputWorkspacePath: workspacePath,
@@ -462,7 +463,7 @@ export class MCPTodoSyncService {
       // In a real implementation, you might track MCP updates separately
       const updatedTodos = todos.filter((todo) => todo.updatedAt > lastCheckTime);
       
-      console.log('✅ [MCP Todo Sync] MCP update check completed', {
+      logger.info('✅ [MCP Todo Sync] MCP update check completed', {
         taskId,
         totalTodos: todos.length,
         updatedCount: updatedTodos.length,
@@ -481,12 +482,12 @@ export class MCPTodoSyncService {
       const errorMessage = error instanceof Error ? error.message : String(error);
       // Handle missing table gracefully
       if (errorMessage.includes('no such table: todos')) {
-        console.warn(`⚠️  [MCP Todo Sync] Todos table does not exist for workspace ${resolvedPath}, returning empty array`, {
+        logger.warn(`⚠️  [MCP Todo Sync] Todos table does not exist for workspace ${resolvedPath}, returning empty array`, {
           taskId,
         });
         return [];
       }
-      console.error('❌ [MCP Todo Sync] Failed to check for MCP updates', {
+      logger.error('❌ [MCP Todo Sync] Failed to check for MCP updates', {
         taskId,
         workspacePath: resolvedPath,
         error: errorMessage,

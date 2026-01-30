@@ -9,6 +9,7 @@ import { formatTable, formatSuccess, formatError, formatInfo, formatSection } fr
 import { selectProject } from '../utils/prompts.js';
 import { agentService } from '../../services/agent.service.js';
 import { taskService } from '../../services/task.service.js';
+import { logger } from '../../utils/logger.js';
 
 export function registerWorkspaceCommands(program: Command) {
   const workspaceCmd = program
@@ -33,7 +34,7 @@ export function registerWorkspaceCommands(program: Command) {
         const workspaces = await agentWorkspaceService.listAgentWorkspaces(workspacePath);
 
         if (options.json) {
-          console.log(JSON.stringify(workspaces, null, 2));
+          logger.info(JSON.stringify(workspaces, null, 2));
           return;
         }
 
@@ -74,11 +75,11 @@ export function registerWorkspaceCommands(program: Command) {
         const info = await agentWorkspaceService.getWorkspaceInfo(workspacePath);
 
         formatSection('Workspace Information');
-        console.log(`Path: ${workspacePath}`);
-        console.log(`Exists: ${info.exists ? 'Yes' : 'No'}`);
+        logger.info(`Path: ${workspacePath}`);
+        logger.info(`Exists: ${info.exists ? 'Yes' : 'No'}`);
         if (info.exists) {
-          console.log(`Files: ${info.fileCount}`);
-          console.log(`Size: ${(info.size / 1024 / 1024).toFixed(2)} MB`);
+          logger.info(`Files: ${info.fileCount}`);
+          logger.info(`Size: ${(info.size / 1024 / 1024).toFixed(2)} MB`);
         }
       } catch (error: unknown) {
         const errorMessage = error instanceof Error ? error.message : String(error);

@@ -7,6 +7,7 @@ import { taskService } from '../../services/task.service.js';
 import { formatTable, formatSuccess, formatError, formatInfo, formatSection } from '../utils/output.js';
 import { selectProject, selectTask, selectState, selectAgent } from '../utils/prompts.js';
 import { validateState } from '../utils/validators.js';
+import { logger } from '../../utils/logger.js';
 
 export function registerTaskCommands(program: Command) {
   const taskCmd = program
@@ -43,7 +44,7 @@ export function registerTaskCommands(program: Command) {
         const tasks = await taskService.getTasksByProject(workspacePath, stateFilter);
 
         if (options.json) {
-          console.log(JSON.stringify(tasks, null, 2));
+          logger.info(JSON.stringify(tasks, null, 2));
           return;
         }
 
@@ -88,54 +89,54 @@ export function registerTaskCommands(program: Command) {
           formatError(`Task "${taskId}" not found in workspace: ${workspacePath}`);
           
           // Show available tasks to help user
-          console.log('\n💡 Available tasks in this workspace:');
+          logger.info('\n💡 Available tasks in this workspace:');
           try {
             const allTasks = await taskService.getTasksByProject(workspacePath);
             if (allTasks.length === 0) {
-              console.log('   No tasks found in this workspace.');
-              console.log('\n📝 Suggestions:');
-              console.log('   1. Check if you\'re using the correct workspace path');
-              console.log('   2. List tasks: npm run cli task list --workspace ' + workspacePath);
+              logger.info('   No tasks found in this workspace.');
+              logger.info('\n📝 Suggestions:');
+              logger.info('   1. Check if you\'re using the correct workspace path');
+              logger.info('   2. List tasks: npm run cli task list --workspace ' + workspacePath);
             } else {
               // Show first 5 tasks
               const tasksToShow = allTasks.slice(0, 5);
-              console.log(`   Found ${allTasks.length} task(s). Showing first ${tasksToShow.length}:`);
+              logger.info(`   Found ${allTasks.length} task(s). Showing first ${tasksToShow.length}:`);
               tasksToShow.forEach((t) => {
                 const titlePreview = (t.title || 'Untitled').length > 40 
                   ? (t.title || 'Untitled').substring(0, 40) + '...' 
                   : (t.title || 'Untitled');
-                console.log(`   - ${t.id} | ${t.state} | ${titlePreview}`);
+                logger.info(`   - ${t.id} | ${t.state} | ${titlePreview}`);
               });
               
               if (allTasks.length > 5) {
-                console.log(`   ... and ${allTasks.length - 5} more (use 'task list' to see all)`);
+                logger.info(`   ... and ${allTasks.length - 5} more (use 'task list' to see all)`);
               }
             }
           } catch (listError: any) {
-            console.log(`   Error listing tasks: ${listError.message}`);
+            logger.info(`   Error listing tasks: ${listError.message}`);
           }
           
           process.exit(1);
         }
 
         if (options.json) {
-          console.log(JSON.stringify(task, null, 2));
+          logger.info(JSON.stringify(task, null, 2));
           return;
         }
 
         formatSection('Task Details');
-        console.log(`ID: ${task.id}`);
-        console.log(`Title: ${task.title || 'Untitled Task'}`);
-        console.log(`Description: ${task.description || '-'}`);
-        console.log(`State: ${task.state}`);
-        console.log(`Priority: ${task.priority || '-'}`);
-        console.log(`Assigned Agent: ${task.agent?.name || '-'}`);
-        console.log(`Workspace: ${task.workspacePath || '-'}`);
-        console.log(`Session ID: ${task.sessionId || '-'}`);
-        console.log(`Dependencies: ${task.dependencies.length > 0 ? task.dependencies.join(', ') : 'None'}`);
-        console.log(`Blockers: ${task.blockers.length > 0 ? task.blockers.join(', ') : 'None'}`);
-        console.log(`Created: ${task.createdAt}`);
-        console.log(`Updated: ${task.updatedAt}`);
+        logger.info(`ID: ${task.id}`);
+        logger.info(`Title: ${task.title || 'Untitled Task'}`);
+        logger.info(`Description: ${task.description || '-'}`);
+        logger.info(`State: ${task.state}`);
+        logger.info(`Priority: ${task.priority || '-'}`);
+        logger.info(`Assigned Agent: ${task.agent?.name || '-'}`);
+        logger.info(`Workspace: ${task.workspacePath || '-'}`);
+        logger.info(`Session ID: ${task.sessionId || '-'}`);
+        logger.info(`Dependencies: ${task.dependencies.length > 0 ? task.dependencies.join(', ') : 'None'}`);
+        logger.info(`Blockers: ${task.blockers.length > 0 ? task.blockers.join(', ') : 'None'}`);
+        logger.info(`Created: ${task.createdAt}`);
+        logger.info(`Updated: ${task.updatedAt}`);
       } catch (error: any) {
         formatError(error.message);
         process.exit(1);
@@ -281,16 +282,16 @@ export function registerTaskCommands(program: Command) {
         });
 
         formatSuccess(`✅ Agent workflow started!`);
-        console.log(`   Workflow ID: ${handle.workflowId}`);
-        console.log(`   Task ID: ${task.id}`);
-        console.log(`   Task: ${task.title || 'Untitled Task'}`);
-        console.log(`\n📊 Monitor workflow:`);
-        console.log(`   Temporal UI: http://localhost:8080`);
-        console.log(`   CLI: npm run cli workflow status ${handle.workflowId}`);
+        logger.info(`   Workflow ID: ${handle.workflowId}`);
+        logger.info(`   Task ID: ${task.id}`);
+        logger.info(`   Task: ${task.title || 'Untitled Task'}`);
+        logger.info(`\n📊 Monitor workflow:`);
+        logger.info(`   Temporal UI: http://localhost:8080`);
+        logger.info(`   CLI: npm run cli workflow status ${handle.workflowId}`);
       } catch (error: any) {
         formatError(error.message);
         if (error.stack) {
-          console.error(error.stack);
+          logger.error(error.stack);
         }
         process.exit(1);
       }
@@ -316,28 +317,28 @@ export function registerTaskCommands(program: Command) {
           formatError(`Task "${taskId}" not found in workspace: ${workspacePath}`);
           
           // Show available tasks to help user
-          console.log('\n💡 Available tasks in this workspace:');
+          logger.info('\n💡 Available tasks in this workspace:');
           try {
             const allTasks = await taskService.getTasksByProject(workspacePath);
             if (allTasks.length === 0) {
-              console.log('   No tasks found in this workspace.');
-              console.log('\n📝 Suggestions:');
-              console.log('   1. Check if you\'re using the correct workspace path');
-              console.log('   2. List tasks: npm run cli task list --workspace ' + workspacePath);
-              console.log('   3. Check if tasks exist: npm run cli status tasks');
+              logger.info('   No tasks found in this workspace.');
+              logger.info('\n📝 Suggestions:');
+              logger.info('   1. Check if you\'re using the correct workspace path');
+              logger.info('   2. List tasks: npm run cli task list --workspace ' + workspacePath);
+              logger.info('   3. Check if tasks exist: npm run cli status tasks');
             } else {
               // Show first 10 tasks
               const tasksToShow = allTasks.slice(0, 10);
-              console.log(`   Found ${allTasks.length} task(s). Showing first ${tasksToShow.length}:`);
+              logger.info(`   Found ${allTasks.length} task(s). Showing first ${tasksToShow.length}:`);
               tasksToShow.forEach((t) => {
                 const titlePreview = (t.title || 'Untitled').length > 50 
                   ? (t.title || 'Untitled').substring(0, 50) + '...' 
                   : (t.title || 'Untitled');
-                console.log(`   - ${t.id.substring(0, 12)}... | ${t.state} | ${titlePreview}`);
+                logger.info(`   - ${t.id.substring(0, 12)}... | ${t.state} | ${titlePreview}`);
               });
               
               if (allTasks.length > 10) {
-                console.log(`   ... and ${allTasks.length - 10} more tasks`);
+                logger.info(`   ... and ${allTasks.length - 10} more tasks`);
               }
               
               // Try to find similar task IDs
@@ -347,17 +348,17 @@ export function registerTaskCommands(program: Command) {
               );
               
               if (similarTasks.length > 0) {
-                console.log('\n🔍 Similar task IDs found:');
+                logger.info('\n🔍 Similar task IDs found:');
                 similarTasks.forEach((t) => {
-                  console.log(`   - ${t.id} | ${t.title || 'Untitled'}`);
+                  logger.info(`   - ${t.id} | ${t.title || 'Untitled'}`);
                 });
               }
               
-              console.log('\n📝 To analyze a task:');
-              console.log(`   npm run cli task analyze <task-id> --workspace ${workspacePath}`);
+              logger.info('\n📝 To analyze a task:');
+              logger.info(`   npm run cli task analyze <task-id> --workspace ${workspacePath}`);
             }
           } catch (listError: any) {
-            console.log(`   Error listing tasks: ${listError.message}`);
+            logger.info(`   Error listing tasks: ${listError.message}`);
           }
           
           process.exit(1);
@@ -366,41 +367,41 @@ export function registerTaskCommands(program: Command) {
         formatSection('Task Execution Analysis');
         
         // Task basic info
-        console.log('\n📋 Task Information:');
-        console.log(`   ID: ${task.id}`);
-        console.log(`   Title: ${task.title || 'Untitled Task'}`);
-        console.log(`   State: ${task.state}`);
-        console.log(`   Priority: ${task.priority || '-'}`);
-        console.log(`   Assigned Agent: ${task.agent?.name || '-'} (${task.agent?.type || '-'})`);
-        console.log(`   Session ID: ${task.sessionId || '-'}`);
-        console.log(`   GitHub Issue: ${task.githubIssueNumber || '-'}`);
-        console.log(`   Created: ${task.createdAt}`);
-        console.log(`   Updated: ${task.updatedAt}`);
+        logger.info('\n📋 Task Information:');
+        logger.info(`   ID: ${task.id}`);
+        logger.info(`   Title: ${task.title || 'Untitled Task'}`);
+        logger.info(`   State: ${task.state}`);
+        logger.info(`   Priority: ${task.priority || '-'}`);
+        logger.info(`   Assigned Agent: ${task.agent?.name || '-'} (${task.agent?.type || '-'})`);
+        logger.info(`   Session ID: ${task.sessionId || '-'}`);
+        logger.info(`   GitHub Issue: ${task.githubIssueNumber || '-'}`);
+        logger.info(`   Created: ${task.createdAt}`);
+        logger.info(`   Updated: ${task.updatedAt}`);
 
         // Dependencies
         if (task.dependencies.length > 0 || task.blockers.length > 0) {
-          console.log('\n🔗 Dependencies:');
+          logger.info('\n🔗 Dependencies:');
           if (task.dependencies.length > 0) {
-            console.log(`   Dependencies: ${task.dependencies.join(', ')}`);
+            logger.info(`   Dependencies: ${task.dependencies.join(', ')}`);
           }
           if (task.blockers.length > 0) {
-            console.log(`   Blockers: ${task.blockers.join(', ')}`);
+            logger.info(`   Blockers: ${task.blockers.join(', ')}`);
           }
         }
 
         // Files to modify/read
         if (task.filesToModify?.length || task.filesToRead?.length) {
-          console.log('\n📁 Files:');
+          logger.info('\n📁 Files:');
           if (task.filesToModify?.length) {
-            console.log(`   To Modify: ${task.filesToModify.join(', ')}`);
+            logger.info(`   To Modify: ${task.filesToModify.join(', ')}`);
           }
           if (task.filesToRead?.length) {
-            console.log(`   To Read: ${task.filesToRead.join(', ')}`);
+            logger.info(`   To Read: ${task.filesToRead.join(', ')}`);
           }
         }
 
         // Try to find workflow by task ID pattern and show execution details
-        console.log('\n🔄 Workflow Execution Status:');
+        logger.info('\n🔄 Workflow Execution Status:');
         let workflowFound = false;
         let workflowStatus = 'UNKNOWN';
         let workflowId: string | null = null;
@@ -428,50 +429,50 @@ export function registerTaskCommands(program: Command) {
               workflowId = description.workflowId;
               workflowStatus = description.status?.name || description.status || 'UNKNOWN';
               
-              console.log(`   ✅ Workflow Found:`);
-              console.log(`      ID: ${description.workflowId}`);
-              console.log(`      Status: ${workflowStatus}`);
-              console.log(`      Type: ${(description as any).workflowType?.name || 'agentCoordinationWorkflow'}`);
-              console.log(`      Start Time: ${description.startTime || 'Unknown'}`);
+              logger.info(`   ✅ Workflow Found:`);
+              logger.info(`      ID: ${description.workflowId}`);
+              logger.info(`      Status: ${workflowStatus}`);
+              logger.info(`      Type: ${(description as any).workflowType?.name || 'agentCoordinationWorkflow'}`);
+              logger.info(`      Start Time: ${description.startTime || 'Unknown'}`);
               
               if (description.closeTime) {
-                console.log(`      Close Time: ${description.closeTime}`);
+                logger.info(`      Close Time: ${description.closeTime}`);
                 const duration = new Date(description.closeTime).getTime() - new Date(description.startTime).getTime();
-                console.log(`      Duration: ${Math.round(duration / 1000)}s`);
+                logger.info(`      Duration: ${Math.round(duration / 1000)}s`);
               } else {
                 const runningDuration = Date.now() - new Date(description.startTime).getTime();
-                console.log(`      Running for: ${Math.round(runningDuration / 1000)}s`);
+                logger.info(`      Running for: ${Math.round(runningDuration / 1000)}s`);
               }
               
               // Try to get result if completed
               if (workflowStatus === 'COMPLETED') {
                 try {
                   const result = await handle.result();
-                  console.log(`\n   📊 Workflow Result:`);
-                  console.log(`      Success: ${result.success ? '✅' : '❌'}`);
+                  logger.info(`\n   📊 Workflow Result:`);
+                  logger.info(`      Success: ${result.success ? '✅' : '❌'}`);
                   if (result.sessionId) {
-                    console.log(`      Session ID: ${result.sessionId}`);
+                    logger.info(`      Session ID: ${result.sessionId}`);
                   }
                   if (result.prInfo) {
-                    console.log(`      PR Created: #${result.prInfo.number} - ${result.prInfo.title}`);
-                    console.log(`      PR URL: ${result.prInfo.url}`);
+                    logger.info(`      PR Created: #${result.prInfo.number} - ${result.prInfo.title}`);
+                    logger.info(`      PR URL: ${result.prInfo.url}`);
                   }
                   if (result.error) {
-                    console.log(`      Error: ${result.error}`);
+                    logger.info(`      Error: ${result.error}`);
                   }
                   if (result.response) {
                     const responsePreview = result.response.length > 200 
                       ? result.response.substring(0, 200) + '...' 
                       : result.response;
-                    console.log(`      Agent Response Preview: ${responsePreview}`);
+                    logger.info(`      Agent Response Preview: ${responsePreview}`);
                   }
                 } catch (resultError: any) {
                   // Result might not be available yet
-                  console.log(`      Result: Not available (workflow may still be processing)`);
+                  logger.info(`      Result: Not available (workflow may still be processing)`);
                 }
               } else if (workflowStatus === 'RUNNING') {
-                console.log(`\n   ⏳ Workflow is currently running...`);
-                console.log(`      Current Step: Based on task state "${task.state}"`);
+                logger.info(`\n   ⏳ Workflow is currently running...`);
+                logger.info(`      Current Step: Based on task state "${task.state}"`);
                 
                 // Estimate current step based on task state
                 const stepMap: Record<string, string> = {
@@ -483,13 +484,13 @@ export function registerTaskCommands(program: Command) {
                 };
                 
                 const currentStep = stepMap[task.state] || 'Unknown step';
-                console.log(`      Estimated Progress: ${currentStep}`);
-                console.log(`\n   💡 To see real-time execution:`);
-                console.log(`      Temporal UI: http://localhost:8080`);
-                console.log(`      Search for workflow ID: ${workflowId}`);
+                logger.info(`      Estimated Progress: ${currentStep}`);
+                logger.info(`\n   💡 To see real-time execution:`);
+                logger.info(`      Temporal UI: http://localhost:8080`);
+                logger.info(`      Search for workflow ID: ${workflowId}`);
               } else if (workflowStatus === 'FAILED' || workflowStatus === 'TIMED_OUT') {
-                console.log(`\n   ❌ Workflow ${workflowStatus.toLowerCase()}`);
-                console.log(`      Check Temporal UI for error details: http://localhost:8080`);
+                logger.info(`\n   ❌ Workflow ${workflowStatus.toLowerCase()}`);
+                logger.info(`      Check Temporal UI for error details: http://localhost:8080`);
               }
               
               break; // Found workflow, exit loop
@@ -500,49 +501,49 @@ export function registerTaskCommands(program: Command) {
           }
           
           if (!workflowFound) {
-            console.log(`   ⚠️  Workflow not found with exact ID pattern`);
-            console.log(`      Expected pattern: task-${sanitizedTaskId}-*`);
-            console.log(`\n   💡 To find workflow:`);
-            console.log(`      1. Check Temporal UI: http://localhost:8080`);
-            console.log(`      2. Search for workflows containing: "${taskId}"`);
-            console.log(`      3. Or check workflow list in Temporal UI`);
+            logger.info(`   ⚠️  Workflow not found with exact ID pattern`);
+            logger.info(`      Expected pattern: task-${sanitizedTaskId}-*`);
+            logger.info(`\n   💡 To find workflow:`);
+            logger.info(`      1. Check Temporal UI: http://localhost:8080`);
+            logger.info(`      2. Search for workflows containing: "${taskId}"`);
+            logger.info(`      3. Or check workflow list in Temporal UI`);
             
             // If task is IN_PROGRESS, workflow should exist
             if (task.state === 'IN_PROGRESS' || task.state === 'TESTING') {
-              console.log(`\n   ⚠️  Note: Task is ${task.state} but workflow not found.`);
-              console.log(`      This might indicate:`);
-              console.log(`      - Workflow ID uses different pattern`);
-              console.log(`      - Workflow was started manually`);
-              console.log(`      - Check Temporal UI for all running workflows`);
+              logger.info(`\n   ⚠️  Note: Task is ${task.state} but workflow not found.`);
+              logger.info(`      This might indicate:`);
+              logger.info(`      - Workflow ID uses different pattern`);
+              logger.info(`      - Workflow was started manually`);
+              logger.info(`      - Check Temporal UI for all running workflows`);
             }
           }
         } catch (error: any) {
-          console.log(`   ❌ Error connecting to Temporal: ${error.message}`);
-          console.log(`      Make sure Temporal is running: docker-compose up -d`);
-          console.log(`      Or check: docker ps | grep temporal`);
+          logger.info(`   ❌ Error connecting to Temporal: ${error.message}`);
+          logger.info(`      Make sure Temporal is running: docker-compose up -d`);
+          logger.info(`      Or check: docker ps | grep temporal`);
         }
 
         // Agent workspace info
         if (task.agent) {
-          console.log('\n💻 Agent Workspace:');
-          console.log(`   Agent: ${task.agent.name} (${task.agent.type})`);
+          logger.info('\n💻 Agent Workspace:');
+          logger.info(`   Agent: ${task.agent.name} (${task.agent.type})`);
           if (task.workspacePath) {
-            console.log(`   Workspace: ${task.workspacePath}`);
+            logger.info(`   Workspace: ${task.workspacePath}`);
           }
         }
 
         // GitHub integration
         if (task.githubIssueNumber) {
-          console.log('\n🐙 GitHub Integration:');
-          console.log(`   Issue #${task.githubIssueNumber}`);
-          console.log(`   Check issue comments for agent progress updates`);
+          logger.info('\n🐙 GitHub Integration:');
+          logger.info(`   Issue #${task.githubIssueNumber}`);
+          logger.info(`   Check issue comments for agent progress updates`);
           
           try {
             const { projectService } = await import('../../services/project.service.js');
             const project = await projectService.getProjectByWorkspace(workspacePath);
             if (project?.project.githubRepo) {
-              console.log(`   Repo: ${project.project.githubRepo}`);
-              console.log(`   Issue URL: https://github.com/${project.project.githubRepo}/issues/${task.githubIssueNumber}`);
+              logger.info(`   Repo: ${project.project.githubRepo}`);
+              logger.info(`   Issue URL: https://github.com/${project.project.githubRepo}/issues/${task.githubIssueNumber}`);
             }
           } catch {
             // Ignore errors
@@ -550,7 +551,7 @@ export function registerTaskCommands(program: Command) {
         }
 
         // Execution steps summary with detailed status
-        console.log('\n📊 Execution Steps & Current Status:');
+        logger.info('\n📊 Execution Steps & Current Status:');
         
         // Determine which steps are completed based on task state and workflow status
         const isWorkflowRunning = workflowStatus === 'RUNNING';
@@ -633,44 +634,44 @@ export function registerTaskCommands(program: Command) {
         steps.forEach((s) => {
           const timeStr = s.time !== '-' ? ` (${s.time})` : '';
           const detailsStr = s.details ? ` - ${s.details}` : '';
-          console.log(`   ${s.status} ${s.step}${timeStr}${detailsStr}`);
+          logger.info(`   ${s.status} ${s.step}${timeStr}${detailsStr}`);
           if (s.activity && isWorkflowRunning && s.status === '⏳') {
-            console.log(`      ↳ Activity: ${s.activity} (in progress)`);
+            logger.info(`      ↳ Activity: ${s.activity} (in progress)`);
           }
         });
 
         // Show workflow output summary
         if (workflowFound && workflowStatus === 'COMPLETED') {
-          console.log('\n✅ Workflow Completed Successfully');
+          logger.info('\n✅ Workflow Completed Successfully');
         } else if (workflowFound && isWorkflowRunning) {
-          console.log('\n⏳ Workflow Currently Running');
-          console.log(`   Current Step: Based on task state "${task.state}"`);
+          logger.info('\n⏳ Workflow Currently Running');
+          logger.info(`   Current Step: Based on task state "${task.state}"`);
           if (task.state === 'IN_PROGRESS') {
-            console.log(`   Likely executing: Agent matching, workspace creation, or agent execution`);
+            logger.info(`   Likely executing: Agent matching, workspace creation, or agent execution`);
           }
         } else if (isWorkflowFailed) {
-          console.log('\n❌ Workflow Failed or Timed Out');
-          console.log(`   Check Temporal UI for detailed error information`);
+          logger.info('\n❌ Workflow Failed or Timed Out');
+          logger.info(`   Check Temporal UI for detailed error information`);
         }
 
         // Next steps
-        console.log('\n🔍 How to View Detailed Execution:');
+        logger.info('\n🔍 How to View Detailed Execution:');
         if (workflowId) {
-          console.log(`   1. View workflow details: npm run cli workflow status ${workflowId}`);
+          logger.info(`   1. View workflow details: npm run cli workflow status ${workflowId}`);
         } else {
-          console.log(`   1. Find workflow ID in Temporal UI: http://localhost:8080`);
+          logger.info(`   1. Find workflow ID in Temporal UI: http://localhost:8080`);
         }
-        console.log(`   2. Real-time monitoring: http://localhost:8080 (search for "${taskId}")`);
-        console.log(`   3. View task details: npm run cli task show ${taskId}`);
-        console.log(`   4. Check all tasks: npm run cli status tasks --state ${task.state}`);
+        logger.info(`   2. Real-time monitoring: http://localhost:8080 (search for "${taskId}")`);
+        logger.info(`   3. View task details: npm run cli task show ${taskId}`);
+        logger.info(`   4. Check all tasks: npm run cli status tasks --state ${task.state}`);
         
         if (isWorkflowRunning) {
-          console.log(`\n💡 Tip: Run this command again to see updated status`);
-          console.log(`   Or watch in Temporal UI for real-time updates`);
+          logger.info(`\n💡 Tip: Run this command again to see updated status`);
+          logger.info(`   Or watch in Temporal UI for real-time updates`);
         }
         
         if (options.json) {
-          console.log('\n' + JSON.stringify({
+          logger.info('\n' + JSON.stringify({
             task,
             analysis: {
               workflowIdPattern: `task-${taskId.replace(/[^a-zA-Z0-9_-]/g, '_')}-*`,
@@ -681,7 +682,7 @@ export function registerTaskCommands(program: Command) {
       } catch (error: any) {
         formatError(error.message);
         if (error.stack) {
-          console.error(error.stack);
+          logger.error(error.stack);
         }
         process.exit(1);
       }
@@ -774,18 +775,18 @@ export function registerTaskCommands(program: Command) {
 
         formatSection('Summary');
         formatSuccess(`✅ Started ${startedWorkflows.length} workflow(s)`);
-        console.log(`\n📊 Monitor workflows:`);
-        console.log(`   Temporal UI: http://localhost:8080`);
+        logger.info(`\n📊 Monitor workflows:`);
+        logger.info(`   Temporal UI: http://localhost:8080`);
         startedWorkflows.forEach((wf) => {
           const titlePreview = (wf.title || '').length > 40 
             ? (wf.title || '').substring(0, 40) + '...' 
             : (wf.title || '');
-          console.log(`   - ${titlePreview}: ${wf.workflowId}`);
+          logger.info(`   - ${titlePreview}: ${wf.workflowId}`);
         });
       } catch (error: any) {
         formatError(error.message);
         if (error.stack) {
-          console.error(error.stack);
+          logger.error(error.stack);
         }
         process.exit(1);
       }

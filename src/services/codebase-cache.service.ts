@@ -7,6 +7,7 @@ import { promises as fs } from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import { CodebaseAnalysis } from './codebase-analysis.service.js';
+import { logger } from '../utils/logger.js';
 
 interface CacheEntry {
   analysis: CodebaseAnalysis;
@@ -32,7 +33,7 @@ export class CodebaseCacheService {
       await fs.mkdir(this.cacheDir, { recursive: true });
     } catch (error: any) {
       if (error.code !== 'EEXIST') {
-        console.warn(`Failed to create cache directory: ${error.message}`);
+        logger.warn(`Failed to create cache directory: ${error.message}`);
       }
     }
   }
@@ -111,7 +112,7 @@ export class CodebaseCacheService {
       const cacheFile = this.getCacheFilePath(workspacePath);
       await fs.writeFile(cacheFile, JSON.stringify(entry, null, 2), 'utf-8');
     } catch (error: any) {
-      console.warn(`Failed to cache analysis: ${error.message}`);
+      logger.warn(`Failed to cache analysis: ${error.message}`);
     }
   }
 
@@ -139,7 +140,7 @@ export class CodebaseCacheService {
           .map((f) => fs.unlink(path.join(this.cacheDir, f)))
       );
     } catch (error: any) {
-      console.warn(`Failed to clear cache: ${error.message}`);
+      logger.warn(`Failed to clear cache: ${error.message}`);
     }
   }
 
@@ -167,7 +168,7 @@ export class CodebaseCacheService {
         }
       }
     } catch (error: any) {
-      console.warn(`Failed to clean expired cache: ${error.message}`);
+      logger.warn(`Failed to clean expired cache: ${error.message}`);
     }
   }
 }

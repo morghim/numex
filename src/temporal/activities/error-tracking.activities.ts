@@ -5,6 +5,7 @@
 
 import { errorTrackingService } from '../../services/error-tracking.service.js';
 import { mapWorkspacePath } from '../../utils/workspace-path.js';
+import { logger } from '../../utils/logger.js';
 
 /**
  * Track an error that occurred
@@ -20,18 +21,18 @@ export async function trackErrorActivity(
     resolution?: string;
   }
 ): Promise<void> {
-  console.log('📝 [Activity] Tracking error');
-  console.log(`   Agent ID: ${error.agentId}`);
-  console.log(`   Error Type: ${error.errorType}`);
-  console.log(`   Task ID: ${error.taskId || 'N/A'}`);
+  logger.info('📝 [Activity] Tracking error');
+  logger.info(`   Agent ID: ${error.agentId}`);
+  logger.info(`   Error Type: ${error.errorType}`);
+  logger.info(`   Task ID: ${error.taskId || 'N/A'}`);
 
   try {
     const actualWorkspacePath = mapWorkspacePath(workspacePath);
     await errorTrackingService.trackError(actualWorkspacePath, error);
-    console.log('✅ [Activity] Error tracked successfully');
+    logger.info('✅ [Activity] Error tracked successfully');
   } catch (error: any) {
-    console.error('❌ [Activity] Failed to track error');
-    console.error(`   Error: ${error.message}`);
+    logger.error('❌ [Activity] Failed to track error');
+    logger.error(`   Error: ${error.message}`);
     // Don't throw - error tracking shouldn't break the flow
   }
 }
@@ -47,9 +48,9 @@ export async function getPreventionContextActivity(
     description?: string;
   }
 ): Promise<string> {
-  console.log('🛡️ [Activity] Getting prevention context');
-  console.log(`   Agent ID: ${agentId}`);
-  console.log(`   Task Context: ${taskContext ? 'provided' : 'none'}`);
+  logger.info('🛡️ [Activity] Getting prevention context');
+  logger.info(`   Agent ID: ${agentId}`);
+  logger.info(`   Task Context: ${taskContext ? 'provided' : 'none'}`);
 
   try {
     const actualWorkspacePath = mapWorkspacePath(workspacePath);
@@ -60,16 +61,16 @@ export async function getPreventionContextActivity(
     );
 
     if (context) {
-      console.log('✅ [Activity] Prevention context loaded');
-      console.log(`   Context length: ${context.length} characters`);
+      logger.info('✅ [Activity] Prevention context loaded');
+      logger.info(`   Context length: ${context.length} characters`);
     } else {
-      console.log('ℹ️ [Activity] No prevention context available (no previous errors)');
+      logger.info('ℹ️ [Activity] No prevention context available (no previous errors)');
     }
 
     return context;
   } catch (error: any) {
-    console.error('❌ [Activity] Failed to get prevention context');
-    console.error(`   Error: ${error.message}`);
+    logger.error('❌ [Activity] Failed to get prevention context');
+    logger.error(`   Error: ${error.message}`);
     return ''; // Return empty string on error
   }
 }
@@ -90,7 +91,7 @@ export async function getAgentErrorsActivity(
       errorType
     );
   } catch (error: any) {
-    console.error('Failed to get agent errors:', error.message);
+    logger.error('Failed to get agent errors:', error.message);
     return [];
   }
 }
@@ -106,7 +107,7 @@ export async function getErrorPatternsActivity(
     const actualWorkspacePath = mapWorkspacePath(workspacePath);
     return await errorTrackingService.getErrorPatterns(actualWorkspacePath, agentId);
   } catch (error: any) {
-    console.error('Failed to get error patterns:', error.message);
+    logger.error('Failed to get error patterns:', error.message);
     return [];
   }
 }

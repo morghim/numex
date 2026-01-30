@@ -9,6 +9,7 @@ import { authService } from '../../services/auth.service.js';
 import { authenticate, AuthenticatedRequest } from '../../middleware/auth.middleware.js';
 import { loginRateLimit } from '../../middleware/security.middleware.js';
 import { ApiError } from '../../utils/errors.js';
+import { logger } from '../../utils/logger.js';
 import { asyncHandler } from '../middleware/error-handler.middleware.js';
 import { validateBody } from '../middleware/validation.middleware.js';
 import { loginSchema, refreshTokenSchema } from '../schemas/auth.schemas.js';
@@ -79,10 +80,13 @@ router.post(
           expiresAt: tokens.expiresAt,
         },
       });
-    } catch (error: any) {
-      console.error('Login error:', error.message, error.stack);
+    } catch (error: unknown) {
+      logger.error('Login error', {
+        message: error instanceof Error ? error.message : String(error),
+        stack: error instanceof Error ? error.stack : undefined,
+      });
       throw new ApiError(
-        error.message || 'Login failed',
+        error instanceof Error ? error.message : 'Login failed',
         401,
         'LOGIN_FAILED'
       );

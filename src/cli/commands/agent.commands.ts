@@ -12,6 +12,7 @@ import { selectProject, selectAgent } from '../utils/prompts.js';
 import { defaultAgentConfigs } from '../../config/agent-defaults.config.js';
 import type { CreateAgentInput } from '../../database/repositories/agent.repository.js';
 import type { TodoStatus } from '../../database/repositories/todo.repository.js';
+import { logger } from '../../utils/logger.js';
 
 export function registerAgentCommands(program: Command) {
   const agentCmd = program
@@ -38,7 +39,7 @@ export function registerAgentCommands(program: Command) {
         const agents = await agentService.getAgents(workspacePath, !options.all);
 
         if (options.json) {
-          console.log(JSON.stringify(agents, null, 2));
+          logger.info(JSON.stringify(agents, null, 2));
           return;
         }
 
@@ -109,29 +110,29 @@ export function registerAgentCommands(program: Command) {
             output.todos = todos;
           }
           output.todoStats = todoStats;
-          console.log(JSON.stringify(output, null, 2));
+          logger.info(JSON.stringify(output, null, 2));
           return;
         }
 
         formatSection('Agent Details');
-        console.log(`ID: ${agent.id}`);
-        console.log(`Type: ${agent.type}`);
-        console.log(`Name: ${agent.name}`);
-        console.log(`Description: ${agent.description || '-'}`);
-        console.log(`Status: ${agent.enabled ? 'Enabled' : 'Disabled'}`);
-        console.log(`Specializations: ${agent.specializations.join(', ')}`);
-        console.log(`Labels: ${agent.labels.join(', ')}`);
-        console.log(`File Patterns: ${agent.filePatterns.length}`);
-        console.log(`File Mappings: ${agent.fileMappings.length}`);
-        console.log(`Max Concurrent Tasks: ${agent.limitsConfig.maxConcurrentTasks}`);
-        console.log(`Timeout: ${agent.limitsConfig.timeout / 1000}s`);
+        logger.info(`ID: ${agent.id}`);
+        logger.info(`Type: ${agent.type}`);
+        logger.info(`Name: ${agent.name}`);
+        logger.info(`Description: ${agent.description || '-'}`);
+        logger.info(`Status: ${agent.enabled ? 'Enabled' : 'Disabled'}`);
+        logger.info(`Specializations: ${agent.specializations.join(', ')}`);
+        logger.info(`Labels: ${agent.labels.join(', ')}`);
+        logger.info(`File Patterns: ${agent.filePatterns.length}`);
+        logger.info(`File Mappings: ${agent.fileMappings.length}`);
+        logger.info(`Max Concurrent Tasks: ${agent.limitsConfig.maxConcurrentTasks}`);
+        logger.info(`Timeout: ${agent.limitsConfig.timeout / 1000}s`);
         
         // Show todo summary
         formatSection('Todo Summary');
-        console.log(`Pending: ${todoStats.pending}`);
-        console.log(`In Progress: ${todoStats.in_progress}`);
-        console.log(`Completed: ${todoStats.completed}`);
-        console.log(`Blocked: ${todoStats.blocked}`);
+        logger.info(`Pending: ${todoStats.pending}`);
+        logger.info(`In Progress: ${todoStats.in_progress}`);
+        logger.info(`Completed: ${todoStats.completed}`);
+        logger.info(`Blocked: ${todoStats.blocked}`);
 
         // Show todos if requested
         if (options.withTodos) {
@@ -198,7 +199,7 @@ export function registerAgentCommands(program: Command) {
         const todos = await todoService.getTodosByAgent(workspacePath, agent.id, statusFilter);
 
         if (options.json) {
-          console.log(JSON.stringify(todos, null, 2));
+          logger.info(JSON.stringify(todos, null, 2));
           return;
         }
 
@@ -327,7 +328,7 @@ export function registerAgentCommands(program: Command) {
           formatError('Some required MCP tools are missing');
         }
 
-        console.log('');
+        logger.info('');
 
         // Display required tools
         formatSection('Required Tools');
@@ -350,7 +351,7 @@ export function registerAgentCommands(program: Command) {
 
         // Display available tools
         if (result.availableTools.length > 0) {
-          console.log('');
+          logger.info('');
           formatSection('Available Tools');
           result.availableTools.forEach(tool => {
             formatInfo(`  ✅ ${tool}`);
@@ -359,7 +360,7 @@ export function registerAgentCommands(program: Command) {
 
         // Display missing tools
         if (result.missingTools.length > 0) {
-          console.log('');
+          logger.info('');
           formatSection('Missing Tools');
           result.missingTools.forEach(tool => {
             formatError(`  ❌ ${tool}`);
@@ -368,32 +369,32 @@ export function registerAgentCommands(program: Command) {
 
         // Display error if any
         if (result.error) {
-          console.log('');
+          logger.info('');
           formatSection('Error');
           formatError(result.error);
         }
 
         // Display details
         if (result.details) {
-          console.log('');
+          logger.info('');
           formatSection('Details');
-          console.log(`  Server: ${result.details.serverName}`);
-          console.log(`  Available Tools: ${result.details.toolCount}/${result.details.requiredToolCount}`);
+          logger.info(`  Server: ${result.details.serverName}`);
+          logger.info(`  Available Tools: ${result.details.toolCount}/${result.details.requiredToolCount}`);
         }
 
         // Display recommendations
-        console.log('');
+        logger.info('');
         formatSection('Recommendations');
         if (result.available) {
           formatSuccess('All required tools are available. Agents can submit PR reviews via MCP.');
         } else {
           formatWarning('Some required tools are missing. Agents will fall back to manual submission.');
-          console.log('');
-          console.log('To fix:');
-          console.log('  1. Ensure GitHub CLI is installed: gh --version');
-          console.log('  2. Authenticate GitHub CLI: gh auth login');
-          console.log('  3. Verify Cursor has MCP servers configured');
-          console.log('  4. Check that agent has access to MCP tools');
+          logger.info('');
+          logger.info('To fix:');
+          logger.info('  1. Ensure GitHub CLI is installed: gh --version');
+          logger.info('  2. Authenticate GitHub CLI: gh auth login');
+          logger.info('  3. Verify Cursor has MCP servers configured');
+          logger.info('  4. Check that agent has access to MCP tools');
         }
 
         // Exit with appropriate code
@@ -708,7 +709,7 @@ export function registerAgentCommands(program: Command) {
         const result = await runComplexWorkflow(workspacePath, taskId, workflowOptions);
 
         if (options.json) {
-          console.log(JSON.stringify(result, null, 2));
+          logger.info(JSON.stringify(result, null, 2));
           return;
         }
 
@@ -717,45 +718,45 @@ export function registerAgentCommands(program: Command) {
           formatSuccess('\n✅ Complex workflow completed successfully!');
           
           if (result.results.planner) {
-            console.log('\n📋 Planning:');
-            console.log(`   Status: ${result.results.planner.success ? '✅ Success' : '❌ Failed'}`);
+            logger.info('\n📋 Planning:');
+            logger.info(`   Status: ${result.results.planner.success ? '✅ Success' : '❌ Failed'}`);
             if (result.results.planner.plan) {
-              console.log(`   Plan: ${result.results.planner.plan.substring(0, 100)}...`);
+              logger.info(`   Plan: ${result.results.planner.plan.substring(0, 100)}...`);
             }
           }
 
           if (result.results.implementer) {
-            console.log('\n💻 Implementation:');
-            console.log(`   Status: ${result.results.implementer.success ? '✅ Success' : '❌ Failed'}`);
-            console.log(`   Changes: ${result.results.implementer.changes.length}`);
+            logger.info('\n💻 Implementation:');
+            logger.info(`   Status: ${result.results.implementer.success ? '✅ Success' : '❌ Failed'}`);
+            logger.info(`   Changes: ${result.results.implementer.changes.length}`);
           }
 
           if (result.results.verifier) {
-            console.log('\n✅ Verification:');
-            console.log(`   Status: ${result.results.verifier.success ? '✅ Passed' : '⚠️  Issues found'}`);
+            logger.info('\n✅ Verification:');
+            logger.info(`   Status: ${result.results.verifier.success ? '✅ Passed' : '⚠️  Issues found'}`);
             if (result.results.verifier.issues.length > 0) {
-              console.log(`   Issues: ${result.results.verifier.issues.join(', ')}`);
+              logger.info(`   Issues: ${result.results.verifier.issues.join(', ')}`);
             }
           }
 
           if (result.results.qa) {
-            console.log('\n🧪 QA:');
-            console.log(`   Status: ${result.results.qa.success ? '✅ Success' : '❌ Failed'}`);
+            logger.info('\n🧪 QA:');
+            logger.info(`   Status: ${result.results.qa.success ? '✅ Success' : '❌ Failed'}`);
             if (result.results.qa.testResults) {
-              console.log(`   Results: ${result.results.qa.testResults.substring(0, 100)}...`);
+              logger.info(`   Results: ${result.results.qa.testResults.substring(0, 100)}...`);
             }
           }
 
           if (result.results.security) {
-            console.log('\n🔒 Security:');
-            console.log(`   Status: ${result.results.security.success ? '✅ Passed' : '⚠️  Vulnerabilities found'}`);
+            logger.info('\n🔒 Security:');
+            logger.info(`   Status: ${result.results.security.success ? '✅ Passed' : '⚠️  Vulnerabilities found'}`);
             if (result.results.security.vulnerabilities.length > 0) {
-              console.log(`   Vulnerabilities: ${result.results.security.vulnerabilities.length}`);
-              result.results.security.vulnerabilities.forEach((v: string) => console.log(`     - ${v}`));
+              logger.info(`   Vulnerabilities: ${result.results.security.vulnerabilities.length}`);
+              result.results.security.vulnerabilities.forEach((v: string) => logger.info(`     - ${v}`));
             }
             if (result.results.security.recommendations.length > 0) {
-              console.log(`   Recommendations: ${result.results.security.recommendations.length}`);
-              result.results.security.recommendations.forEach((r: string) => console.log(`     - ${r}`));
+              logger.info(`   Recommendations: ${result.results.security.recommendations.length}`);
+              result.results.security.recommendations.forEach((r: string) => logger.info(`     - ${r}`));
             }
           }
         } else {
@@ -849,7 +850,7 @@ export function registerAgentCommands(program: Command) {
         }
 
         if (options.json) {
-          console.log(JSON.stringify(results, null, 2));
+          logger.info(JSON.stringify(results, null, 2));
           return;
         }
 

@@ -13,6 +13,7 @@ import apiRoutes from './api/routes/index.js';
 import webhookRoutes from './api/routes/webhook.routes.js';
 import workspaceWebhookRoutes from './api/routes/workspace-webhook.routes.js';
 import { sessionManager } from './services/session-manager.js';
+import { logger } from './utils/logger.js';
 
 const app: Express = express();
 
@@ -151,7 +152,7 @@ app.use('/api', (req, res, next) => {
 
 // Simple test route to verify routing works
 app.get('/test-simple', (req: Request, res: Response) => {
-  console.log('✅ Test route called!');
+  logger.info('✅ Test route called!');
   res.send('Test route working!');
 });
 
@@ -160,11 +161,11 @@ app.get('/test-simple', (req: Request, res: Response) => {
 // ============================================================================
 
 const frontendBuildPath = join(process.cwd(), 'frontend', 'dist');
-console.log(`🔍 Checking frontend at: ${frontendBuildPath}`);
-console.log(`🔍 Frontend exists: ${existsSync(frontendBuildPath)}`);
+logger.info(`🔍 Checking frontend at: ${frontendBuildPath}`);
+logger.info(`🔍 Frontend exists: ${existsSync(frontendBuildPath)}`);
 
 if (existsSync(frontendBuildPath)) {
-  console.log(`✅ Frontend build found at ${frontendBuildPath}`);
+  logger.info(`✅ Frontend build found at ${frontendBuildPath}`);
   
   // Serve static assets
   app.use('/assets', express.static(join(frontendBuildPath, 'assets')));
@@ -172,7 +173,7 @@ if (existsSync(frontendBuildPath)) {
   // Serve index.html for all non-API/webhook GET requests (SPA routing)
   // This MUST be the last route registered to catch all remaining GET requests
   app.get('*', (req: Request, res: Response) => {
-    console.log(`[UI ROUTE] Called for: ${req.method} ${req.path}`);
+    logger.info(`[UI ROUTE] Called for: ${req.method} ${req.path}`);
     
     // Skip API, webhook, and health routes
     if (
@@ -180,17 +181,17 @@ if (existsSync(frontendBuildPath)) {
       isWebhookPath(req.path) ||
       req.path === '/health'
     ) {
-      console.log(`[UI ROUTE] Skipping: ${req.path}`);
+      logger.info(`[UI ROUTE] Skipping: ${req.path}`);
       // Don't handle - let 404 handler deal with it
       return;
     }
     
-    console.log(`[UI ROUTE] Serving index.html for: ${req.path}`);
+    logger.info(`[UI ROUTE] Serving index.html for: ${req.path}`);
     
     const indexPath = join(frontendBuildPath, 'index.html');
     
     if (!existsSync(indexPath)) {
-      console.error(`[UI ROUTE] index.html not found at ${indexPath}`);
+      logger.error(`[UI ROUTE] index.html not found at ${indexPath}`);
       if (!res.headersSent) {
         return res.status(500).send('Frontend index.html not found');
       }
@@ -203,18 +204,18 @@ if (existsSync(frontendBuildPath)) {
       const fileContent = readFileSync(indexPath, 'utf8');
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
       res.send(fileContent);
-      console.log(`[UI ROUTE] ✅ Successfully served UI for: ${req.path}`);
+      logger.info(`[UI ROUTE] ✅ Successfully served UI for: ${req.path}`);
     } catch (error: any) {
-      console.error(`[UI ROUTE] Error reading file:`, error.message);
+      logger.error(`[UI ROUTE] Error reading file:`, error.message);
       if (!res.headersSent && !res.writableEnded) {
         res.status(500).send('Error loading application');
       }
     }
   });
 } else {
-  console.warn(`⚠️  Frontend build not found at ${frontendBuildPath}`);
-  console.warn(`   Run 'npm run build:ui' to build the UI`);
-  console.warn(`   Serving API only - UI will not be available`);
+  logger.warn(`⚠️  Frontend build not found at ${frontendBuildPath}`);
+  logger.warn(`   Run 'npm run build:ui' to build the UI`);
+  logger.warn(`   Serving API only - UI will not be available`);
   
   // 404 handler for non-API routes
   app.get('*', (req: Request, res: Response) => {
@@ -271,7 +272,7 @@ app.use((req: Request, res: Response) => {
 
 // Error handler
 app.use((err: Error, req: Request, res: Response, next: NextFunction) => {
-  console.error('Server Error:', err);
+  logger.error('Server Error:', err);
   if (!res.headersSent) {
     res.status(500).json({
       error: 'Internal server error',
@@ -295,27 +296,27 @@ export async function startServer(): Promise<void> {
       process.stdout.write(`═══════════════════════════════════════════════════════════\n`);
       process.stdout.write(`🚀 SERVER STARTED - DEBUG LOGGING ACTIVE\n`);
       process.stdout.write(`═══════════════════════════════════════════════════════════\n`);
-      console.log(`🚀 OpenCode Bridge Server Active`);
-      console.log(`📂 Original Workspace: ${config.workspacePath}`);
-      console.log(`📸 Snapshots Directory: ${config.snapshotsDir}`);
-      console.log(`💾 Sessions file: ${config.sessionsFile}`);
-      console.log(`\n🌐 Server running on http://localhost:${config.port}`);
-      console.log(`   📱 UI: http://localhost:${config.port}/`);
-      console.log(`   🔌 API: http://localhost:${config.port}/api`);
-      console.log(`   📡 Webhook: http://localhost:${config.port}/github/event`);
-      console.log(`   📡 Workspace Webhook: http://localhost:${config.port}/api/{workspace_name}/github/event`);
-      console.log(`   ❤️  Health: http://localhost:${config.port}/health`);
+      logger.info(`🚀 OpenCode Bridge Server Active`);
+      logger.info(`📂 Original Workspace: ${config.workspacePath}`);
+      logger.info(`📸 Snapshots Directory: ${config.snapshotsDir}`);
+      logger.info(`💾 Sessions file: ${config.sessionsFile}`);
+      logger.info(`\n🌐 Server running on http://localhost:${config.port}`);
+      logger.info(`   📱 UI: http://localhost:${config.port}/`);
+      logger.info(`   🔌 API: http://localhost:${config.port}/api`);
+      logger.info(`   📡 Webhook: http://localhost:${config.port}/github/event`);
+      logger.info(`   📡 Workspace Webhook: http://localhost:${config.port}/api/{workspace_name}/github/event`);
+      logger.info(`   ❤️  Health: http://localhost:${config.port}/health`);
       process.stdout.write(`\n✅ ALL REQUESTS WILL BE LOGGED - Watch for incoming requests!\n`);
       process.stdout.write(`═══════════════════════════════════════════════════════════\n`);
-      console.log(`\n✅ Workspace snapshots will be created to protect original repo`);
+      logger.info(`\n✅ Workspace snapshots will be created to protect original repo`);
 
       // Ensure snapshots directory exists
       try {
         const { promises: fs } = await import('fs');
         await fs.mkdir(config.snapshotsDir, { recursive: true });
-        console.log(`✅ Snapshots directory ready: ${config.snapshotsDir}`);
+        logger.info(`✅ Snapshots directory ready: ${config.snapshotsDir}`);
       } catch (e) {
-        console.error(`❌ Error creating snapshots directory: ${e}`);
+        logger.error(`❌ Error creating snapshots directory: ${e}`);
       }
 
       // Initialize sessions file

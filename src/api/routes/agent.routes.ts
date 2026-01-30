@@ -3,9 +3,12 @@
  * Handles agent monitoring and management
  */
 
-import { Router, Request, Response } from 'express';
+import { Router, Response } from 'express';
 import { authenticate } from '../../middleware/auth.middleware.js';
 import { auditLog } from '../../middleware/security.middleware.js';
+import { asyncHandler } from '../middleware/error-handler.middleware.js';
+import { ApiError, toApiError } from '../../utils/errors.js';
+import { logger } from '../../utils/logger.js';
 import { agentService } from '../../services/agent.service.js';
 import { projectService } from '../../services/project.service.js';
 import { AuthenticatedRequest } from '../../middleware/auth.middleware.js';
@@ -20,7 +23,7 @@ router.get(
   '/',
   authenticate,
   auditLog('list_agents'),
-  async (req: AuthenticatedRequest, res: Response) => {
+  asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
     try {
       const { workspacePath } = req.query;
       
@@ -38,8 +41,10 @@ router.get(
               workspacePath: project.project.workspacePath,
             })));
           }
-        } catch (error: any) {
-          console.warn(`Failed to get agents from default workspace:`, error.message);
+        } catch (err) {
+          logger.warn('Failed to get agents from default workspace', {
+            error: err instanceof Error ? err.message : String(err),
+          });
         }
         
         return res.json({ agents: allAgents });
@@ -47,11 +52,10 @@ router.get(
 
       const agents = await agentService.getAgents(workspacePath as string, false);
       res.json({ agents: agents.map((agent: any) => ({ ...agent, workspacePath })) });
-    } catch (error: any) {
-      console.error('Error listing agents:', error);
-      res.status(500).json({ error: 'Failed to list agents', message: error.message });
+    } catch (err) {
+      throw toApiError(err, 'Failed to list agents', 500, 'LIST_AGENTS_FAILED');
     }
-  }
+  })
 );
 
 /**
@@ -62,26 +66,26 @@ router.get(
   '/:id',
   authenticate,
   auditLog('get_agent'),
-  async (req: AuthenticatedRequest, res: Response) => {
+  asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
     try {
       const { workspacePath } = req.query;
       
       if (!workspacePath) {
-        return res.status(400).json({ error: 'workspacePath query parameter is required' });
+        throw new ApiError('workspacePath query parameter is required', 400, 'MISSING_WORKSPACE_PATH');
       }
 
       const workspacePathStr = Array.isArray(workspacePath) ? workspacePath[0] : workspacePath;
       const agentId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
       const agent = await agentService.getAgent(workspacePathStr as string, agentId);
       if (!agent) {
-        return res.status(404).json({ error: 'Agent not found' });
+        throw new ApiError('Agent not found', 404, 'AGENT_NOT_FOUND');
       }
       res.json({ agent: { ...agent, workspacePath: workspacePathStr } });
-    } catch (error: any) {
-      console.error('Error getting agent:', error);
-      res.status(500).json({ error: 'Failed to get agent', message: error.message });
+    } catch (err) {
+      if (err instanceof ApiError) throw err;
+      throw toApiError(err, 'Failed to get agent', 500, 'GET_AGENT_FAILED');
     }
-  }
+  })
 );
 
 /**
@@ -92,16 +96,15 @@ router.post(
   '/:id/stop',
   authenticate,
   auditLog('stop_agent'),
-  async (req: AuthenticatedRequest, res: Response) => {
+  asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
     try {
       // Note: Actual agent stopping would require tracking running processes
       // This is a placeholder for the API structure
       res.json({ message: 'Agent stop requested (implementation pending)' });
-    } catch (error: any) {
-      console.error('Error stopping agent:', error);
-      res.status(500).json({ error: 'Failed to stop agent', message: error.message });
+    } catch (err) {
+      throw toApiError(err, 'Failed to stop agent', 500, 'STOP_AGENT_FAILED');
     }
-  }
+  })
 );
 
 /**
@@ -112,7 +115,7 @@ router.get(
   '/metrics/summary',
   authenticate,
   auditLog('get_agent_metrics'),
-  async (req: AuthenticatedRequest, res: Response) => {
+  asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
     try {
       const { config } = await import('../../config/index.js');
       let total = 0;
@@ -135,9 +138,11 @@ router.get(
             }
           });
         }
-      } catch (error: any) {
+      } catch (err) {
         errors++;
-        console.warn(`Failed to get agents from default workspace:`, error.message);
+        logger.warn('Failed to get agents from default workspace', {
+          error: err instanceof Error ? err.message : String(err),
+        });
       }
 
       res.json({
@@ -148,11 +153,10 @@ router.get(
           errors,
         },
       });
-    } catch (error: any) {
-      console.error('Error getting agent metrics:', error);
-      res.status(500).json({ error: 'Failed to get agent metrics', message: error.message });
+    } catch (err) {
+      throw toApiError(err, 'Failed to get agent metrics', 500, 'GET_AGENT_METRICS_FAILED');
     }
-  }
+  })
 );
 
 export default router;

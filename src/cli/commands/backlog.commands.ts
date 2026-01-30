@@ -13,6 +13,7 @@ import { analyzeCodebase } from '../../services/codebase-analysis.service.js';
 import { formatTable, formatSuccess, formatError, formatInfo, formatSection } from '../utils/output.js';
 import { selectProject } from '../utils/prompts.js';
 import { config } from '../../config/index.js';
+import { logger } from '../../utils/logger.js';
 
 export function registerBacklogCommands(program: Command) {
   const backlogCmd = program
@@ -91,9 +92,9 @@ export function registerBacklogCommands(program: Command) {
 
         if (result.success) {
           formatSuccess(`✅ Task added to backlog!`);
-          console.log(`   Issue: #${result.issueNumber}`);
+          logger.info(`   Issue: #${result.issueNumber}`);
           if (result.projectItemId) {
-            console.log(`   Project Item ID: ${result.projectItemId}`);
+            logger.info(`   Project Item ID: ${result.projectItemId}`);
           }
         } else {
           formatError(`Failed to add task: ${result.error}`);
@@ -300,8 +301,8 @@ Analyze the idea and respond accordingly.`;
           );
 
           const responseText = typeof aiResponse === 'string' ? aiResponse : aiResponse.text;
-          console.log('\n🤖 AI Agent Response:');
-          console.log(responseText);
+          logger.info('\n🤖 AI Agent Response:');
+          logger.info(responseText);
 
           // Check if clarification is needed - more flexible matching
           // Look for NEED_CLARIFICATION in various formats
@@ -351,7 +352,7 @@ Analyze the idea and respond accordingly.`;
             }
             
             formatInfo(`\n❓ Clarification needed (round ${clarificationRound}/${maxClarificationRounds}):`);
-            console.log(`\n${question}\n`);
+            logger.info(`\n${question}\n`);
 
             const { answer } = await inquirer.prompt([
               {
@@ -416,16 +417,16 @@ Analyze the idea and respond accordingly.`;
 
         // Step 6: Display task summary and ask user to confirm
         formatSection('📋 Task Summary');
-        console.log(`Title: ${taskTitle}`);
-        console.log(`Description: ${taskDescription.substring(0, 300)}${taskDescription.length > 300 ? '...' : ''}`);
+        logger.info(`Title: ${taskTitle}`);
+        logger.info(`Description: ${taskDescription.substring(0, 300)}${taskDescription.length > 300 ? '...' : ''}`);
         if (suggestedFiles) {
-          console.log(`\nSuggested Files/Locations: ${suggestedFiles.substring(0, 150)}${suggestedFiles.length > 150 ? '...' : ''}`);
+          logger.info(`\nSuggested Files/Locations: ${suggestedFiles.substring(0, 150)}${suggestedFiles.length > 150 ? '...' : ''}`);
         }
         if (taskLabels && taskLabels.length > 0) {
-          console.log(`Labels: ${taskLabels.join(', ')}`);
+          logger.info(`Labels: ${taskLabels.join(', ')}`);
         }
         if (taskNotes) {
-          console.log(`Notes: ${taskNotes.substring(0, 200)}${taskNotes.length > 200 ? '...' : ''}`);
+          logger.info(`Notes: ${taskNotes.substring(0, 200)}${taskNotes.length > 200 ? '...' : ''}`);
         }
 
         // Ask user to confirm before submitting
@@ -459,10 +460,10 @@ Analyze the idea and respond accordingly.`;
 
         if (result.success) {
           formatSuccess(`\n✅ Task successfully added to backlog!`);
-          console.log(`   Issue: #${result.issueNumber}`);
-          console.log(`   Repository: ${repo}`);
+          logger.info(`   Issue: #${result.issueNumber}`);
+          logger.info(`   Repository: ${repo}`);
           if (result.projectItemId) {
-            console.log(`   Project Item ID: ${result.projectItemId}`);
+            logger.info(`   Project Item ID: ${result.projectItemId}`);
           }
         } else {
           formatError(`Failed to add task: ${result.error}`);
@@ -510,7 +511,7 @@ Analyze the idea and respond accordingly.`;
         const items = await githubProjectBacklogService.getBacklogItems(projectNumber, projectOwner);
 
         if (options.json) {
-          console.log(JSON.stringify(items, null, 2));
+          logger.info(JSON.stringify(items, null, 2));
           return;
         }
 
@@ -526,7 +527,7 @@ Analyze the idea and respond accordingly.`;
         }));
 
         formatTable(tableData, ['Issue #', 'Title', 'URL']);
-        console.log(`\nTotal: ${items.length} item(s) in backlog`);
+        logger.info(`\nTotal: ${items.length} item(s) in backlog`);
       } catch (error: unknown) {
         const errorMessage = error instanceof Error ? error.message : String(error);
         formatError(errorMessage);
@@ -646,7 +647,7 @@ Analyze the idea and respond accordingly.`;
         if (failCount > 0) {
           formatError(`❌ Failed to add ${failCount} task(s)`);
           results.filter(r => !r.success).forEach(r => {
-            console.log(`   Issue #${r.issueNumber}: ${r.error}`);
+            logger.info(`   Issue #${r.issueNumber}: ${r.error}`);
           });
         }
       } catch (error: unknown) {

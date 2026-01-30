@@ -9,6 +9,7 @@ import { Database } from 'better-sqlite3';
 import { createProjectDatabase } from '../database/db.js';
 import { config } from '../config/index.js';
 import { join } from 'path';
+import { logger } from '../utils/logger.js';
 
 const SALT_ROUNDS = 10;
 const ACCESS_TOKEN_EXPIRY = 15 * 60 * 1000; // 15 minutes
@@ -67,7 +68,7 @@ class AuthService {
       await this.ensureAuthTables();
       this.initialized = true;
     } catch (err: any) {
-      console.error('Failed to initialize auth database:', err);
+      logger.error('Failed to initialize auth database:', err);
       throw err;
     }
   }
@@ -84,9 +85,9 @@ class AuthService {
       try {
         const migrationSQL = readFileSync(migrationPath, 'utf-8');
         this._db.exec(migrationSQL);
-        console.log('✅ Auth tables created');
+        logger.info('✅ Auth tables created');
       } catch (err) {
-        console.error('Failed to run auth migration:', err);
+        logger.error('Failed to run auth migration:', err);
       }
     }
   }
@@ -305,7 +306,7 @@ class AuthService {
     const user = await this.getUserWithPassword(username);
 
     if (!user) {
-      console.error(`Login attempt failed: User "${username}" not found`);
+      logger.error(`Login attempt failed: User "${username}" not found`);
       throw new Error('Invalid credentials');
     }
 
@@ -323,7 +324,7 @@ class AuthService {
     const isValid = await this.verifyPassword(password, user.passwordHash);
 
     if (!isValid) {
-      console.error(`Login attempt failed: Invalid password for user "${username}"`);
+      logger.error(`Login attempt failed: Invalid password for user "${username}"`);
       this.incrementFailedAttempts(user.id);
       throw new Error('Invalid credentials');
     }

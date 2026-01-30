@@ -5,6 +5,7 @@
 
 import { proxyActivities, sleep } from '@temporalio/workflow';
 import type * as activities from '../activities/backlog-processor.activities.js';
+import { logger } from '../../utils/logger.js';
 
 const { processBacklogItem, syncBacklogFromGitHub, updateIssueStatus } = proxyActivities<typeof activities>({
   startToCloseTimeout: '10 minutes',
@@ -39,7 +40,7 @@ export async function processBacklogWorkflow(input: BacklogProcessorInput): Prom
   completed: number;
   failed: number;
 }> {
-  console.log(`🚀 Starting backlog processor for project ${input.projectId}`);
+  logger.info(`🚀 Starting backlog processor for project ${input.projectId}`);
 
   // Step 1: Sync backlog from GitHub
   const backlogItems = await syncBacklogFromGitHub({
@@ -48,7 +49,7 @@ export async function processBacklogWorkflow(input: BacklogProcessorInput): Prom
     maxItems: input.maxItems || 50,
   });
 
-  console.log(`📋 Found ${backlogItems.length} backlog items`);
+  logger.info(`📋 Found ${backlogItems.length} backlog items`);
 
   let processed = 0;
   let completed = 0;
@@ -57,7 +58,7 @@ export async function processBacklogWorkflow(input: BacklogProcessorInput): Prom
   // Step 2: Process each backlog item
   for (const item of backlogItems) {
     try {
-      console.log(`📌 Processing: ${item.title} (#${item.issueNumber})`);
+      logger.info(`📌 Processing: ${item.title} (#${item.issueNumber})`);
 
       // Move issue to "In Progress"
       await updateIssueStatus({
@@ -73,7 +74,7 @@ export async function processBacklogWorkflow(input: BacklogProcessorInput): Prom
       });
 
       if (result.success) {
-        console.log(`✅ Completed: ${item.title}`);
+        logger.info(`✅ Completed: ${item.title}`);
         completed++;
 
         // Move issue to "Done"
@@ -83,7 +84,7 @@ export async function processBacklogWorkflow(input: BacklogProcessorInput): Prom
           status: 'done',
         });
       } else {
-        console.log(`⚠️  Failed: ${item.title} - ${result.error}`);
+        logger.info(`⚠️  Failed: ${item.title} - ${result.error}`);
         failed++;
 
         // Move issue back to "Backlog" or "Blocked"
@@ -99,13 +100,13 @@ export async function processBacklogWorkflow(input: BacklogProcessorInput): Prom
       // Small delay between items
       await sleep('2s');
     } catch (error: any) {
-      console.error(`❌ Error processing ${item.title}:`, error.message);
+      logger.error(`❌ Error processing ${item.title}:`, error.message);
       failed++;
       processed++;
     }
   }
 
-  console.log(`✅ Backlog processing complete: ${processed} processed, ${completed} completed, ${failed} failed`);
+  logger.info(`✅ Backlog processing complete: ${processed} processed, ${completed} completed, ${failed} failed`);
 
   return {
     processed,
@@ -126,7 +127,7 @@ export async function continuousBacklogProcessor(input: BacklogProcessorInput & 
     try {
       await processBacklogWorkflow(input);
     } catch (error: any) {
-      console.error('Error in continuous backlog processor:', error.message);
+      logger.error('Error in continuous backlog processor:', error.message);
     }
 
     // Wait before next iteration

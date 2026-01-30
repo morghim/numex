@@ -8,6 +8,7 @@ import { formatSuccess, formatError, formatInfo, formatSection } from '../utils/
 import { selectProject } from '../utils/prompts.js';
 import { createTemporalClient } from '../../temporal/client.js';
 import { githubSyncOnceWorkflow } from '../../temporal/workflows/github-sync.workflow.js';
+import { logger } from '../../utils/logger.js';
 
 export function registerSyncCommands(program: Command) {
   const syncCmd = program
@@ -35,11 +36,11 @@ export function registerSyncCommands(program: Command) {
         }
 
         formatSection('Sync Status');
-        console.log(`Status: ${state.syncStatus}`);
-        console.log(`Last Sync: ${state.lastSyncAt ? state.lastSyncAt.toISOString() : 'Never'}`);
-        console.log(`Last GitHub Item ID: ${state.lastGitHubItemId || '-'}`);
+        logger.info(`Status: ${state.syncStatus}`);
+        logger.info(`Last Sync: ${state.lastSyncAt ? state.lastSyncAt.toISOString() : 'Never'}`);
+        logger.info(`Last GitHub Item ID: ${state.lastGitHubItemId || '-'}`);
         if (state.errorMessage) {
-          console.log(`Error: ${state.errorMessage}`);
+          logger.info(`Error: ${state.errorMessage}`);
         }
       } catch (error: any) {
         formatError(error.message);
@@ -77,13 +78,13 @@ export function registerSyncCommands(program: Command) {
           const result = await syncService.syncFromGitHub(workspacePath);
 
           formatSection('Sync Results');
-          console.log(`Items Processed: ${result.itemsProcessed}`);
-          console.log(`Items Created: ${result.itemsCreated}`);
-          console.log(`Items Updated: ${result.itemsUpdated}`);
+          logger.info(`Items Processed: ${result.itemsProcessed}`);
+          logger.info(`Items Created: ${result.itemsCreated}`);
+          logger.info(`Items Updated: ${result.itemsUpdated}`);
 
           if (result.errors.length > 0) {
             formatError(`Errors: ${result.errors.length}`);
-            result.errors.forEach((err) => console.error(`  - ${err}`));
+            result.errors.forEach((err) => logger.error(`  - ${err}`));
           } else {
             formatSuccess('Sync completed successfully');
           }

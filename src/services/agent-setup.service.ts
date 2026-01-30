@@ -6,6 +6,7 @@
 import { CodebaseAnalysis } from './codebase-analysis.service.js';
 import { defaultAgentConfigs, AgentConfig } from '../config/agent-defaults.config.js';
 import { skillService } from './skill.service.js';
+import { logger } from '../utils/logger.js';
 
 export interface AgentSetup {
   type: string;
@@ -36,7 +37,7 @@ export async function setupAgents(
 
   // Discover skills in workspace
   const discoveredSkills = await skillService.discoverSkills(workspacePath);
-  console.log(`✅ Discovered ${discoveredSkills.length} skill(s) during agent setup`);
+  logger.info(`✅ Discovered ${discoveredSkills.length} skill(s) during agent setup`);
 
   // Create orchestrator agent (always)
   const orchestratorConfig = defaultAgentConfigs.orchestrator;

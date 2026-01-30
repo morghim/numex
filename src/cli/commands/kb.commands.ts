@@ -6,6 +6,7 @@ import { Command } from 'commander';
 import { knowledgeBaseService } from '../../services/knowledge-base.service.js';
 import { formatTable, formatSuccess, formatError, formatInfo, formatSection } from '../utils/output.js';
 import { selectProject } from '../utils/prompts.js';
+import { logger } from '../../utils/logger.js';
 
 export function registerKBCommands(program: Command) {
   const kbCmd = program
@@ -35,7 +36,7 @@ export function registerKBCommands(program: Command) {
         );
 
         if (options.json) {
-          console.log(JSON.stringify(entries, null, 2));
+          logger.info(JSON.stringify(entries, null, 2));
           return;
         }
 
@@ -107,7 +108,7 @@ export function registerKBCommands(program: Command) {
         );
 
         if (options.json) {
-          console.log(JSON.stringify(entries, null, 2));
+          logger.info(JSON.stringify(entries, null, 2));
           return;
         }
 
@@ -117,11 +118,11 @@ export function registerKBCommands(program: Command) {
           return;
         }
 
-        console.log(`Found ${entries.length} entries:`);
+        logger.info(`Found ${entries.length} entries:`);
         entries.forEach((entry, index) => {
-          console.log(`\n${index + 1}. [${entry.contentType}] ${entry.id}`);
-          console.log(`   Task: ${entry.taskId || 'N/A'}`);
-          console.log(`   Created: ${entry.createdAt.toISOString()}`);
+          logger.info(`\n${index + 1}. [${entry.contentType}] ${entry.id}`);
+          logger.info(`   Task: ${entry.taskId || 'N/A'}`);
+          logger.info(`   Created: ${entry.createdAt.toISOString()}`);
         });
       } catch (error: any) {
         formatError(error.message);

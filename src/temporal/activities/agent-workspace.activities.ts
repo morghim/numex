@@ -5,6 +5,7 @@
 
 import { agentWorkspaceService } from '../../services/agent-workspace.service.js';
 import { mapWorkspacePath } from '../../utils/workspace-path.js';
+import { logger } from '../../utils/logger.js';
 
 /**
  * Create agent-specific workspace
@@ -16,12 +17,12 @@ export async function createAgentWorkspaceActivity(
   taskId: string,
   sessionId?: string
 ): Promise<string> {
-  console.log(`📦 [Activity] Creating agent workspace`);
-  console.log(`   Task ID: ${taskId}`);
-  console.log(`   Agent ID: ${agentId}`);
-  console.log(`   Agent type: ${agentType}`);
-  console.log(`   Session ID: ${sessionId || 'none'}`);
-  console.log(`   Status: CREATING_WORKSPACE`);
+  logger.info(`📦 [Activity] Creating agent workspace`);
+  logger.info(`   Task ID: ${taskId}`);
+  logger.info(`   Agent ID: ${agentId}`);
+  logger.info(`   Agent type: ${agentType}`);
+  logger.info(`   Session ID: ${sessionId || 'none'}`);
+  logger.info(`   Status: CREATING_WORKSPACE`);
   
   try {
     // Map workspace path for Docker container
@@ -34,19 +35,19 @@ export async function createAgentWorkspaceActivity(
       sessionId
     );
     
-    console.log(`✅ [Activity] Agent workspace created successfully`);
-    console.log(`   Task ID: ${taskId}`);
-    console.log(`   Workspace path: ${workspacePath}`);
-    console.log(`   Status: WORKSPACE_CREATED`);
+    logger.info(`✅ [Activity] Agent workspace created successfully`);
+    logger.info(`   Task ID: ${taskId}`);
+    logger.info(`   Workspace path: ${workspacePath}`);
+    logger.info(`   Status: WORKSPACE_CREATED`);
     
     return workspacePath;
   } catch (error: unknown) {
     const errorMessage = error instanceof Error ? error.message : String(error);
-    console.error(`❌ [Activity] Failed to create agent workspace`);
-    console.error(`   Task ID: ${taskId}`);
-    console.error(`   Agent ID: ${agentId}`);
-    console.error(`   Error: ${errorMessage}`);
-    console.error(`   Status: WORKSPACE_CREATION_FAILED`);
+    logger.error(`❌ [Activity] Failed to create agent workspace`);
+    logger.error(`   Task ID: ${taskId}`);
+    logger.error(`   Agent ID: ${agentId}`);
+    logger.error(`   Error: ${errorMessage}`);
+    logger.error(`   Status: WORKSPACE_CREATION_FAILED`);
     throw new Error(`Failed to create agent workspace: ${errorMessage}`);
   }
 }
@@ -59,10 +60,10 @@ export async function getAgentWorkspaceActivity(
   agentId: string,
   taskId: string
 ): Promise<string | null> {
-  console.log(`🔍 [Activity] Getting agent workspace`);
-  console.log(`   Task ID: ${taskId}`);
-  console.log(`   Agent ID: ${agentId}`);
-  console.log(`   Status: CHECKING_WORKSPACE`);
+  logger.info(`🔍 [Activity] Getting agent workspace`);
+  logger.info(`   Task ID: ${taskId}`);
+  logger.info(`   Agent ID: ${agentId}`);
+  logger.info(`   Status: CHECKING_WORKSPACE`);
   
   try {
     // Map workspace path for Docker container
@@ -74,24 +75,24 @@ export async function getAgentWorkspaceActivity(
     );
     
     if (workspacePath) {
-      console.log(`✅ [Activity] Existing workspace found`);
-      console.log(`   Task ID: ${taskId}`);
-      console.log(`   Workspace path: ${workspacePath}`);
-      console.log(`   Status: WORKSPACE_FOUND`);
+      logger.info(`✅ [Activity] Existing workspace found`);
+      logger.info(`   Task ID: ${taskId}`);
+      logger.info(`   Workspace path: ${workspacePath}`);
+      logger.info(`   Status: WORKSPACE_FOUND`);
     } else {
-      console.log(`ℹ️ [Activity] No existing workspace found`);
-      console.log(`   Task ID: ${taskId}`);
-      console.log(`   Status: NO_WORKSPACE_FOUND`);
+      logger.info(`ℹ️ [Activity] No existing workspace found`);
+      logger.info(`   Task ID: ${taskId}`);
+      logger.info(`   Status: NO_WORKSPACE_FOUND`);
     }
     
     return workspacePath;
   } catch (error: unknown) {
     const errorMessage = error instanceof Error ? error.message : String(error);
-    console.error(`❌ [Activity] Failed to get agent workspace`);
-    console.error(`   Task ID: ${taskId}`);
-    console.error(`   Agent ID: ${agentId}`);
-    console.error(`   Error: ${errorMessage}`);
-    console.error(`   Status: WORKSPACE_CHECK_FAILED`);
+    logger.error(`❌ [Activity] Failed to get agent workspace`);
+    logger.error(`   Task ID: ${taskId}`);
+    logger.error(`   Agent ID: ${agentId}`);
+    logger.error(`   Error: ${errorMessage}`);
+    logger.error(`   Status: WORKSPACE_CHECK_FAILED`);
     throw new Error(`Failed to get agent workspace: ${errorMessage}`);
   }
 }
@@ -106,7 +107,7 @@ export async function cleanupAgentWorkspaceActivity(
     await agentWorkspaceService.cleanupAgentWorkspace(workspacePath);
   } catch (error: unknown) {
     const errorMessage = error instanceof Error ? error.message : String(error);
-    console.warn(`Failed to cleanup agent workspace: ${errorMessage}`);
+    logger.warn(`Failed to cleanup agent workspace: ${errorMessage}`);
     // Don't throw - cleanup is not critical
   }
 }

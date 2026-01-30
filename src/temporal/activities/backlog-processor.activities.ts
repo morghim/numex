@@ -10,6 +10,7 @@ import { analyzeCodebase } from '../../services/codebase-analysis.service.js';
 import { setupAgents } from '../../services/agent-setup.service.js';
 import { execCommand } from '../../utils/shell.js';
 import path from 'path';
+import { logger } from '../../utils/logger.js';
 
 export interface BacklogItem {
   id: string;
@@ -61,7 +62,7 @@ export async function syncBacklogFromGitHub(input: {
     
     return backlogItems;
   } catch (error: any) {
-    console.error('Failed to sync backlog:', error.message);
+    logger.error('Failed to sync backlog:', error.message);
     return [];
   }
 }
@@ -76,7 +77,7 @@ export async function processBacklogItem(input: {
   const { item, autoAssign } = input;
   
   try {
-    console.log(`🔧 Processing backlog item: ${item.title}`);
+    logger.info(`🔧 Processing backlog item: ${item.title}`);
     
     // Parse the issue to understand what needs to be done
     const requirements = parseIssueRequirements(item.title, item.body);
@@ -140,7 +141,7 @@ export async function updateIssueStatus(input: {
     const projects = await githubCLI.listProjects(owner);
     
     if (projects.length === 0) {
-      console.warn('No projects found for owner:', owner);
+      logger.warn('No projects found for owner:', owner);
       return;
     }
     
@@ -169,14 +170,14 @@ export async function updateIssueStatus(input: {
     if (item) {
       // Update status field
       await githubCLI.setItemStatus(project.id, item.id, input.status);
-      console.log(`✅ Updated issue #${input.issueNumber} status to ${input.status}`);
+      logger.info(`✅ Updated issue #${input.issueNumber} status to ${input.status}`);
     } else {
-      console.warn(`⚠️  Item not found in project for issue #${input.issueNumber}`);
+      logger.warn(`⚠️  Item not found in project for issue #${input.issueNumber}`);
       // Try to add issue to project first
       try {
         const issue = await githubCLI.getIssue(input.repo, input.issueNumber);
         await githubCLI.addIssueToProject(projectNumber, projectOwner, issue.url);
-        console.log(`✅ Added issue #${input.issueNumber} to project`);
+        logger.info(`✅ Added issue #${input.issueNumber} to project`);
         
         // Try again to update status
         const itemsAfter = await githubCLI.listProjectItems(project.id);
@@ -188,13 +189,13 @@ export async function updateIssueStatus(input: {
           await githubCLI.setItemStatus(project.id, itemAfter.id, input.status);
         }
       } catch (addError: any) {
-        console.warn(`Could not add issue to project: ${addError.message}`);
+        logger.warn(`Could not add issue to project: ${addError.message}`);
       }
     }
     
-    console.log(`✅ Updated issue #${input.issueNumber} status to ${input.status}`);
+    logger.info(`✅ Updated issue #${input.issueNumber} status to ${input.status}`);
   } catch (error: any) {
-    console.error(`Failed to update issue status: ${error.message}`);
+    logger.error(`Failed to update issue status: ${error.message}`);
     // Don't throw - status update is not critical
   }
 }
@@ -368,10 +369,10 @@ async function assignToAgent(item: BacklogItem, workType: string): Promise<void>
     const agent = project.agents.find(a => a.type === agentType);
     
     if (agent) {
-      console.log(`🤖 Assigned to agent: ${agent.name} (${agent.type})`);
+      logger.info(`🤖 Assigned to agent: ${agent.name} (${agent.type})`);
       // In a full implementation, you would create a task and assign it to the agent
     }
   } catch (error: any) {
-    console.error(`Failed to assign to agent: ${error.message}`);
+    logger.error(`Failed to assign to agent: ${error.message}`);
   }
 }

@@ -19,6 +19,7 @@ import {
   handleMentionCommandFromIssueComment,
 } from '../../webhook-server.js';
 import { logger } from '../../utils/logger.js';
+import { toApiError } from '../../utils/errors.js';
 import path from 'path';
 
 const router = Router({ mergeParams: true });
@@ -155,11 +156,11 @@ async function validateWorkspace(
       usingResolvedPath: true,
     });
     next();
-  } catch (error: any) {
+  } catch (error: unknown) {
     logger.error('❌ Error validating workspace', {
       workspace: sanitizedName,
-      error: error.message,
-      stack: error.stack,
+      error: error instanceof Error ? error.message : String(error),
+      stack: error instanceof Error ? error.stack : undefined,
     });
     res.status(500).json({
       error: 'Workspace validation failed',
@@ -221,10 +222,10 @@ function verifyWebhookSignature(
   // Parse JSON body after verification
   try {
     req.body = JSON.parse(rawBody.toString('utf8'));
-  } catch (parseError: any) {
+  } catch (parseError: unknown) {
     logger.error('❌ Failed to parse webhook body as JSON', {
-      error: parseError.message,
-      stack: parseError.stack,
+      error: parseError instanceof Error ? parseError.message : String(parseError),
+      stack: parseError instanceof Error ? parseError.stack : undefined,
     });
     res.status(400).json({
       error: 'Invalid JSON payload',
@@ -470,10 +471,10 @@ async function handleIssueEvent(
             issueNum,
             `🤖 **Agent Workflow Started**\n\nWorkflow ID: \`${workflowId}\`\nWorkspace: \`${workspaceContext?.workspaceName}\`\nLabel: \`${labelName}\``
           );
-        } catch (commentError: any) {
+        } catch (commentError: unknown) {
           logger.warn('⚠️ Could not post start comment', {
             workspace: workspaceContext?.workspaceName,
-            error: commentError.message,
+            error: commentError instanceof Error ? commentError.message : String(commentError),
           });
         }
       })
@@ -488,11 +489,11 @@ async function handleIssueEvent(
         try {
           const { githubService } = await import('../../services/github.js');
           await githubService.postErrorComment(repo!, issueNum, err);
-        } catch (commentError: any) {
+        } catch (commentError: unknown) {
           logger.error('❌ Failed to post error comment', {
             workspace: workspaceContext?.workspaceName,
-            error: commentError.message,
-            stack: commentError.stack,
+            error: commentError instanceof Error ? commentError.message : String(commentError),
+            stack: commentError instanceof Error ? commentError.stack : undefined,
           });
         }
       });
@@ -659,18 +660,15 @@ router.post(
         message: `Event type '${event}' not handled`,
         workspace: workspaceContext?.workspaceName,
       });
-    } catch (error: any) {
+    } catch (error: unknown) {
       logger.error('❌ Error handling webhook', {
         workspace: req.workspaceContext?.workspaceName,
-        error: error.message,
-        stack: error.stack,
+        error: error instanceof Error ? error.message : String(error),
+        stack: error instanceof Error ? error.stack : undefined,
       });
 
       if (!res.headersSent) {
-        res.status(500).json({
-          error: 'Internal server error',
-          message: 'An error occurred processing the webhook',
-        });
+        next(toApiError(error, 'An error occurred processing the webhook', 500, 'WEBHOOK_HANDLER_ERROR'));
       }
     }
   }

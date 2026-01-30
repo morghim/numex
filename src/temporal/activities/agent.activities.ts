@@ -7,6 +7,7 @@ import { cursorAgentService } from '../../services/cursor-agent.service.js';
 import { agentService } from '../../services/agent.service.js';
 import { Task } from '../../database/repositories/task.repository.js';
 import { mapWorkspacePath } from '../../utils/workspace-path.js';
+import { logger } from '../../utils/logger.js';
 
 /**
  * Spawn agent process
@@ -52,17 +53,17 @@ export async function getAgentResponseActivity(
   }
 ): Promise<string> {
   const startTime = Date.now();
-  console.log('🚀 [Activity] Starting agent execution...');
-  console.log(`   Workspace: ${workspacePath}`);
-  console.log(`   Prompt length: ${prompt.length} characters`);
-  console.log(`   Timeout: ${options?.timeout ? `${options.timeout / 1000}s` : 'default'}`);
-  console.log(`   Resume session: ${options?.resumeSessionId || 'none'}`);
-  console.log(`   Status: AGENT_STARTING`);
+  logger.info('🚀 [Activity] Starting agent execution...');
+  logger.info(`   Workspace: ${workspacePath}`);
+  logger.info(`   Prompt length: ${prompt.length} characters`);
+  logger.info(`   Timeout: ${options?.timeout ? `${options.timeout / 1000}s` : 'default'}`);
+  logger.info(`   Resume session: ${options?.resumeSessionId || 'none'}`);
+  logger.info(`   Status: AGENT_STARTING`);
   
   try {
-    console.log('⏳ [Activity] Agent is now running and processing the task...');
-    console.log(`   Status: AGENT_RUNNING`);
-    console.log(`   Start time: ${new Date().toISOString()}`);
+    logger.info('⏳ [Activity] Agent is now running and processing the task...');
+    logger.info(`   Status: AGENT_RUNNING`);
+    logger.info(`   Start time: ${new Date().toISOString()}`);
     
     const response = await cursorAgentService.spawnAgentAndCollectResponse(
       prompt,
@@ -77,19 +78,19 @@ export async function getAgentResponseActivity(
     const responseText = typeof response === 'string' ? response : response.text;
     
     const duration = Date.now() - startTime;
-    console.log('✅ [Activity] Agent execution completed successfully');
-    console.log(`   Status: AGENT_COMPLETED`);
-    console.log(`   End time: ${new Date().toISOString()}`);
-    console.log(`   Duration: ${Math.round(duration / 1000)}s`);
-    console.log(`   Response length: ${responseText?.length || 0} characters`);
+    logger.info('✅ [Activity] Agent execution completed successfully');
+    logger.info(`   Status: AGENT_COMPLETED`);
+    logger.info(`   End time: ${new Date().toISOString()}`);
+    logger.info(`   Duration: ${Math.round(duration / 1000)}s`);
+    logger.info(`   Response length: ${responseText?.length || 0} characters`);
     
     return responseText;
   } catch (error: any) {
     const duration = Date.now() - startTime;
-    console.error('❌ [Activity] Agent execution failed');
-    console.error(`   Status: AGENT_FAILED`);
-    console.error(`   Error: ${error.message}`);
-    console.error(`   Duration before failure: ${Math.round(duration / 1000)}s`);
+    logger.error('❌ [Activity] Agent execution failed');
+    logger.error(`   Status: AGENT_FAILED`);
+    logger.error(`   Error: ${error.message}`);
+    logger.error(`   Duration before failure: ${Math.round(duration / 1000)}s`);
     throw new Error(`Failed to get agent response: ${error.message}`);
   }
 }
@@ -106,11 +107,11 @@ export async function matchAgentToTaskActivity(
   reason: string;
   agent?: any;
 }> {
-  console.log('🔍 [Activity] Matching agent to task...');
-  console.log(`   Task ID: ${task.id}`);
-  console.log(`   Task title: ${task.title}`);
-  console.log(`   Files to modify: ${task.filesToModify?.length || 0}`);
-  console.log(`   Status: MATCHING_AGENT`);
+  logger.info('🔍 [Activity] Matching agent to task...');
+  logger.info(`   Task ID: ${task.id}`);
+  logger.info(`   Task title: ${task.title}`);
+  logger.info(`   Files to modify: ${task.filesToModify?.length || 0}`);
+  logger.info(`   Status: MATCHING_AGENT`);
   
   try {
     // Map workspace path for Docker container
@@ -120,7 +121,7 @@ export async function matchAgentToTaskActivity(
     
     // Debug: log if agent exists but id is missing
     if (result.agent && !agentId) {
-      console.warn('⚠️ Agent matched but id is missing:', {
+      logger.warn('⚠️ Agent matched but id is missing:', {
         agent: result.agent,
         hasId: !!result.agent.id,
         keys: Object.keys(result.agent),
@@ -128,18 +129,18 @@ export async function matchAgentToTaskActivity(
     }
     
     if (agentId) {
-      console.log('✅ [Activity] Agent matched successfully');
-      console.log(`   Agent ID: ${agentId}`);
-      console.log(`   Agent name: ${result.agent?.name || 'Unknown'}`);
-      console.log(`   Agent type: ${result.agent?.type || 'Unknown'}`);
-      console.log(`   Match score: ${result.score}`);
-      console.log(`   Reason: ${result.reason}`);
-      console.log(`   Status: AGENT_MATCHED`);
+      logger.info('✅ [Activity] Agent matched successfully');
+      logger.info(`   Agent ID: ${agentId}`);
+      logger.info(`   Agent name: ${result.agent?.name || 'Unknown'}`);
+      logger.info(`   Agent type: ${result.agent?.type || 'Unknown'}`);
+      logger.info(`   Match score: ${result.score}`);
+      logger.info(`   Reason: ${result.reason}`);
+      logger.info(`   Status: AGENT_MATCHED`);
     } else {
-      console.log('❌ [Activity] No suitable agent found');
-      console.log(`   Reason: ${result.reason}`);
-      console.log(`   Score: ${result.score}`);
-      console.log(`   Status: NO_AGENT_FOUND`);
+      logger.info('❌ [Activity] No suitable agent found');
+      logger.info(`   Reason: ${result.reason}`);
+      logger.info(`   Score: ${result.score}`);
+      logger.info(`   Status: NO_AGENT_FOUND`);
     }
     
     return {
@@ -149,9 +150,9 @@ export async function matchAgentToTaskActivity(
       agent: result.agent || undefined,
     };
   } catch (error: any) {
-    console.error('❌ [Activity] Agent matching failed');
-    console.error(`   Error: ${error.message}`);
-    console.error(`   Status: MATCHING_FAILED`);
+    logger.error('❌ [Activity] Agent matching failed');
+    logger.error(`   Error: ${error.message}`);
+    logger.error(`   Status: MATCHING_FAILED`);
     throw new Error(`Failed to match agent: ${error.message}`);
   }
 }

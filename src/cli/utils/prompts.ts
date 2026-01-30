@@ -8,6 +8,7 @@ import { projectService } from '../../services/project.service.js';
 import { promises as fs } from 'fs';
 import path from 'path';
 import { config } from '../../config/index.js';
+import { logger } from '../../utils/logger.js';
 
 /**
  * Prompt for project selection
@@ -52,7 +53,7 @@ export async function selectProject(workspacePath?: string): Promise<string | nu
   }
 
   if (projects.length === 0) {
-    console.log('No projects found. Please run: npm run init');
+    logger.info('No projects found. Please run: npm run init');
     return null;
   }
 
@@ -76,7 +77,7 @@ export async function selectProject(workspacePath?: string): Promise<string | nu
  */
 export async function selectTask(workspacePath: string, tasks: any[]): Promise<string | null> {
   if (tasks.length === 0) {
-    console.log('No tasks found');
+    logger.info('No tasks found');
     return null;
   }
 
@@ -100,7 +101,7 @@ export async function selectTask(workspacePath: string, tasks: any[]): Promise<s
  */
 export async function selectAgent(workspacePath: string, agents: any[]): Promise<string | null> {
   if (agents.length === 0) {
-    console.log('No agents found');
+    logger.info('No agents found');
     return null;
   }
 

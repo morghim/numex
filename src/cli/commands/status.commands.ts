@@ -5,6 +5,7 @@ import { taskService } from '../../services/task.service.js';
 import { sessionManager } from '../../services/session-manager.js';
 import { githubCLI } from '../../services/github-cli.service.js';
 import { projectService } from '../../services/project.service.js';
+import { logger } from '../../utils/logger.js';
 
 interface StatusOptions {
   state?: string;
@@ -23,7 +24,7 @@ export function registerStatusCommands(program: Command): void {
       const workspacePath = defaultWorkspace();
       const agents = await agentService.getAgents(workspacePath, false);
       if (!agents.length) {
-        console.log('No agents found.');
+        logger.info('No agents found.');
         return;
       }
       console.table(
@@ -46,7 +47,7 @@ export function registerStatusCommands(program: Command): void {
       const sessions = await sessionManager.loadSessions();
       const entries = Object.entries(sessions);
       if (!entries.length) {
-        console.log('No sessions recorded.');
+        logger.info('No sessions recorded.');
         return;
       }
       console.table(
@@ -68,7 +69,7 @@ export function registerStatusCommands(program: Command): void {
       const state = opts.state ? opts.state.toLowerCase() : undefined;
       const tasks = await taskService.getTasksByProject(workspacePath, state);
       if (!tasks.length) {
-        console.log('No tasks found.');
+        logger.info('No tasks found.');
         return;
       }
       console.table(
@@ -93,7 +94,7 @@ export function registerStatusCommands(program: Command): void {
       const project = await projectService.getProjectByWorkspace(workspacePath);
       const repo = project?.project.githubRepo;
       if (!repo) {
-        console.log('No GitHub repo configured for this workspace.');
+        logger.info('No GitHub repo configured for this workspace.');
         return;
       }
       const state = (opts.state === 'open' || opts.state === 'closed' || opts.state === 'all') 
@@ -101,7 +102,7 @@ export function registerStatusCommands(program: Command): void {
         : 'open';
       const prs = await githubCLI.listPullRequests(repo, state, parseInt(opts.limit || '20', 10));
       if (!prs.length) {
-        console.log('No PRs found.');
+        logger.info('No PRs found.');
         return;
       }
       console.table(
@@ -141,10 +142,10 @@ export function registerStatusCommands(program: Command): void {
         // ignore PR errors in summary
       }
 
-      console.log('Status summary');
-      console.log(`Agents: ${agents.length}`);
-      console.log(`Tasks: ${tasks.length} (in_progress: ${inProgress})`);
-      console.log(`Sessions: ${sessionCount}`);
-      console.log(`Open PRs: ${prCount}`);
+      logger.info('Status summary');
+      logger.info(`Agents: ${agents.length}`);
+      logger.info(`Tasks: ${tasks.length} (in_progress: ${inProgress})`);
+      logger.info(`Sessions: ${sessionCount}`);
+      logger.info(`Open PRs: ${prCount}`);
     });
 }

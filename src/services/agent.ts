@@ -6,6 +6,7 @@
 import { spawn, ChildProcess } from 'child_process';
 import { promises as fs } from 'fs';
 import { config } from '../config/index.js';
+import { logger } from '../utils/logger.js';
 
 export interface AgentStreamEvent {
   type: string;
@@ -59,10 +60,10 @@ export class AgentService {
     if (foundPath) {
       // Update agentCmd to the found path if it's different
       if (foundPath !== this.agentCmd) {
-        console.log(`ℹ️  Agent command found at alternative path: ${foundPath} (was looking for: ${this.agentCmd})`);
+        logger.info(`ℹ️  Agent command found at alternative path: ${foundPath} (was looking for: ${this.agentCmd})`);
         this.agentCmd = foundPath;
       }
-      console.log(`✅ Agent command found: ${this.agentCmd}`);
+      logger.info(`✅ Agent command found: ${this.agentCmd}`);
     } else {
       throw new Error(
         `Agent command not found. Checked paths:\n${checkedPaths.map(p => `  - ${p}`).join('\n')}\n\nPlease set AGENT_CMD environment variable to the correct path.`
@@ -90,7 +91,7 @@ export class AgentService {
     try {
       const { promises: fs } = await import('fs');
       await fs.access(workspacePath);
-      console.log(`✅ Workspace path verified: ${workspacePath}`);
+      logger.info(`✅ Workspace path verified: ${workspacePath}`);
     } catch (e) {
       throw new Error(`Workspace path does not exist or is not accessible: ${workspacePath}`);
     }
@@ -110,26 +111,26 @@ export class AgentService {
     args.push('--model', modelToUse);
     
     if (modelToUse.toLowerCase() === 'auto') {
-      console.log(`✅ Model: auto (default, explicitly passed to agent)`);
+      logger.info(`✅ Model: auto (default, explicitly passed to agent)`);
     } else {
-      console.log(`✅ Model configured: ${modelToUse}`);
+      logger.info(`✅ Model configured: ${modelToUse}`);
     }
     
     args.push('--print', '--output-format', 'stream-json', prompt);
 
     // Enhanced logging with full command details
-    console.log(`🔧 Spawning agent: ${this.agentCmd}`);
-    console.log(`📂 Working directory: ${workspacePath}`);
-    console.log(`🔐 Using --workspace flag: ${workspacePath}`);
+    logger.info(`🔧 Spawning agent: ${this.agentCmd}`);
+    logger.info(`📂 Working directory: ${workspacePath}`);
+    logger.info(`🔐 Using --workspace flag: ${workspacePath}`);
     if (options?.mode) {
-      console.log(`⚙️  Mode: ${options.mode}`);
+      logger.info(`⚙️  Mode: ${options.mode}`);
     }
     if (modelToUse.toLowerCase() === 'auto') {
-      console.log(`🤖 Model: auto (using agent's default)`);
+      logger.info(`🤖 Model: auto (using agent's default)`);
     } else {
-      console.log(`🤖 Model: ${modelToUse}`);
+      logger.info(`🤖 Model: ${modelToUse}`);
     }
-    console.log(`📝 Prompt length: ${prompt.length} characters`);
+    logger.info(`📝 Prompt length: ${prompt.length} characters`);
     
     // Display command args (truncate prompt in display if too long)
     const displayArgs = [...args];
@@ -138,7 +139,7 @@ export class AgentService {
       const truncatedPrompt = displayArgs[promptIndex].substring(0, 200) + '...';
       displayArgs[promptIndex] = truncatedPrompt;
     }
-    console.log(`🔨 Command args: ${displayArgs.join(' ')}`);
+    logger.info(`🔨 Command args: ${displayArgs.join(' ')}`);
     
     let sessionId: string | null = null;
     let sessionIdFound = false;
@@ -157,8 +158,8 @@ export class AgentService {
     });
     
     // Log the actual working directory the process will use
-    console.log(`🔐 Agent process will run in: ${workspacePath}`);
-    console.log(`🔐 PWD environment variable set to: ${workspacePath}`);
+    logger.info(`🔐 Agent process will run in: ${workspacePath}`);
+    logger.info(`🔐 PWD environment variable set to: ${workspacePath}`);
 
     // Read stdout line by line
     child.stdout?.on('data', (data: Buffer) => {
@@ -173,7 +174,7 @@ export class AgentService {
           if (parsed.session_id && !sessionIdFound) {
             sessionId = parsed.session_id;
             sessionIdFound = true;
-            console.log(`✅ Found session_id in stream: ${sessionId}`);
+            logger.info(`✅ Found session_id in stream: ${sessionId}`);
             if (options?.onSessionId) {
               options.onSessionId(sessionId);
             }
@@ -188,7 +189,7 @@ export class AgentService {
     // Collect stderr
     child.stderr?.on('data', (data: Buffer) => {
       const chunk = data.toString();
-      console.log(`⚠️ Agent stderr: ${chunk.substring(0, 200)}`);
+      logger.info(`⚠️ Agent stderr: ${chunk.substring(0, 200)}`);
     });
 
     // Handle process exit
@@ -223,7 +224,7 @@ export class AgentService {
     try {
       const { promises: fs } = await import('fs');
       await fs.access(workspacePath);
-      console.log(`✅ Workspace path verified: ${workspacePath}`);
+      logger.info(`✅ Workspace path verified: ${workspacePath}`);
     } catch (e) {
       throw new Error(`Workspace path does not exist or is not accessible: ${workspacePath}`);
     }
@@ -242,27 +243,27 @@ export class AgentService {
     args.push('--model', modelToUse);
     
     if (modelToUse.toLowerCase() === 'auto') {
-      console.log(`✅ Model: auto (default, explicitly passed to agent)`);
+      logger.info(`✅ Model: auto (default, explicitly passed to agent)`);
     } else {
-      console.log(`✅ Model configured: ${modelToUse}`);
+      logger.info(`✅ Model configured: ${modelToUse}`);
     }
     
     args.push('--print', '--output-format', 'stream-json', prompt);
 
     // Enhanced logging with full command details
-    console.log(`🔧 Spawning agent: ${this.agentCmd}`);
-    console.log(`📂 Working directory: ${workspacePath}`);
-    console.log(`🔐 Using --workspace flag: ${workspacePath}`);
-    console.log(`🔐 Agent will ONLY work in: ${workspacePath}`);
+    logger.info(`🔧 Spawning agent: ${this.agentCmd}`);
+    logger.info(`📂 Working directory: ${workspacePath}`);
+    logger.info(`🔐 Using --workspace flag: ${workspacePath}`);
+    logger.info(`🔐 Agent will ONLY work in: ${workspacePath}`);
     if (options?.mode) {
-      console.log(`⚙️  Mode: ${options.mode}`);
+      logger.info(`⚙️  Mode: ${options.mode}`);
     }
     if (modelToUse.toLowerCase() === 'auto') {
-      console.log(`🤖 Model: auto (using agent's default)`);
+      logger.info(`🤖 Model: auto (using agent's default)`);
     } else {
-      console.log(`🤖 Model: ${modelToUse}`);
+      logger.info(`🤖 Model: ${modelToUse}`);
     }
-    console.log(`📝 Prompt length: ${prompt.length} characters`);
+    logger.info(`📝 Prompt length: ${prompt.length} characters`);
     
     // Display command args (truncate prompt in display if too long)
     const displayArgs = [...args];
@@ -271,7 +272,7 @@ export class AgentService {
       const truncatedPrompt = displayArgs[promptIndex].substring(0, 200) + '...';
       displayArgs[promptIndex] = truncatedPrompt;
     }
-    console.log(`🔨 Command args: ${displayArgs.join(' ')}`);
+    logger.info(`🔨 Command args: ${displayArgs.join(' ')}`);
 
     let collectedText = '';
     let hasError = false;
@@ -335,7 +336,7 @@ export class AgentService {
 
       child.stderr?.on('data', (data: Buffer) => {
         const chunk = data.toString();
-        console.log(`⚠️ Agent stderr: ${chunk.substring(0, 200)}`);
+        logger.info(`⚠️ Agent stderr: ${chunk.substring(0, 200)}`);
       });
 
       // Timeout

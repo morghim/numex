@@ -6,6 +6,7 @@
 import { Database } from 'better-sqlite3';
 import { promises as fs } from 'fs';
 import path from 'path';
+import { logger } from '../utils/logger.js';
 
 export interface Migration {
   version: string;
@@ -97,7 +98,7 @@ export class MigrationManager {
           error?.message?.includes('duplicate column name') ||
           error?.message?.includes('duplicate column')
         ) {
-          console.log(
+          logger.info(
             `⚠️  Skipping duplicate column: ${error.message.split("'")[1] || 'unknown'}`
           );
           continue;
@@ -179,7 +180,7 @@ export class MigrationManager {
         checksum
       );
 
-    console.log(`✅ Applied migration: ${migration.version}_${migration.name}`);
+    logger.info(`✅ Applied migration: ${migration.version}_${migration.name}`);
   }
 
   /**
@@ -205,7 +206,7 @@ export class MigrationManager {
     // Remove record
     this.db.prepare(`DELETE FROM ${this.migrationsTable} WHERE version = ?`).run(migration.version);
 
-    console.log(`✅ Rolled back migration: ${migration.version}_${migration.name}`);
+    logger.info(`✅ Rolled back migration: ${migration.version}_${migration.name}`);
   }
 
   /**
@@ -219,17 +220,17 @@ export class MigrationManager {
     const pending = migrations.filter((m) => !appliedVersions.has(m.version));
 
     if (pending.length === 0) {
-      console.log('✅ No pending migrations');
+      logger.info('✅ No pending migrations');
       return;
     }
 
-    console.log(`📦 Running ${pending.length} pending migration(s)...`);
+    logger.info(`📦 Running ${pending.length} pending migration(s)...`);
 
     for (const migration of pending) {
       await this.up(migration);
     }
 
-    console.log(`✅ All migrations applied`);
+    logger.info(`✅ All migrations applied`);
   }
 
   /**
@@ -240,7 +241,7 @@ export class MigrationManager {
     const applied = this.getAppliedMigrations();
 
     if (applied.length === 0) {
-      console.log('⚠️  No migrations to rollback');
+      logger.info('⚠️  No migrations to rollback');
       return;
     }
 
