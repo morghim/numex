@@ -309,6 +309,12 @@ describe('Git Worktree Utilities', () => {
       await expect(
         createWorktree(baseRepoPath, worktreePath, branchName, undefined, true)
       ).resolves.toBeUndefined();
+
+      const worktreeAddCall = execCommandMock.mock.calls.find(
+        (call) => typeof call[0] === 'string' && call[0].includes('worktree add')
+      );
+      expect(worktreeAddCall).toBeDefined();
+      expect(worktreeAddCall![0]).toContain('origin/feature/my-branch');
     });
 
     it('does not throw when requireExistingBranch is false and branch does not exist (default behavior)', async () => {
@@ -323,6 +329,19 @@ describe('Git Worktree Utilities', () => {
       await expect(
         createWorktree(baseRepoPath, worktreePath, branchName)
       ).resolves.toBeUndefined();
+    });
+
+    it('returns early when worktree already exists (requireExistingBranch true, no branch check)', async () => {
+      fsAccessMock.mockImplementation((p: string) =>
+        p === baseRepoPath ? Promise.resolve() : Promise.resolve()
+      );
+      fsStatMock.mockResolvedValueOnce({ isFile: () => true } as ReturnType<typeof fsStatMock>);
+
+      await expect(
+        createWorktree(baseRepoPath, worktreePath, branchName, undefined, true)
+      ).resolves.toBeUndefined();
+
+      expect(execCommandMock).not.toHaveBeenCalled();
     });
   });
 
