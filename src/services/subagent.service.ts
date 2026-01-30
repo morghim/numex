@@ -202,7 +202,8 @@ export class SubagentService {
    */
   buildPromptWithSubagents(
     basePrompt: string,
-    subagentConfigs: SubagentConfig[]
+    subagentConfigs: SubagentConfig[],
+    workspacePath?: string
   ): string {
     if (subagentConfigs.length === 0) {
       return basePrompt;
@@ -214,9 +215,26 @@ export class SubagentService {
       '',
     ];
 
+    // Add workspace path information if provided
+    if (workspacePath) {
+      subagentInstructions.push(
+        `**Workspace Path:** \`${workspacePath}\``,
+        `All file operations and terminal commands should be executed in this directory.`,
+        `The current working directory is already set to: \`${workspacePath}\``,
+        ''
+      );
+    }
+
     for (const config of subagentConfigs) {
       subagentInstructions.push(`### ${config.name} (${config.specialization})`);
-      subagentInstructions.push(config.prompt);
+      
+      // Enhance terminal subagent prompt with workspace path
+      let enhancedPrompt = config.prompt;
+      if (config.name === 'terminal' && workspacePath) {
+        enhancedPrompt = `${config.prompt}\n\n**Important:** All terminal commands will run in workspace directory: \`${workspacePath}\`. You don't need to \`cd\` to this path - commands execute in this directory by default.`;
+      }
+      
+      subagentInstructions.push(enhancedPrompt);
       if (config.tools && config.tools.length > 0) {
         subagentInstructions.push(`\nAvailable tools: ${config.tools.join(', ')}`);
       }

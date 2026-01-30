@@ -91,6 +91,7 @@ services:
       - GH_TOKEN=${GITHUB_TOKEN:-inv}
       # Cursor configuration
       - CURSOR_API_KEY=${CURSOR_API_KEY:-}
+      - ENABLE_SUBAGENTS=${ENABLE_SUBAGENTS:-false}
     volumes:
       # Use named volumes to avoid permission issues
       - worker-workspace:/workspace:rw

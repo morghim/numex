@@ -260,6 +260,9 @@ export class GitHubService {
     await this.ensureOriginRemote(repo, workspacePath);
     await this.checkoutRemoteBranch(workspacePath, pr.headRefName);
 
+    // Ensure git user config is set before committing
+    await this.ensureGitUserConfig();
+
     console.log(`📋 Staging all changes for PR #${prNumber}...`);
     await execCommand(`cd ${escapeShell(workspacePath)} && git add -A`);
     const statusAfterStage = await execCommand(`cd ${escapeShell(workspacePath)} && git status --porcelain`);
@@ -286,6 +289,99 @@ export class GitHubService {
     }
 
     return { number: pr.number, url: pr.url, title: pr.title };
+  }
+
+  /**
+   * Check if git user.email is configured globally
+   */
+  private async hasGitUserEmail(): Promise<boolean> {
+    try {
+      const result = await execCommand('git config --global --get user.email');
+      return result.stdout.trim().length > 0;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Check if git user.name is configured globally
+   */
+  private async hasGitUserName(): Promise<boolean> {
+    try {
+      const result = await execCommand('git config --global --get user.name');
+      return result.stdout.trim().length > 0;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Get git user.email if configured, otherwise return null
+   */
+  private async getGitUserEmail(): Promise<string | null> {
+    try {
+      const result = await execCommand('git config --global --get user.email');
+      const email = result.stdout.trim();
+      return email || null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Get git user.name if configured, otherwise return null
+   */
+  private async getGitUserName(): Promise<string | null> {
+    try {
+      const result = await execCommand('git config --global --get user.name');
+      const name = result.stdout.trim();
+      return name || null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Ensure git user.email and user.name are configured globally
+   * Uses environment variables as fallback if not set
+   */
+  private async ensureGitUserConfig(): Promise<void> {
+    const emailSet = await this.hasGitUserEmail();
+    const nameSet = await this.hasGitUserName();
+
+    // Get values from environment variables
+    const envEmail = process.env.GIT_USER_EMAIL || process.env.GIT_EMAIL;
+    const envName = process.env.GIT_USER_NAME || process.env.GIT_NAME;
+
+    // Set email if not configured
+    if (!emailSet) {
+      if (envEmail) {
+        console.log(`📧 Setting git user.email from environment: ${envEmail}`);
+        await execCommand(`git config --global user.email ${escapeShell(envEmail)}`);
+      } else {
+        const defaultEmail = 'agent@opencode.dev';
+        console.log(`⚠️ Git user.email not configured and no GIT_USER_EMAIL env var found. Setting default: ${defaultEmail}`);
+        await execCommand(`git config --global user.email ${escapeShell(defaultEmail)}`);
+      }
+    } else {
+      const currentEmail = await this.getGitUserEmail();
+      console.log(`✅ Git user.email already configured: ${currentEmail}`);
+    }
+
+    // Set name if not configured
+    if (!nameSet) {
+      if (envName) {
+        console.log(`👤 Setting git user.name from environment: ${envName}`);
+        await execCommand(`git config --global user.name ${escapeShell(envName)}`);
+      } else {
+        const defaultName = 'OpenCode Agent';
+        console.log(`⚠️ Git user.name not configured and no GIT_USER_NAME env var found. Setting default: ${defaultName}`);
+        await execCommand(`git config --global user.name ${escapeShell(defaultName)}`);
+      }
+    } else {
+      const currentName = await this.getGitUserName();
+      console.log(`✅ Git user.name already configured: ${currentName}`);
+    }
   }
 
   /**
@@ -388,6 +484,9 @@ export class GitHubService {
         await this.ensureOriginRemote(repo, workspacePath);
         await this.checkoutRemoteBranch(workspacePath, existing.headRefName);
 
+        // Ensure git user config is set before committing
+        await this.ensureGitUserConfig();
+
         // Stage + commit + push to the existing PR branch
         console.log(`📋 Staging all changes for existing PR...`);
         await execCommand(`cd ${escapeShell(workspacePath)} && git add -A`);
@@ -472,6 +571,9 @@ export class GitHubService {
         await execCommand(`cd ${escapeShell(workspacePath)} && git checkout -b ${branchName}`);
       }
       
+      // Ensure git user config is set before committing
+      await this.ensureGitUserConfig();
+
       // Stage all changes
       console.log(`📋 Staging all changes...`);
       await execCommand(`cd ${escapeShell(workspacePath)} && git add -A`);

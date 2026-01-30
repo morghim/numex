@@ -8,6 +8,19 @@ import { createProjectDatabase } from '../database/db.js';
 import { TaskRepository, CreateTaskInput, Task } from '../database/repositories/task.repository.js';
 import { AgentRepository } from '../database/repositories/agent.repository.js';
 import { taskAnalysisService, TaskAnalysis } from './task-analysis.service.js';
+import { logger } from '../utils/logger.js';
+import { mapWorkspacePath } from '../utils/workspace-path.js';
+
+/**
+ * Caller context for tracking where task service is called from
+ */
+export interface TaskServiceCallerContext {
+  workflowName?: string; // e.g., 'planningWorkflow', 'agentCoordinationWorkflow'
+  activityName?: string; // e.g., 'createTaskActivity', 'getTaskActivity'
+  source?: string; // e.g., 'webhook-server', 'cli', 'direct'
+  workspaceSource?: string; // Where workspacePath came from (e.g., 'workspaceContext', 'config.workspacePath', 'input.workspacePath')
+  additionalInfo?: Record<string, any>; // Additional context
+}
 
 export interface TaskWithAgent extends Task {
   agent?: {
@@ -22,22 +35,134 @@ export class TaskService {
    * Get database manager for a project
    */
   private getDbManager(workspacePath: string) {
-    // Resolve path to ensure consistency with stored project paths
-    const resolvedPath = path.resolve(workspacePath);
+    // Map workspace path first (for Docker consistency)
+    const mappedPath = mapWorkspacePath(workspacePath);
+    // Then resolve to absolute path
+    const resolvedPath = path.resolve(mappedPath);
     return createProjectDatabase(resolvedPath);
   }
 
   /**
    * Create a new task
    */
-  async createTask(workspacePath: string, input: CreateTaskInput): Promise<Task> {
-    // Resolve path for consistency
-    const resolvedPath = path.resolve(workspacePath);
-    const dbManager = this.getDbManager(resolvedPath);
+  async createTask(
+    workspacePath: string,
+    input: CreateTaskInput,
+    callerContext?: TaskServiceCallerContext
+  ): Promise<Task> {
+    // First, try to get workspacePath from input (like projectId)
+    const workspacePathFromInput = (input as any).workspacePath;
+    const actualWorkspacePath = workspacePathFromInput || workspacePath;
+    const workspacePathSource = workspacePathFromInput ? 'input.workspacePath' : 'parameter';
+    
+    // Map workspace path for consistency
+    const mappedWorkspacePath = mapWorkspacePath(actualWorkspacePath);
+    const resolvedPath = path.resolve(mappedWorkspacePath);
+    
+    // Log all input parameters received
+    logger.info('📋 [TaskService] Input parameters received', {
+      fullInput: JSON.stringify(input, null, 2),
+      inputKeys: Object.keys(input),
+      hasWorkspacePathInInput: !!workspacePathFromInput,
+      workspacePathFromInput: workspacePathFromInput || 'NOT_IN_INPUT',
+      workspacePathParameter: workspacePath,
+      workspacePathSource,
+      actualWorkspacePath,
+      mappedWorkspacePath,
+      resolvedPath,
+    });
+    
+    console.log('═══════════════════════════════════════════════════════════════');
+    console.log('📋 [TaskService] Input parameters received:');
+    console.log('═══════════════════════════════════════════════════════════════');
+    console.log(`   Full Input: ${JSON.stringify(input, null, 2)}`);
+    console.log(`   Input Keys: ${Object.keys(input).join(', ')}`);
+    console.log(`   Has workspacePath in input: ${!!workspacePathFromInput ? 'YES ✅' : 'NO ❌'}`);
+    console.log(`   workspacePath from input: ${workspacePathFromInput || 'NOT_IN_INPUT'}`);
+    console.log(`   workspacePath parameter: ${workspacePath}`);
+    console.log(`   workspacePath source: ${workspacePathSource}`);
+    console.log(`   Actual workspacePath used: ${actualWorkspacePath}`);
+    console.log(`   Mapped workspacePath: ${mappedWorkspacePath}`);
+    console.log(`   Resolved path: ${resolvedPath}`);
+    console.log('═══════════════════════════════════════════════════════════════');
+    
+    // Detailed logging with caller context
+    logger.info('📝 [TaskService] createTask called', {
+      workspacePath: actualWorkspacePath,
+      workspacePathFromInput: workspacePathFromInput || 'NOT_IN_INPUT',
+      workspacePathParameter: workspacePath,
+      workspacePathSource,
+      mappedWorkspacePath,
+      workspacePathResolved: resolvedPath,
+      workspacePathType: typeof actualWorkspacePath,
+      workspacePathLength: actualWorkspacePath?.length || 0,
+      workspaceSource: callerContext?.workspaceSource || 'UNKNOWN',
+      callerContext: {
+        workflowName: callerContext?.workflowName || 'NOT_PROVIDED',
+        activityName: callerContext?.activityName || 'NOT_PROVIDED',
+        source: callerContext?.source || 'NOT_PROVIDED',
+        workspaceSource: callerContext?.workspaceSource || 'NOT_PROVIDED',
+        additionalInfo: callerContext?.additionalInfo || {},
+      },
+      inputDetails: {
+        projectId: input.projectId || 'NOT_PROVIDED',
+        title: input.title || 'NOT_PROVIDED',
+        githubIssueNumber: input.githubIssueNumber || 'NOT_PROVIDED',
+        state: input.state || 'NOT_PROVIDED',
+        priority: input.priority || 'NOT_PROVIDED',
+      },
+      timestamp: new Date().toISOString(),
+      status: 'TASK_SERVICE_CREATE_START',
+    });
+    
+    // Validate projectId
+    if (!input.projectId) {
+      logger.error('❌ [TaskService] Project ID is missing', {
+        workspacePath: actualWorkspacePath,
+        mappedWorkspacePath,
+        workspacePathResolved: resolvedPath,
+        workspaceSource: callerContext?.workspaceSource || 'UNKNOWN',
+        callerContext: callerContext || {},
+        status: 'TASK_CREATION_FAILED - MISSING_PROJECT_ID',
+      });
+      throw new Error('Project ID is required to create a task');
+    }
+    
+    const dbManager = this.getDbManager(mappedWorkspacePath);
     await dbManager.initialize();
 
     try {
       const taskRepo = new TaskRepository(dbManager);
+      
+      // Verify project exists in database
+      const { ProjectRepository } = await import('../database/repositories/project.repository.js');
+      const projectRepo = new ProjectRepository(dbManager);
+      const project = projectRepo.getById(input.projectId);
+      
+      if (!project) {
+        logger.error('❌ [TaskService] Project not found in database', {
+          workspacePath: actualWorkspacePath,
+          mappedWorkspacePath,
+          workspacePathResolved: resolvedPath,
+          workspaceSource: callerContext?.workspaceSource || 'UNKNOWN',
+          projectId: input.projectId,
+          availableProjects: projectRepo.getAll().map(p => ({ id: p.id, name: p.name })),
+          callerContext: callerContext || {},
+          status: 'TASK_CREATION_FAILED - PROJECT_NOT_FOUND',
+        });
+        throw new Error(`Project with ID '${input.projectId}' not found in database. FOREIGN KEY constraint will fail.`);
+      }
+      
+      logger.info('✅ [TaskService] Project verified in database', {
+        workspacePath: actualWorkspacePath,
+        mappedWorkspacePath,
+        workspacePathResolved: resolvedPath,
+        workspaceSource: callerContext?.workspaceSource || 'UNKNOWN',
+        projectId: project.id,
+        projectName: project.name,
+        callerContext: callerContext || {},
+        status: 'PROJECT_VERIFIED',
+      });
       
       // Analyze task if description provided
       if (input.description) {
@@ -80,6 +205,19 @@ export class TaskService {
       }
 
       const task = taskRepo.create(input);
+      
+      logger.info('✅ [TaskService] Task created successfully', {
+        workspacePath,
+        workspacePathResolved: resolvedPath,
+        workspaceSource: callerContext?.workspaceSource || 'UNKNOWN',
+        taskId: task.id,
+        title: task.title,
+        projectId: task.projectId,
+        state: task.state,
+        callerContext: callerContext || {},
+        status: 'TASK_CREATED',
+      });
+      
       return task;
     } finally {
       dbManager.close();
@@ -113,9 +251,32 @@ export class TaskService {
   /**
    * Get task by ID
    */
-  async getTask(workspacePath: string, taskId: string): Promise<TaskWithAgent | null> {
+  async getTask(
+    workspacePath: string,
+    taskId: string,
+    callerContext?: TaskServiceCallerContext
+  ): Promise<TaskWithAgent | null> {
     // Resolve path for consistency
     const resolvedPath = path.resolve(workspacePath);
+    
+    logger.info('🔍 [TaskService] getTask called', {
+      workspacePath,
+      workspacePathResolved: resolvedPath,
+      workspacePathType: typeof workspacePath,
+      workspacePathLength: workspacePath?.length || 0,
+      workspaceSource: callerContext?.workspaceSource || 'UNKNOWN',
+      taskId,
+      callerContext: {
+        workflowName: callerContext?.workflowName || 'NOT_PROVIDED',
+        activityName: callerContext?.activityName || 'NOT_PROVIDED',
+        source: callerContext?.source || 'NOT_PROVIDED',
+        workspaceSource: callerContext?.workspaceSource || 'NOT_PROVIDED',
+        additionalInfo: callerContext?.additionalInfo || {},
+      },
+      timestamp: new Date().toISOString(),
+      status: 'TASK_SERVICE_GET_START',
+    });
+    
     const dbManager = this.getDbManager(resolvedPath);
     await dbManager.initialize();
 
@@ -125,8 +286,28 @@ export class TaskService {
 
       const task = taskRepo.getById(taskId);
       if (!task) {
+        logger.warn('⚠️ [TaskService] Task not found', {
+          workspacePath,
+          workspacePathResolved: resolvedPath,
+          workspaceSource: callerContext?.workspaceSource || 'UNKNOWN',
+          taskId,
+          callerContext: callerContext || {},
+          status: 'TASK_NOT_FOUND',
+        });
         return null;
       }
+      
+      logger.info('✅ [TaskService] Task found', {
+        workspacePath,
+        workspacePathResolved: resolvedPath,
+        workspaceSource: callerContext?.workspaceSource || 'UNKNOWN',
+        taskId: task.id,
+        title: task.title,
+        state: task.state,
+        assignedAgent: task.assignedAgent || 'NONE',
+        callerContext: callerContext || {},
+        status: 'TASK_FOUND',
+      });
 
       let agent = null;
       if (task.assignedAgent) {
@@ -208,10 +389,31 @@ export class TaskService {
   async updateTaskState(
     workspacePath: string,
     taskId: string,
-    newState: string
+    newState: string,
+    callerContext?: TaskServiceCallerContext
   ): Promise<Task | null> {
     // Resolve path for consistency
     const resolvedPath = path.resolve(workspacePath);
+    
+    logger.info('🔄 [TaskService] updateTaskState called', {
+      workspacePath,
+      workspacePathResolved: resolvedPath,
+      workspacePathType: typeof workspacePath,
+      workspacePathLength: workspacePath?.length || 0,
+      workspaceSource: callerContext?.workspaceSource || 'UNKNOWN',
+      taskId,
+      newState,
+      callerContext: {
+        workflowName: callerContext?.workflowName || 'NOT_PROVIDED',
+        activityName: callerContext?.activityName || 'NOT_PROVIDED',
+        source: callerContext?.source || 'NOT_PROVIDED',
+        workspaceSource: callerContext?.workspaceSource || 'UNKNOWN',
+        additionalInfo: callerContext?.additionalInfo || {},
+      },
+      timestamp: new Date().toISOString(),
+      status: 'TASK_SERVICE_UPDATE_STATE_START',
+    });
+    
     const dbManager = this.getDbManager(resolvedPath);
     await dbManager.initialize();
 
@@ -245,10 +447,31 @@ export class TaskService {
   async assignTask(
     workspacePath: string,
     taskId: string,
-    agentId: string
+    agentId: string,
+    callerContext?: TaskServiceCallerContext
   ): Promise<Task | null> {
     // Resolve path for consistency
     const resolvedPath = path.resolve(workspacePath);
+    
+    logger.info('📌 [TaskService] assignTask called', {
+      workspacePath,
+      workspacePathResolved: resolvedPath,
+      workspacePathType: typeof workspacePath,
+      workspacePathLength: workspacePath?.length || 0,
+      workspaceSource: callerContext?.workspaceSource || 'UNKNOWN',
+      taskId,
+      agentId,
+      callerContext: {
+        workflowName: callerContext?.workflowName || 'NOT_PROVIDED',
+        activityName: callerContext?.activityName || 'NOT_PROVIDED',
+        source: callerContext?.source || 'NOT_PROVIDED',
+        workspaceSource: callerContext?.workspaceSource || 'UNKNOWN',
+        additionalInfo: callerContext?.additionalInfo || {},
+      },
+      timestamp: new Date().toISOString(),
+      status: 'TASK_SERVICE_ASSIGN_START',
+    });
+    
     const dbManager = this.getDbManager(resolvedPath);
     await dbManager.initialize();
 

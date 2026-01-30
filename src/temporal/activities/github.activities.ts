@@ -213,6 +213,48 @@ export async function getProjectRepoActivity(workspacePath: string): Promise<str
 }
 
 /**
+ * Get project by workspace path (returns full project with projectId)
+ */
+export async function getProjectByWorkspaceActivity(workspacePath: string): Promise<{ id: string; name: string; githubRepo: string } | null> {
+  console.log(`🔍 [Activity] Getting project by workspace`);
+  console.log(`   Workspace: ${workspacePath}`);
+  console.log(`   Status: GETTING_PROJECT`);
+  
+  try {
+    const actualWorkspacePath = mapWorkspacePath(workspacePath);
+    console.log(`   Mapped workspace: ${actualWorkspacePath}`);
+    
+    const project = await projectService.getProjectByWorkspace(actualWorkspacePath);
+    
+    if (project) {
+      console.log(`✅ [Activity] Project found`);
+      console.log(`   Project ID: ${project.project.id}`);
+      console.log(`   Project name: ${project.project.name}`);
+      console.log(`   GitHub repo: ${project.project.githubRepo}`);
+      console.log(`   Workspace path: ${project.project.workspacePath}`);
+      console.log(`   Status: PROJECT_FOUND`);
+      return {
+        id: project.project.id,
+        name: project.project.name,
+        githubRepo: project.project.githubRepo,
+      };
+    } else {
+      console.log(`❌ [Activity] Project not found`);
+      console.log(`   Workspace: ${actualWorkspacePath}`);
+      console.log(`   Status: PROJECT_NOT_FOUND`);
+      return null;
+    }
+  } catch (error: unknown) {
+    const errorMessage = error instanceof Error ? error.message : String(error);
+    console.error(`❌ [Activity] Failed to get project`);
+    console.error(`   Workspace: ${workspacePath}`);
+    console.error(`   Error: ${errorMessage}`);
+    console.error(`   Status: GET_PROJECT_FAILED`);
+    throw new Error(`Failed to get project by workspace: ${errorMessage}`);
+  }
+}
+
+/**
  * Create PR checkout worktree (OPTIMIZED)
  * Uses optimized PR snapshot creation that tries to create worktree directly on PR branch
  * Falls back to base branch + checkout only if PR branch is already checked out elsewhere
@@ -624,5 +666,96 @@ export async function getPRDiffWithContextActivity(
     console.error(`   PR #: ${prNumber}`);
     console.error(`   Error: ${errorMessage}`);
     throw new Error(`Failed to get PR diff with context: ${errorMessage}`);
+  }
+}
+
+/**
+ * Commit and push changes for a completed todo
+ */
+export async function commitAndPushTodoChangesActivity(
+  workspacePath: string,
+  todoTitle: string,
+  taskId?: string,
+  githubIssueNumber?: number
+): Promise<{ committed: boolean; pushed: boolean; commitMessage?: string; branch?: string }> {
+  const actualWorkspacePath = mapWorkspacePath(workspacePath);
+  const { execCommand, escapeShell } = await import('../../utils/shell.js');
+  const { githubService } = await import('../../services/github.js');
+
+  try {
+    console.log('💾 [Activity] Committing and pushing todo changes', {
+      workspacePath: actualWorkspacePath,
+      todoTitle,
+      taskId,
+      githubIssueNumber,
+    });
+
+    // Check if there are uncommitted changes
+    const hasChanges = await githubService.hasUncommittedChanges(actualWorkspacePath);
+    if (!hasChanges) {
+      console.log('ℹ️  [Activity] No uncommitted changes to commit');
+      return { committed: false, pushed: false };
+    }
+
+    // Ensure git user config is set
+    await (githubService as any).ensureGitUserConfig();
+
+    // Get current branch name
+    let currentBranch: string;
+    try {
+      const branchResult = await execCommand(`cd ${escapeShell(actualWorkspacePath)} && git rev-parse --abbrev-ref HEAD`);
+      currentBranch = branchResult.stdout.trim();
+    } catch (error: any) {
+      console.warn(`⚠️  [Activity] Could not get current branch: ${error.message}`);
+      return { committed: false, pushed: false };
+    }
+
+    // Stage all changes
+    console.log('📋 [Activity] Staging all changes...');
+    await execCommand(`cd ${escapeShell(actualWorkspacePath)} && git add -A`);
+
+    // Check if there are changes after staging
+    const statusAfterStage = await execCommand(`cd ${escapeShell(actualWorkspacePath)} && git status --porcelain`);
+    if (!statusAfterStage.stdout.trim()) {
+      console.log('ℹ️  [Activity] No changes to commit after staging');
+      return { committed: false, pushed: false };
+    }
+
+    // Create commit message
+    const issueRef = githubIssueNumber ? ` (issue #${githubIssueNumber})` : '';
+    const taskRef = taskId ? ` [task: ${taskId}]` : '';
+    const commitMessage = `feat: ${todoTitle}${issueRef}${taskRef}`;
+
+    console.log(`💾 [Activity] Committing changes: ${commitMessage}`);
+    await execCommand(`cd ${escapeShell(actualWorkspacePath)} && git commit -m ${escapeShell(commitMessage)}`);
+
+    // Push to current branch
+    console.log(`📤 [Activity] Pushing changes to branch: ${currentBranch}`);
+    try {
+      await execCommand(`cd ${escapeShell(actualWorkspacePath)} && git push -u origin ${escapeShell(currentBranch)}`);
+      console.log('✅ [Activity] Successfully committed and pushed changes');
+      return {
+        committed: true,
+        pushed: true,
+        commitMessage,
+        branch: currentBranch,
+      };
+    } catch (pushError: any) {
+      console.warn(`⚠️  [Activity] Commit succeeded but push failed: ${pushError.message}`);
+      return {
+        committed: true,
+        pushed: false,
+        commitMessage,
+        branch: currentBranch,
+      };
+    }
+  } catch (error: any) {
+    const errorMessage = error instanceof Error ? error.message : String(error);
+    console.error('❌ [Activity] Failed to commit and push todo changes', {
+      workspacePath: actualWorkspacePath,
+      todoTitle,
+      error: errorMessage,
+    });
+    throw new Error(`Failed to commit and push todo changes: ${errorMessage}`);
   }
 }

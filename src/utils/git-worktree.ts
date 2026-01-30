@@ -66,6 +66,33 @@ export async function worktreeExists(worktreePath: string): Promise<boolean> {
 }
 
 /**
+ * Configure git safe.directory for the workspace
+ * This prevents Git security warnings when working with repositories
+ * owned by different users (common in Docker environments)
+ */
+async function configureSafeDirectory(workspacePath: string): Promise<void> {
+  try {
+    // Resolve to absolute path to ensure consistency
+    const absolutePath = path.resolve(workspacePath);
+    
+    console.log(`🔒 Configuring git safe.directory for: ${absolutePath}`);
+    await execCommand(
+      `git config --global --add safe.directory ${escapeShell(absolutePath)}`
+    );
+    console.log(`✅ Safe directory configured`);
+  } catch (error: unknown) {
+    const errorMessage = error instanceof Error ? error.message : String(error);
+    // If directory is already in safe.directory list, that's fine - continue
+    if (errorMessage.includes('already exists') || errorMessage.includes('duplicate')) {
+      console.log(`ℹ️  Safe directory already configured`);
+    } else {
+      // Log warning but don't fail - safe.directory is not critical for all operations
+      console.warn(`⚠️  Failed to configure safe.directory: ${errorMessage}`);
+    }
+  }
+}
+
+/**
  * Create a git worktree
  * @param baseRepoPath - Path to the main repository (config.workspacePath)
  * @param worktreePath - Path where the worktree should be created
@@ -143,6 +170,9 @@ export async function createWorktree(
     // Ensure parent directory exists
     const parentDir = path.dirname(worktreePath);
     await fs.mkdir(parentDir, { recursive: true });
+
+    // Configure safe.directory before fetch
+    await configureSafeDirectory(baseRepoPath);
 
     // Fetch latest from origin to ensure we have the base branch
     console.log(`📥 Fetching latest from origin...`);
@@ -301,6 +331,9 @@ export async function createWorktreeOnRemoteBranch(
     // Ensure parent directory exists
     const parentDir = path.dirname(worktreePath);
     await fs.mkdir(parentDir, { recursive: true });
+
+    // Configure safe.directory before fetch
+    await configureSafeDirectory(baseRepoPath);
 
     // Fetch the remote branch first
     console.log(`📥 Fetching remote branch: ${remoteBranch}...`);

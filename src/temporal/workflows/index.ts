@@ -13,3 +13,4 @@ export { prCheckoutBuildWorkflow } from './pr-checkout-build.workflow.js';
 export { prReviewWorkflow } from './pr-review.workflow.js';
 export { todoLoopWorkflow } from './todo-loop.workflow.js';
 export { subagentOrchestrationWorkflow } from './subagent.workflow.js';
+export { planningWorkflow } from './planning.workflow.js';

@@ -39,6 +39,7 @@ import { prCheckoutBuildWorkflow } from '../workflows/pr-checkout-build.workflow
 import { prReviewWorkflow } from '../workflows/pr-review.workflow.js';
 import { subagentOrchestrationWorkflow } from '../workflows/subagent.workflow.js';
 import { processBacklogWorkflow, continuousBacklogProcessor } from '../workflows/backlog-processor.workflow.js';
+import { planningWorkflow } from '../workflows/planning.workflow.js';
 
 async function run() {
   const config = getTemporalConfig();
@@ -73,6 +74,7 @@ async function run() {
       getSyncState: githubActivities.getSyncStateActivity,
       createDraftPullRequestActivity: githubActivities.createDraftPullRequestActivity,
       getProjectRepoActivity: githubActivities.getProjectRepoActivity,
+      getProjectByWorkspaceActivity: githubActivities.getProjectByWorkspaceActivity,
       createPRCheckoutWorktreeActivity: githubActivities.createPRCheckoutWorktreeActivity,
       getPRDiffLineMapActivity: githubActivities.getPRDiffLineMapActivity,
       getPRFilesSummaryActivity: githubActivities.getPRFilesSummaryActivity,
@@ -107,6 +109,7 @@ async function run() {
       updateTaskStateActivity: taskActivities.updateTaskStateActivity,
       assignTaskActivity: taskActivities.assignTaskActivity,
       getTaskActivity: taskActivities.getTaskActivity,
+      createTaskActivity: taskActivities.createTaskActivity,
       getReadyTasksActivity: taskActivities.getReadyTasksActivity,
       // Scheduler activities
       startAgentCoordinationWorkflowActivity: schedulerActivities.startAgentCoordinationWorkflowActivity,
@@ -189,6 +192,7 @@ async function run() {
   console.log('   - prCheckoutBuildWorkflow');
   console.log('   - prReviewWorkflow');
   console.log('   - subagentOrchestrationWorkflow');
+  console.log('   - planningWorkflow');
   console.log('');
   console.log('⏳ Waiting for work...');
 

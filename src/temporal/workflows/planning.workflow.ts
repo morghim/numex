@@ -1,0 +1,546 @@
+/**
+ * Planning Workflow
+ * Uses planner agent to create detailed implementation plan and todo list
+ * Todos are shared between agents via taskId (MCP todo server uses taskId)
+ */
+
+import { proxyActivities, log } from '@temporalio/workflow';
+import type * as agentActivities from '../activities/agent.activities.js';
+import type * as taskActivities from '../activities/task.activities.js';
+import type * as todoActivities from '../activities/todo.activities.js';
+import type * as agentWorkspaceActivities from '../activities/agent-workspace.activities.js';
+import type * as githubActivities from '../activities/github.activities.js';
+import type * as contextPackActivities from '../activities/context-pack.activities.js';
+
+const {
+  getAgentByTypeActivity,
+  getAgentResponseActivity,
+} = proxyActivities<typeof agentActivities>({
+  startToCloseTimeout: '15 minutes',
+  retry: {
+    maximumAttempts: 2,
+  },
+});
+
+const {
+  getTaskActivity,
+  createTaskActivity,
+} = proxyActivities<typeof taskActivities>({
+  startToCloseTimeout: '1 minute',
+  retry: {
+    maximumAttempts: 1, // No retry - fail fast
+  },
+});
+
+const {
+  createTodosFromPlanActivity,
+  getTodosByTaskActivity,
+} = proxyActivities<typeof todoActivities>({
+  startToCloseTimeout: '2 minutes',
+  retry: {
+    maximumAttempts: 2,
+  },
+});
+
+const {
+  createAgentWorkspaceActivity,
+  getAgentWorkspaceActivity,
+} = proxyActivities<typeof agentWorkspaceActivities>({
+  startToCloseTimeout: '5 minutes',
+});
+
+const {
+  createIssueCommentActivity,
+  getProjectRepoActivity,
+  getProjectByWorkspaceActivity,
+} = proxyActivities<typeof githubActivities>({
+  startToCloseTimeout: '5 minutes',
+  retry: {
+    maximumAttempts: 2,
+  },
+});
+
+const {
+  buildContextPackActivity,
+} = proxyActivities<typeof contextPackActivities>({
+  startToCloseTimeout: '2 minutes',
+  retry: {
+    maximumAttempts: 2,
+  },
+});
+
+export interface PlanningWorkflowInput {
+  workspacePath: string;
+  taskId?: string; // If provided, use existing task
+  githubIssueNumber?: number;
+  prompt: string;
+  title?: string;
+  description?: string;
+  projectId?: string; // Required if creating new task
+  /**
+   * Structured issue details (optional, can be fetched if not provided)
+   */
+  issueDetails?: {
+    title: string;
+    body: string;
+    url?: string;
+    number: number;
+    labels?: string[];
+    assignees?: string[];
+  };
+  /**
+   * PR-specific details (if this is a PR)
+   */
+  prDetails?: {
+    files?: Array<{
+      filename: string;
+      additions: number;
+      deletions: number;
+    }>;
+  };
+}
+
+export interface PlanningWorkflowOutput {
+  success: boolean;
+  taskId: string; // ← This is the "todo list ID" - todos are shared via taskId
+  plan: string;
+  todos: Array<{
+    id: string;
+    title: string;
+    description?: string;
+    priority: string;
+    status: string;
+  }>;
+  plannerAgentId: string;
+  plannerAgentName: string;
+  error?: string;
+}
+
+/**
+ * Planning Workflow
+ * Creates a detailed plan using planner agent and extracts todos
+ * Todos are linked to taskId and can be accessed by other agents via MCP
+ */
+export async function planningWorkflow(
+  input: PlanningWorkflowInput
+): Promise<PlanningWorkflowOutput> {
+  // Log full input received by workflow
+  log.info('🧭 [Workflow] Planning Workflow started - Full input received', {
+    workspacePath: input.workspacePath,
+    taskId: input.taskId,
+    githubIssueNumber: input.githubIssueNumber,
+    projectId: input.projectId,
+    title: input.title,
+    hasPrompt: !!input.prompt,
+    promptLength: input.prompt?.length || 0,
+    hasIssueDetails: !!input.issueDetails,
+    hasPRDetails: !!input.prDetails,
+    fullInput: JSON.stringify(input, null, 2),
+  });
+  
+  log.info('🧭 Starting Planning Workflow', {
+    workspacePath: input.workspacePath,
+    taskId: input.taskId,
+    githubIssueNumber: input.githubIssueNumber,
+  });
+
+  let taskId = input.taskId || '';
+  let githubRepo: string | null = null;
+  let task: any = null;
+
+  try {
+    // Step 1: Get or create task
+    log.info('📋 Step 1: Getting or creating task', { taskId, projectId: input.projectId });
+    
+    if (taskId) {
+      // If taskId is provided, we must use that task
+      task = await getTaskActivity(input.workspacePath, taskId);
+      if (!task) {
+        log.error('Task not found but taskId was provided', { taskId, workspacePath: input.workspacePath });
+        return {
+          success: false,
+          taskId: taskId,
+          plan: '',
+          todos: [],
+          plannerAgentId: '',
+          plannerAgentName: '',
+          error: `Task ${taskId} not found in workspace. Please ensure the task exists before starting planning workflow.`,
+        };
+      }
+      
+      taskId = task.id;
+      // Use task's projectId if not provided in input
+      if (!input.projectId && task.projectId) {
+        log.info('✅ Task loaded with projectId from task', { taskId, title: task.title, projectId: task.projectId });
+      } else if (input.projectId) {
+        log.info('✅ Task loaded with projectId from input', { taskId, title: task.title, projectId: input.projectId });
+      } else {
+        log.info('✅ Task loaded', { taskId, title: task.title });
+      }
+    } else {
+      // Create task if taskId is not provided
+      log.info('📝 Creating new task for planning', {
+        title: input.title || 'Planning Task',
+        projectId: input.projectId,
+        hasProjectId: !!input.projectId,
+      });
+
+      let projectId = input.projectId;
+
+      // If projectId is not provided, try to get it from workspace
+      if (!projectId) {
+        log.info('🔍 ProjectId not provided, attempting to get project from workspace', {
+          workspacePath: input.workspacePath,
+        });
+        
+        try {
+          const project = await getProjectByWorkspaceActivity(input.workspacePath);
+          
+          if (project) {
+            projectId = project.id;
+            log.info('✅ Project found from workspace', {
+              projectId: project.id,
+              projectName: project.name,
+              githubRepo: project.githubRepo,
+            });
+            githubRepo = project.githubRepo;
+          } else {
+            log.error('❌ Project not found in workspace', {
+              workspacePath: input.workspacePath,
+            });
+            return {
+              success: false,
+              taskId: '',
+              plan: '',
+              todos: [],
+              plannerAgentId: '',
+              plannerAgentName: '',
+              error: `Cannot create task: Project not found for workspace ${input.workspacePath}. Please ensure the project exists or provide projectId when starting planning workflow.`,
+            };
+          }
+        } catch (error: any) {
+          log.error('❌ Failed to get project from workspace', {
+            workspacePath: input.workspacePath,
+            error: error.message,
+          });
+          return {
+            success: false,
+            taskId: '',
+            plan: '',
+            todos: [],
+            plannerAgentId: '',
+            plannerAgentName: '',
+            error: `Cannot create task: Failed to get project from workspace. ${error.message}`,
+          };
+        }
+      } else {
+        log.info('✅ Using provided projectId', { projectId });
+      }
+
+      if (!projectId) {
+        log.error('❌ ProjectId is still missing after all attempts');
+        return {
+          success: false,
+          taskId: '',
+          plan: '',
+          todos: [],
+          plannerAgentId: '',
+          plannerAgentName: '',
+          error: 'Cannot create task: projectId is required. Please provide projectId when starting planning workflow.',
+        };
+      }
+
+      log.info('📋 Creating task with projectId', {
+        projectId,
+        title: input.title || 'Planning Task',
+        githubIssueNumber: input.githubIssueNumber,
+      });
+
+      // Log workspacePath from input before passing to activity
+      log.info('🔍 [Workflow] WorkspacePath before createTaskActivity', {
+        workspacePath: input.workspacePath,
+        workspacePathType: typeof input.workspacePath,
+        workspacePathLength: input.workspacePath?.length || 0,
+        workspacePathFromInput: input.workspacePath,
+        isUndefined: input.workspacePath === undefined,
+        isNull: input.workspacePath === null,
+        isEmpty: input.workspacePath === '',
+      });
+
+      task = await createTaskActivity(input.workspacePath, {
+        projectId: projectId,
+        workspacePath: input.workspacePath,
+        githubIssueNumber: input.githubIssueNumber || null,
+        title: input.title || 'Planning Task',
+        description: input.description || '',
+        state: 'BACKLOG',
+        priority: 'MEDIUM',
+        filesToModify: [],
+        filesToRead: [],
+        filesToIgnore: [],
+        dependencies: [],
+        blockers: [],
+      }, 'planningWorkflow');
+
+      taskId = task.id;
+      log.info('✅ Task created successfully', { 
+        taskId, 
+        title: task.title, 
+        projectId: task.projectId,
+        state: task.state,
+      });
+    }
+
+    // Get GitHub repo if available
+    if (input.githubIssueNumber) {
+      try {
+        githubRepo = await getProjectRepoActivity(input.workspacePath);
+      } catch (error: any) {
+        log.warn('Could not get GitHub repo, continuing without it', {
+          error: error.message,
+        });
+      }
+    }
+
+    // Step 2: Get planner agent
+    log.info('🤖 Step 2: Getting planner agent', { taskId });
+    
+    const plannerAgent = await getAgentByTypeActivity(input.workspacePath, 'planner');
+    
+    if (!plannerAgent) {
+      log.error('❌ Planner agent not found', { taskId });
+      return {
+        success: false,
+        taskId,
+        plan: '',
+        todos: [],
+        plannerAgentId: '',
+        plannerAgentName: '',
+        error: 'Planner agent not found. Please create a planner agent first.',
+      };
+    }
+
+    log.info('✅ Planner agent found', {
+      taskId,
+      agentId: plannerAgent.id,
+      agentName: plannerAgent.name,
+    });
+
+    // Step 3: Build context pack for planner
+    log.info('📦 Step 3: Building context pack for planner', { taskId });
+    
+    const basePrompt = input.prompt || 
+      `Task: ${task.title}\n\n${task.description || ''}`;
+
+    const contextPackResult = await buildContextPackActivity({
+      workspacePath: input.workspacePath,
+      taskId: taskId,
+      agentId: plannerAgent.id,
+      agentType: 'planner',
+      agentName: plannerAgent.name,
+      basePrompt,
+    });
+
+    const enhancedPrompt = contextPackResult.prompt;
+    log.info('✅ Context pack built', {
+      taskId,
+      promptLength: enhancedPrompt.length,
+    });
+
+    // Step 4: Create or get planner workspace
+    log.info('📁 Step 4: Getting or creating planner workspace', { taskId });
+    
+    let plannerWorkspacePath = await getAgentWorkspaceActivity(
+      input.workspacePath,
+      plannerAgent.id,
+      taskId
+    );
+
+    if (!plannerWorkspacePath) {
+      plannerWorkspacePath = await createAgentWorkspaceActivity(
+        input.workspacePath,
+        plannerAgent.id,
+        'planner',
+        taskId,
+        undefined
+      );
+      log.info('✅ Planner workspace created', {
+        workspacePath: plannerWorkspacePath,
+      });
+    } else {
+      log.info('✅ Using existing planner workspace', {
+        workspacePath: plannerWorkspacePath,
+      });
+    }
+
+    // Step 5: Build planning prompt (matching current /plan format)
+    const planningPrompt = [
+      `Create a practical execution plan for this task.`,
+      '',
+      'Context:',
+      `Title: ${task.title}`,
+      task.description ? `Description:\n${task.description}` : 'Description: (empty)',
+      input.prompt ? `Additional context:\n${input.prompt}` : '',
+      '',
+      'Output format (use these headings):',
+      '## Plan',
+      '## Files to inspect',
+      '## Risks',
+      '## Test plan',
+      '## Rollback',
+      '',
+      '## Todos',
+      'At the end, include a "## Todos" section with actionable todos in this format:',
+      '- [ ] **HIGH**: Todo title (description)',
+      '- [ ] **MEDIUM**: Another todo',
+      '- [ ] **LOW**: Low priority todo',
+      '',
+      'Each todo should be:',
+      '- Actionable and specific',
+      '- Include priority (CRITICAL, HIGH, MEDIUM, LOW)',
+      '- Have a clear description',
+      '- Be independent or note dependencies',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    // Step 6: Execute planner agent (with taskId so MCP can access todos)
+    log.info('🚀 Step 5: Executing planner agent', {
+      taskId,
+      agentId: plannerAgent.id,
+      workspacePath: plannerWorkspacePath,
+    });
+
+    // Note: getAgentResponseActivity will automatically enhance prompt with MCP todo
+    // instructions when taskId is provided (see cursor-agent.service.ts:269)
+    const plan = await getAgentResponseActivity(
+      planningPrompt,
+      plannerWorkspacePath,
+      {
+        taskId: taskId, // ← This enables MCP todo access for planner agent
+        timeout: 15 * 60 * 1000, // 15 minutes
+        projectWorkspacePath: input.workspacePath, // Pass project workspace for database operations
+      }
+    );
+
+    log.info('✅ Planner agent completed', {
+      taskId,
+      planLength: plan?.length || 0,
+    });
+
+    // Step 7: Extract and create todos from plan
+    log.info('📋 Step 6: Extracting todos from plan', { taskId });
+    
+    const todosResult = await createTodosFromPlanActivity(
+      input.workspacePath,
+      taskId, // ← Todos are linked to taskId
+      plan || ''
+    );
+
+    const todos = todosResult.todos || [];
+    log.info('✅ Todos extracted and created', {
+      taskId,
+      todoCount: todosResult.count,
+    });
+
+    // Step 8: Verify todos are accessible (for MCP)
+    const verifyTodos = await getTodosByTaskActivity(input.workspacePath, taskId);
+    log.info('✅ Verified todos accessible via taskId', {
+      taskId,
+      todoCount: verifyTodos.length,
+    });
+
+    // Step 9: Post plan to GitHub (if issue number provided)
+    if (input.githubIssueNumber && githubRepo) {
+      const todosList = todos
+        .map((todo, idx) => {
+          const priorityEmoji: Record<string, string> = {
+            critical: '🔴',
+            high: '🟠',
+            medium: '🟡',
+            low: '🟢',
+          };
+          const emoji = priorityEmoji[todo.priority] || '⚪';
+          
+          return `${idx + 1}. ${emoji} **${todo.priority.toUpperCase()}**: ${todo.title}`;
+        })
+        .join('\n');
+
+      const planComment = [
+        '🧭 **Planning Complete**',
+        '',
+        `**Planner Agent:** ${plannerAgent.name}`,
+        `**Task ID:** \`${taskId}\``,
+        `**Todo List ID:** \`${taskId}\` (todos are shared via taskId)`,
+        '',
+        '## Plan',
+        '',
+        (plan || '').substring(0, 45000), // GitHub comment limit
+        '',
+        todos.length > 0 ? `### 📋 Todos Extracted (${todosResult.count})\n\n${todosList}` : '',
+        '',
+        '### 🔗 Sharing Todos with Other Agents',
+        '',
+        `Other agents can access these todos via MCP todo server using taskId: \`${taskId}\``,
+        `The MCP todo server will automatically load todos for this taskId.`,
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      await createIssueCommentActivity(
+        githubRepo,
+        input.githubIssueNumber,
+        planComment
+      );
+
+      log.info('✅ Plan posted to GitHub', {
+        taskId,
+        issueNumber: input.githubIssueNumber,
+      });
+    }
+
+    // Step 10: Get full todo details for output
+    const fullTodos = await getTodosByTaskActivity(input.workspacePath, taskId);
+    
+    // Step 11: Return results
+    const result: PlanningWorkflowOutput = {
+      success: true,
+      taskId, // ← This is the "todo list ID" - todos are shared via taskId
+      plan: plan || '',
+      todos: fullTodos.map((todo: any) => ({
+        id: todo.id,
+        title: todo.title,
+        description: todo.description || undefined,
+        priority: todo.priority,
+        status: todo.status,
+      })),
+      plannerAgentId: plannerAgent.id,
+      plannerAgentName: plannerAgent.name,
+    };
+
+    log.info('🎉 Planning workflow completed successfully', {
+      taskId,
+      planLength: result.plan.length,
+      todoCount: result.todos.length,
+      note: 'Todos are accessible via MCP using taskId',
+    });
+
+    return result;
+  } catch (error: any) {
+    log.error('❌ Planning workflow failed', {
+      taskId,
+      error: error.message,
+      stack: error.stack,
+    });
+
+    return {
+      success: false,
+      taskId: taskId || '',
+      plan: '',
+      todos: [],
+      plannerAgentId: '',
+      plannerAgentName: '',
+      error: error.message || String(error),
+    };
+  }
+}

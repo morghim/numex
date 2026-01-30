@@ -10,6 +10,8 @@ import type * as taskActivities from '../activities/task.activities.js';
 import type * as todoVerificationActivities from '../activities/todo-verification.activities.js';
 import type * as mcpTodoSyncActivities from '../activities/mcp-todo-sync.activities.js';
 import type * as todoAdvancedActivities from '../activities/todo-advanced.activities.js';
+import type * as agentWorkspaceActivities from '../activities/agent-workspace.activities.js';
+import type * as githubActivities from '../activities/github.activities.js';
 
 const {
   getPendingTodosActivity,
@@ -63,9 +65,26 @@ const {
 });
 
 const {
+  getTaskActivity,
   updateTaskStateActivity,
 } = proxyActivities<typeof taskActivities>({
   startToCloseTimeout: '1 minute',
+  retry: {
+    maximumAttempts: 2,
+  },
+});
+
+const {
+  getAgentWorkspaceActivity,
+  createAgentWorkspaceActivity,
+} = proxyActivities<typeof agentWorkspaceActivities>({
+  startToCloseTimeout: '5 minutes',
+});
+
+const {
+  commitAndPushTodoChangesActivity,
+} = proxyActivities<typeof githubActivities>({
+  startToCloseTimeout: '5 minutes',
   retry: {
     maximumAttempts: 2,
   },
@@ -125,8 +144,87 @@ export async function todoLoopWorkflow(
     checkIntervalMs,
   });
 
+  // Get task to find assigned agent and agent workspace
+  let agentWorkspacePath: string | null = null;
+  let agentId: string | null = null;
+  let agentType: string = 'unknown';
+  let taskGithubIssueNumber: number | undefined = undefined;
+  
+  try {
+    const task = await getTaskActivity(input.workspacePath, input.taskId, 'todoLoopWorkflow');
+    
+    // Store task info for commit messages
+    if (task) {
+      taskGithubIssueNumber = task.githubIssueNumber || undefined;
+    }
+    
+    if (task && task.assignedAgent) {
+      agentId = task.assignedAgent;
+      agentType = task.agent?.type || 'unknown';
+      
+      log.info('🔍 Getting agent workspace for todo loop', {
+        taskId: input.taskId,
+        agentId,
+        agentType,
+        projectWorkspacePath: input.workspacePath,
+        githubIssueNumber: taskGithubIssueNumber,
+      });
+      
+      // Get or create agent workspace (same as agent coordination workflow)
+      if (agentId) {
+        agentWorkspacePath = await getAgentWorkspaceActivity(
+          input.workspacePath,
+          agentId,
+          input.taskId
+        );
+        
+        if (!agentWorkspacePath) {
+          // Create new agent workspace if it doesn't exist
+          log.info('📦 Creating agent workspace for todo loop', {
+            taskId: input.taskId,
+            agentId,
+            agentType,
+          });
+          
+          agentWorkspacePath = await createAgentWorkspaceActivity(
+            input.workspacePath,
+            agentId,
+            agentType,
+            input.taskId,
+            task.sessionId || undefined
+          );
+          
+          log.info('✅ Agent workspace created for todo loop', {
+            agentWorkspacePath,
+            taskId: input.taskId,
+          });
+        } else {
+          log.info('✅ Using existing agent workspace for todo loop', {
+            agentWorkspacePath,
+            taskId: input.taskId,
+          });
+        }
+      }
+    } else {
+      log.warn('⚠️ Task not assigned to agent, using project workspace for agent execution', {
+        taskId: input.taskId,
+        hasAssignedAgent: !!task?.assignedAgent,
+      });
+      // Fallback to project workspace if no agent assigned
+      agentWorkspacePath = input.workspacePath;
+    }
+  } catch (error: any) {
+    log.warn('⚠️ Failed to get agent workspace, falling back to project workspace', {
+      taskId: input.taskId,
+      error: error.message,
+    });
+    // Fallback to project workspace on error
+    agentWorkspacePath = input.workspacePath;
+  }
+
   try {
     // Early exit: Check if there are any todos at all
+    // Use project workspace for database operations
     const allTodosInitial = await getTodosByTaskActivity(input.workspacePath, input.taskId);
     if (allTodosInitial.length === 0) {
       log.info('✅ No todos found for task, exiting immediately', {
@@ -230,7 +328,8 @@ export async function todoLoopWorkflow(
           });
 
           // Update task state to TESTING
-          await updateTaskStateActivity(input.workspacePath, input.taskId, 'testing');
+          // Use project workspace for database operations
+          await updateTaskStateActivity(input.workspacePath, input.taskId, 'testing', 'todoLoopWorkflow');
           log.info('✅ Task state updated to TESTING', { taskId: input.taskId });
 
           return {
@@ -339,16 +438,51 @@ export async function todoLoopWorkflow(
               }
 
               try {
-                const response = await getAgentResponseActivity(todoPrompt, input.workspacePath, {
+                // Use agent workspace for agent execution (same workspace as agent coordination)
+                const response = await getAgentResponseActivity(todoPrompt, agentWorkspacePath || input.workspacePath, {
                   timeout: 10 * 60 * 1000,
                   taskId: input.taskId,
+                  projectWorkspacePath: input.workspacePath, // Pass project workspace for database operations
                 });
 
+                // Use project workspace for database operations
                 const verification = await verifyTodoCompletionActivity(input.workspacePath, todo.id, response);
                 
                 if (verification.isCompleted) {
+                  // Use project workspace for database operations
                   await updateTodoStatusActivity(input.workspacePath, todo.id, 'completed');
                   todoRetryCount.delete(todo.id);
+                  
+                  // Commit and push changes after todo completion
+                  try {
+                    log.info('💾 Committing and pushing changes for completed todo', {
+                      taskId: input.taskId,
+                      todoId: todo.id,
+                      todoTitle: todo.title,
+                      agentWorkspacePath: agentWorkspacePath || input.workspacePath,
+                    });
+                    
+                    await commitAndPushTodoChangesActivity(
+                      agentWorkspacePath || input.workspacePath, // Use agent workspace for git operations
+                      todo.title,
+                      input.taskId,
+                      taskGithubIssueNumber
+                    );
+                    
+                    log.info('✅ Successfully committed and pushed changes for todo', {
+                      taskId: input.taskId,
+                      todoId: todo.id,
+                      todoTitle: todo.title,
+                    });
+                  } catch (commitError: any) {
+                    // Don't fail the todo completion if commit/push fails
+                    log.warn('⚠️  Failed to commit/push changes for todo, but todo is marked as completed', {
+                      taskId: input.taskId,
+                      todoId: todo.id,
+                      error: commitError.message,
+                    });
+                  }
+                  
                   return { completed: true, retried };
                 } else if (enableRetry && attempt < maxAttempts) {
                   continue; // Retry
@@ -359,6 +493,7 @@ export async function todoLoopWorkflow(
                 if (enableRetry && attempt < maxAttempts) {
                   continue; // Retry
                 } else {
+                  // Use project workspace for database operations
                   await updateTodoStatusActivity(input.workspacePath, todo.id, 'blocked');
                   return { completed: false, retried };
                 }
@@ -400,6 +535,8 @@ export async function todoLoopWorkflow(
               taskId: input.taskId,
               todoId: todo.id,
               priority: todo.priority,
+              agentWorkspacePath: agentWorkspacePath || input.workspacePath,
+              projectWorkspacePath: input.workspacePath,
             });
 
             // Mark in_progress
@@ -433,11 +570,15 @@ export async function todoLoopWorkflow(
                   taskId: input.taskId,
                   todoId: todo.id,
                   attempt,
+                  agentWorkspacePath: agentWorkspacePath || input.workspacePath,
+                  projectWorkspacePath: input.workspacePath,
                 });
 
-                const response = await getAgentResponseActivity(todoPrompt, input.workspacePath, {
+                // Use agent workspace for agent execution (same workspace as agent coordination)
+                const response = await getAgentResponseActivity(todoPrompt, agentWorkspacePath || input.workspacePath, {
                   timeout: 10 * 60 * 1000,
                   taskId: input.taskId,
+                  projectWorkspacePath: input.workspacePath, // Pass project workspace for database operations
                 });
 
                 log.info(`✅ Agent completed for todo: ${todo.title}`, {
@@ -460,6 +601,40 @@ export async function todoLoopWorkflow(
                     verifiedBy: verification.verifiedBy,
                     attempts: attempt,
                   });
+                  
+                  // Commit and push changes after todo completion
+                  try {
+                    log.info('💾 Committing and pushing changes for completed todo', {
+                      taskId: input.taskId,
+                      todoId: todo.id,
+                      todoTitle: todo.title,
+                      agentWorkspacePath: agentWorkspacePath || input.workspacePath,
+                    });
+                    
+                    const commitResult = await commitAndPushTodoChangesActivity(
+                      agentWorkspacePath || input.workspacePath, // Use agent workspace for git operations
+                      todo.title,
+                      input.taskId,
+                      taskGithubIssueNumber
+                    );
+                    
+                    log.info('✅ Successfully committed and pushed changes for todo', {
+                      taskId: input.taskId,
+                      todoId: todo.id,
+                      todoTitle: todo.title,
+                      committed: commitResult.committed,
+                      pushed: commitResult.pushed,
+                      commitMessage: commitResult.commitMessage,
+                      branch: commitResult.branch,
+                    });
+                  } catch (commitError: any) {
+                    // Don't fail the todo completion if commit/push fails
+                    log.warn('⚠️  Failed to commit/push changes for todo, but todo is marked as completed', {
+                      taskId: input.taskId,
+                      todoId: todo.id,
+                      error: commitError.message,
+                    });
+                  }
                 } else if (enableRetry && attempt < maxAttempts) {
                   log.warn(`⚠️ Todo completion not verified, will retry: ${todo.title}`, {
                     taskId: input.taskId,

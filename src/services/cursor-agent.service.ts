@@ -242,6 +242,7 @@ export class CursorAgentService {
       returnToolCallInfo?: boolean; // If true, return AgentResponse instead of string
       subagentConfigs?: SubagentConfig[]; // Subagent configurations for parallel execution
       customEnv?: Record<string, string>; // Custom environment variables to merge
+      projectWorkspacePath?: string; // Project workspace path for database operations (different from agent workspace)
     }
   ): Promise<string | AgentResponse> {
     await this.verifyAgent();
@@ -260,15 +261,22 @@ export class CursorAgentService {
     if (options?.subagentConfigs && options.subagentConfigs.length > 0) {
       enhancedPrompt = subagentService.buildPromptWithSubagents(
         enhancedPrompt,
-        options.subagentConfigs
+        options.subagentConfigs,
+        workspacePath
       );
       console.log(`✅ Enhanced prompt with ${options.subagentConfigs.length} subagent(s)`);
+      console.log(`   Workspace path included in subagent instructions: ${workspacePath}`);
     }
 
     // Load todos if taskId provided and enhance prompt with MCP todo instructions
     if (options?.taskId) {
       try {
-        const todos = await todoService.getTodosByTask(workspacePath, options.taskId);
+        // Use project workspace path for database operations, fallback to agent workspace
+        const dbWorkspacePath = options.projectWorkspacePath || workspacePath;
+        console.log(`📊 [Database] Using workspace path for database operations: ${dbWorkspacePath}`);
+        console.log(`   Agent workspace: ${workspacePath}`);
+        console.log(`   Project workspace: ${options.projectWorkspacePath || 'not provided (using agent workspace)'}`);
+        const todos = await todoService.getTodosByTask(dbWorkspacePath, options.taskId);
         if (hasGitHubMCP) {
           // Prompt already has GitHub MCP, append TODO MCP instead of replacing
           const todoInstructions = enhancePromptWithMCPTodo('', todos);

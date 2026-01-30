@@ -65,6 +65,50 @@ export class MigrationManager {
   }
 
   /**
+   * Check if a column exists in a table
+   */
+  private columnExists(tableName: string, columnName: string): boolean {
+    try {
+      const result = this.db
+        .prepare(`PRAGMA table_info(${tableName})`)
+        .all() as Array<{ name: string }>;
+      return result.some((col) => col.name === columnName);
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Execute SQL statements individually, handling duplicate column errors
+   */
+  private executeMigrationSQL(sql: string): void {
+    // Split SQL by semicolons, but preserve semicolons inside strings/comments
+    const statements = sql
+      .split(';')
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0 && !s.startsWith('--'));
+
+    for (const statement of statements) {
+      try {
+        this.db.exec(statement);
+      } catch (error: any) {
+        // Ignore duplicate column errors
+        if (
+          error?.message?.includes('duplicate column name') ||
+          error?.message?.includes('duplicate column')
+        ) {
+          console.log(
+            `⚠️  Skipping duplicate column: ${error.message.split("'")[1] || 'unknown'}`
+          );
+          continue;
+        }
+        // Re-throw other errors
+        throw error;
+      }
+    }
+  }
+
+  /**
    * Load migration files
    */
   async loadMigrations(): Promise<Migration[]> {
@@ -120,8 +164,8 @@ export class MigrationManager {
       return; // Already applied
     }
 
-    // Apply migration
-    this.db.exec(migration.up);
+    // Apply migration with error handling for duplicate columns
+    this.executeMigrationSQL(migration.up);
 
     // Record migration
     this.db

@@ -48,6 +48,7 @@ export async function getAgentResponseActivity(
     timeout?: number;
     mode?: 'plan' | 'ask';
     taskId?: string;
+    projectWorkspacePath?: string; // Project workspace path for database operations
   }
 ): Promise<string> {
   const startTime = Date.now();
@@ -69,6 +70,7 @@ export async function getAgentResponseActivity(
       {
         ...options,
         taskId: options?.taskId,
+        projectWorkspacePath: options?.projectWorkspacePath, // Pass project workspace for database operations
       }
     );
     

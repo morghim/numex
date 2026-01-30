@@ -136,9 +136,12 @@ async function validateWorkspace(
     }
 
     // Attach workspace context to request
+    // Use the resolved workspace path from API route, not the database value
+    // This ensures the correct workspace path is used (e.g., /workspaces/numrh-development-platform)
+    // instead of potentially incorrect database value (e.g., /workspaces/workspace)
     req.workspaceContext = {
       workspaceName: sanitizedName,
-      workspacePath: projectData.project.workspacePath,
+      workspacePath: path.resolve(workspacePath),
       projectId: projectData.project.id,
       projectName: projectData.project.name,
       githubRepo: projectData.project.githubRepo,
@@ -147,6 +150,9 @@ async function validateWorkspace(
     logger.info('✅ Workspace validated', {
       workspace: sanitizedName,
       project: projectData.project.name,
+      workspacePath: path.resolve(workspacePath),
+      projectWorkspacePath: projectData.project.workspacePath,
+      usingResolvedPath: true,
     });
     next();
   } catch (error: any) {
@@ -340,11 +346,22 @@ async function handlePRReviewEvent(
   // Process asynchronously
   const reviewComment = comment || review || req.body;
 
+  // Log workspace context before calling handler
+  logger.info('📤 [API] Calling handleMentionCommandFromIssueComment (PR Review)', {
+    workspace: workspaceContext?.workspaceName,
+    workspacePath: workspaceContext?.workspacePath,
+    repo,
+    prNumber: pull_request.number,
+    hasWorkspaceContext: !!workspaceContext,
+    hasWorkspacePath: !!workspaceContext?.workspacePath,
+  });
+
   Promise.all([
     Promise.resolve(handleMentionCommandFromIssueComment({
       repo,
       issue: { number: pull_request.number, pull_request: {} },
       comment: reviewComment,
+      workspacePath: workspaceContext?.workspacePath, // Pass workspace-specific path
     })).catch((err: Error) => {
       logger.error('❌ Error in mention-command handler', {
         workspace: workspaceContext?.workspaceName,
@@ -444,7 +461,7 @@ async function handleIssueEvent(
     });
 
     // Process asynchronously
-    startAgentWorkflowForIssue(repo!, issueNum, issue)
+    startAgentWorkflowForIssue(repo!, issueNum, issue, undefined, undefined, workspaceContext?.workspacePath)
       .then(async (workflowId) => {
         try {
           const { githubService } = await import('../../services/github.js');
@@ -529,8 +546,23 @@ async function handleIssueCommentEvent(
   });
 
   // Process asynchronously
+  // Log workspace context before calling handler
+  logger.info('📤 [API] Calling handleMentionCommandFromIssueComment', {
+    workspace: workspaceContext?.workspaceName,
+    workspacePath: workspaceContext?.workspacePath,
+    repo,
+    issueNum,
+    hasWorkspaceContext: !!workspaceContext,
+    hasWorkspacePath: !!workspaceContext?.workspacePath,
+  });
+
   Promise.all([
-    Promise.resolve(handleMentionCommandFromIssueComment({ repo, issue, comment })).catch((err: Error) => {
+    Promise.resolve(handleMentionCommandFromIssueComment({ 
+      repo, 
+      issue, 
+      comment,
+      workspacePath: workspaceContext?.workspacePath, // Pass workspace-specific path
+    })).catch((err: Error) => {
       logger.error('❌ Error in mention-command handler', {
         workspace: workspaceContext?.workspaceName,
         error: err.message,

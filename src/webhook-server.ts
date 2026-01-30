@@ -17,7 +17,7 @@ import { prReviewer } from './services/pr-reviewer.js';
 import { enhancedPRReviewer } from './services/pr-reviewer-enhanced.js';
 import { createWriteStream } from 'fs';
 import { join } from 'path';
-import { taskService } from './services/task.service.js';
+import { taskService, TaskServiceCallerContext } from './services/task.service.js';
 import { projectService } from './services/project.service.js';
 import { execCommand, escapeShell } from './utils/shell.js';
 import { commandRunService, buildCommandKey } from './services/command-run.service.js';
@@ -68,9 +68,19 @@ export async function startAgentWorkflowForIssue(
   issueNum: number,
   issue: any,
   promptOverride?: string,
-  triggerCommand?: string
+  triggerCommand?: string,
+  providedWorkspacePath?: string // Optional workspace path (for workspace-specific routes)
 ): Promise<string> {
-  const workspacePath = config.workspacePath;
+  // Use provided workspace path if available, otherwise fall back to global config
+  const workspacePath = providedWorkspacePath || config.workspacePath;
+  
+  console.log('🔧 [Webhook] startAgentWorkflowForIssue workspace path resolved', {
+    providedWorkspacePath,
+    configWorkspacePath: config.workspacePath,
+    finalWorkspacePath: workspacePath,
+    usingProvided: !!providedWorkspacePath,
+    usingConfig: !providedWorkspacePath,
+  });
 
   const project = await projectService.getProjectByWorkspace(workspacePath);
   if (!project) {
@@ -98,11 +108,21 @@ export async function startAgentWorkflowForIssue(
       filesToIgnore: [],
       dependencies: [],
       blockers: [],
+    }, {
+      workflowName: 'startAgentWorkflowForIssue',
+      activityName: 'direct-call',
+      source: 'webhook-server',
+      workspaceSource: providedWorkspacePath ? 'function-parameter' : 'config.workspacePath',
+      additionalInfo: {
+        issueNumber: issueNum,
+        repo,
+        triggerCommand,
+      },
     });
   }
 
   const { createTemporalClient } = await import('./temporal/client.js');
-  const { agentCoordinationWorkflow, todoLoopWorkflow } = await import('./temporal/workflows/index.js');
+  const { agentCoordinationWorkflow } = await import('./temporal/workflows/index.js');
   const { getTemporalConfig, getTemporalTimeoutConfig } = await import('./config/temporal.config.js');
 
   const temporalClient = await createTemporalClient();
@@ -133,33 +153,10 @@ export async function startAgentWorkflowForIssue(
     ],
   });
 
-  // Start todo loop workflow only if todos exist
-  try {
-    // Check if there are any todos for this task (pending, in_progress, or completed)
-    const todos = await todoService.getTodosByTask(workspacePath, task.id);
-    
-    if (todos.length > 0) {
-      const todoLoopWorkflowId = `todo-loop-${task.id}-${Date.now()}`;
-      await temporalClient.workflow.start(todoLoopWorkflow, {
-        taskQueue: temporalCfg.taskQueue,
-        workflowId: todoLoopWorkflowId,
-        args: [
-          {
-            workspacePath,
-            taskId: task.id,
-            maxIterations: 50,
-            checkIntervalMs: 5000,
-          },
-        ],
-      });
-      console.log(`✅ Started todo loop workflow: ${todoLoopWorkflowId} (${todos.length} todos found)`);
-    } else {
-      console.log(`ℹ️  Skipping todo loop workflow: No todos found for task ${task.id}`);
-    }
-  } catch (error: any) {
-    // Don't fail if todo loop workflow start fails - just log and continue
-    console.warn(`Failed to start todo loop workflow: ${error.message}`);
-  }
+  // Note: Todo loop workflow is now started from agent-coordination.workflow.ts
+  // after PR creation, ensuring correct workspace paths are used.
+  // This ensures the agent workspace exists before the todo loop workflow starts.
+  console.log(`ℹ️  Todo loop workflow will be started from agent coordination workflow after PR creation`);
 
   return workflowId;
 }
@@ -539,16 +536,36 @@ export async function handleMentionCommandFromIssueComment(payload: {
   repo: string;
   issue: any;
   comment: any;
+  workspacePath?: string; // Optional workspace path (for workspace-specific routes)
 }): Promise<void> {
-  const { repo, issue, comment } = payload;
+  const { repo, issue, comment, workspacePath: providedWorkspacePath } = payload;
   const issueNum = issue.number;
+
+  // Log received workspace path
+  console.log('📥 [Webhook] handleMentionCommandFromIssueComment called', {
+    repo,
+    issueNum,
+    providedWorkspacePath,
+    hasProvidedWorkspacePath: !!providedWorkspacePath,
+    configWorkspacePath: config.workspacePath,
+  });
 
   if (!comment || isBotUser(comment)) return;
   const parsed = parseMentionCommand(comment.body);
   if (!parsed) return;
   if ((comment.body || '').includes('<!-- numrh-saas:command-run -->')) return;
 
-  const workspacePath = config.workspacePath;
+  // Use provided workspace path if available, otherwise fall back to global config
+  const workspacePath = providedWorkspacePath || config.workspacePath;
+  
+  // Log final workspace path being used
+  console.log('🔧 [Webhook] Workspace path resolved', {
+    providedWorkspacePath,
+    configWorkspacePath: config.workspacePath,
+    finalWorkspacePath: workspacePath,
+    usingProvided: !!providedWorkspacePath,
+    usingConfig: !providedWorkspacePath,
+  });
   const isPR = !!issue.pull_request;
   const targetType = isPR ? 'pr' : 'issue';
   const targetNumber = issueNum;
@@ -636,6 +653,7 @@ export async function handleMentionCommandFromIssueComment(payload: {
       const topFiles =
         filesSummary?.files?.slice(0, 15).map((f) => `- ${f.filename} (+${f.additions} -${f.deletions})`).join('\n') || '';
 
+      // Build planning prompt
       const prompt = [
         `Create a practical execution plan for ${targetLabel}.`,
         '',
@@ -645,90 +663,121 @@ export async function handleMentionCommandFromIssueComment(payload: {
         details.body ? `Description:\n${details.body}` : 'Description: (empty)',
         extra ? `Extra instructions from user comment:\n${extra}` : '',
         filesSummary ? `Changed files (top):\n${topFiles || '(none)'}` : '',
-        '',
-        'Output format (use these headings):',
-        '## Plan',
-        '## Files to inspect',
-        '## Risks',
-        '## Test plan',
-        '## Rollback',
       ]
         .filter(Boolean)
         .join('\n');
 
-      // For PRs, run agent in a snapshot checked out to the PR for accurate context.
-      let runPath = workspacePath;
-      if (isPR) runPath = await createPRCheckoutSnapshot(repo, issueNum);
+      // Get or create task for this issue/PR
+      const project = await projectService.getProjectByWorkspace(workspacePath);
+      if (!project) {
+        await githubService.postComment(
+          repo,
+          issueNum,
+          `⚠️ **Project not found**\n\nCould not find project for workspace.\n\n<!-- numrh-saas:command-run -->`
+        );
+        await commandRunService.markDone(workspacePath, commandKey, {
+          url: null,
+          json: { kind: 'plan', skipped: true, reason: 'project_not_found' },
+        });
+        return;
+      }
 
-      const responseText = await agentService.spawnAgentAndCollectResponse(prompt, runPath, {
-        timeout: 10 * 60 * 1000,
-        mode: 'plan',
+      const tasks = await taskService.getTasksByProject(workspacePath);
+      let task = tasks.find((t) => t.githubIssueNumber === issueNum);
+
+      if (!task) {
+        task = await taskService.createTask(workspacePath, {
+          projectId: project.project.id,
+          githubIssueNumber: issueNum,
+          title: details.title || `${isPR ? 'PR' : 'Issue'} #${issueNum}`,
+          description: details.body || '',
+          state: 'BACKLOG',
+          priority: 'MEDIUM',
+          filesToModify: [],
+          filesToRead: [],
+          filesToIgnore: [],
+          dependencies: [],
+          blockers: [],
+        }, {
+          workflowName: 'handleMentionCommandFromIssueComment',
+          activityName: 'direct-call',
+          source: 'webhook-server',
+          workspaceSource: providedWorkspacePath ? 'function-parameter' : 'config.workspacePath',
+          additionalInfo: {
+            issueNumber: issueNum,
+            repo,
+            command: '/plan',
+            isPR,
+          },
+        });
+      }
+
+      // Start planning workflow
+      const { createTemporalClient } = await import('./temporal/client.js');
+      const { planningWorkflow } = await import('./temporal/workflows/planning.workflow.js');
+      const { getTemporalConfig } = await import('./config/temporal.config.js');
+
+      const temporalClient = await createTemporalClient();
+      const temporalCfg = getTemporalConfig();
+      const workflowId = `plan-${issueNum}-${Date.now()}`;
+
+      // Prepare issue details for workflow
+      const issueDetails = {
+        title: details.title,
+        body: details.body || '',
+        url: details.url,
+        number: issueNum,
+      };
+
+      // Prepare PR details if applicable
+      const prDetails = isPR && filesSummary ? {
+        files: filesSummary.files?.slice(0, 15).map((f) => ({
+          filename: f.filename,
+          additions: f.additions,
+          deletions: f.deletions,
+        })) || [],
+      } : undefined;
+
+      // Log workflow input before starting
+      const workflowInput = {
+        workspacePath,
+        taskId: task.id,
+        githubIssueNumber: issueNum,
+        prompt,
+        title: details.title,
+        description: details.body,
+        projectId: project.project.id,
+        issueDetails, // ← Structured issue details
+        prDetails,   // ← PR-specific details (if applicable)
+      };
+      
+      console.log('🚀 [Webhook] Starting planning workflow', {
+        workflowId,
+        workspacePath,
+        taskId: task.id,
+        githubIssueNumber: issueNum,
+        projectId: project.project.id,
+        hasIssueDetails: !!issueDetails,
+        hasPRDetails: !!prDetails,
+        fullInput: JSON.stringify(workflowInput, null, 2),
       });
 
-      if (isPR && runPath && runPath !== workspacePath) {
-        await workspaceSnapshot.cleanup(runPath);
-      }
-
-      // Extract and create todos from plan
-      let todosInfo = '';
-      try {
-        // Get or create task for this issue/PR
-        const project = await projectService.getProjectByWorkspace(workspacePath);
-        if (project) {
-          const tasks = await taskService.getTasksByProject(workspacePath);
-          let task = tasks.find((t) => t.githubIssueNumber === issueNum);
-          
-          if (!task) {
-            // Create task if it doesn't exist
-            const issueDetails = isPR
-              ? await getPRDetailsForPrompt(repo, issueNum)
-              : await getIssueDetailsForPrompt(repo, issueNum);
-            
-            task = await taskService.createTask(workspacePath, {
-              projectId: project.project.id,
-              githubIssueNumber: issueNum,
-              title: issueDetails.title || `${isPR ? 'PR' : 'Issue'} #${issueNum}`,
-              description: issueDetails.body || '',
-              state: 'BACKLOG',
-              priority: 'MEDIUM',
-              filesToModify: [],
-              filesToRead: [],
-              filesToIgnore: [],
-              dependencies: [],
-              blockers: [],
-            });
-          }
-
-          // Extract and create todos from plan
-          const todos = await todoService.createTodosFromPlan(workspacePath, task.id, responseText);
-          
-          if (todos.length > 0) {
-            const todosList = todos
-              .map((todo, idx) => {
-                const priorityEmoji = {
-                  critical: '🔴',
-                  high: '🟠',
-                  medium: '🟡',
-                  low: '🟢',
-                }[todo.priority] || '⚪';
-                return `${idx + 1}. ${priorityEmoji} **${todo.priority.toUpperCase()}**: ${todo.title}`;
-              })
-              .join('\n');
-            
-            todosInfo = `\n\n### 📋 Todos Extracted (${todos.length})\n\n${todosList}`;
-          }
-        }
-      } catch (error: any) {
-        // Don't fail if todo creation fails - just log and continue
-        console.warn(`Failed to create todos from plan: ${error.message}`);
-      }
+      await temporalClient.workflow.start(planningWorkflow, {
+        taskQueue: temporalCfg.taskQueue,
+        workflowId,
+        args: [workflowInput],
+      });
 
       await githubService.postComment(
         repo,
         issueNum,
-        `🧭 **Plan**\n\n${(responseText || '').substring(0, 50000)}${todosInfo}\n\n<!-- numrh-saas:command-run -->`
+        `🧭 **Planning started**\n\nWorkflow ID: \`${workflowId}\`\nTask ID: \`${task.id}\`\n\nPlanning workflow is running. The plan and todos will be posted when complete.\n\n<!-- numrh-saas:command-run -->`
       );
-      await commandRunService.markDone(workspacePath, commandKey, { url: null, json: { kind: 'plan', target: targetLabel } });
+
+      await commandRunService.markDone(workspacePath, commandKey, {
+        url: null,
+        json: { kind: 'plan', workflowId, taskId: task.id },
+      });
       return;
     }
 
@@ -848,7 +897,7 @@ export async function handleMentionCommandFromIssueComment(payload: {
         .filter(Boolean)
         .join('\n');
 
-      const workflowId = await startAgentWorkflowForIssue(repo, issueNum, issue, prompt, '/continue');
+      const workflowId = await startAgentWorkflowForIssue(repo, issueNum, issue, prompt, '/continue', workspacePath);
       await githubService.postComment(
         repo,
         issueNum,
@@ -903,7 +952,7 @@ export async function handleMentionCommandFromIssueComment(payload: {
           .filter(Boolean)
           .join('\n');
 
-        const workflowId = await startAgentWorkflowForIssue(repo, linkedIssue, issueInfo, prompt, '/implement');
+        const workflowId = await startAgentWorkflowForIssue(repo, linkedIssue, issueInfo, prompt, '/implement', workspacePath);
         await githubService.postComment(
           repo,
           issueNum,
@@ -929,7 +978,7 @@ export async function handleMentionCommandFromIssueComment(payload: {
         .filter(Boolean)
         .join('\n');
 
-      const workflowId = await startAgentWorkflowForIssue(repo, issueNum, issue, issuePrompt, '/implement');
+      const workflowId = await startAgentWorkflowForIssue(repo, issueNum, issue, issuePrompt, '/implement', workspacePath);
       await githubService.postComment(
         repo,
         issueNum,
@@ -1442,7 +1491,7 @@ export async function handleMentionCommandFromIssueComment(payload: {
           .filter(Boolean)
           .join('\n');
 
-        const workflowId = await startAgentWorkflowForIssue(repo, linkedIssue, issueInfo, prompt, '/refactor');
+        const workflowId = await startAgentWorkflowForIssue(repo, linkedIssue, issueInfo, prompt, '/refactor', workspacePath);
         await githubService.postComment(
           repo,
           issueNum,
@@ -1518,7 +1567,7 @@ export async function handleMentionCommandFromIssueComment(payload: {
         .filter(Boolean)
         .join('\n');
 
-      const workflowId = await startAgentWorkflowForIssue(repo, issueNum, issue, prompt, '/refactor');
+      const workflowId = await startAgentWorkflowForIssue(repo, issueNum, issue, prompt, '/refactor', workspacePath);
       await githubService.postComment(
         repo,
         issueNum,
@@ -1593,7 +1642,7 @@ export async function handleMentionCommandFromIssueComment(payload: {
         if (linkedIssue) {
           const issueView = await execCommand(`gh issue view ${linkedIssue} --repo ${repo} --json title,body,number,url`);
           const issueInfo = JSON.parse(issueView.stdout || '{}');
-          const workflowId = await startAgentWorkflowForIssue(repo, linkedIssue, issueInfo, undefined, '/fix');
+          const workflowId = await startAgentWorkflowForIssue(repo, linkedIssue, issueInfo, undefined, '/fix', workspacePath);
           await githubService.postComment(
             repo,
             issueNum,
@@ -1612,7 +1661,7 @@ export async function handleMentionCommandFromIssueComment(payload: {
         return;
       }
 
-      const workflowId = await startAgentWorkflowForIssue(repo, issueNum, issue, undefined, '/fix');
+      const workflowId = await startAgentWorkflowForIssue(repo, issueNum, issue, undefined, '/fix', workspacePath);
       await githubService.postComment(repo, issueNum, `🤖 **Fix started**\n\nWorkflow ID: \`${workflowId}\`\n\n<!-- numrh-saas:command-run -->`);
       await commandRunService.markDone(workspacePath, commandKey, { url: null, json: { kind: 'fix', workflowId } });
       return;

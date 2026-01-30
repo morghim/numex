@@ -3,7 +3,7 @@
  * Coordinates multiple agents working on related tasks
  */
 
-import { proxyActivities, log } from '@temporalio/workflow';
+import { proxyActivities, log, startChild } from '@temporalio/workflow';
 import type { Task } from '../../database/repositories/task.repository.js';
 import type * as agentActivities from '../activities/agent.activities.js';
 import type * as taskActivities from '../activities/task.activities.js';
@@ -16,6 +16,7 @@ import type * as todoActivities from '../activities/todo.activities.js';
 import type * as subagentActivities from '../activities/subagent.activities.js';
 import type * as skillActivities from '../activities/skill.activities.js';
 import { subagentOrchestrationWorkflow } from './subagent.workflow.js';
+import { todoLoopWorkflow, type TodoLoopWorkflowInput } from './todo-loop.workflow.js';
 
 const DEFAULT_AGENT_ACTIVITY_TIMEOUT_MS = 10 * 60 * 1000;
 const DEFAULT_AGENT_PROCESS_TIMEOUT_MS = 10 * 60 * 1000;
@@ -37,6 +38,9 @@ const {
   updateTaskStateActivity,
 } = proxyActivities<typeof taskActivities>({
   startToCloseTimeout: '1 minute',
+  retry: {
+    maximumAttempts: 1, // No retry - fail fast
+  },
 });
 
 const {
@@ -414,7 +418,7 @@ export async function agentCoordinationWorkflow(
     // Check if task should use subagents
     log.info('🤖 Step 5.5: Checking if task should use subagents', { taskId: input.taskId });
     const complexityThreshold = input.subagentComplexityThreshold ?? 5;
-    const enableSubagents = input.enableSubagents ?? true;
+    const enableSubagents = input.enableSubagents ?? false; // Default: disabled - only main agent runs
     
     const subagentConfig = await createSubagentsActivity({
       workspacePath: input.workspacePath,
@@ -596,6 +600,27 @@ export async function agentCoordinationWorkflow(
       });
     }
 
+    // Add workspace instructions to prompt
+    const workspaceInstructions = `\n\n=== WORKSPACE PATHS ===
+**Agent Workspace (for file operations, code changes, terminal commands):**
+- Path: \`${agentWorkspacePath}\`
+- Use this workspace for:
+  * All file operations (read, write, create, delete files)
+  * Terminal commands (git, npm, build, test, etc.)
+  * Code changes and implementations
+  * Running scripts and tools
+- Your current working directory is already set to this path. You don't need to \`cd\` to it.
+
+**Project Workspace (for database operations via MCP todo server):**
+- Path: \`${input.workspacePath}\`
+- Use this workspace for:
+  * MCP todo server operations (create, update, complete todos)
+  * Database operations (the MCP todo server automatically uses the project workspace database)
+  * Task and project metadata access
+- The MCP todo server is configured to use the project workspace database automatically.`;
+
+    enhancedPrompt = `${enhancedPrompt}${workspaceInstructions}`;
+
     const workspaceLabel = agentWorkspacePath.split('/').pop() || agentWorkspacePath;
     if (githubRepo && githubIssueNumber) {
       const startComment = buildStartComment({
@@ -639,6 +664,7 @@ export async function agentCoordinationWorkflow(
         task: task as Task,
         basePrompt: enhancedPrompt,
         complexityThreshold: input.subagentComplexityThreshold ?? 5,
+        projectWorkspacePath: input.workspacePath, // Pass project workspace for database operations
       });
 
       if (subagentResult.success) {
@@ -658,6 +684,7 @@ export async function agentCoordinationWorkflow(
           resumeSessionId: task.sessionId || undefined,
           timeout: agentProcessTimeoutMs,
           taskId: input.taskId,
+          projectWorkspacePath: input.workspacePath, // Pass project workspace for database operations
         });
       }
     } else {
@@ -666,6 +693,7 @@ export async function agentCoordinationWorkflow(
         resumeSessionId: task.sessionId || undefined,
         timeout: agentProcessTimeoutMs,
         taskId: input.taskId,
+        projectWorkspacePath: input.workspacePath, // Pass project workspace for database operations
       });
     }
 
@@ -831,6 +859,71 @@ export async function agentCoordinationWorkflow(
         responseSnippet: truncateText(response, 600),
       });
       await createIssueCommentActivity(githubRepo, githubIssueNumber, completionComment);
+    }
+
+    // Start todo loop workflow after PR creation (if PR was created and todos exist)
+    // This ensures we have the correct agent workspace path
+    if (prInfo) {
+      log.info('🔄 Step 12: Starting todo loop workflow after PR creation', {
+        taskId: input.taskId,
+        prNumber: prInfo.number,
+        agentWorkspacePath,
+        projectWorkspacePath: input.workspacePath,
+      });
+
+      try {
+        // Check if there are any todos for this task
+        const todos = await getTodosByTaskActivity(input.workspacePath, input.taskId);
+        
+        if (todos.length > 0) {
+          const todoLoopWorkflowId = `todo-loop-${input.taskId}-${Date.now()}`;
+          
+          log.info('📋 Starting todo loop workflow', {
+            taskId: input.taskId,
+            todoCount: todos.length,
+            workflowId: todoLoopWorkflowId,
+            agentWorkspacePath,
+            projectWorkspacePath: input.workspacePath,
+          });
+
+          // Start todo loop workflow as a child workflow (non-blocking)
+          // Pass project workspace path - the todo loop workflow will get agent workspace from task
+          // The child workflow will use the same task queue as the parent
+          await startChild(todoLoopWorkflow, {
+            workflowId: todoLoopWorkflowId,
+            // taskQueue omitted - will use parent's task queue
+            args: [
+              {
+                workspacePath: input.workspacePath, // Project workspace path
+                taskId: input.taskId,
+                maxIterations: 50,
+                checkIntervalMs: 5000,
+              } as TodoLoopWorkflowInput,
+            ],
+          });
+
+          log.info('✅ Todo loop workflow started successfully', {
+            taskId: input.taskId,
+            workflowId: todoLoopWorkflowId,
+            todoCount: todos.length,
+          });
+        } else {
+          log.info('ℹ️  Skipping todo loop workflow: No todos found', {
+            taskId: input.taskId,
+          });
+        }
+      } catch (todoLoopError: any) {
+        // Don't fail the workflow if todo loop start fails
+        log.warn('⚠️  Failed to start todo loop workflow, continuing', {
+          taskId: input.taskId,
+          error: todoLoopError.message,
+        });
+      }
+    } else {
+      log.info('ℹ️  Skipping todo loop workflow: No PR created', {
+        taskId: input.taskId,
+        reason: 'PR not created, todo loop will be started from webhook if needed',
+      });
     }
 
     log.info('🎉 Workflow completed successfully', { 

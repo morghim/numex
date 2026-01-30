@@ -3,8 +3,9 @@
  * Temporal activities for task operations
  */
 
-import { taskService } from '../../services/task.service.js';
+import { taskService, TaskServiceCallerContext } from '../../services/task.service.js';
 import { mapWorkspacePath } from '../../utils/workspace-path.js';
+import { logger } from '../../utils/logger.js';
 
 /**
  * Update task state
@@ -12,17 +13,36 @@ import { mapWorkspacePath } from '../../utils/workspace-path.js';
 export async function updateTaskStateActivity(
   workspacePath: string,
   taskId: string,
-  newState: string
+  newState: string,
+  workflowName?: string // Optional workflow name for tracking
 ): Promise<any> {
-  console.log(`🔄 [Activity] Updating task state`);
-  console.log(`   Task ID: ${taskId}`);
-  console.log(`   New state: ${newState}`);
-  console.log(`   Status: UPDATING_STATE`);
+  logger.info('🔄 [Activity] Updating task state', {
+    taskId,
+    newState,
+    workspacePath,
+    workflowName: workflowName || 'unknown',
+    status: 'UPDATING_STATE',
+  });
   
   try {
     // Map workspace path for Docker container
     const actualWorkspacePath = mapWorkspacePath(workspacePath);
-    const result = await taskService.updateTaskState(actualWorkspacePath, taskId, newState);
+    
+    // Create caller context for tracking
+    const callerContext: TaskServiceCallerContext = {
+      workflowName: workflowName || 'unknown',
+      activityName: 'updateTaskStateActivity',
+      source: 'temporal-activity',
+      workspaceSource: 'input.workspacePath',
+      additionalInfo: {
+        taskId,
+        newState,
+        mappedPath: actualWorkspacePath,
+        workflowName: workflowName || 'unknown',
+      },
+    };
+    
+    const result = await taskService.updateTaskState(actualWorkspacePath, taskId, newState, callerContext);
     console.log(`✅ [Activity] Task state updated successfully`);
     console.log(`   Task ID: ${taskId}`);
     console.log(`   State: ${newState}`);
@@ -44,17 +64,36 @@ export async function updateTaskStateActivity(
 export async function assignTaskActivity(
   workspacePath: string,
   taskId: string,
-  agentId: string
+  agentId: string,
+  workflowName?: string // Optional workflow name for tracking
 ): Promise<any> {
-  console.log(`📌 [Activity] Assigning task to agent`);
-  console.log(`   Task ID: ${taskId}`);
-  console.log(`   Agent ID: ${agentId}`);
-  console.log(`   Status: ASSIGNING_TASK`);
+  logger.info('📌 [Activity] Assigning task to agent', {
+    taskId,
+    agentId,
+    workspacePath,
+    workflowName: workflowName || 'unknown',
+    status: 'ASSIGNING_TASK',
+  });
   
   try {
     // Map workspace path for Docker container
     const actualWorkspacePath = mapWorkspacePath(workspacePath);
-    const result = await taskService.assignTask(actualWorkspacePath, taskId, agentId);
+    
+    // Create caller context for tracking
+    const callerContext: TaskServiceCallerContext = {
+      workflowName: workflowName || 'unknown',
+      activityName: 'assignTaskActivity',
+      source: 'temporal-activity',
+      workspaceSource: 'input.workspacePath',
+      additionalInfo: {
+        taskId,
+        agentId,
+        mappedPath: actualWorkspacePath,
+        workflowName: workflowName || 'unknown',
+      },
+    };
+    
+    const result = await taskService.assignTask(actualWorkspacePath, taskId, agentId, callerContext);
     console.log(`✅ [Activity] Task assigned successfully`);
     console.log(`   Task ID: ${taskId}`);
     console.log(`   Agent ID: ${agentId}`);
@@ -75,14 +114,279 @@ export async function assignTaskActivity(
  */
 export async function getTaskActivity(
   workspacePath: string,
-  taskId: string
+  taskId: string,
+  workflowName?: string // Optional workflow name for tracking
 ): Promise<any> {
   try {
     // Map workspace path for Docker container
     const actualWorkspacePath = mapWorkspacePath(workspacePath);
-    return await taskService.getTask(actualWorkspacePath, taskId);
+    
+    // Create caller context for tracking
+    const callerContext: TaskServiceCallerContext = {
+      workflowName: workflowName || 'unknown',
+      activityName: 'getTaskActivity',
+      source: 'temporal-activity',
+      workspaceSource: 'input.workspacePath',
+      additionalInfo: {
+        taskId,
+        mappedPath: actualWorkspacePath,
+        workflowName: workflowName || 'unknown',
+      },
+    };
+    
+    return await taskService.getTask(actualWorkspacePath, taskId, callerContext);
   } catch (error: any) {
     throw new Error(`Failed to get task: ${error.message}`);
+  }
+}
+
+/**
+ * Create task
+ */
+export async function createTaskActivity(
+  workspacePath: string,
+  input: any,
+  workflowName?: string // Optional workflow name for tracking
+): Promise<any> {
+  // Capture call stack for debugging
+  const stackTrace = new Error().stack;
+  const stackLines = stackTrace?.split('\n') || [];
+  
+  // Extract caller information from stack trace
+  const directCaller = stackLines.length > 2 ? stackLines[2]?.trim() || 'unknown' : 'unknown';
+  const indirectCaller = stackLines.length > 3 ? stackLines[3]?.trim() || 'unknown' : 'unknown';
+  const workflowCaller = stackLines.length > 4 ? stackLines[4]?.trim() || 'unknown' : 'unknown';
+  
+  // Parse file and line information
+  const parseCaller = (line: string) => {
+    const match = line.match(/at\s+(.+?):(\d+):(\d+)/);
+    if (match) {
+      const fullPath = match[1];
+      const fileName = fullPath.split('/').pop() || fullPath.split('\\').pop() || fullPath;
+      return {
+        file: fileName,
+        fullPath,
+        line: match[2],
+        column: match[3],
+        fullLine: line,
+      };
+    }
+    // Try to match function name
+    const funcMatch = line.match(/at\s+(\w+)/);
+    return {
+      file: 'unknown',
+      fullPath: 'unknown',
+      line: 'unknown',
+      column: 'unknown',
+      function: funcMatch?.[1] || 'unknown',
+      fullLine: line,
+    };
+  };
+  
+  const directCallerInfo = parseCaller(directCaller);
+  const indirectCallerInfo = parseCaller(indirectCaller);
+  const workflowCallerInfo = parseCaller(workflowCaller);
+  
+  // Determine if called from workflow or directly
+  const isFromWorkflow = directCallerInfo.fullPath.includes('workflow') || 
+                         indirectCallerInfo.fullPath.includes('workflow') ||
+                         workflowCallerInfo.fullPath.includes('workflow');
+  
+  logger.info('📝 [Activity] createTaskActivity called', {
+    title: input.title,
+    workspacePath,
+    workspacePathType: typeof workspacePath,
+    workspacePathLength: workspacePath?.length || 0,
+    projectId: input.projectId || 'NOT PROVIDED',
+    githubIssueNumber: input.githubIssueNumber || 'none',
+    state: input.state || 'not set',
+    priority: input.priority || 'not set',
+    workflowName: workflowName || 'NOT_PROVIDED',
+    workflowNameProvided: !!workflowName,
+    isFromWorkflow,
+    callerInfo: {
+      direct: {
+        file: directCallerInfo.file,
+        fullPath: directCallerInfo.fullPath,
+        line: directCallerInfo.line,
+        function: directCallerInfo.function,
+      },
+      indirect: {
+        file: indirectCallerInfo.file,
+        fullPath: indirectCallerInfo.fullPath,
+        line: indirectCallerInfo.line,
+        function: indirectCallerInfo.function,
+      },
+      workflow: {
+        file: workflowCallerInfo.file,
+        fullPath: workflowCallerInfo.fullPath,
+        line: workflowCallerInfo.line,
+        function: workflowCallerInfo.function,
+      },
+      stackTrace: stackLines.slice(0, 10).join('\n'), // First 10 lines of stack
+    },
+    status: 'CREATING_TASK',
+    timestamp: new Date().toISOString(),
+  });
+  
+  console.log('═══════════════════════════════════════════════════════════════');
+  console.log('📝 [Activity] createTaskActivity CALLED FROM:');
+  console.log('═══════════════════════════════════════════════════════════════');
+  console.log(`   Workflow Name: ${workflowName || 'NOT_PROVIDED'} ${!workflowName ? '⚠️  MISSING!' : '✅'}`);
+  console.log(`   Called from Workflow: ${isFromWorkflow ? 'YES ✅' : 'NO ❌'}`);
+  console.log(`   Direct Caller: ${directCallerInfo.file}:${directCallerInfo.line}`);
+  console.log(`   Direct Caller Path: ${directCallerInfo.fullPath}`);
+  console.log(`   Indirect Caller: ${indirectCallerInfo.file}:${indirectCallerInfo.line}`);
+  console.log(`   Workflow Caller: ${workflowCallerInfo.file}:${workflowCallerInfo.line}`);
+  console.log(`   Workspace Path: ${workspacePath}`);
+  console.log(`   Project ID: ${input.projectId || 'NOT PROVIDED'}`);
+  console.log(`   GitHub Issue: ${input.githubIssueNumber || 'none'}`);
+  console.log(`   Task Title: ${input.title || 'NOT PROVIDED'}`);
+  console.log('═══════════════════════════════════════════════════════════════');
+  
+  // Validate projectId
+  if (!input.projectId) {
+    logger.error('❌ [Activity] Project ID is missing', {
+      title: input.title,
+      status: 'TASK_CREATION_FAILED - MISSING_PROJECT_ID',
+    });
+    throw new Error('Project ID is required to create a task');
+  }
+  
+  logger.info('✅ [Activity] Project ID validated', {
+    projectId: input.projectId,
+  });
+  
+  try {
+    // Use workspace path directly (should be mapped before reaching activity)
+    // Detailed logging before calling taskService
+    logger.info('📋 [Activity] About to call taskService.createTask', {
+      workspacePath,
+      workspacePathType: typeof workspacePath,
+      workspacePathLength: workspacePath?.length || 0,
+      workspacePathResolved: workspacePath,
+      isWorkspacePathEmpty: !workspacePath || workspacePath.trim() === '',
+      inputDetails: {
+        projectId: input.projectId,
+        title: input.title || 'NOT PROVIDED',
+        description: input.description ? `${input.description.substring(0, 100)}...` : 'NOT PROVIDED',
+        githubIssueNumber: input.githubIssueNumber || 'NOT PROVIDED',
+        state: input.state || 'NOT PROVIDED',
+        priority: input.priority || 'NOT PROVIDED',
+        hasFilesToModify: Array.isArray(input.filesToModify) ? input.filesToModify.length : 0,
+        hasFilesToRead: Array.isArray(input.filesToRead) ? input.filesToRead.length : 0,
+        hasDependencies: Array.isArray(input.dependencies) ? input.dependencies.length : 0,
+        hasBlockers: Array.isArray(input.blockers) ? input.blockers.length : 0,
+      },
+      timestamp: new Date().toISOString(),
+      status: 'BEFORE_TASK_SERVICE_CALL',
+    });
+    
+    logger.debug('🔍 [Activity] Full input object before taskService', {
+      fullInput: JSON.stringify(input, null, 2),
+      workspacePath,
+    });
+    
+    // Create caller context for tracking
+    const callerContext: TaskServiceCallerContext = {
+      workflowName: workflowName || 'unknown-workflow', // From workflow parameter or default
+      activityName: 'createTaskActivity',
+      source: 'temporal-activity',
+      workspaceSource: 'input.workspacePath', // From workflow input
+      additionalInfo: {
+        taskId: input.projectId ? `project-${input.projectId}` : 'unknown',
+        githubIssueNumber: input.githubIssueNumber || null,
+        workflowName: workflowName || 'unknown',
+        directCaller: `${directCallerInfo.file}:${directCallerInfo.line}`,
+        directCallerPath: directCallerInfo.fullPath,
+        indirectCaller: `${indirectCallerInfo.file}:${indirectCallerInfo.line}`,
+        workflowCaller: `${workflowCallerInfo.file}:${workflowCallerInfo.line}`,
+        isFromWorkflow,
+        timestamp: new Date().toISOString(),
+      },
+    };
+    
+    console.log('🔍 [Activity] Caller context created', {
+      workflowName: callerContext.workflowName,
+      activityName: callerContext.activityName,
+      source: callerContext.source,
+      workspaceSource: callerContext.workspaceSource,
+      additionalInfo: callerContext.additionalInfo,
+    });
+    
+    console.log('📋 [Activity] Full caller context details:', {
+      workflowName: callerContext.workflowName,
+      activityName: callerContext.activityName,
+      source: callerContext.source,
+      workspaceSource: callerContext.workspaceSource,
+      isFromWorkflow,
+      directCaller: `${directCallerInfo.file}:${directCallerInfo.line}`,
+      indirectCaller: `${indirectCallerInfo.file}:${indirectCallerInfo.line}`,
+      workflowCaller: `${workflowCallerInfo.file}:${workflowCallerInfo.line}`,
+      additionalInfo: callerContext.additionalInfo,
+    });
+    
+    const task = await taskService.createTask(workspacePath, input, callerContext);
+    
+    logger.info('✅ [Activity] Task created successfully', {
+      taskId: task.id,
+      title: task.title,
+      projectId: task.projectId,
+      state: task.state,
+      workflowName: workflowName || 'NOT_PROVIDED',
+      directCaller: `${directCallerInfo.file}:${directCallerInfo.line}`,
+      directCallerPath: directCallerInfo.fullPath,
+      indirectCaller: `${indirectCallerInfo.file}:${indirectCallerInfo.line}`,
+      workflowCaller: `${workflowCallerInfo.file}:${workflowCallerInfo.line}`,
+      isFromWorkflow,
+      status: 'TASK_CREATED',
+    });
+    
+    console.log('═══════════════════════════════════════════════════════════════');
+    console.log('✅ [Activity] Task created successfully');
+    console.log('═══════════════════════════════════════════════════════════════');
+    console.log(`   Task ID: ${task.id}`);
+    console.log(`   Title: ${task.title}`);
+    console.log(`   Project ID: ${task.projectId}`);
+    console.log(`   State: ${task.state}`);
+    console.log(`   Workflow Name: ${workflowName || 'NOT_PROVIDED'} ${!workflowName ? '⚠️  MISSING!' : '✅'}`);
+    console.log(`   Called From: ${directCallerInfo.file}:${directCallerInfo.line}`);
+    console.log(`   Full Path: ${directCallerInfo.fullPath}`);
+    console.log('═══════════════════════════════════════════════════════════════');
+    
+    return task;
+  } catch (error: any) {
+    logger.error('❌ [Activity] Failed to create task', {
+      title: input.title,
+      projectId: input.projectId || 'NOT PROVIDED',
+      workspacePath,
+      workspacePathType: typeof workspacePath,
+      workspacePathLength: workspacePath?.length || 0,
+      workflowName: workflowName || 'NOT_PROVIDED',
+      workflowNameProvided: !!workflowName,
+      directCaller: `${directCallerInfo.file}:${directCallerInfo.line}`,
+      directCallerPath: directCallerInfo.fullPath,
+      indirectCaller: `${indirectCallerInfo.file}:${indirectCallerInfo.line}`,
+      workflowCaller: `${workflowCallerInfo.file}:${workflowCallerInfo.line}`,
+      isFromWorkflow,
+      error: error.message,
+      errorStack: error.stack || 'no stack trace',
+      status: 'TASK_CREATION_FAILED',
+    });
+    
+    console.error('═══════════════════════════════════════════════════════════════');
+    console.error('❌ [Activity] Failed to create task');
+    console.error('═══════════════════════════════════════════════════════════════');
+    console.error(`   Title: ${input.title || 'NOT PROVIDED'}`);
+    console.error(`   Project ID: ${input.projectId || 'NOT PROVIDED'}`);
+    console.error(`   Workflow Name: ${workflowName || 'NOT_PROVIDED'} ${!workflowName ? '⚠️  MISSING!' : '✅'}`);
+    console.error(`   Called From: ${directCallerInfo.file}:${directCallerInfo.line}`);
+    console.error(`   Full Path: ${directCallerInfo.fullPath}`);
+    console.error(`   Error: ${error.message}`);
+    console.error(`   Stack: ${error.stack || 'no stack trace'}`);
+    console.error('═══════════════════════════════════════════════════════════════');
+    
+    throw new Error(`Failed to create task: ${error.message}`);
   }
 }
 

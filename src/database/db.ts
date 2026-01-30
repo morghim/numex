@@ -155,6 +155,82 @@ export class DatabaseManager {
   }
 
   /**
+   * Execute SQL statements individually, handling duplicate column errors
+   */
+  private executeMigrationSQL(sql: string): void {
+    if (!this.db) {
+      throw new Error('Database not initialized');
+    }
+
+    // First, try to execute the entire SQL as-is
+    try {
+      this.db.exec(sql);
+      return; // Success, no need to split
+    } catch (error: any) {
+      // If it's a duplicate column error, we need to split and handle individually
+      const isDuplicateColumnError =
+        error?.message?.includes('duplicate column name') ||
+        error?.message?.includes('duplicate column');
+
+      if (!isDuplicateColumnError) {
+        // For other errors, re-throw immediately
+        throw error;
+      }
+
+      // If we get here, it's a duplicate column error - split and execute individually
+      console.log('⚠️  Duplicate column detected, executing statements individually...');
+    }
+
+    // Split SQL by semicolons, handling comments properly
+    // Remove comments first (simple line-by-line comment removal)
+    const withoutComments = sql
+      .split('\n')
+      .map((line) => {
+        const trimmed = line.trim();
+        // Skip full-line comments
+        if (trimmed.startsWith('--')) {
+          return '';
+        }
+        // Remove inline comments
+        const commentIndex = line.indexOf('--');
+        if (commentIndex >= 0) {
+          return line.substring(0, commentIndex).trim();
+        }
+        return line.trim();
+      })
+      .filter((line) => line.length > 0)
+      .join('\n');
+
+    // Split by semicolon and filter empty statements
+    const statements = withoutComments
+      .split(';')
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0);
+
+    // Execute each statement individually using prepare().run()
+    // This avoids transaction management issues that can occur with exec()
+    for (const statement of statements) {
+      try {
+        // prepare().run() works for both DDL and DML statements
+        // and doesn't manage transactions automatically
+        this.db.prepare(statement).run();
+      } catch (error: any) {
+        // Ignore duplicate column errors
+        if (
+          error?.message?.includes('duplicate column name') ||
+          error?.message?.includes('duplicate column')
+        ) {
+          const columnName = error.message.split("'")[1] || 'unknown';
+          console.log(`⚠️  Skipping duplicate column: ${columnName}`);
+          continue;
+        }
+        // Re-throw other errors
+        throw error;
+      }
+    }
+  }
+
+  /**
    * Run migrations
    */
   async runMigrations(migrationsPath: string): Promise<void> {
@@ -174,7 +250,8 @@ export class DatabaseManager {
           'utf-8'
         );
         
-        this.db.exec(migrationSQL);
+        // Execute migration with error handling for duplicate columns
+        this.executeMigrationSQL(migrationSQL);
         console.log(`✅ Applied migration: ${file}`);
       }
     } catch (error: unknown) {

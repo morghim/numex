@@ -24,6 +24,7 @@ export interface ExecuteSubagentsInput {
   task: Task;
   basePrompt: string;
   subagentConfigs: SubagentConfig[];
+  projectWorkspacePath?: string; // Project workspace path for database operations
 }
 
 export interface ExecuteSubagentsOutput {
@@ -62,12 +63,17 @@ export async function createSubagentsActivity(
 export async function executeSubagentsActivity(
   input: ExecuteSubagentsInput
 ): Promise<ExecuteSubagentsOutput> {
-  const { workspacePath, task, basePrompt, subagentConfigs } = input;
+  const { workspacePath, task, basePrompt, subagentConfigs, projectWorkspacePath } = input;
 
-  // Build prompt with subagent instructions
+  console.log(`📊 [Subagent Activity] Workspace paths for task ${task.id}`);
+  console.log(`   Agent workspace: ${workspacePath}`);
+  console.log(`   Project workspace: ${projectWorkspacePath || 'not provided (using agent workspace)'}`);
+
+  // Build prompt with subagent instructions (include workspace path)
   const enhancedPrompt = subagentService.buildPromptWithSubagents(
     basePrompt,
-    subagentConfigs
+    subagentConfigs,
+    workspacePath
   );
 
   // Execute main agent with subagent support
@@ -78,6 +84,7 @@ export async function executeSubagentsActivity(
       taskId: task.id,
       subagentConfigs,
       timeout: 10 * 60 * 1000, // 10 minutes
+      projectWorkspacePath: projectWorkspacePath, // Pass project workspace for database operations
     }
   );
 
