@@ -332,38 +332,10 @@ export async function createWorktreeOnRemoteBranch(
     const parentDir = path.dirname(worktreePath);
     await fs.mkdir(parentDir, { recursive: true });
 
-    // Parse remote/branch and validate (non-empty remote and branch, throw for malformed input)
-    const trimmed = (remoteBranch ?? '').trim();
-    if (!trimmed) {
-      throw new Error(`Invalid remoteBranch: expected "remote/branch", got empty or whitespace`);
-    }
-    const remoteParts = trimmed.split('/');
+    // Parse remote/branch for fetch and branch name
+    const remoteParts = (remoteBranch ?? '').trim().split('/');
     const remoteName = (remoteParts[0] ?? '').trim();
     const branchName = remoteParts.slice(1).join('/').trim();
-
-    if (!remoteName) {
-      throw new Error(`Invalid remoteBranch: remote name is empty, got "${remoteBranch}"`);
-    }
-    if (!branchName) {
-      throw new Error(`Invalid remoteBranch: expected "remote/branch", got "${remoteBranch}"`);
-    }
-
-    // Verify remote branch exists before fetching (clear early failure)
-    const remoteRef = `refs/heads/${branchName}`;
-    let lsOutput: string;
-    try {
-      const { stdout } = await execCommand(
-        `git -C ${escapeShell(baseRepoPath)} ls-remote ${escapeShell(remoteName)} ${escapeShell(remoteRef)}`,
-        { cwd: baseRepoPath }
-      );
-      lsOutput = stdout.trim();
-    } catch (lsError: unknown) {
-      // Network/auth or other errors: rethrow as-is (do not mask as "branch missing")
-      throw lsError;
-    }
-    if (!lsOutput) {
-      throw new Error(`Branch '${branchName}' does not exist on remote '${remoteName}'`);
-    }
 
     // Configure safe.directory before fetch
     await configureSafeDirectory(baseRepoPath);
