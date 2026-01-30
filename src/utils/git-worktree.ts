@@ -332,16 +332,20 @@ export async function createWorktreeOnRemoteBranch(
     const parentDir = path.dirname(worktreePath);
     await fs.mkdir(parentDir, { recursive: true });
 
-    // Parse remote/branch and validate
-    const remoteParts = remoteBranch.split('/');
-    const remoteName = (remoteParts[0] ?? '').trim() || 'origin';
+    // Parse remote/branch and validate (non-empty remote and branch, throw for malformed input)
+    const trimmed = (remoteBranch ?? '').trim();
+    if (!trimmed) {
+      throw new Error(`Invalid remoteBranch: expected "remote/branch", got empty or whitespace`);
+    }
+    const remoteParts = trimmed.split('/');
+    const remoteName = (remoteParts[0] ?? '').trim();
     const branchName = remoteParts.slice(1).join('/').trim();
 
-    if (!branchName) {
-      throw new Error(`Invalid remoteBranch: expected "remote/branch", got "${remoteBranch}"`);
-    }
     if (!remoteName) {
       throw new Error(`Invalid remoteBranch: remote name is empty, got "${remoteBranch}"`);
+    }
+    if (!branchName) {
+      throw new Error(`Invalid remoteBranch: expected "remote/branch", got "${remoteBranch}"`);
     }
 
     // Verify remote branch exists before fetching (clear early failure)

@@ -327,5 +327,26 @@ describe('Git Worktree Utilities', () => {
       ).rejects.toThrow('Invalid remoteBranch: expected "remote/branch"');
       expect(execCommandMock).not.toHaveBeenCalled();
     });
+
+    it('throws for empty remoteBranch', async () => {
+      await expect(
+        createWorktreeOnRemoteBranch(baseRepoPath, worktreePath, '')
+      ).rejects.toThrow('Invalid remoteBranch: expected "remote/branch", got empty or whitespace');
+      expect(execCommandMock).not.toHaveBeenCalled();
+    });
+
+    it('throws for whitespace-only remoteBranch', async () => {
+      await expect(
+        createWorktreeOnRemoteBranch(baseRepoPath, worktreePath, '   \t  ')
+      ).rejects.toThrow('Invalid remoteBranch: expected "remote/branch", got empty or whitespace');
+      expect(execCommandMock).not.toHaveBeenCalled();
+    });
+
+    it('throws for remoteBranch with empty remote (e.g. /branch)', async () => {
+      await expect(
+        createWorktreeOnRemoteBranch(baseRepoPath, worktreePath, '/feature')
+      ).rejects.toThrow('Invalid remoteBranch: remote name is empty');
+      expect(execCommandMock).not.toHaveBeenCalled();
+    });
   });
 });
