@@ -41,3 +41,4 @@ Risks associated with the remote-branch existence check (`git ls-remote`) and op
 - Implementation: `src/utils/git-worktree.ts` (`createWorktreeOnRemoteBranch`, `createWorktree`)
 - Tests: `src/utils/__tests__/git-worktree.test.ts`
 - Summary: `docs/GIT_WORKTREE_SIX_ACTIONABLE_ITEMS.md`, `docs/FILES_TO_INSPECT_WORKTREE.md`
+- **Strict mode**: `docs/CREATE_WORKTREE_STRICT_MODE.md` — when and how to use `requireExistingBranch` in `createWorktree`.

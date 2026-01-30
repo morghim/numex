@@ -20,3 +20,5 @@ Table of the 5 relevant files for the git worktree / remote-branch existence che
 - **workspace-snapshot.ts**: Only service that uses `createWorktreeOnRemoteBranch` (PR path); must not treat “branch does not exist on remote” as “already checked out”.
 - **agent-workspace.service.ts**: Uses only `createWorktree`; no changes required for the remote-branch check.
 - **git-worktree.test.ts**: Includes tests for `requireExistingBranch` in `createWorktree`.
+
+See **`docs/CREATE_WORKTREE_STRICT_MODE.md`** for full documentation of the optional strict mode (`requireExistingBranch`).
