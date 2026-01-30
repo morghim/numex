@@ -11,6 +11,7 @@ import type * as todoActivities from '../activities/todo.activities.js';
 import type * as agentWorkspaceActivities from '../activities/agent-workspace.activities.js';
 import type * as githubActivities from '../activities/github.activities.js';
 import type * as contextPackActivities from '../activities/context-pack.activities.js';
+import type * as sessionActivities from '../activities/session.activities.js';
 
 const {
   getAgentByTypeActivity,
@@ -67,6 +68,14 @@ const {
   retry: {
     maximumAttempts: 2,
   },
+});
+
+const {
+  getOrCreateSessionIdActivity,
+  connectSessionToIssueActivity,
+} = proxyActivities<typeof sessionActivities>({
+  startToCloseTimeout: '1 minute',
+  retry: { maximumAttempts: 2 },
 });
 
 export interface PlanningWorkflowInput {
@@ -404,6 +413,16 @@ export async function planningWorkflow(
       .filter(Boolean)
       .join('\n');
 
+    // Step 5a: Get or create session when repo + issue exist (for Cursor chat / resume)
+    let sessionInfo: { sessionId: string; isNew: boolean; snapshotWorkspacePath?: string } | null = null;
+    if (githubRepo && input.githubIssueNumber) {
+      sessionInfo = await getOrCreateSessionIdActivity(githubRepo, input.githubIssueNumber);
+      log.info('✅ Session for chat', {
+        sessionId: sessionInfo.sessionId,
+        isNew: sessionInfo.isNew,
+      });
+    }
+
     // Step 6: Execute planner agent (with taskId so MCP can access todos)
     log.info('🚀 Step 5: Executing planner agent', {
       taskId,
@@ -420,8 +439,20 @@ export async function planningWorkflow(
         taskId: taskId, // ← This enables MCP todo access for planner agent
         timeout: 15 * 60 * 1000, // 15 minutes
         projectWorkspacePath: input.workspacePath, // Pass project workspace for database operations
+        resumeSessionId: sessionInfo?.sessionId, // Resume Cursor chat when session exists
       }
     );
+
+    // Step 5b: Connect session to issue after agent (persist for future chat)
+    if (sessionInfo && githubRepo && input.githubIssueNumber) {
+      await connectSessionToIssueActivity(
+        githubRepo,
+        input.githubIssueNumber,
+        sessionInfo.sessionId,
+        plannerWorkspacePath
+      );
+      log.info('✅ Session connected to issue', { sessionId: sessionInfo.sessionId });
+    }
 
     log.info('✅ Planner agent completed', {
       taskId,
