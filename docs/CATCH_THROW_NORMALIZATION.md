@@ -32,7 +32,22 @@ Normalized API-layer catch/throw patterns so that:
 - **Logging:** use `logger.error` / `logger.warn` / `logger.info` / `logger.debug` from `src/utils/logger.js` instead of `console.*`.
 - **Catch typing:** prefer `catch (err: unknown)` and use `err instanceof Error ? err.message : String(err)` for messages.
 
-## Out of scope
+## Codebase-wide stats (src/)
+
+| Pattern   | Count | Files |
+|----------|-------|-------|
+| `catch (`| ~424  | 87    |
+| `throw ` | ~338  | 80    |
+
+Most catch/throw live in services, Temporal activities, CLI, and webhook handlers; the API layer is fully normalized (see below).
+
+## Guidelines for non-API code
+
+- **Services / activities / CLI:** Prefer `catch (err: unknown)` and log with `logger` from `src/utils/logger.js`. Use `throw new Error(...)` or domain-specific errors; use `ApiError` only when the error will reach the Express error-handler (e.g. from an API route).
+- **Logging in catch:** Use `logger.error` / `logger.warn` with `err instanceof Error ? err.message : String(err)` (and `err.stack` for errors). Avoid empty catch blocks; at least log or rethrow.
+- **Propagating to API:** When calling from an API route handler, convert with `toApiError(err, message, statusCode, code)` and `throw` (or `next(apiErr)` if the handler is not wrapped in asyncHandler).
+
+## Out of scope (incremental)
 
 - Non-API code (Temporal activities, services, CLI, webhook-server.ts) still uses a mix of `throw new Error(...)` and local catch blocks; normalization there can be done incrementally.
 - This pass focused on API routes and the shared error utilities used by the API layer.
@@ -44,3 +59,6 @@ API-layer catch/throw normalization is **complete** for all routes under `src/ap
 - All API route files use **asyncHandler**, **ApiError** or **toApiError**, and **logger** (no `console.*` in route handlers).
 - Catch blocks use **unknown** and safe message extraction; errors are passed to the central error-handler via **throw** or **next(toApiError(...))**.
 - Shared utilities: `src/utils/errors.ts` (ApiError, toApiError, isApiError) and `src/api/middleware/error-handler.middleware.ts`.
+- Documentation example in `src/database/repositories/README.md` (transactions) updated to use `catch (err: unknown)`, `logger.error`, and rethrow.
+
+**Todo status:** Catch/throw normalization (medium priority) completed: API layer fully normalized; guidelines and utilities in place; non-API code remains incremental/future work.

@@ -122,6 +122,8 @@ const urgentTodos = await todoRepo.findBySpecification(spec);
 ### Using Transactions
 
 ```typescript
+import { logger } from '../../utils/logger.js';
+
 const uow = factory.createUnitOfWork();
 const todoRepo = factory.createTodoRepository();
 const taskRepo = factory.createTaskRepository();
@@ -138,9 +140,11 @@ try {
     // All operations committed together
   });
   
-  console.log('Transaction completed successfully');
-} catch (error) {
-  console.error('Transaction rolled back:', error);
+  // Transaction completed successfully
+} catch (err: unknown) {
+  const msg = err instanceof Error ? err.message : String(err);
+  logger.error('Transaction rolled back', { error: msg });
+  throw err;
 }
 ```
 

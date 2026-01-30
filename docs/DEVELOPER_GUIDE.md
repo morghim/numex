@@ -198,7 +198,7 @@ describe('Project Integration', () => {
 
 1. **TypeScript Strict Mode** - Always enabled
 2. **No `any` Types** - Use proper types
-3. **Error Handling** - Try-catch with proper errors
+3. **Error Handling** - Use `ApiError` and `toApiError()` in API routes; wrap handlers with `asyncHandler`; in catch use `logger` and `throw toApiError(err, message, status, code)` or `next(apiErr)`. See [CATCH_THROW_NORMALIZATION.md](CATCH_THROW_NORMALIZATION.md) and `src/utils/errors.ts`.
 4. **Logging** - Use structured logging
 5. **Documentation** - JSDoc comments
 

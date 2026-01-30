@@ -1,5 +1,10 @@
 /**
- * Centralized API error types and classes
+ * Centralized API error types and classes.
+ *
+ * Use in API layer: throw `new ApiError(message, statusCode, code)` for known
+ * HTTP errors; in catch use `toApiError(err, message, statusCode, code)` and
+ * throw (or pass to next()) so the error-handler middleware returns consistent
+ * JSON. See docs/CATCH_THROW_NORMALIZATION.md.
  */
 
 export interface ApiErrorResponse {
@@ -40,6 +45,7 @@ export function isApiError(err: unknown): err is ApiError {
 /**
  * Normalize unknown errors to ApiError for API layer.
  * Use in catch blocks so the error-handler middleware can respond consistently.
+ * The error-handler logs the error; log request-scoped context before throwing if needed.
  */
 export function toApiError(
   err: unknown,
