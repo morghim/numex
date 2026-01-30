@@ -9,11 +9,16 @@
 
 | File | Lines | Notes |
 |------|-------|--------|
-| `src/webhook-server.ts` | **2,709** | أكبر ملف. يحتوي 5 دوال مُصدَّرة + دوال مساعدة + كتلة DEPRECATED مُعلَّقة (سطور 2358–2702). |
-| `src/api/routes/webhook.routes.ts` | ~415 | يستورد الـ handlers من webhook-server فقط. |
-| `src/api/routes/workspace-webhook.routes.ts` | ~680 | نفس الاستيراد من webhook-server. |
+| `src/webhook-server.ts` | **2,328** | أكبر ملف. كتلة DEPRECATED مُزالة. يحتوي 5 دوال مُصدَّرة + دوال مساعدة. |
+| `src/temporal/workflows/agent-coordination.workflow.ts` | 1,024 | |
+| `src/cli/commands/agent.commands.ts` | 877 | |
+| `src/services/cursor-agent.service.ts` | 843 | |
+| `src/cli/commands/task.commands.ts` | 794 | |
+| `src/temporal/activities/github.activities.ts` | 762 | |
+| `src/api/routes/workspace-webhook.routes.ts` | 677 | |
+| `src/api/routes/webhook.routes.ts` | ~419 | يستورد الـ handlers من webhook-server فقط. |
 
-**الخلاصة:** أرقام الـ FINAL_SUMMARY متطابقة: `webhook-server.ts` بأكثر من 2,600 سطر ويمكن تقليصه بحذف الكتلة المُهمَلة وتقسيم الـ handlers لاحقاً.
+**الخلاصة:** `webhook-server.ts` لا يزال الأكبر (2,328 سطر). يمكن تقليصه لاحقاً بتقسيم الـ handlers حسب نوع الحدث.
 
 ---
 
@@ -27,9 +32,8 @@
   - `src/api/routes/workspace-webhook.routes.ts` (يستخدم `logger`)
   - `src/services/task.service.ts`
   - `src/temporal/activities/task.activities.ts`
-- **`src/webhook-server.ts` (سطور 26–60):**
-  - Override لـ `console.log/info/warn/error` يكتب إلى `webhook.log` (via `createWriteStream`) ثم يستدعي `originalConsole`.
-  - **التوصية:** دمج هذا السلوك مع الـ logger المركزي (مثلاً transport مخصّص لـ webhook أو نفس الـ logger مع تسمية سياق "webhook") وإزالة الـ override.
+- **`src/webhook-server.ts`:**
+  - يستخدم `webhookLogger` من `src/utils/logger.js` و `patchConsoleForWebhook()` عند التشغيل؛ كل مخرجات الـ console تذهب إلى `webhook.log`. لا يوجد override يدوي لـ console في الملف.
 
 **ملاحظة:** `src/api/routes/webhook.routes.ts` لا يستورد الـ logger ويستخدم `console.error` فقط؛ يمكن توحيده مع الـ logger لاحقاً.
 
@@ -37,8 +41,8 @@
 
 ## 3. Error Handling و ApiError
 
-- **`ApiError`:** معرّف في `src/api/middleware/error-handler.middleware.ts` (سطور 18–35) ويُصدَّر من هناك.
-- **لا يوجد:** `src/utils/errors.ts` ولا مجلد `src/errors/`.
+- **`ApiError`:** معرّف في `src/utils/errors.ts` ويُصدَّر أيضاً من `src/api/middleware/error-handler.middleware.ts`.
+- **موجود:** `src/utils/errors.ts` (ApiError، toApiError، isApiError، ApiErrorResponse).
 - **استخدام ApiError:**
   - `src/api/routes/project.routes.ts` (عدة `throw new ApiError(...)`)
   - `src/api/routes/auth.routes.ts`
@@ -51,11 +55,10 @@
 
 | Metric | Value |
 |--------|--------|
-| إجمالي استدعاءات `console.(log|error|warn|info|debug)` | **1,442** |
-| عدد الملفات | **73** |
-| الملف الأكثر استخداماً | `src/webhook-server.ts` (**168**) |
+| استدعاءات `console.*` المتبقية (حرفية) | **22** في **3 ملفات** |
+| المواقع | `src/cli/utils/output.ts` (13)، `src/utils/logger.ts` (patch فقط)، `src/services/pr-reviewer.ts` (تعليق) |
 
-التحقق مطابق للـ TODOs. استبدالها بالـ logger المركزي سيكون على مراحل (مثلاً بدءاً بـ webhook-server و webhook.routes ثم بقية الخدمات والـ activities).
+معظم الكود يستخدم بالفعل `logger` أو `webhookLogger`. المتبقي في `output.ts` مخصّص لمخرجات الـ CLI للمستخدم (جداول، JSON، رسائل نجاح) ويمكن تركه أو تحويله لاحقاً.
 
 ---
 
@@ -85,11 +88,7 @@
   - `src/api/routes/workspace-webhook.routes.ts` – نفس الـ 5.
   - Tests: `webhook.routes.test.ts`, `webhook.integration.test.ts`, `system.integration.test.ts` (يستوردون الدوال أو يقلدونها).
 
-- **الكتلة المُهمَلة (DEPRECATED):**
-  - السطور **2356–2702** داخل تعليق كتلة `/* DEPRECATED ... DEPRECATED */`.
-  - المحتوى: معالجات Express قديمة لـ `app.post('/github/event')` و `app.post('/event/github')` (منطق مكرر).
-  - **التحقق:** المسارات الفعلية تعتمد على `webhook.routes.ts` و `workspace-webhook.routes.ts` فقط؛ لا يوجد استيراد أو استدعاء للـ `app` من هذا الملف في الكود النشط.
-  - **التوصية:** حذف الكتلة 2358–2702 (من `/* DEPRECATED` حتى `DEPRECATED */`) آمن بعد التأكد من أن جميع الاختبارات والـ integration تعتمد على الـ routes الجديدة. ذلك يقلّل الملف بنحو 345 سطراً.
+- **الكتلة المُهمَلة (DEPRECATED):** تم حذفها. الملف الحالي 2,328 سطراً ولا يحتوي على كتلة DEPRECATED.
 
 ---
 
@@ -103,11 +102,11 @@
 
 ## 8. الخطوات المقترحة (للمهمة)
 
-1. **Logger + webhook-server:** دمج الـ console override في webhook-server مع الـ logger المركزي، ثم استبدال استدعاءات `console.*` في webhook-server (واختيارياً webhook.routes) بالـ logger.
-2. **Errors:** إنشاء `src/utils/errors.ts` (أو `src/errors/index.ts`) ونقل/إعادة تصدير `ApiError` من error-handler، مع الإبقاء على التوافق (re-export) حتى لا تنكسر الاستيرادات الحالية.
-3. **Console في src/:** خطة تدريجية لاستبدال الـ console في بقية الملفات (حسب الأولوية: webhook، services، temporal، cli).
-4. **Catch/throw:** توحيد النمط باستخدام ApiError (أو فئات فرعية) في الـ API وربما في طبقة الخدمات، مع الحفاظ على مراجعات صغيرة وقابلة للمراجعة.
-5. **webhook-server.ts:** حذف كتلة DEPRECATED (2358–2702) ثم لاحقاً تقسيم الملف إلى وحدات أصغر (handlers حسب نوع الحدث، utils في مجلد منفصل).
+1. **Logger + webhook-server:** منجز — webhook-server يستخدم webhookLogger و patchConsoleForWebhook.
+2. **Errors:** منجز — `src/utils/errors.ts` موجود؛ طبقة الـ API مُوحَّدة (انظر CATCH_THROW_NORMALIZATION.md).
+3. **Console في src/:** المتبقي في `src/cli/utils/output.ts` فقط (CLI stdout)؛ اختياري تركه أو تحويله.
+4. **Catch/throw:** توحيد تدريجي في الخدمات والـ activities (خارج نطاق الـ API المُوحَّد).
+5. **webhook-server.ts:** كتلة DEPRECATED مُحذوفة. اختياري: تقسيم الملف إلى handlers حسب نوع الحدث.
 
 ---
 
