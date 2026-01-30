@@ -1,0 +1,29 @@
+{
+  "mcpServers": {
+    "medusa": {
+      "url": "https://docs.medusajs.com/mcp"
+    },
+    "mastra": {
+      "type": "stdio",
+      "command": "npx",
+      "args": [
+        "-y",
+        "@mastra/mcp-docs-server@beta",
+        "workspace",
+        "@numrh/platform"
+      ]
+    },
+   "keyurgolani-task-list-mcp": {
+      "args": [
+        "task-list-mcp@latest"
+      ],
+      "command": "npx"
+    },
+   "github": {
+      "url": "https://api.githubcopilot.com/mcp/",
+      "headers": {
+        "Authorization": "Bearer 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"
+      }
+    }
+  }
+}

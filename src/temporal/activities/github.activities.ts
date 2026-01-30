@@ -261,11 +261,13 @@ export async function getProjectByWorkspaceActivity(workspacePath: string): Prom
  */
 export async function createPRCheckoutWorktreeActivity(
   repo: string,
-  prNumber: number
+  prNumber: number,
+  workspacePath?: string
 ): Promise<string> {
   console.log(`🔨 [Activity] Creating optimized PR checkout worktree`);
   console.log(`   Repo: ${repo}`);
   console.log(`   PR #: ${prNumber}`);
+  if (workspacePath) console.log(`   Base workspace: ${workspacePath}`);
   
   try {
     const { workspaceSnapshot } = await import('../../services/workspace-snapshot.js');
@@ -283,14 +285,13 @@ export async function createPRCheckoutWorktreeActivity(
     
     console.log(`📋 PR branch: ${branchName} from ${headRepo} (remote: ${prRemote})`);
     
-    // Use optimized PR snapshot creation
-    // This tries to create worktree directly on PR branch (one operation)
-    // Falls back to base branch + checkout only if needed (two operations)
+    // Use optimized PR snapshot creation; pass workspace path from request when available
     const tempSnapshotPath = await workspaceSnapshot.createPRSnapshot(
       repo,
       prNumber,
       branchName,
-      prRemote
+      prRemote,
+      workspacePath
     );
     
     console.log(`✅ [Activity] Optimized PR checkout worktree created: ${tempSnapshotPath}`);

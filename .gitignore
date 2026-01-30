@@ -47,3 +47,4 @@ coverage/opencode-github-bridge/
 .yarn/install-state.gz
 coverage/
 coverage/coverage-final.json
+.cursur/projects/

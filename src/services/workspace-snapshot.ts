@@ -277,14 +277,16 @@ export class WorkspaceSnapshotService {
 
   /**
    * Clean up snapshot workspace (optional - can be called when session is done)
-   * Uses git worktree remove for proper cleanup
+   * Uses git worktree remove for proper cleanup.
+   * @param baseRepoPathOverride - When provided (e.g. workspace path from webhook), use this as the git repo path for removeWorktree
    */
-  async cleanup(snapshotPath: string): Promise<void> {
+  async cleanup(snapshotPath: string, baseRepoPathOverride?: string): Promise<void> {
     try {
       console.log(`🧹 Cleaning up snapshot workspace: ${snapshotPath}`);
       
-      // Use git worktree remove for proper cleanup
-      const baseRepoPath = await this.getBaseRepoPath();
+      const baseRepoPath = baseRepoPathOverride != null
+        ? await findGitRepository(baseRepoPathOverride)
+        : await this.getBaseRepoPath();
       await removeWorktree(baseRepoPath, snapshotPath);
       
       console.log(`✅ Snapshot workspace cleaned up: ${snapshotPath}`);
@@ -298,12 +300,14 @@ export class WorkspaceSnapshotService {
    * Create a PR snapshot workspace optimized for PR checkout
    * Tries to create worktree directly on PR branch (most efficient)
    * Falls back to base branch + checkout if PR branch is already checked out
+   * @param baseRepoPathOverride - When provided (e.g. from webhook workspace URL), use this as the git repo path instead of config
    */
   async createPRSnapshot(
     repo: string,
     prNumber: number,
     prBranchName: string,
-    prRemote: string = 'origin'
+    prRemote: string = 'origin',
+    baseRepoPathOverride?: string
   ): Promise<string> {
     try {
       // Ensure snapshots directory exists
@@ -326,13 +330,17 @@ export class WorkspaceSnapshotService {
       const { createWorktreeOnRemoteBranch } = await import('../utils/git-worktree.js');
       const { execCommand, escapeShell } = await import('../utils/shell.js');
 
+      // Resolve base repo path: use override from request (e.g. webhook workspace) or singleton config
+      const baseRepoPathToUse = baseRepoPathOverride != null
+        ? await findGitRepository(baseRepoPathOverride)
+        : await this.getBaseRepoPath();
+
       // Try to create worktree directly on PR branch (OPTIMIZED PATH)
       try {
-        const baseRepoPath = await this.getBaseRepoPath();
-        console.log(`📸 Base repository: ${baseRepoPath}`);
+        console.log(`📸 Base repository: ${baseRepoPathToUse}`);
         const remoteBranch = `${prRemote}/${prBranchName}`;
         await createWorktreeOnRemoteBranch(
-          baseRepoPath,
+          baseRepoPathToUse,
           snapshotPath,
           remoteBranch,
           prBranchName
@@ -347,7 +355,7 @@ export class WorkspaceSnapshotService {
           console.warn(`⚠️  PR branch ${prBranchName} already checked out, using fallback method...`);
           
           // Fallback: Create on base branch, then checkout PR branch
-          const baseRepoPath = await this.getBaseRepoPath();
+          const baseRepoPath = baseRepoPathToUse;
           const branchName = generateSnapshotBranchName(repo, prNumber, tempId);
           await createWorktree(baseRepoPath, snapshotPath, branchName);
           
@@ -401,7 +409,7 @@ export class WorkspaceSnapshotService {
       }
 
       // Link shared directories to avoid duplicating heavy folders
-      await this.linkSharedDirs(snapshotPath);
+      await this.linkSharedDirs(snapshotPath, baseRepoPathToUse);
 
       // Verify worktree was created
       const files = await fs.readdir(snapshotPath);
@@ -430,8 +438,8 @@ export class WorkspaceSnapshotService {
     }
   }
 
-  private async linkSharedDirs(snapshotPath: string): Promise<void> {
-    const baseRepoPath = await this.getBaseRepoPath();
+  private async linkSharedDirs(snapshotPath: string, baseRepoPathOverride?: string): Promise<void> {
+    const baseRepoPath = baseRepoPathOverride ?? await this.getBaseRepoPath();
     const sharedDirs = ['node_modules', '.cache'];
 
     for (const dir of sharedDirs) {

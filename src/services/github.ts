@@ -3,11 +3,23 @@
  * Handles GitHub API interactions including PR creation
  */
 
+import { config } from '../config/index.js';
 import { execCommand } from '../utils/shell.js';
 import { escapeShell } from '../utils/shell.js';
 import { promises as fs } from 'fs';
 import os from 'os';
 import path from 'path';
+
+/**
+ * Build HTTPS remote URL for a GitHub repo, optionally with token for auth.
+ * Use when setting git remote origin so push/pull work without prompting.
+ */
+export function buildGitRemoteUrl(repo: string, token?: string | null): string {
+  if (token && token.trim()) {
+    return `https://${token.trim()}@github.com/${repo}.git`;
+  }
+  return `https://github.com/${repo}.git`;
+}
 
 export interface PullRequestInfo {
   number: number;
@@ -109,7 +121,10 @@ export class GitHubService {
       let result;
       try {
         const cmd = `gh api -X POST repos/${repo}/pulls/${prNumber}/reviews --input ${escapeShell(tmp.filePath)}`;
-        result = await execCommand(cmd);
+        const reviewToken = process.env.GITHUB_REVIEW_TOKEN || process.env.GITHUB_TOKEN;
+        result = await execCommand(cmd, {
+          env: { ...process.env, GH_TOKEN: reviewToken },
+        });
       } finally {
         await tmp.cleanup();
       }
@@ -210,14 +225,14 @@ export class GitHubService {
     try {
       const remoteResult = await execCommand(`cd ${escapeShell(workspacePath)} && git remote get-url origin`);
       const remoteUrl = remoteResult.stdout.trim();
-      if (remoteUrl) console.log(`🔗 Remote origin: ${remoteUrl}`);
+      if (remoteUrl) console.log(`🔗 Remote origin: ${remoteUrl.includes('@') ? 'https://***@github.com/...' : remoteUrl}`);
       return;
     } catch {
-      const [owner, repoName] = repo.split('/');
-      const remoteUrl = `https://github.com/${owner}/${repoName}.git`;
-      console.log(`⚠️ No remote configured, setting to: ${remoteUrl}`);
+      const remoteUrl = buildGitRemoteUrl(repo, config.githubToken);
+      const logUrl = config.githubToken ? `https://***@github.com/${repo}.git` : remoteUrl;
+      console.log(`⚠️ No remote configured, setting to: ${logUrl}`);
       await execCommand(
-        `cd ${escapeShell(workspacePath)} && git remote add origin ${remoteUrl} || git remote set-url origin ${remoteUrl}`
+        `cd ${escapeShell(workspacePath)} && git remote add origin ${escapeShell(remoteUrl)} || git remote set-url origin ${escapeShell(remoteUrl)}`
       );
     }
   }

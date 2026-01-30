@@ -142,6 +142,8 @@ You must perform a **comprehensive review** covering:
 **IMPORTANT:**
 - You MUST call these MCP tools - DO NOT just return text or JSON
 - The review will NOT be submitted if you don't call the MCP tools
+- Your tool list may show them as \`mcp_github_pull_request_review_write\` or \`pull_request_review_write\` — call whichever name appears; both refer to the same GitHub MCP tool
+- Before you finish, you MUST call the review submission tool (submit_pending). Your response is incomplete until the review is submitted
 - After calling submit_pending, verify the review was submitted successfully
 - If you encounter any errors calling the tools, report them but still try to submit
 

@@ -89,9 +89,12 @@ services:
       # Docker environment flag
       - DOCKER_CONTAINER=true
       - GH_TOKEN=${GITHUB_TOKEN:-inv}
+      - GITHUB_TOKEN=${GITHUB_TOKEN:-t}
       # Cursor configuration
       - CURSOR_API_KEY=${CURSOR_API_KEY:-}
       - ENABLE_SUBAGENTS=${ENABLE_SUBAGENTS:-false}
+      - GITHUB_REVIEW_TOKEN=${GITHUB_REVIEW_TOKEN}
+      - GITHUB_TOOLSETS="all"
     volumes:
       # Use named volumes to avoid permission issues
       - worker-workspace:/workspace:rw
@@ -105,6 +108,7 @@ services:
       # Mount agent command if available (optional)
 #      - ${AGENT_CMD:-/home/github/.local/bin/agent}:/usr/local/bin/agent:ro
       # Mount Cursor global config from host
+      - .cursur:/root/.cursor/
 #      - ${HOME}/cursor:/root/.cursor:ro
       # Note: GitHub CLI (gh) and Cursor CLI are now installed in the image
       # Mount from host only if you need a specific version
@@ -141,6 +145,7 @@ services:
       - PYTHONUNBUFFERED=1
       # GitHub configuration
       - GITHUB_TOKEN=${GITHUB_TOKEN}
+      - GH_TOKEN=${GH_TOKEN}
       - GITHUB_REVIEW_TOKEN=${GITHUB_REVIEW_TOKEN:-${GITHUB_TOKEN}}  # Separate token for PR reviews (falls back to main token)
       - GITHUB_WEBHOOK_SECRET=${GITHUB_WEBHOOK_SECRET}
       # Temporal configuration
@@ -159,6 +164,8 @@ services:
       - DATABASE_PATH=/app/data/database.db
       # Cursor configuration
       - CURSOR_API_KEY=${CURSOR_API_KEY:-}
+      - GITHUB_TOOLSETS="all"
+
     volumes:
       # Use named volumes to avoid permission issues
       - api-workspace:/workspace:rw
@@ -174,6 +181,7 @@ services:
       # Mount from host only if you need a specific version
       # - /usr/bin/gh:/usr/local/bin/gh:ro
       # - /path/to/cursor:/usr/local/bin/cursor:ro
+      - .cursur:/root/.cursor/
 
     networks:
       - temporal-network

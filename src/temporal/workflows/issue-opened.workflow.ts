@@ -90,7 +90,8 @@ export async function issueOpenedWorkflow(
     log.info('📸 [Workflow] Step 2: Resolving snapshot workspace');
     const snapshotResult = await resolveSnapshotWorkspaceForIssueActivity(
       input.repo,
-      input.issueNum
+      input.issueNum,
+      input.workspacePath
     );
     tempSnapshotPath = snapshotResult.workspacePath;
     
@@ -136,7 +137,7 @@ export async function issueOpenedWorkflow(
     // Cleanup on error
     if (tempSnapshotPath) {
       try {
-        await cleanupWorkspaceSnapshotActivity(tempSnapshotPath);
+        await cleanupWorkspaceSnapshotActivity(tempSnapshotPath, input.workspacePath);
         log.info('🧹 [Workflow] Cleaned up snapshot on error');
       } catch (cleanupError) {
         log.warn('⚠️ [Workflow] Cleanup failed', { error: cleanupError });

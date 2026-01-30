@@ -135,15 +135,19 @@ export async function verifyWorkspaceActivity(
 
 /**
  * Clean up workspace snapshot
- * Uses git worktree remove for proper cleanup if it's a worktree
+ * Uses git worktree remove for proper cleanup if it's a worktree.
+ * @param snapshotPath - Path to the snapshot/worktree to remove
+ * @param baseRepoPath - Optional base repo path (e.g. from URL workspace); when provided, used for removeWorktree instead of config
  */
 export async function cleanupWorkspaceSnapshotActivity(
-  snapshotPath: string
+  snapshotPath: string,
+  baseRepoPath?: string
 ): Promise<void> {
   try {
+    const repoPath = baseRepoPath ?? config.workspacePath;
     // Check if this is a worktree and remove it properly
     if (await worktreeExists(snapshotPath)) {
-      await removeWorktree(config.workspacePath, snapshotPath);
+      await removeWorktree(repoPath, snapshotPath);
     } else {
       // Not a worktree, use regular deletion
       await fs.rm(snapshotPath, { recursive: true, force: true });
@@ -156,11 +160,13 @@ export async function cleanupWorkspaceSnapshotActivity(
 
 /**
  * Resolve snapshot workspace for issue
- * Returns existing session workspace or creates a new temp snapshot
+ * Returns existing session workspace or creates a new temp snapshot.
+ * @param workspacePathOverride - Optional workspace path (e.g. from URL); when provided, snapshot is created from this repo instead of config
  */
 export async function resolveSnapshotWorkspaceForIssueActivity(
   repo: string,
-  issueNum: number
+  issueNum: number,
+  workspacePathOverride?: string
 ): Promise<{
   workspacePath: string;
   sessionId: string | null;
@@ -169,10 +175,13 @@ export async function resolveSnapshotWorkspaceForIssueActivity(
   console.log(`🔨 [Activity] Resolving snapshot workspace for issue`);
   console.log(`   Repo: ${repo}`);
   console.log(`   Issue #: ${issueNum}`);
+  if (workspacePathOverride) {
+    console.log(`   Workspace path (URL): ${workspacePathOverride}`);
+  }
   
   try {
     const { sessionManager } = await import('../../services/session-manager.js');
-    const { workspaceSnapshot } = await import('../../services/workspace-snapshot.js');
+    const { WorkspaceSnapshotService, workspaceSnapshot } = await import('../../services/workspace-snapshot.js');
     
     const sessionInfo = await sessionManager.getSessionInfo(repo, issueNum);
     if (sessionInfo?.snapshotWorkspacePath) {
@@ -184,8 +193,11 @@ export async function resolveSnapshotWorkspaceForIssueActivity(
       };
     }
     
+    const snapshotService = workspacePathOverride
+      ? new WorkspaceSnapshotService(undefined, workspacePathOverride)
+      : workspaceSnapshot;
     console.log(`📸 [Activity] Creating new temp snapshot workspace`);
-    const tempSnapshotPath = await workspaceSnapshot.createTempSnapshot(repo, issueNum);
+    const tempSnapshotPath = await snapshotService.createTempSnapshot(repo, issueNum);
     console.log(`✅ [Activity] Temp snapshot created: ${tempSnapshotPath}`);
     
     return { 

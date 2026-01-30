@@ -299,7 +299,7 @@ async function handlePullRequestEvent(
   });
 
   // Process asynchronously with workspace context
-  handlePullRequest(repo, pull_request, action || 'unknown').catch((err: Error) => {
+  handlePullRequest(repo, pull_request, action || 'unknown', workspaceContext?.workspacePath).catch((err: Error) => {
     logger.error('❌ Unhandled error in handlePullRequest', {
       workspace: workspaceContext?.workspaceName,
       error: err.message,
@@ -369,7 +369,7 @@ async function handlePRReviewEvent(
         stack: err.stack,
       });
     }),
-    Promise.resolve(handlePRReview(repo, pull_request, req.body)).catch((err: Error) => {
+    Promise.resolve(handlePRReview(repo, pull_request, req.body, workspaceContext?.workspacePath)).catch((err: Error) => {
       logger.error('❌ Error in handlePRReview', {
         workspace: workspaceContext?.workspaceName,
         error: err.message,
@@ -569,7 +569,7 @@ async function handleIssueCommentEvent(
         stack: err.stack,
       });
     }),
-    Promise.resolve(handleIssueComment(repo, issueNum, comment)).catch((err: Error) => {
+    Promise.resolve(handleIssueComment(repo, issueNum, comment, workspaceContext?.workspacePath)).catch((err: Error) => {
       logger.error('❌ Error in handleIssueComment', {
         workspace: workspaceContext?.workspaceName,
         error: err.message,

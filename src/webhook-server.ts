@@ -11,7 +11,7 @@
 import { config } from './config/index.js';
 import { sessionManager } from './services/session-manager.js';
 import { workspaceSnapshot } from './services/workspace-snapshot.js';
-import { githubService } from './services/github.js';
+import { githubService, buildGitRemoteUrl } from './services/github.js';
 import { agentService } from './services/agent.js';
 import { prReviewer } from './services/pr-reviewer.js';
 import { enhancedPRReviewer } from './services/pr-reviewer-enhanced.js';
@@ -396,11 +396,11 @@ function isBotUser(comment: any): boolean {
   );
 }
 
-async function createPRCheckoutSnapshot(repo: string, prNumber: number): Promise<string> {
+async function createPRCheckoutSnapshot(repo: string, prNumber: number, workspacePath?: string): Promise<string> {
   // Use Temporal activity function directly (activities are regular async functions)
-  // They get retry/timeout benefits when called from workflows, but can be called directly too
+  // Pass workspace path from webhook URL when available so PR snapshot uses correct git repo
   const { createPRCheckoutWorktreeActivity } = await import('./temporal/activities/github.activities.js');
-  return createPRCheckoutWorktreeActivity(repo, prNumber);
+  return createPRCheckoutWorktreeActivity(repo, prNumber, workspacePath);
 }
 
 function collectRightSideLinesFromPatch(patch: string): Set<number> {
@@ -807,7 +807,7 @@ export async function handleMentionCommandFromIssueComment(payload: {
 
         // Fallback: run directly in a PR checkout snapshot (no session resume).
         if (runPath === workspacePath) {
-          runPath = await createPRCheckoutSnapshot(repo, prNumber);
+          runPath = await createPRCheckoutSnapshot(repo, prNumber, workspacePath);
           cleanup = true;
         }
 
@@ -845,7 +845,7 @@ export async function handleMentionCommandFromIssueComment(payload: {
           return;
         } finally {
           if (cleanup && runPath && runPath !== workspacePath) {
-            await workspaceSnapshot.cleanup(runPath);
+            await workspaceSnapshot.cleanup(runPath, workspacePath);
           }
         }
       }
@@ -997,7 +997,7 @@ export async function handleMentionCommandFromIssueComment(payload: {
       }
 
       const prNumber = issueNum;
-      const snapshotPath = await createPRCheckoutSnapshot(repo, prNumber);
+      const snapshotPath = await createPRCheckoutSnapshot(repo, prNumber, workspacePath);
 
       try {
         // Get PR diff with context for code snippets
@@ -1209,14 +1209,46 @@ export async function handleMentionCommandFromIssueComment(payload: {
           console.warn(`   4. Tool name mismatch between prompt and available tools`);
           console.warn(`   Recommendation: Run 'agent check-mcp' to verify MCP tool availability`);
           try {
-            const fallbackResult = await githubService.submitPRReview(
+            // Only send inline comments that exist in the PR diff (path + line) to avoid 422 "Path could not be resolved"
+            let validComments = inlineComments;
+            if (inlineComments.length > 0) {
+              try {
+                const lineMap = await getPRDiffLineMap(repo, prNumber);
+                const normalizePath = (p: string) => (p || '').replace(/^\.\/+/, '').trim();
+                validComments = inlineComments.filter((c) => {
+                  const path = normalizePath(c.path);
+                  const allowed = lineMap.get(path) ?? lineMap.get(c.path);
+                  return allowed ? allowed.has(c.line) : false;
+                });
+                if (validComments.length < inlineComments.length) {
+                  console.log(`ℹ️  Filtered fallback inline comments: ${inlineComments.length} → ${validComments.length} (valid in PR diff)`);
+                }
+              } catch (e) {
+                console.warn(`⚠️  Could not validate inline comments against PR diff, submitting body-only: ${(e as Error).message}`);
+                validComments = [];
+              }
+            }
+
+            let fallbackResult = await githubService.submitPRReview(
               repo,
               prNumber,
               review.reviewBody || body,
               reviewEvent,
-              inlineComments
+              validComments
             );
-            
+
+            // On 422 or no URL, retry with body-only (no inline comments)
+            if (!fallbackResult.url && validComments.length > 0) {
+              console.log(`ℹ️  Retrying fallback review with body-only (no inline comments)`);
+              fallbackResult = await githubService.submitPRReview(
+                repo,
+                prNumber,
+                review.reviewBody || body,
+                reviewEvent,
+                []
+              );
+            }
+
             if (fallbackResult.url) {
               reviewUrl = fallbackResult.url;
               reviewSubmitted = true;
@@ -1227,14 +1259,36 @@ export async function handleMentionCommandFromIssueComment(payload: {
               console.error(`❌ Failed to submit fallback review - no URL returned`);
             }
           } catch (fallbackError: any) {
-            console.error(`❌ Failed to submit fallback review: ${fallbackError.message}`);
-            console.error(`   Stack: ${fallbackError.stack}`);
-            // Continue anyway - we'll notify user that review wasn't submitted
+            const is422 = /422|Unprocessable|Path could not be resolved/i.test(String(fallbackError?.message || fallbackError?.stdout || ''));
+            if (is422 && inlineComments.length > 0) {
+              try {
+                console.log(`ℹ️  Fallback failed with 422, retrying with body-only review`);
+                const retryResult = await githubService.submitPRReview(
+                  repo,
+                  prNumber,
+                  review.reviewBody || body,
+                  reviewEvent,
+                  []
+                );
+                if (retryResult.url) {
+                  reviewUrl = retryResult.url;
+                  reviewSubmitted = true;
+                  verifiedReviewEvent = reviewEvent;
+                  console.log(`✅ Fallback review (body-only) submitted successfully: ${retryResult.url}`);
+                }
+              } catch (retryErr: any) {
+                console.error(`❌ Retry with body-only failed: ${retryErr.message}`);
+              }
+            }
+            if (!reviewSubmitted) {
+              console.error(`❌ Failed to submit fallback review: ${fallbackError.message}`);
+              console.error(`   Stack: ${fallbackError.stack}`);
+            }
           }
         }
 
-        // Cleanup snapshot best-effort
-        await workspaceSnapshot.cleanup(snapshotPath);
+        // Cleanup snapshot best-effort (use workspace path so correct git repo is used)
+        await workspaceSnapshot.cleanup(snapshotPath, workspacePath);
 
         await commandRunService.markDone(workspacePath, commandKey, {
           url: reviewUrl,
@@ -1306,8 +1360,8 @@ export async function handleMentionCommandFromIssueComment(payload: {
           submitted = await githubService.submitRequestChangesReview(repo, prNumber, body, []);
         }
 
-        // Cleanup snapshot best-effort
-        await workspaceSnapshot.cleanup(snapshotPath);
+        // Cleanup snapshot best-effort (use workspace path so correct git repo is used)
+        await workspaceSnapshot.cleanup(snapshotPath, workspacePath);
 
         await commandRunService.markDone(workspacePath, commandKey, {
           url: submitted.url,
@@ -1348,7 +1402,7 @@ export async function handleMentionCommandFromIssueComment(payload: {
       let cleanup = false;
       try {
         if (isPR) {
-          runPath = await createPRCheckoutSnapshot(repo, issueNum);
+          runPath = await createPRCheckoutSnapshot(repo, issueNum, workspacePath);
           cleanup = true;
         } else {
           const resolved = await resolveSnapshotWorkspaceForIssue(repo, issueNum);
@@ -1394,7 +1448,7 @@ export async function handleMentionCommandFromIssueComment(payload: {
         return;
       } finally {
         if (cleanup && runPath && runPath !== workspacePath) {
-          await workspaceSnapshot.cleanup(runPath);
+          await workspaceSnapshot.cleanup(runPath, workspacePath);
         }
       }
     }
@@ -1578,9 +1632,34 @@ export async function handleMentionCommandFromIssueComment(payload: {
     }
 
     if (parsed.command === '/lint') {
-      const msg = `## Lint/Typecheck\n\n- Recommended: \`yarn build\`\n\nNote: repo-wide \`yarn test\` may be heavy depending on workspaces.\n\n<!-- numrh-saas:command-run -->`;
-      await githubService.postComment(repo, issueNum, msg);
-      await commandRunService.markDone(workspacePath, commandKey, { url: null, json: { kind: 'lint' } });
+      const { createTemporalClient } = await import('./temporal/client.js');
+      const { getTemporalConfig } = await import('./config/temporal.config.js');
+      const { lintWorkflow } = await import('./temporal/workflows/lint.workflow.js');
+
+      const temporalClient = await createTemporalClient();
+      const temporalCfg = getTemporalConfig();
+      const workflowId = `lint-${repo.replace('/', '_')}-${issueNum}-${Date.now()}`;
+
+      await temporalClient.workflow.start(lintWorkflow, {
+        taskQueue: temporalCfg.taskQueue,
+        workflowId,
+        args: [{
+          repo,
+          issueNum,
+          workspacePath,
+          isPR,
+        }],
+      });
+
+      await githubService.postComment(
+        repo,
+        issueNum,
+        `🔍 **Lint started**\n\nWorkflow ID: \`${workflowId}\`\n\nResults will be posted when the run finishes.\n\n<!-- numrh-saas:command-run -->`
+      );
+      await commandRunService.markDone(workspacePath, commandKey, {
+        url: null,
+        json: { kind: 'lint', workflowId },
+      });
       return;
     }
 
@@ -1591,9 +1670,9 @@ export async function handleMentionCommandFromIssueComment(payload: {
         return;
       }
       const prNumber = issueNum;
-      const snapshotPath = await createPRCheckoutSnapshot(repo, prNumber);
+      const snapshotPath = await createPRCheckoutSnapshot(repo, prNumber, workspacePath);
       const review = await prReviewer.reviewPullRequest(repo, prNumber, snapshotPath);
-      await workspaceSnapshot.cleanup(snapshotPath);
+      await workspaceSnapshot.cleanup(snapshotPath, workspacePath);
       const body = `## Security review (REQUEST_CHANGES)\n\n${review.summary || '(no summary)'}\n\n<!-- numrh-saas:command-run -->`;
       const submitted = await githubService.submitRequestChangesReview(repo, prNumber, body, []);
       await commandRunService.markDone(workspacePath, commandKey, { url: submitted.url, json: { kind: 'security_review', prNumber } });
@@ -1613,7 +1692,7 @@ export async function handleMentionCommandFromIssueComment(payload: {
       // Always run agent in snapshot workspace
       let runPath = workspacePath;
       if (isPR) {
-        runPath = await createPRCheckoutSnapshot(repo, issueNum);
+        runPath = await createPRCheckoutSnapshot(repo, issueNum, workspacePath);
       }
 
       const responseText = await agentService.spawnAgentAndCollectResponse(prompt, runPath, {
@@ -1621,7 +1700,7 @@ export async function handleMentionCommandFromIssueComment(payload: {
       });
 
       if (isPR && runPath && runPath !== workspacePath) {
-        await workspaceSnapshot.cleanup(runPath);
+        await workspaceSnapshot.cleanup(runPath, workspacePath);
       }
 
       await githubService.postComment(repo, issueNum, `${responseText.substring(0, 50000)}\n\n<!-- numrh-saas:command-run -->`);
@@ -1706,7 +1785,7 @@ export async function handleMentionCommandFromIssueComment(payload: {
 
         // Fallback: use PR checkout snapshot
         if (runPath === workspacePath) {
-          runPath = await createPRCheckoutSnapshot(repo, prNumber);
+          runPath = await createPRCheckoutSnapshot(repo, prNumber, workspacePath);
           cleanup = true;
         }
       } else {
@@ -1785,12 +1864,14 @@ export async function handleMentionCommandFromIssueComment(payload: {
           throw new Error('Could not determine current branch name');
         }
 
-        // Ensure origin remote is configured
+        // Ensure origin remote is configured (with token for auth when set)
         try {
           await execCommand(`cd ${escapeShell(runPath)} && git remote get-url origin`);
         } catch {
-          // Set origin if not configured
-          await execCommand(`cd ${escapeShell(runPath)} && git remote add origin https://github.com/${repo}.git`);
+          const remoteUrl = buildGitRemoteUrl(repo, config.githubToken);
+          await execCommand(
+            `cd ${escapeShell(runPath)} && git remote add origin ${escapeShell(remoteUrl)} || git remote set-url origin ${escapeShell(remoteUrl)}`
+          );
         }
 
         // Push to origin
@@ -1831,7 +1912,7 @@ export async function handleMentionCommandFromIssueComment(payload: {
         });
       } finally {
         if (cleanup && runPath && runPath !== workspacePath) {
-          await workspaceSnapshot.cleanup(runPath);
+          await workspaceSnapshot.cleanup(runPath, workspacePath);
         }
       }
       return;
@@ -1979,7 +2060,7 @@ async function handleIssueOpened(repo: string, issueNum: number, issue: any): Pr
 /**
  * Handle new comment added event
  */
-export async function handleIssueComment(repo: string, issueNum: number, comment: any): Promise<void> {
+export async function handleIssueComment(repo: string, issueNum: number, comment: any, providedWorkspacePath?: string): Promise<void> {
   console.log(`📥 Received comment event for ${repo}#${issueNum}`);
   console.log(`👤 Comment author: ${comment.user?.login || 'unknown'} (type: ${comment.user?.type || 'unknown'})`);
   console.log(`💬 Comment preview: ${(comment.body || '').substring(0, 100)}...`);
@@ -2077,7 +2158,8 @@ export async function handleIssueComment(repo: string, issueNum: number, comment
     }
 
     // Always run agent work in a snapshot workspace (never the original repo).
-    let workspacePath = sessionInfo?.snapshotWorkspacePath || null;
+    // Use provided workspace from webhook URL when available, then session snapshot, then create temp.
+    let workspacePath = providedWorkspacePath || sessionInfo?.snapshotWorkspacePath || null;
     if (workspacePath) {
       console.log(`📸 Using snapshot workspace: ${workspacePath}`);
       console.log(`✅ Original repo is protected - all changes happen in snapshot`);
@@ -2247,7 +2329,7 @@ export async function handleIssueComment(repo: string, issueNum: number, comment
 /**
  * Handle pull request events
  */
-export async function handlePullRequest(repo: string, pr: any, action: string): Promise<void> {
+export async function handlePullRequest(repo: string, pr: any, action: string, providedWorkspacePath?: string): Promise<void> {
   console.log(`🔀 PR #${pr.number} - Action: ${action}`);
   console.log(`📋 PR Title: ${pr.title}`);
   console.log(`📋 PR State: ${pr.state}`);
@@ -2261,7 +2343,7 @@ export async function handlePullRequest(repo: string, pr: any, action: string): 
     // Get snapshot workspace (use PR number if no issue found)
     const identifier = issueNum || pr.number;
     const sessionInfo = issueNum ? await sessionManager.getSessionInfo(repo, issueNum) : null;
-    const workspacePath = sessionInfo?.snapshotWorkspacePath || config.workspacePath;
+    const workspacePath = providedWorkspacePath || sessionInfo?.snapshotWorkspacePath || config.workspacePath;
 
     // NOTE: Automatic/keyword-based PR reviews are disabled.
     // Reviews should be triggered only via explicit mention commands: @numrh-saas /review
@@ -2325,12 +2407,13 @@ export async function handlePullRequest(repo: string, pr: any, action: string): 
 /**
  * Handle PR review comments
  */
-export async function handlePRReview(repo: string, pr: any, reviewData: any): Promise<void> {
+export async function handlePRReview(repo: string, pr: any, reviewData: any, providedWorkspacePath?: string): Promise<void> {
   console.log(`💬 PR Review comment on PR #${pr.number}`);
   
   try {
     const comment = reviewData.comment || reviewData.review;
     if (!comment) return;
+    const workspacePath = providedWorkspacePath || config.workspacePath;
 
     // Check if review requests changes or implementation
     const body = comment.body?.toLowerCase() || '';

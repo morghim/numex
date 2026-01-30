@@ -37,6 +37,7 @@ import { taskSchedulerWorkflow, scheduledTaskSchedulerWorkflow } from '../workfl
 import { issueOpenedWorkflow } from '../workflows/issue-opened.workflow.js';
 import { prCheckoutBuildWorkflow } from '../workflows/pr-checkout-build.workflow.js';
 import { prReviewWorkflow } from '../workflows/pr-review.workflow.js';
+import { lintWorkflow } from '../workflows/lint.workflow.js';
 import { subagentOrchestrationWorkflow } from '../workflows/subagent.workflow.js';
 import { processBacklogWorkflow, continuousBacklogProcessor } from '../workflows/backlog-processor.workflow.js';
 import { planningWorkflow } from '../workflows/planning.workflow.js';
@@ -63,6 +64,9 @@ async function run() {
     namespace: config.namespace,
     taskQueue: config.taskQueue,
     workflowsPath,
+    // Reduce "Workflow task not found when completing" by giving workflow tasks more time and CPU
+    workflowThreadPoolSize: 2,
+    stickyQueueScheduleToStartTimeout: '30s',
     activities: {
       // GitHub activities
       fetchProjectItems: githubActivities.fetchProjectItems,
@@ -100,10 +104,10 @@ async function run() {
       validateTask: validationActivities.validateTaskActivity,
       validateCode: validationActivities.validateCodeActivity,
       validateStateTransition: validationActivities.validateStateTransitionActivity,
-      // File activities
-      createWorkspaceSnapshot: fileActivities.createWorkspaceSnapshotActivity,
-      verifyWorkspace: fileActivities.verifyWorkspaceActivity,
-      cleanupWorkspaceSnapshot: fileActivities.cleanupWorkspaceSnapshotActivity,
+      // File activities (names must match workflow proxy / export names)
+      createWorkspaceSnapshotActivity: fileActivities.createWorkspaceSnapshotActivity,
+      verifyWorkspaceActivity: fileActivities.verifyWorkspaceActivity,
+      cleanupWorkspaceSnapshotActivity: fileActivities.cleanupWorkspaceSnapshotActivity,
       resolveSnapshotWorkspaceForIssueActivity: fileActivities.resolveSnapshotWorkspaceForIssueActivity,
       // Task activities
       updateTaskStateActivity: taskActivities.updateTaskStateActivity,
@@ -123,6 +127,7 @@ async function run() {
       buildContextPackActivity: contextPackActivities.buildContextPackActivity,
       // Build activities
       runBuildChecksActivity: buildActivities.runBuildChecksActivity,
+      runLintActivity: buildActivities.runLintActivity,
       // Todo activities
       createTodosFromPlanActivity: todoActivities.createTodosFromPlanActivity,
       getPendingTodosActivity: todoActivities.getPendingTodosActivity,
@@ -191,6 +196,7 @@ async function run() {
   console.log('   - issueOpenedWorkflow');
   console.log('   - prCheckoutBuildWorkflow');
   console.log('   - prReviewWorkflow');
+  console.log('   - lintWorkflow');
   console.log('   - subagentOrchestrationWorkflow');
   console.log('   - planningWorkflow');
   console.log('');

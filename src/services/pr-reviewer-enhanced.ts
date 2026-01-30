@@ -183,17 +183,18 @@ export class EnhancedPRReviewerService {
 \`\`\`
 
 4. **MUST Submit review using GitHub MCP** (REQUIRED - webhook server will NOT submit for you):
-   - Use \`pull_request_review_write\` method "create" to create a pending review
-   - For EACH changed line that needs review, use \`add_comment_to_pending_review\`:
+   - Call the tool \`pull_request_review_write\` or \`mcp_github_pull_request_review_write\` (use whichever name appears in your tool list) method "create" to create a pending review
+   - For EACH changed line that needs review, use \`add_comment_to_pending_review\` or \`mcp_github_add_comment_to_pending_review\`:
      - \`path\`: File path
      - \`line\`: Line number in NEW code (RIGHT side)
      - \`body\`: Formatted comment with before/after code snippets (MUST include before/after code)
      - \`side\`: "RIGHT" for new code, "LEFT" for old code (if commenting on deletion)
-   - **CRITICAL**: You MUST submit the review with \`pull_request_review_write\` method "submit_pending" with:
+   - **CRITICAL**: You MUST submit the review with \`pull_request_review_write\` or \`mcp_github_pull_request_review_write\` method "submit_pending" with:
      - \`body\`: The full review body (markdown formatted) including todo coverage section
      - \`event\`: "APPROVE", "REQUEST_CHANGES", or "COMMENT" based on your recommendation
-   - **DO NOT** just return the review data - you MUST actually submit it via GitHub MCP before finishing
+   - **DO NOT** just return the review data - you MUST actually call the MCP tool to submit before finishing
    - **The webhook server will NOT submit the review for you - you must do it yourself**
+   - If your tool list shows different names (e.g. \`pullRequestReviewWriteToolCall\`), call that tool to create and submit the review
 
 ## Review Format (JSON for your response):
 
@@ -277,26 +278,59 @@ export class EnhancedPRReviewerService {
     prNumber: number,
     todoCoverage?: any
   ): EnhancedPRReviewResult {
-    // Try to extract JSON from response
+    // Try to extract JSON from response (multiple strategies for robustness)
     let reviewData: any = {};
-    
-    try {
-      // Look for JSON block in response
-      const jsonMatch = response.match(/```json\s*([\s\S]*?)\s*```/) || 
-                       response.match(/```\s*([\s\S]*?)\s*```/);
-      
-      if (jsonMatch) {
-        reviewData = JSON.parse(jsonMatch[1]);
-      } else {
-        // Try to parse entire response as JSON
-        reviewData = JSON.parse(response);
+
+    function tryParseJson(candidate: string): any | null {
+      try {
+        const trimmed = candidate.trim();
+        if (!trimmed) return null;
+        return JSON.parse(trimmed);
+      } catch {
+        return null;
       }
-    } catch (e) {
-      // If JSON parsing fails, create a basic review from text
-      console.warn('⚠️ Could not parse JSON from agent response, creating basic review');
+    }
+
+    try {
+      // 1) Fenced code block (```json ... ``` or ``` ... ```)
+      const jsonMatch = response.match(/```json\s*([\s\S]*?)\s*```/) ||
+        response.match(/```\s*([\s\S]*?)\s*```/);
+      if (jsonMatch) {
+        reviewData = tryParseJson(jsonMatch[1]);
+      }
+      // 2) Single JSON object in response (e.g. "Here is the review: { ... }")
+      if (!reviewData || typeof reviewData !== 'object') {
+        const firstBrace = response.indexOf('{');
+        if (firstBrace !== -1) {
+          let depth = 0;
+          let end = -1;
+          for (let i = firstBrace; i < response.length; i++) {
+            if (response[i] === '{') depth++;
+            else if (response[i] === '}') {
+              depth--;
+              if (depth === 0) {
+                end = i;
+                break;
+              }
+            }
+          }
+          if (end !== -1) {
+            reviewData = tryParseJson(response.slice(firstBrace, end + 1));
+          }
+        }
+      }
+      // 3) Entire response as JSON
+      if (!reviewData || typeof reviewData !== 'object') {
+        reviewData = tryParseJson(response);
+      }
+
+      if (!reviewData || typeof reviewData !== 'object') {
+        throw new Error('No valid JSON found');
+      }
+    } catch {
+      // Fallback: use agent text as review body (e.g. natural language or when review was submitted via MCP)
+      console.log('ℹ️  Using agent response as review (no JSON block found; MCP or natural-language response is fine)');
       console.log(`ℹ️  Agent response length: ${response.length} chars`);
-      console.log(`ℹ️  First 200 chars: ${response.substring(0, 200)}`);
-      console.log(`ℹ️  Note: If agent submitted review via GitHub MCP, this is expected`);
       reviewData = {
         summary: response.substring(0, 500),
         reviewBody: response,

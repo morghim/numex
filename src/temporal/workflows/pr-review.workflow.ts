@@ -57,9 +57,9 @@ export async function prReviewWorkflow(
   let snapshotPath: string | null = null;
 
   try {
-    // Step 1: Create PR checkout worktree
+    // Step 1: Create PR checkout worktree (use input.workspacePath so correct git repo is used)
     log.info('📸 [Workflow] Step 1: Creating PR checkout worktree');
-    snapshotPath = await createPRCheckoutWorktreeActivity(input.repo, input.prNumber);
+    snapshotPath = await createPRCheckoutWorktreeActivity(input.repo, input.prNumber, input.workspacePath);
     log.info('✅ [Workflow] PR checkout worktree created', { snapshotPath });
 
     // Step 2: Get PR details
@@ -95,7 +95,7 @@ export async function prReviewWorkflow(
     // Cleanup on error
     if (snapshotPath) {
       try {
-        await cleanupWorkspaceSnapshotActivity(snapshotPath);
+        await cleanupWorkspaceSnapshotActivity(snapshotPath, input.workspacePath);
         log.info('🧹 [Workflow] Cleaned up snapshot on error');
       } catch (cleanupError) {
         log.warn('⚠️ [Workflow] Cleanup failed on error', { error: cleanupError });

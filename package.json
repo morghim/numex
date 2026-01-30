@@ -17,6 +17,7 @@
     "cleanup:snapshots": "tsx scripts/cleanup-old-snapshots.ts",
     "worker": "tsx src/temporal/workers/main.worker.ts",
     "temporal:setup": "bash scripts/temporal-setup.sh",
+    "lint": "eslint . --max-warnings 0",
     "test": "vitest",
     "migrate": "tsx scripts/migrate.ts",
     "build:ui": "bash scripts/build-ui.sh",
@@ -57,6 +58,7 @@
     "zod": "^3.22.0"
   },
   "devDependencies": {
+    "@eslint/js": "^9.15.0",
     "@temporalio/testing": "^1.8.0",
     "@types/bcryptjs": "^2.4.6",
     "@types/better-sqlite3": "^7.6.0",
@@ -68,7 +70,9 @@
     "@types/supertest": "^6.0.3",
     "@vitest/coverage-v8": "^1.6.1",
     "@vitest/ui": "^1.0.0",
+    "eslint": "^9.15.0",
     "supertest": "^6.3.4",
+    "typescript-eslint": "^8.15.0",
     "vitest": "^1.0.0"
   }
 }
