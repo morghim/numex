@@ -424,6 +424,14 @@ describe('Git Worktree Utilities', () => {
       await expect(
         createWorktreeOnRemoteBranch(baseRepoPath, worktreePath, remoteBranch)
       ).rejects.toThrow("Branch 'feature-branch' does not exist on remote 'origin'.");
+
+      // Assert execCommand was called with ls-remote and correct ref (mocked execCommand behavior)
+      expect(execCommandMock).toHaveBeenNthCalledWith(
+        2,
+        expect.stringContaining('ls-remote'),
+        expect.any(Object)
+      );
+      expect(execCommandMock.mock.calls[1][0]).toContain('refs/heads/feature-branch');
     });
 
     it('throws network/remote error when ls-remote fails (does not mask as branch missing)', async () => {
