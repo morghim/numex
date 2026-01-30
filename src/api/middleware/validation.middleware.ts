@@ -5,7 +5,7 @@
 
 import { Request, Response, NextFunction } from 'express';
 import { ZodSchema, ZodError } from 'zod';
-import { ApiError } from './error-handler.middleware.js';
+import { ApiError } from '../../utils/errors.js';
 
 /**
  * Validate request body

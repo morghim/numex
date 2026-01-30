@@ -5,35 +5,10 @@
 
 import { Request, Response, NextFunction } from 'express';
 import { ZodError } from 'zod';
+import { ApiError, ApiErrorResponse } from '../../utils/errors.js';
 import { logger } from '../../utils/logger.js';
 
-export interface ApiErrorResponse {
-  error: string;
-  message?: string;
-  code?: string;
-  details?: Record<string, any>;
-  stack?: string;
-}
-
-export class ApiError extends Error {
-  statusCode: number;
-  code?: string;
-  details?: Record<string, any>;
-
-  constructor(
-    message: string,
-    statusCode: number = 500,
-    code?: string,
-    details?: Record<string, any>
-  ) {
-    super(message);
-    this.name = 'ApiError';
-    this.statusCode = statusCode;
-    this.code = code;
-    this.details = details;
-    Error.captureStackTrace(this, this.constructor);
-  }
-}
+export { ApiError, ApiErrorResponse } from '../../utils/errors.js';
 
 export function errorHandler(
   err: Error | ApiError | ZodError,

@@ -15,49 +15,16 @@ import { githubService } from './services/github.js';
 import { agentService } from './services/agent.js';
 import { prReviewer } from './services/pr-reviewer.js';
 import { enhancedPRReviewer } from './services/pr-reviewer-enhanced.js';
-import { createWriteStream } from 'fs';
-import { join } from 'path';
 import { taskService, TaskServiceCallerContext } from './services/task.service.js';
 import { projectService } from './services/project.service.js';
 import { execCommand, escapeShell } from './utils/shell.js';
 import { commandRunService, buildCommandKey } from './services/command-run.service.js';
 import { todoService } from './services/todo.service.js';
+import { webhookLogger } from './utils/logger.js';
 
-// Simple console-to-file logger so webhook output is captured in one place
-const logFilePath = process.env.LOG_FILE || join(process.cwd(), 'webhook.log');
-const logStream = createWriteStream(logFilePath, { flags: 'a' });
-const originalConsole = {
-  log: console.log,
-  info: console.info,
-  warn: console.warn,
-  error: console.error,
-};
-
-const formatArg = (value: any): string => {
-  if (value instanceof Error) {
-    return `${value.message} ${value.stack || ''}`.trim();
-  }
-  if (typeof value === 'object') {
-    try {
-      return JSON.stringify(value);
-    } catch {
-      return String(value);
-    }
-  }
-  return String(value);
-};
-
-const writeLog = (level: 'log' | 'info' | 'warn' | 'error', args: any[]): void => {
-  const timestamp = new Date().toISOString();
-  const line = `[${timestamp}] [${level.toUpperCase()}] ${args.map(formatArg).join(' ')}`;
-  logStream.write(`${line}\n`);
-  (originalConsole[level] || originalConsole.log).apply(console, args);
-};
-
-console.log = (...args: any[]) => writeLog('log', args);
-console.info = (...args: any[]) => writeLog('info', args);
-console.warn = (...args: any[]) => writeLog('warn', args);
-console.error = (...args: any[]) => writeLog('error', args);
+// Route console.* from other modules to central Winston logger (webhook.log)
+import { patchConsoleForWebhook } from './utils/logger.js';
+patchConsoleForWebhook();
 
 /**
  * Start Temporal agent coordination workflow for a GitHub issue.
@@ -74,7 +41,7 @@ export async function startAgentWorkflowForIssue(
   // Use provided workspace path if available, otherwise fall back to global config
   const workspacePath = providedWorkspacePath || config.workspacePath;
   
-  console.log('🔧 [Webhook] startAgentWorkflowForIssue workspace path resolved', {
+  webhookLogger.info('🔧 [Webhook] startAgentWorkflowForIssue workspace path resolved', {
     providedWorkspacePath,
     configWorkspacePath: config.workspacePath,
     finalWorkspacePath: workspacePath,
@@ -156,7 +123,7 @@ export async function startAgentWorkflowForIssue(
   // Note: Todo loop workflow is now started from agent-coordination.workflow.ts
   // after PR creation, ensuring correct workspace paths are used.
   // This ensures the agent workspace exists before the todo loop workflow starts.
-  console.log(`ℹ️  Todo loop workflow will be started from agent coordination workflow after PR creation`);
+  webhookLogger.info(`ℹ️  Todo loop workflow will be started from agent coordination workflow after PR creation`);
 
   return workflowId;
 }
@@ -284,9 +251,9 @@ async function verifyAgentReviewSubmission(
     try {
       const userResult = await execCommand('gh api user --jq .login');
       botUsername = userResult.stdout.trim(); // --jq .login returns just the username string, not JSON
-      console.log(`🔍 Verifying review submission by bot: ${botUsername}`);
+      webhookLogger.info(`🔍 Verifying review submission by bot: ${botUsername}`);
     } catch (e: any) {
-      console.warn(`⚠️ Could not get bot username: ${e.message}`);
+      webhookLogger.warn(`⚠️ Could not get bot username: ${e.message}`);
     }
     
     // Get all recent reviews (last 10, sorted by submission time)
@@ -296,7 +263,7 @@ async function verifyAgentReviewSubmission(
     const recentReviews = JSON.parse(reviewsResult.stdout || '[]');
     
     if (!Array.isArray(recentReviews) || recentReviews.length === 0) {
-      console.log(`ℹ️  No reviews found for PR #${prNumber}`);
+      webhookLogger.info(`ℹ️  No reviews found for PR #${prNumber}`);
       return { submitted: false, reviewUrl: null, reviewId: null, reviewEvent: null };
     }
     
@@ -331,12 +298,12 @@ async function verifyAgentReviewSubmission(
                              review.state === 'CHANGES_REQUESTED' ? 'REQUEST_CHANGES' : 
                              review.state === 'COMMENTED' ? 'COMMENT' : null;
           
-          console.log(`✅ Verified review submitted by agent:`);
-          console.log(`   Review ID: ${review.id}`);
-          console.log(`   URL: ${review.html_url}`);
-          console.log(`   State: ${review.state}`);
-          console.log(`   Submitted at: ${review.submitted_at}`);
-          console.log(`   Author: ${review.user.login}`);
+          webhookLogger.info(`✅ Verified review submitted by agent:`);
+          webhookLogger.info(`   Review ID: ${review.id}`);
+          webhookLogger.info(`   URL: ${review.html_url}`);
+          webhookLogger.info(`   State: ${review.state}`);
+          webhookLogger.info(`   Submitted at: ${review.submitted_at}`);
+          webhookLogger.info(`   Author: ${review.user.login}`);
           
           return {
             submitted: true,
@@ -348,16 +315,16 @@ async function verifyAgentReviewSubmission(
       }
     }
     
-    console.log(`⚠️  Could not find review submitted by agent after ${agentStartTime}`);
-    console.log(`   Checked ${recentReviews.length} recent reviews`);
+    webhookLogger.info(`⚠️  Could not find review submitted by agent after ${agentStartTime}`);
+    webhookLogger.info(`   Checked ${recentReviews.length} recent reviews`);
     if (botUsername) {
-      console.log(`   Looking for reviews by: ${botUsername}`);
+      webhookLogger.info(`   Looking for reviews by: ${botUsername}`);
     }
     
     return { submitted: false, reviewUrl: null, reviewId: null, reviewEvent: null };
   } catch (e: any) {
-    console.warn(`⚠️ Could not verify review submission: ${e.message}`);
-    console.warn(`   Stack: ${e.stack}`);
+    webhookLogger.warn(`⚠️ Could not verify review submission: ${e.message}`);
+    webhookLogger.warn(`   Stack: ${e.stack}`);
     // Continue anyway - agent may have submitted it
     return { submitted: false, reviewUrl: null, reviewId: null, reviewEvent: null };
   }
@@ -542,7 +509,7 @@ export async function handleMentionCommandFromIssueComment(payload: {
   const issueNum = issue.number;
 
   // Log received workspace path
-  console.log('📥 [Webhook] handleMentionCommandFromIssueComment called', {
+  webhookLogger.info('📥 [Webhook] handleMentionCommandFromIssueComment called', {
     repo,
     issueNum,
     providedWorkspacePath,
@@ -559,7 +526,7 @@ export async function handleMentionCommandFromIssueComment(payload: {
   const workspacePath = providedWorkspacePath || config.workspacePath;
   
   // Log final workspace path being used
-  console.log('🔧 [Webhook] Workspace path resolved', {
+  webhookLogger.info('🔧 [Webhook] Workspace path resolved', {
     providedWorkspacePath,
     configWorkspacePath: config.workspacePath,
     finalWorkspacePath: workspacePath,
@@ -751,7 +718,7 @@ export async function handleMentionCommandFromIssueComment(payload: {
         prDetails,   // ← PR-specific details (if applicable)
       };
       
-      console.log('🚀 [Webhook] Starting planning workflow', {
+      webhookLogger.info('🚀 [Webhook] Starting planning workflow', {
         workflowId,
         workspacePath,
         taskId: task.id,
@@ -1015,14 +982,14 @@ export async function handleMentionCommandFromIssueComment(payload: {
         try {
           const { getPRDiffWithContextActivity } = await import('./temporal/activities/github.activities.js');
           diffWithContext = await getPRDiffWithContextActivity(repo, prNumber, 3);
-          console.log(`📋 Got PR diff with context: ${diffWithContext.size} files`);
+          webhookLogger.info(`📋 Got PR diff with context: ${diffWithContext.size} files`);
         } catch (e: any) {
-          console.warn(`⚠️ Could not get PR diff with context: ${e.message}`);
+          webhookLogger.warn(`⚠️ Could not get PR diff with context: ${e.message}`);
           // Continue without diff context
         }
 
         // Use enhanced reviewer with agent and GitHub MCP
-        console.log(`🤖 Using enhanced review agent with GitHub MCP for PR #${prNumber}`);
+        webhookLogger.info(`🤖 Using enhanced review agent with GitHub MCP for PR #${prNumber}`);
         // Record agent start time for verification
         const agentStartTime = Date.now();
         const review = await enhancedPRReviewer.reviewPullRequestWithAgent(repo, prNumber, snapshotPath);
@@ -1197,17 +1164,17 @@ export async function handleMentionCommandFromIssueComment(payload: {
 
         // Fallback: If agent didn't submit review via MCP, submit it ourselves
         if (!reviewSubmitted) {
-          console.warn(`⚠️  Agent did not submit review via MCP, submitting as fallback...`);
-          console.warn(`   Diagnostic Information:`);
-          console.warn(`   - Review verification: ${verificationResult.submitted ? 'submitted' : 'not submitted'}`);
-          console.warn(`   - Review URL: ${verificationResult.reviewUrl || 'none'}`);
-          console.warn(`   - Review event: ${verificationResult.reviewEvent || 'none'}`);
-          console.warn(`   Possible causes:`);
-          console.warn(`   1. MCP server not available to agent`);
-          console.warn(`   2. Agent did not call pull_request_review_write MCP tool`);
-          console.warn(`   3. Agent called tool but submission failed`);
-          console.warn(`   4. Tool name mismatch between prompt and available tools`);
-          console.warn(`   Recommendation: Run 'agent check-mcp' to verify MCP tool availability`);
+          webhookLogger.warn(`⚠️  Agent did not submit review via MCP, submitting as fallback...`);
+          webhookLogger.warn(`   Diagnostic Information:`);
+          webhookLogger.warn(`   - Review verification: ${verificationResult.submitted ? 'submitted' : 'not submitted'}`);
+          webhookLogger.warn(`   - Review URL: ${verificationResult.reviewUrl || 'none'}`);
+          webhookLogger.warn(`   - Review event: ${verificationResult.reviewEvent || 'none'}`);
+          webhookLogger.warn(`   Possible causes:`);
+          webhookLogger.warn(`   1. MCP server not available to agent`);
+          webhookLogger.warn(`   2. Agent did not call pull_request_review_write MCP tool`);
+          webhookLogger.warn(`   3. Agent called tool but submission failed`);
+          webhookLogger.warn(`   4. Tool name mismatch between prompt and available tools`);
+          webhookLogger.warn(`   Recommendation: Run 'agent check-mcp' to verify MCP tool availability`);
           try {
             const fallbackResult = await githubService.submitPRReview(
               repo,
@@ -1221,14 +1188,14 @@ export async function handleMentionCommandFromIssueComment(payload: {
               reviewUrl = fallbackResult.url;
               reviewSubmitted = true;
               verifiedReviewEvent = reviewEvent;
-              console.log(`✅ Fallback review submitted successfully: ${fallbackResult.url}`);
-              console.log(`   Review ID: ${fallbackResult.id || 'unknown'}`);
+              webhookLogger.info(`✅ Fallback review submitted successfully: ${fallbackResult.url}`);
+              webhookLogger.info(`   Review ID: ${fallbackResult.id || 'unknown'}`);
             } else {
-              console.error(`❌ Failed to submit fallback review - no URL returned`);
+              webhookLogger.error(`❌ Failed to submit fallback review - no URL returned`);
             }
           } catch (fallbackError: any) {
-            console.error(`❌ Failed to submit fallback review: ${fallbackError.message}`);
-            console.error(`   Stack: ${fallbackError.stack}`);
+            webhookLogger.error(`❌ Failed to submit fallback review: ${fallbackError.message}`);
+            webhookLogger.error(`   Stack: ${fallbackError.stack}`);
             // Continue anyway - we'll notify user that review wasn't submitted
           }
         }
@@ -1254,7 +1221,7 @@ export async function handleMentionCommandFromIssueComment(payload: {
           await githubService.postComment(repo, issueNum, `⚠️ **Review completed but not submitted**\n\nThe agent has performed the review, but the review was not submitted to GitHub. Please check the logs for details.\n\n<!-- numrh-saas:command-run -->`);
         }
       } catch (error: any) {
-        console.error('❌ Error in enhanced review, falling back to basic review:', error);
+        webhookLogger.error('❌ Error in enhanced review, falling back to basic review:', error);
         // Fallback to basic review
         const review = await prReviewer.reviewPullRequest(repo, prNumber, snapshotPath);
 
@@ -1755,7 +1722,7 @@ export async function handleMentionCommandFromIssueComment(payload: {
         }
 
         // Stage all changes
-        console.log(`📋 Staging all changes in ${runPath}...`);
+        webhookLogger.info(`📋 Staging all changes in ${runPath}...`);
         await execCommand(`cd ${escapeShell(runPath)} && git add -A`);
 
         // Verify there are changes after staging
@@ -1774,7 +1741,7 @@ export async function handleMentionCommandFromIssueComment(payload: {
         }
 
         // Commit with message
-        console.log(`💾 Committing changes: ${commitMessage}`);
+        webhookLogger.info(`💾 Committing changes: ${commitMessage}`);
         await execCommand(`cd ${escapeShell(runPath)} && git commit -m ${escapeShell(commitMessage)}`);
 
         // Get current branch name
@@ -1794,7 +1761,7 @@ export async function handleMentionCommandFromIssueComment(payload: {
         }
 
         // Push to origin
-        console.log(`📤 Pushing to origin/${branchName}...`);
+        webhookLogger.info(`📤 Pushing to origin/${branchName}...`);
         try {
           await execCommand(`cd ${escapeShell(runPath)} && git push origin ${escapeShell(branchName)}`);
         } catch (pushError: any) {
@@ -1854,30 +1821,30 @@ export async function handleMentionCommandFromIssueComment(payload: {
  * Handle new issue opened event
  */
 async function handleIssueOpened(repo: string, issueNum: number, issue: any): Promise<void> {
-  console.log(`🆕 Issue #${issueNum} opened. Initializing new Agent session...`);
-  console.log(`📋 Repository: ${repo}`);
-  console.log(`📋 Issue Title: ${issue.title}`);
-  console.log(`📋 Issue Body: ${issue.body?.substring(0, 100) || '(empty)'}...`);
+  webhookLogger.info(`🆕 Issue #${issueNum} opened. Initializing new Agent session...`);
+  webhookLogger.info(`📋 Repository: ${repo}`);
+  webhookLogger.info(`📋 Issue Title: ${issue.title}`);
+  webhookLogger.info(`📋 Issue Body: ${issue.body?.substring(0, 100) || '(empty)'}...`);
 
   // Verify workspace exists
   const workspaceExists = await workspaceSnapshot.verifyWorkspacePath();
   if (!workspaceExists) {
-    console.warn(`⚠️ Original workspace path may not exist: ${config.workspacePath}`);
+    webhookLogger.warn(`⚠️ Original workspace path may not exist: ${config.workspacePath}`);
   }
 
   const prompt = `Task: ${issue.title}\nContext: ${issue.body || ''}`;
 
   try {
-    console.log(`📝 Executing agent with prompt`);
-    console.log(`📂 Creating snapshot workspace first (original repo will not be modified)`);
+    webhookLogger.info(`📝 Executing agent with prompt`);
+    webhookLogger.info(`📂 Creating snapshot workspace first (original repo will not be modified)`);
 
     // Create snapshot workspace FIRST before spawning agent
     // This ensures agent never touches the original repo
-    console.log(`📸 Creating snapshot workspace BEFORE spawning agent...`);
-    console.log(`📸 Source repo: ${config.workspacePath}`);
+    webhookLogger.info(`📸 Creating snapshot workspace BEFORE spawning agent...`);
+    webhookLogger.info(`📸 Source repo: ${config.workspacePath}`);
     
     const tempSnapshotPath = await workspaceSnapshot.createTempSnapshot(repo, issueNum);
-    console.log(`✅ Temporary snapshot created: ${tempSnapshotPath}`);
+    webhookLogger.info(`✅ Temporary snapshot created: ${tempSnapshotPath}`);
     
     // CRITICAL: Verify snapshot actually exists and has files
     try {
@@ -1892,13 +1859,13 @@ async function handleIssueOpened(repo: string, issueNum: number, issue: any): Pr
       if (files.length === 0) {
         throw new Error(`CRITICAL: Snapshot is empty! No files copied to: ${tempSnapshotPath}`);
       }
-      console.log(`✅ Snapshot verified: ${files.length} items in snapshot`);
+      webhookLogger.info(`✅ Snapshot verified: ${files.length} items in snapshot`);
     } catch (e) {
-      console.error(`❌ Snapshot verification failed: ${e}`);
+      webhookLogger.error(`❌ Snapshot verification failed: ${e}`);
       throw e;
     }
     
-    console.log(`🔐 Agent will run in snapshot, NOT in original repo: ${config.workspacePath}`);
+    webhookLogger.info(`🔐 Agent will run in snapshot, NOT in original repo: ${config.workspacePath}`);
 
     // Verify snapshot was created and is different from original
     if (tempSnapshotPath === config.workspacePath) {
@@ -1907,7 +1874,7 @@ async function handleIssueOpened(repo: string, issueNum: number, issue: any): Pr
     
     // Final verification: snapshot path must be in snapshots directory
     if (!tempSnapshotPath.includes('workspace-snapshots')) {
-      console.warn(`⚠️ WARNING: Snapshot path is not in snapshots directory: ${tempSnapshotPath}`);
+      webhookLogger.warn(`⚠️ WARNING: Snapshot path is not in snapshots directory: ${tempSnapshotPath}`);
     }
 
     // Now spawn agent in the snapshot workspace (not original repo!)
@@ -1917,28 +1884,28 @@ async function handleIssueOpened(repo: string, issueNum: number, issue: any): Pr
         try {
           // Rename snapshot to include session ID
           const snapshotPath = await workspaceSnapshot.renameSnapshot(tempSnapshotPath, repo, issueNum, sid);
-          console.log(`📸 Snapshot renamed with session ID: ${snapshotPath}`);
+          webhookLogger.info(`📸 Snapshot renamed with session ID: ${snapshotPath}`);
 
           // Save session with snapshot path
           await sessionManager.saveSession(repo, issueNum, sid, snapshotPath);
-          console.log(`💾 Session ${sid} saved for ${repo}#${issueNum}`);
-          console.log(`📸 Snapshot workspace: ${snapshotPath}`);
+          webhookLogger.info(`💾 Session ${sid} saved for ${repo}#${issueNum}`);
+          webhookLogger.info(`📸 Snapshot workspace: ${snapshotPath}`);
 
           // Verify
           const verifySid = await sessionManager.getSessionId(repo, issueNum);
           if (verifySid !== sid) {
-            console.error(`❌ Session verification failed! Expected ${sid}, got ${verifySid}`);
+            webhookLogger.error(`❌ Session verification failed! Expected ${sid}, got ${verifySid}`);
           } else {
-            console.log(`✅ Session verification passed for ${repo}#${issueNum}`);
+            webhookLogger.info(`✅ Session verification passed for ${repo}#${issueNum}`);
           }
 
           const workspaceName = snapshotPath.split('/').pop() || 'workspace';
-          console.log(`✅ Workspace running for session ${sid} in snapshot: ${workspaceName}`);
+          webhookLogger.info(`✅ Workspace running for session ${sid} in snapshot: ${workspaceName}`);
           const reply = `🤖 **Agent Started** in snapshot workspace \`${workspaceName}\`\nSession ID: \`${sid}\`\n\n✅ Workspace is running and ready (original repo is not modified). I have started working on this. You can reply here to give me more instructions!`;
 
           await githubService.postComment(repo, issueNum, reply);
         } catch (err) {
-          console.error('❌ Error handling session:', err);
+          webhookLogger.error('❌ Error handling session:', err);
           await githubService.postErrorComment(repo, issueNum, err as Error);
         }
       },
@@ -1961,10 +1928,10 @@ async function handleIssueOpened(repo: string, issueNum: number, issue: any): Pr
     } else {
       // If we got session ID but rename didn't happen (shouldn't happen, but safety)
       // The onSessionId callback should have handled it, but just in case
-      console.log(`✅ Agent running in snapshot workspace: ${tempSnapshotPath}`);
+      webhookLogger.info(`✅ Agent running in snapshot workspace: ${tempSnapshotPath}`);
     }
   } catch (e: any) {
-    console.error('❌ Error starting agent:', e);
+    webhookLogger.error('❌ Error starting agent:', e);
     const errorMsg = e instanceof Error ? e.message : String(e);
     const errorDetails = e.stderr ? `\n\nError details:\n\`\`\`\n${e.stderr.substring(0, 500)}\n\`\`\`` : '';
 
@@ -1980,13 +1947,13 @@ async function handleIssueOpened(repo: string, issueNum: number, issue: any): Pr
  * Handle new comment added event
  */
 export async function handleIssueComment(repo: string, issueNum: number, comment: any): Promise<void> {
-  console.log(`📥 Received comment event for ${repo}#${issueNum}`);
-  console.log(`👤 Comment author: ${comment.user?.login || 'unknown'} (type: ${comment.user?.type || 'unknown'})`);
-  console.log(`💬 Comment preview: ${(comment.body || '').substring(0, 100)}...`);
+  webhookLogger.info(`📥 Received comment event for ${repo}#${issueNum}`);
+  webhookLogger.info(`👤 Comment author: ${comment.user?.login || 'unknown'} (type: ${comment.user?.type || 'unknown'})`);
+  webhookLogger.info(`💬 Comment preview: ${(comment.body || '').substring(0, 100)}...`);
 
   // Prevent infinite loops (Don't respond to bots or our own ID tags)
   if (!comment) {
-    console.log(`⏭️ Skipping: No comment object`);
+    webhookLogger.info(`⏭️ Skipping: No comment object`);
     return;
   }
 
@@ -2005,7 +1972,7 @@ export async function handleIssueComment(repo: string, issueNum: number, comment
   // Hard stop: any comment with our command-run marker is a system comment and must never be re-processed.
   // This prevents feedback loops where markdown like `Command: \`/fix\`` is sent back into shell execution.
   if (commentBody.includes('<!-- numrh-saas:command-run -->')) {
-    console.log(`⏭️ Skipping our own comment (command-run marker)`);
+    webhookLogger.info(`⏭️ Skipping our own comment (command-run marker)`);
     return;
   }
 
@@ -2024,12 +1991,12 @@ export async function handleIssueComment(repo: string, issueNum: number, comment
                        (commentBody.includes('**Error') && commentBody.includes('processing comment'));
 
   if (isBot) {
-    console.log(`⏭️ Skipping bot comment from: ${userLogin} (type: ${userType})`);
+    webhookLogger.info(`⏭️ Skipping bot comment from: ${userLogin} (type: ${userType})`);
     return;
   }
 
   if (isOurComment) {
-    console.log(`⏭️ Skipping our own comment (contains agent markers)`);
+    webhookLogger.info(`⏭️ Skipping our own comment (contains agent markers)`);
     return;
   }
 
@@ -2037,12 +2004,12 @@ export async function handleIssueComment(repo: string, issueNum: number, comment
   // Prevent falling through to the generic agent chat handler (which can treat "/implement" etc as shell tokens).
   const mentionCmd = parseMentionCommand(comment.body);
   if (mentionCmd) {
-    console.log(`⏭️ Skipping agent chat; mention-command detected: ${mentionCmd.command}`);
+    webhookLogger.info(`⏭️ Skipping agent chat; mention-command detected: ${mentionCmd.command}`);
     return;
   }
 
-  console.log(`✅ Processing comment from: ${userLogin}`);
-  console.log(`💬 New comment on #${issueNum}. Processing...`);
+  webhookLogger.info(`✅ Processing comment from: ${userLogin}`);
+  webhookLogger.info(`💬 New comment on #${issueNum}. Processing...`);
 
   // Check if user explicitly requested PR creation or other actions
   const commentText = comment.body?.toLowerCase() || '';
@@ -2069,28 +2036,28 @@ export async function handleIssueComment(repo: string, issueNum: number, comment
     const sessionInfo = await sessionManager.getSessionInfo(repo, issueNum);
 
     if (!sessionInfo) {
-      console.log(`⚠️ No session found for ${repo}#${issueNum}. Starting fresh.`);
+      webhookLogger.info(`⚠️ No session found for ${repo}#${issueNum}. Starting fresh.`);
       const allSessions = await sessionManager.loadSessions();
-      console.log(`📊 All sessions in file: ${JSON.stringify(Object.keys(allSessions))}`);
+      webhookLogger.info(`📊 All sessions in file: ${JSON.stringify(Object.keys(allSessions))}`);
     } else {
-      console.log(`✅ Found session ${sessionInfo.sessionId} for ${repo}#${issueNum}`);
+      webhookLogger.info(`✅ Found session ${sessionInfo.sessionId} for ${repo}#${issueNum}`);
     }
 
     // Always run agent work in a snapshot workspace (never the original repo).
     let workspacePath = sessionInfo?.snapshotWorkspacePath || null;
     if (workspacePath) {
-      console.log(`📸 Using snapshot workspace: ${workspacePath}`);
-      console.log(`✅ Original repo is protected - all changes happen in snapshot`);
+      webhookLogger.info(`📸 Using snapshot workspace: ${workspacePath}`);
+      webhookLogger.info(`✅ Original repo is protected - all changes happen in snapshot`);
     } else {
-      console.log(`📸 No snapshot found; creating a temporary snapshot for safety...`);
+      webhookLogger.info(`📸 No snapshot found; creating a temporary snapshot for safety...`);
       const tempSnapshotPath = await workspaceSnapshot.createTempSnapshot(repo, issueNum);
       workspacePath = tempSnapshotPath;
-      console.log(`✅ Temporary snapshot created: ${workspacePath}`);
+      webhookLogger.info(`✅ Temporary snapshot created: ${workspacePath}`);
     }
 
     // Handle explicit PR creation request
     if (explicitPRRequest) {
-      console.log(`🔍 Explicit PR creation requested. Creating draft PR...`);
+      webhookLogger.info(`🔍 Explicit PR creation requested. Creating draft PR...`);
       
       try {
         const prInfo = await githubService.createDraftPullRequest(
@@ -2118,7 +2085,7 @@ export async function handleIssueComment(repo: string, issueNum: number, comment
           return;
         }
       } catch (prError: any) {
-        console.error('❌ Error creating PR:', prError);
+        webhookLogger.error('❌ Error creating PR:', prError);
         await githubService.postErrorComment(repo, issueNum, prError);
         return;
       }
@@ -2179,17 +2146,17 @@ export async function handleIssueComment(repo: string, issueNum: number, comment
         // Create snapshot workspace for new session
         const snapshotPath = await workspaceSnapshot.createSnapshot(repo, issueNum, newSid);
         await sessionManager.saveSession(repo, issueNum, newSid, snapshotPath);
-        console.log(`💾 Saved new session ${newSid} for ${repo}#${issueNum} from agent output`);
-        console.log(`📸 Snapshot workspace created: ${snapshotPath}`);
+        webhookLogger.info(`💾 Saved new session ${newSid} for ${repo}#${issueNum} from agent output`);
+        webhookLogger.info(`📸 Snapshot workspace created: ${snapshotPath}`);
       } else {
-        console.log(`⚠️ Could not extract session ID from agent output for ${repo}#${issueNum}`);
+        webhookLogger.info(`⚠️ Could not extract session ID from agent output for ${repo}#${issueNum}`);
       }
     }
 
     // Truncate response if it's too long for a single GitHub comment
     const maxLength = 50000;
     let briefResponse = responseText.trim();
-    console.log(`📤 Agent response length: ${briefResponse.length}`);
+    webhookLogger.info(`📤 Agent response length: ${briefResponse.length}`);
     if (briefResponse.length > maxLength) {
       briefResponse =
         briefResponse.substring(0, maxLength) +
@@ -2197,14 +2164,14 @@ export async function handleIssueComment(repo: string, issueNum: number, comment
     }
 
     const reply = `🤖 **Agent Update:**\n\n${briefResponse}`;
-    console.log(`📝 Posting response to GitHub (${briefResponse.length} chars)`);
+    webhookLogger.info(`📝 Posting response to GitHub (${briefResponse.length} chars)`);
     await githubService.postComment(repo, issueNum, reply);
-    console.log(`✅ Posted agent response to Issue #${issueNum}`);
+    webhookLogger.info(`✅ Posted agent response to Issue #${issueNum}`);
 
     // Intelligent PR creation: Check if agent response or user comment indicates PR should be created
     const shouldCreatePR = githubService.shouldCreatePR(responseText, comment.body);
     if (shouldCreatePR && sessionInfo?.snapshotWorkspacePath) {
-      console.log(`🔍 Detected PR creation request. Creating draft PR...`);
+      webhookLogger.info(`🔍 Detected PR creation request. Creating draft PR...`);
       try {
         const prInfo = await githubService.createDraftPullRequest(
           repo,
@@ -2216,12 +2183,12 @@ export async function handleIssueComment(repo: string, issueNum: number, comment
         );
         
         if (prInfo) {
-          console.log(`✅ Draft PR created: ${prInfo.url}`);
+          webhookLogger.info(`✅ Draft PR created: ${prInfo.url}`);
         } else {
-          console.log(`ℹ️ PR creation skipped (no changes or PR already exists)`);
+          webhookLogger.info(`ℹ️ PR creation skipped (no changes or PR already exists)`);
         }
       } catch (prError: any) {
-        console.error('❌ Error creating PR (non-fatal):', prError);
+        webhookLogger.error('❌ Error creating PR (non-fatal):', prError);
         // Don't fail the whole process if PR creation fails
         await githubService.postComment(
           repo,
@@ -2231,7 +2198,7 @@ export async function handleIssueComment(repo: string, issueNum: number, comment
       }
     }
   } catch (err: any) {
-    console.error('❌ Error processing comment:', err);
+    webhookLogger.error('❌ Error processing comment:', err);
     const errorMsg = err instanceof Error ? err.message : String(err);
     const errorDetails = err.stderr ? `\n\nError details:\n\`\`\`\n${err.stderr.substring(0, 500)}\n\`\`\`` : '';
     const stdoutPreview = err.stdout ? `\n\nOutput preview:\n\`\`\`\n${err.stdout.substring(0, 200)}\n\`\`\`` : '';
@@ -2248,9 +2215,9 @@ export async function handleIssueComment(repo: string, issueNum: number, comment
  * Handle pull request events
  */
 export async function handlePullRequest(repo: string, pr: any, action: string): Promise<void> {
-  console.log(`🔀 PR #${pr.number} - Action: ${action}`);
-  console.log(`📋 PR Title: ${pr.title}`);
-  console.log(`📋 PR State: ${pr.state}`);
+  webhookLogger.info(`🔀 PR #${pr.number} - Action: ${action}`);
+  webhookLogger.info(`📋 PR Title: ${pr.title}`);
+  webhookLogger.info(`📋 PR State: ${pr.state}`);
 
   try {
     // Try to find associated issue from PR body or title
@@ -2268,7 +2235,7 @@ export async function handlePullRequest(repo: string, pr: any, action: string): 
 
     // Handle feature implementation request
     if (action === 'opened' && pr.body?.toLowerCase().includes('implement')) {
-      console.log(`🚀 Feature implementation requested for PR #${pr.number}`);
+      webhookLogger.info(`🚀 Feature implementation requested for PR #${pr.number}`);
       
       const implementationPrompt = await prReviewer.implementFeature(repo, pr.number, workspacePath);
       
@@ -2301,7 +2268,7 @@ export async function handlePullRequest(repo: string, pr: any, action: string): 
 
     // Handle bug fix request
     if (action === 'opened' && pr.body?.toLowerCase().includes('fix bug')) {
-      console.log(`🐛 Bug fix requested for PR #${pr.number}`);
+      webhookLogger.info(`🐛 Bug fix requested for PR #${pr.number}`);
       
       const review = await prReviewer.reviewPullRequest(repo, pr.number, workspacePath);
       
@@ -2317,7 +2284,7 @@ export async function handlePullRequest(repo: string, pr: any, action: string): 
       }
     }
   } catch (err: any) {
-    console.error('❌ Error handling PR:', err);
+    webhookLogger.error('❌ Error handling PR:', err);
     await githubService.postErrorComment(repo, pr.number, err);
   }
 }
@@ -2326,7 +2293,7 @@ export async function handlePullRequest(repo: string, pr: any, action: string): 
  * Handle PR review comments
  */
 export async function handlePRReview(repo: string, pr: any, reviewData: any): Promise<void> {
-  console.log(`💬 PR Review comment on PR #${pr.number}`);
+  webhookLogger.info(`💬 PR Review comment on PR #${pr.number}`);
   
   try {
     const comment = reviewData.comment || reviewData.review;
@@ -2336,371 +2303,21 @@ export async function handlePRReview(repo: string, pr: any, reviewData: any): Pr
     const body = comment.body?.toLowerCase() || '';
     
     if (body.includes('implement') || body.includes('add feature')) {
-      console.log(`🚀 Feature implementation requested via review comment`);
+      webhookLogger.info(`🚀 Feature implementation requested via review comment`);
       // Similar to handlePullRequest implementation logic
     }
 
     if (body.includes('fix') || body.includes('bug')) {
-      console.log(`🐛 Bug fix requested via review comment`);
+      webhookLogger.info(`🐛 Bug fix requested via review comment`);
       // Similar to handlePullRequest bug fix logic
     }
   } catch (err: any) {
-    console.error('❌ Error handling PR review:', err);
+    webhookLogger.error('❌ Error handling PR review:', err);
   }
 }
 
 // Note: Webhook routes have been moved to src/api/routes/webhook.routes.ts
-// The old route handlers below are kept for reference but are no longer used
-
-/**
- * Main webhook handler (DEPRECATED - moved to webhook.routes.ts)
- */
-/* DEPRECATED
-app.post('/github/event', async (req: Request, res: Response) => {
-  try {
-    // Verify webhook signature
-    const signature = req.headers['x-hub-signature-256'] || req.headers['X-Hub-Signature-256'];
-    const rawBody = req.body; // This is a Buffer from express.raw()
-    
-    const isValid = verifyGitHubWebhook(
-      rawBody,
-      signature,
-      config.githubWebhookSecret
-    );
-
-    if (!isValid) {
-      console.error('❌ Webhook signature verification failed - rejecting request');
-      return res.status(401).json({
-        error: 'Invalid webhook signature',
-        message: 'Request signature does not match expected signature. Please verify GITHUB_WEBHOOK_SECRET is set correctly.',
-      });
-    }
-
-    // Parse JSON body after verification
-    let body: any;
-    try {
-      body = JSON.parse(rawBody.toString('utf8'));
-    } catch (parseError) {
-      console.error('❌ Failed to parse webhook body as JSON:', parseError);
-      return res.status(400).json({
-        error: 'Invalid JSON payload',
-        message: 'Request body is not valid JSON',
-      });
-    }
-
-    const eventHeader = req.headers['x-github-event'] || req.headers['X-GitHub-Event'];
-    const event = Array.isArray(eventHeader) ? eventHeader[0] : eventHeader;
-    const { action, issue, comment, repository } = body || {};
-
-    console.log(`📥 Received webhook event: ${event || '(none)'}`);
-    console.log(`📥 Action: ${action || '(none)'}`);
-    console.log(`📥 Repository: ${repository?.full_name || '(none)'}`);
-    console.log(`📥 Issue number: ${issue?.number || '(none)'}`);
-
-    // 1. Handle GitHub Ping
-    if (event === 'ping' || event?.toLowerCase() === 'ping') {
-      const deliveryId = req.headers['x-github-delivery'] || req.headers['X-GitHub-Delivery'];
-      const hookId = req.headers['x-github-hook-id'] || req.headers['X-GitHub-Hook-ID'];
-      console.log('✅ GitHub connection verified.');
-      console.log(`📦 Delivery ID: ${deliveryId || '(none)'}`);
-      console.log(`🔗 Hook ID: ${hookId || '(none)'}`);
-      res.status(200).send('pong');
-      return;
-    }
-
-  const repo = repository?.full_name;
-  const pullRequest = body?.pull_request;
-
-  // Update req.body for compatibility with existing code
-  req.body = body;
-
-  // Handle pull request events
-  if (event === 'pull_request') {
-    console.log(`📥 Received pull_request event: ${action}`);
-    res.status(202).send('Processing PR event...');
-    
-    if (pullRequest && repo) {
-      handlePullRequest(repo, pullRequest, action).catch((err) => {
-        console.error('❌ Unhandled error in handlePullRequest:', err);
-      });
-    }
-    return;
-  }
-
-  // Handle PR review comments
-  if (event === 'pull_request_review_comment' || event === 'pull_request_review') {
-    console.log(`📥 Received PR review event: ${action}`);
-    res.status(202).send('Processing PR review...');
-    
-    if (pullRequest && repo) {
-      // Also allow explicit mention-commands from review comments (prefer issue_comment for PR conversation)
-      const reviewComment = body?.comment || body?.review || body;
-      handleMentionCommandFromIssueComment({ repo, issue: { number: pullRequest.number, pull_request: {} }, comment: reviewComment }).catch((err) => {
-        console.error('❌ Unhandled error in mention-command handler (PR review event):', err);
-      });
-
-      handlePRReview(repo, pullRequest, body).catch((err) => {
-        console.error('❌ Unhandled error in handlePRReview:', err);
-      });
-    }
-    return;
-  }
-
-  // Defensive check: Ensure we have the minimum required data for issue events
-  if (!repository || !issue) {
-    console.log(`⚠️ Event ignored: missing repository (${!!repository}) or issue (${!!issue})`);
-    return res.status(200).send('Event ignored (missing repository/issue data).');
-  }
-
-  const issueNum = issue.number;
-  console.log(`✅ Processing event for ${repo}#${issueNum}`);
-
-  // 2. ON NEW ISSUE CREATED
-  if (event === 'issues' && action === 'opened') {
-    console.log(`ℹ️ Issue opened ${repo}#${issueNum} - waiting for readiness label (ready/agent:ready/ready:agent).`);
-    res.status(200).send('Issue opened; waiting for readiness label.');
-    return;
-  }
-
-  // 2b. ON ISSUE LABELED (trigger agent when specific label applied)
-  if (event === 'issues' && action === 'labeled') {
-    const labelName = body?.label?.name?.toLowerCase() || '';
-    console.log(`🏷️ Issue labeled: ${labelName}`);
-
-    // Define trigger labels
-    const triggerLabels = ['ready', 'agent:ready', 'ready:agent'];
-    const isTrigger = triggerLabels.some((lbl) => labelName === lbl);
-
-    if (!isTrigger) {
-      console.log(`ℹ️ Label ${labelName} is not a trigger label; skipping.`);
-      return res.status(200).send('Label not a trigger.');
-    }
-
-    res.status(202).send('Starting agent workflow from label...');
-    startAgentWorkflowForIssue(repo, issueNum, issue)
-      .then(async (workflowId) => {
-        try {
-          await githubService.postComment(
-            repo,
-            issueNum,
-            `🤖 **Agent Workflow Started**\n\nWorkflow ID: \`${workflowId}\`\nLabel: \`${labelName}\``
-          );
-        } catch (commentError) {
-          console.warn('⚠️ Could not post start comment:', commentError);
-        }
-      })
-      .catch(async (err) => {
-        console.error('❌ Unhandled error starting workflow (labeled):', err);
-        await githubService.postErrorComment(repo, issueNum, err as Error);
-      });
-    return;
-  }
-
-  // 3. ON NEW COMMENT ADDED
-  if (event === 'issue_comment' && action === 'created') {
-    console.log(`📨 Received issue_comment event: ${action} for ${repo}#${issueNum}`);
-    res.status(202).send('Updating agent...');
-    // Process asynchronously
-    handleMentionCommandFromIssueComment({ repo, issue, comment }).catch((err) => {
-      console.error('❌ Unhandled error in mention-command handler (issue_comment):', err);
-    });
-
-    handleIssueComment(repo, issueNum, comment).catch((err) => {
-      console.error('❌ Unhandled error in handleIssueComment:', err);
-      console.error('Error stack:', err.stack);
-    });
-    return;
-  }
-
-    // Unknown event type
-    console.log(`⚠️ Unknown event type: ${event}`);
-    res.status(200).send('Event type not handled.');
-  } catch (error: any) {
-    console.error('❌ Error handling webhook:', error);
-    res.status(500).json({ error: 'Internal server error', message: error.message });
-  }
-});
-
-// Alias route for /event/github (handles path rewriting by proxies/Cloudflare)
-// This supports cases where the path gets reversed by reverse proxies
-app.post('/event/github', async (req: Request, res: Response) => {
-  console.log('📥 Received webhook on /event/github (alias for /github/event)');
-    // Forward to main handler by creating a new request-like object
-    const originalPath = req.path;
-    const originalUrl = req.url;
-    
-    try {
-      // Create modified request for webhook handler
-      const modifiedReq = Object.create(req);
-      Object.defineProperty(modifiedReq, 'path', { value: '/github/event', writable: false });
-      Object.defineProperty(modifiedReq, 'url', { value: '/github/event', writable: false });
-    
-    // Verify webhook signature
-    const signature = req.headers['x-hub-signature-256'] || req.headers['X-Hub-Signature-256'];
-    const rawBody = req.body; // This is a Buffer from express.raw()
-    
-    const isValid = verifyGitHubWebhook(
-      rawBody,
-      signature,
-      config.githubWebhookSecret
-    );
-
-    if (!isValid) {
-      console.error('❌ Webhook signature verification failed - rejecting request');
-      return res.status(401).json({
-        error: 'Invalid webhook signature',
-        message: 'Request signature does not match expected signature. Please verify GITHUB_WEBHOOK_SECRET is set correctly.',
-      });
-    }
-
-    // Parse JSON body after verification
-    let body: any;
-    try {
-      body = JSON.parse(rawBody.toString('utf8'));
-    } catch (parseError) {
-      console.error('❌ Failed to parse webhook body as JSON:', parseError);
-      return res.status(400).json({
-        error: 'Invalid JSON payload',
-        message: 'Request body is not valid JSON',
-      });
-    }
-
-    const eventHeader = req.headers['x-github-event'] || req.headers['X-GitHub-Event'];
-    const event = Array.isArray(eventHeader) ? eventHeader[0] : eventHeader;
-    const { action, issue, comment, repository } = body || {};
-
-    console.log(`📥 Received webhook event: ${event || '(none)'}`);
-    console.log(`📥 Action: ${action || '(none)'}`);
-    console.log(`📥 Repository: ${repository?.full_name || '(none)'}`);
-    console.log(`📥 Issue number: ${issue?.number || '(none)'}`);
-
-    // 1. Handle GitHub Ping
-    if (event === 'ping' || event?.toLowerCase() === 'ping') {
-      const deliveryId = req.headers['x-github-delivery'] || req.headers['X-GitHub-Delivery'];
-      const hookId = req.headers['x-github-hook-id'] || req.headers['X-GitHub-Hook-ID'];
-      console.log('✅ GitHub connection verified.');
-      console.log(`📦 Delivery ID: ${deliveryId || '(none)'}`);
-      console.log(`🔗 Hook ID: ${hookId || '(none)'}`);
-      res.status(200).send('pong');
-      return;
-    }
-
-    const repo = repository?.full_name;
-    const pullRequest = body?.pull_request;
-
-    // Update req.body for compatibility with existing code
-    req.body = body;
-
-    // Handle pull request events
-    if (event === 'pull_request') {
-      console.log(`📥 Received pull_request event: ${action}`);
-      res.status(202).send('Processing PR event...');
-      
-      if (pullRequest && repo) {
-        handlePullRequest(repo, pullRequest, action).catch((err) => {
-          console.error('❌ Unhandled error in handlePullRequest:', err);
-        });
-      }
-      return;
-    }
-
-    // Handle PR review comments
-    if (event === 'pull_request_review_comment' || event === 'pull_request_review') {
-      console.log(`📥 Received PR review event: ${action}`);
-      res.status(202).send('Processing PR review...');
-      
-      if (pullRequest && repo) {
-        // Also allow explicit mention-commands from review comments (prefer issue_comment for PR conversation)
-        const reviewComment = body?.comment || body?.review || body;
-        handleMentionCommandFromIssueComment({ repo, issue: { number: pullRequest.number, pull_request: {} }, comment: reviewComment }).catch((err) => {
-          console.error('❌ Unhandled error in mention-command handler (PR review event):', err);
-        });
-
-        handlePRReview(repo, pullRequest, body).catch((err) => {
-          console.error('❌ Unhandled error in handlePRReview:', err);
-        });
-      }
-      return;
-    }
-
-    // Defensive check: Ensure we have the minimum required data for issue events
-    if (!repository || !issue) {
-      console.log(`⚠️ Event ignored: missing repository (${!!repository}) or issue (${!!issue})`);
-      return res.status(200).send('Event ignored (missing repository/issue data).');
-    }
-
-    const issueNum = issue.number;
-    console.log(`✅ Processing event for ${repo}#${issueNum}`);
-
-    // 2. ON NEW ISSUE CREATED
-    if (event === 'issues' && action === 'opened') {
-      console.log(`ℹ️ Issue opened ${repo}#${issueNum} - waiting for readiness label (ready/agent:ready/ready:agent).`);
-      res.status(200).send('Issue opened; waiting for readiness label.');
-      return;
-    }
-
-    // 2b. ON ISSUE LABELED (trigger agent when specific label applied)
-    if (event === 'issues' && action === 'labeled') {
-      const labelName = body?.label?.name?.toLowerCase() || '';
-      console.log(`🏷️ Issue labeled: ${labelName}`);
-
-      // Define trigger labels
-      const triggerLabels = ['ready', 'agent:ready', 'ready:agent'];
-      const isTrigger = triggerLabels.some((lbl) => labelName === lbl);
-
-      if (!isTrigger) {
-        console.log(`ℹ️ Label ${labelName} is not a trigger label; skipping.`);
-        return res.status(200).send('Label not a trigger.');
-      }
-
-      res.status(202).send('Starting agent workflow from label...');
-      startAgentWorkflowForIssue(repo, issueNum, issue)
-        .then(async (workflowId) => {
-          try {
-            await githubService.postComment(
-              repo,
-              issueNum,
-              `🤖 **Agent Workflow Started**\n\nWorkflow ID: \`${workflowId}\`\nLabel: \`${labelName}\``
-            );
-          } catch (commentError) {
-            console.warn('⚠️ Could not post start comment:', commentError);
-          }
-        })
-        .catch(async (err) => {
-          console.error('❌ Unhandled error starting workflow (labeled):', err);
-          await githubService.postErrorComment(repo, issueNum, err as Error);
-        });
-      return;
-    }
-
-    // 3. ON NEW COMMENT ADDED
-    if (event === 'issue_comment' && action === 'created') {
-      console.log(`📨 Received issue_comment event: ${action} for ${repo}#${issueNum}`);
-      res.status(202).send('Updating agent...');
-      // Process asynchronously
-      handleMentionCommandFromIssueComment({ repo, issue, comment }).catch((err) => {
-        console.error('❌ Unhandled error in mention-command handler (issue_comment):', err);
-      });
-
-      handleIssueComment(repo, issueNum, comment).catch((err) => {
-        console.error('❌ Unhandled error in handleIssueComment:', err);
-        console.error('Error stack:', err.stack);
-      });
-      return;
-    }
-
-    // Unknown event type
-    console.log(`⚠️ Unknown event type: ${event}`);
-    res.status(200).send('Event type not handled.');
-  } catch (error: any) {
-    console.error('❌ Error handling webhook:', error);
-    res.status(500).json({ error: 'Internal server error', message: error.message });
-    } finally {
-      // Path restoration not needed since we used a modified object
-    }
-});
-DEPRECATED */
-
+// Server mounts: app.post('/github/event', webhookRoutes) and app.post('/event/github', webhookRoutes) in src/server.ts
 // Note: Server setup has been moved to src/server.ts
 // This file now only contains webhook handler functions that are exported
 // and used by src/api/routes/webhook.routes.ts

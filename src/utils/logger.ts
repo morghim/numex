@@ -77,6 +77,71 @@ if (process.env.NODE_ENV !== 'production') {
   );
 }
 
+// Webhook logger: writes to webhook.log for webhook-server console output
+const webhookLogPath = process.env.LOG_FILE || join(logDir, 'webhook.log');
+export const webhookLogger = winston.createLogger({
+  level: process.env.LOG_LEVEL || 'info',
+  format: logFormat,
+  defaultMeta: { service: 'webhook-server' },
+  transports: [
+    new winston.transports.File({
+      filename: webhookLogPath,
+      maxsize: 10485760,
+      maxFiles: 5,
+      tailable: true,
+    }),
+  ],
+});
+
+/** Format console arguments for Winston (Errors, objects, primitives). */
+function formatArgsForWebhook(args: unknown[]): string {
+  return args
+    .map((value) => {
+      if (value instanceof Error) {
+        return `${value.message} ${value.stack ?? ''}`.trim();
+      }
+      if (typeof value === 'object' && value !== null) {
+        try {
+          return JSON.stringify(value);
+        } catch {
+          return String(value);
+        }
+      }
+      return String(value);
+    })
+    .join(' ');
+}
+
+/**
+ * Patch global console so that log/info/warn/error also go to the central
+ * webhook logger (webhook.log). Used by webhook-server so all console.*
+ * output is captured in one place without changing existing console.* calls.
+ */
+export function patchConsoleForWebhook(): void {
+  const original = {
+    log: console.log.bind(console),
+    info: console.info.bind(console),
+    warn: console.warn.bind(console),
+    error: console.error.bind(console),
+  };
+  console.log = (...args: unknown[]) => {
+    webhookLogger.info(formatArgsForWebhook(args));
+    original.log(...args);
+  };
+  console.info = (...args: unknown[]) => {
+    webhookLogger.info(formatArgsForWebhook(args));
+    original.info(...args);
+  };
+  console.warn = (...args: unknown[]) => {
+    webhookLogger.warn(formatArgsForWebhook(args));
+    original.warn(...args);
+  };
+  console.error = (...args: unknown[]) => {
+    webhookLogger.error(formatArgsForWebhook(args));
+    original.error(...args);
+  };
+}
+
 // Export convenience methods
 export const log = {
   error: (message: string, ...args: any[]) => logger.error(message, ...args),

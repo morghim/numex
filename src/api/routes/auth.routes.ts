@@ -8,7 +8,8 @@ import cookieParser from 'cookie-parser';
 import { authService } from '../../services/auth.service.js';
 import { authenticate, AuthenticatedRequest } from '../../middleware/auth.middleware.js';
 import { loginRateLimit } from '../../middleware/security.middleware.js';
-import { asyncHandler, ApiError } from '../middleware/error-handler.middleware.js';
+import { ApiError } from '../../utils/errors.js';
+import { asyncHandler } from '../middleware/error-handler.middleware.js';
 import { validateBody } from '../middleware/validation.middleware.js';
 import { loginSchema, refreshTokenSchema } from '../schemas/auth.schemas.js';
 
