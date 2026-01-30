@@ -42,6 +42,27 @@ describe('Session Activities', () => {
       expect(mockGetSessionInfo).toHaveBeenCalledWith('owner/repo', 42);
     });
 
+    it('returns existing session without snapshotWorkspacePath when SessionManager has none', async () => {
+      const existing = {
+        sessionId: 'existing-no-path',
+        repo: 'owner/repo',
+        issueNum: 7,
+        createdAt: new Date().toISOString(),
+        lastUpdated: new Date().toISOString(),
+      };
+      mockGetSessionInfo.mockResolvedValue(existing);
+
+      const { getOrCreateSessionIdActivity } = await import('../session.activities.js');
+      const result = await getOrCreateSessionIdActivity('owner/repo', 7);
+
+      expect(result).toEqual<GetOrCreateSessionIdResult>({
+        sessionId: 'existing-no-path',
+        isNew: false,
+        snapshotWorkspacePath: undefined,
+      });
+      expect(mockGetSessionInfo).toHaveBeenCalledWith('owner/repo', 7);
+    });
+
     it('returns new session when SessionManager has none', async () => {
       mockGetSessionInfo.mockResolvedValue(null);
 
