@@ -266,24 +266,8 @@ describe('Git Worktree Utilities', () => {
       fsStatMock.mockRejectedValue(new Error('ENOENT'));
     });
 
-    it('throws when remote branch is missing (ls-remote returns empty)', async () => {
-      execCommandMock.mockResolvedValueOnce({ stdout: '', stderr: '' });
-
-      await expect(
-        createWorktreeOnRemoteBranch(baseRepoPath, worktreePath, remoteBranch)
-      ).rejects.toThrow("Branch 'feature-branch' does not exist on remote 'origin'");
-
-      expect(execCommandMock).toHaveBeenCalledWith(
-        expect.stringContaining('ls-remote'),
-        expect.any(Object)
-      );
-      expect(execCommandMock).toHaveBeenCalledTimes(1);
-    });
-
-    it('does not throw from branch check when remote branch exists (ls-remote returns ref)', async () => {
-      const refLine = 'abc1234567890\trefs/heads/feature-branch\n';
+    it('succeeds when remote branch is fetched and worktree is created', async () => {
       execCommandMock
-        .mockResolvedValueOnce({ stdout: refLine, stderr: '' }) // ls-remote
         .mockResolvedValueOnce({ stdout: '', stderr: '' }) // configureSafeDirectory
         .mockResolvedValueOnce({ stdout: '', stderr: '' }) // fetch
         .mockRejectedValueOnce(new Error('show-ref exit 1')) // show-ref (branch not local)
@@ -294,38 +278,17 @@ describe('Git Worktree Utilities', () => {
       ).resolves.toBeUndefined();
 
       expect(execCommandMock).toHaveBeenNthCalledWith(
-        1,
-        expect.stringContaining('ls-remote'),
+        2,
+        expect.stringContaining('fetch'),
         expect.any(Object)
       );
-      const lsRemoteCall = execCommandMock.mock.calls[0][0];
-      expect(lsRemoteCall).toContain('refs/heads/feature-branch');
-    });
-
-    it('throws for malformed remoteBranch (missing branch part)', async () => {
-      await expect(
-        createWorktreeOnRemoteBranch(baseRepoPath, worktreePath, 'origin')
-      ).rejects.toThrow(/Invalid remoteBranch/);
-
-      await expect(
-        createWorktreeOnRemoteBranch(baseRepoPath, worktreePath, 'origin/')
-      ).rejects.toThrow(/Invalid remoteBranch/);
-    });
-
-    it('throws for malformed remoteBranch (empty or whitespace-only)', async () => {
-      await expect(
-        createWorktreeOnRemoteBranch(baseRepoPath, worktreePath, '')
-      ).rejects.toThrow(/Invalid remoteBranch/);
-
-      await expect(
-        createWorktreeOnRemoteBranch(baseRepoPath, worktreePath, '   ')
-      ).rejects.toThrow(/Invalid remoteBranch/);
+      const fetchCall = execCommandMock.mock.calls[1][0];
+      expect(fetchCall).toContain('origin');
+      expect(fetchCall).toContain('feature-branch');
     });
 
     it('uses correct ref for branch names with slashes (e.g. feature/sub-branch)', async () => {
-      const refLine = 'abc1234567890\trefs/heads/feature/sub-branch\n';
       execCommandMock
-        .mockResolvedValueOnce({ stdout: refLine, stderr: '' }) // ls-remote
         .mockResolvedValueOnce({ stdout: '', stderr: '' }) // configureSafeDirectory
         .mockResolvedValueOnce({ stdout: '', stderr: '' }) // fetch
         .mockRejectedValueOnce(new Error('show-ref exit 1')) // show-ref (branch not local)
@@ -335,20 +298,11 @@ describe('Git Worktree Utilities', () => {
         createWorktreeOnRemoteBranch(baseRepoPath, worktreePath, 'origin/feature/sub-branch')
       ).resolves.toBeUndefined();
 
-      const lsRemoteCall = execCommandMock.mock.calls[0][0];
-      expect(lsRemoteCall).toContain('refs/heads/feature/sub-branch');
+      const fetchCall = execCommandMock.mock.calls[1][0];
+      expect(fetchCall).toContain('feature/sub-branch');
     });
 
-    it('rethrows ls-remote errors (e.g. network/auth) instead of masking as branch missing', async () => {
-      const networkError = new Error('fatal: unable to access: Could not resolve host');
-      execCommandMock.mockRejectedValueOnce(networkError);
-
-      await expect(
-        createWorktreeOnRemoteBranch(baseRepoPath, worktreePath, remoteBranch)
-      ).rejects.toThrow(networkError);
-    });
-
-    it('returns early when worktree already exists (does not call ls-remote)', async () => {
+    it('returns early when worktree already exists (does not call execCommand)', async () => {
       // worktreeExists: access(worktreePath) then stat(worktreePath + '/.git') returns file
       fsStatMock.mockResolvedValueOnce({ isFile: () => true });
 
@@ -360,9 +314,7 @@ describe('Git Worktree Utilities', () => {
     });
 
     it('succeeds when local branch already exists (worktree add without -b)', async () => {
-      const refLine = 'abc1234567890\trefs/heads/feature-branch\n';
       execCommandMock
-        .mockResolvedValueOnce({ stdout: refLine, stderr: '' }) // ls-remote
         .mockResolvedValueOnce({ stdout: '', stderr: '' }) // configureSafeDirectory
         .mockResolvedValueOnce({ stdout: '', stderr: '' }) // fetch
         .mockResolvedValueOnce({ stdout: '', stderr: '' }) // show-ref (branch exists)
