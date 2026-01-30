@@ -377,6 +377,9 @@ export async function createWorktreeOnRemoteBranch(
     await configureSafeDirectory(baseRepoPath);
 
     // Check remote branch existence with ls-remote; distinguish "branch missing" from "network/remote error".
+    // This is an intentional extra network round-trip before fetch: we fail fast with a clear "branch missing" error
+    // instead of letting fetch succeed and later steps fail. Branch names with slashes are correct: branchName
+    // is remoteParts.slice(1).join('/'), and refToFind/args use escapeShell(branchName).
     // Only "branch missing" when ls-remote succeeds but ref is absent; any thrown error (network, auth, remote not found, timeout) is reported as network/remote error.
     // ls-remote uses the same remote (remoteName) and repo (baseRepoPath) as the later fetch; auth and network requirements are unchanged (no extra credentials or config).
     const refToFind = `refs/heads/${branchName}`;
