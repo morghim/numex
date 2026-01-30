@@ -65,9 +65,16 @@ Current codebase:
 
 ---
 
+## Errors and optional parameters
+
+- **Optional parameter**: `requireExistingBranch` (5th argument to `createWorktree`); default `false`.
+- **Error when strict and branch missing**: `Branch '<branchName>' does not exist locally or on origin.`
+- For all errors and optional parameters of `createWorktree` and `createWorktreeOnRemoteBranch`, see **`docs/API_REFERENCE.md`** → “Git worktree utilities” → “Errors thrown by git-worktree”.
+
 ## References
 
 - Implementation: `src/utils/git-worktree.ts` — `createWorktree`
 - Tests: `src/utils/__tests__/git-worktree.test.ts` — `describe('createWorktree (requireExistingBranch)', ...)`
 - Risks and API design: `docs/GIT_WORKTREE_RISKS_AND_MITIGATIONS.md`
 - File overview: `docs/FILES_TO_INSPECT_WORKTREE.md`
+- API and errors: `docs/API_REFERENCE.md` (Git worktree utilities)

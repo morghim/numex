@@ -148,6 +148,56 @@ class AgentRepository {
 
 ---
 
+## Git worktree utilities / أدوات عمل الشجرة
+
+**Location**: `src/utils/git-worktree.ts`
+
+### createWorktree
+
+Creates a worktree at the given path for the given branch. Optionally enforces that the branch already exists (strict mode).
+
+```typescript
+async function createWorktree(
+  baseRepoPath: string,
+  worktreePath: string,
+  branchName: string,
+  baseBranch?: string,
+  requireExistingBranch?: boolean  // optional; default false
+): Promise<void>
+```
+
+- **requireExistingBranch** (optional): When `true`, throws if `branchName` does not exist locally or on `origin`; does not create a new branch. Default `false` for backward compatibility. See `docs/CREATE_WORKTREE_STRICT_MODE.md`.
+
+### createWorktreeOnRemoteBranch
+
+Creates a worktree directly on a remote branch (e.g. `origin/feature-branch`). Validates `remoteBranch` format and checks branch existence on the remote via `git ls-remote` before fetch.
+
+```typescript
+async function createWorktreeOnRemoteBranch(
+  baseRepoPath: string,
+  worktreePath: string,
+  remoteBranch: string,   // format: remote/branch (e.g. origin/feature-branch)
+  localBranchName?: string
+): Promise<void>
+```
+
+### Errors thrown by git-worktree
+
+| Function | Error message (pattern) | When |
+|----------|--------------------------|------|
+| **createWorktree** | `Branch '<branch>' does not exist locally or on origin.` | `requireExistingBranch === true` and branch missing locally and on origin |
+| **createWorktree** | `Failed to create worktree at <path>: ...` | `git worktree add` fails |
+| **createWorktree** | `Failed to remove stale directory: <path> still exists after cleanup` | Stale path could not be removed |
+| **createWorktree** | `Failed to cleanup stale directory at <path>: ...` | Cleanup of non-worktree directory failed |
+| **createWorktreeOnRemoteBranch** | `Invalid remoteBranch "<value>": expected format remote/branch (e.g. origin/feature-branch) with non-empty remote and branch.` | Malformed or empty `remoteBranch` |
+| **createWorktreeOnRemoteBranch** | `Branch '<branch>' does not exist on remote '<remote>'.` | `git ls-remote` succeeded but ref not found |
+| **createWorktreeOnRemoteBranch** | `Could not reach remote '<remote>' to verify branch (network or remote error): ...` | `git ls-remote` failed (network, auth, timeout) |
+| **createWorktreeOnRemoteBranch** | `BRANCH_ALREADY_CHECKED_OUT: ...` | Branch is already checked out in another worktree |
+
+See also: `docs/PR_SNAPSHOT_OPTIMIZATION.md`, `docs/CREATE_WORKTREE_STRICT_MODE.md`, `docs/FILES_TO_INSPECT_WORKTREE.md`.
+
+---
+
 ## Temporal API / واجهة برمجة Temporal
 
 ### Workflows

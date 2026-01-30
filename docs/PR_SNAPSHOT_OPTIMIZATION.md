@@ -106,10 +106,12 @@ const snapshotPath = await workspaceSnapshot.createTempSnapshot(repo, issueNum);
 
 ## Edge Cases Handled
 
-1. **PR branch already checked out**: Falls back to base branch + checkout
-2. **Remote branch doesn't exist**: Error thrown (handled by caller)
-3. **Worktree path exists**: Returns existing worktree path
-4. **Fork PRs**: Handles different remote names (origin vs fork)
+1. **PR branch already checked out**: Falls back to base branch + checkout. `createWorktreeOnRemoteBranch` may throw `BRANCH_ALREADY_CHECKED_OUT: ...`; caller (e.g. `createPRSnapshot`) treats this as fallback trigger.
+2. **Remote branch doesn't exist**: `createWorktreeOnRemoteBranch` throws `Branch '<branch>' does not exist on remote '<remote>'.` (handled by caller).
+3. **Malformed `remoteBranch`**: Throws `Invalid remoteBranch "<value>": expected format remote/branch (e.g. origin/feature-branch) with non-empty remote and branch.`
+4. **Network/remote error during check**: Throws `Could not reach remote '<remote>' to verify branch (network or remote error): ...` (e.g. auth, timeout).
+5. **Worktree path exists**: Returns existing worktree path (no error).
+6. **Fork PRs**: Handles different remote names (origin vs fork).
 
 ## Testing
 
