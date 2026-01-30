@@ -149,6 +149,19 @@ describe('Agent Activities', () => {
       expect(result).toBe('Response from object');
     });
 
+    it('should return sessionId when present from agent stream', async () => {
+      vi.mocked(cursorAgentService.spawnAgentAndCollectResponse).mockResolvedValue({
+        text: 'Plan from agent',
+        sessionId: 'stream-session-123',
+      } as any);
+
+      const result = await getAgentResponseActivity('Prompt', '/workspace');
+
+      expect(typeof result).toBe('object');
+      expect(result).toHaveProperty('text', 'Plan from agent');
+      expect(result).toHaveProperty('sessionId', 'stream-session-123');
+    });
+
     it('should pass timeout option', async () => {
       vi.mocked(cursorAgentService.spawnAgentAndCollectResponse).mockResolvedValue(
         'Response'

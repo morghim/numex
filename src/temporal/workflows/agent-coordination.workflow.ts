@@ -680,21 +680,23 @@ export async function agentCoordinationWorkflow(
           taskId: input.taskId,
           error: subagentResult.error,
         });
-        response = await getAgentResponseActivity(enhancedPrompt, agentWorkspacePath, {
+        const fallbackResult = await getAgentResponseActivity(enhancedPrompt, agentWorkspacePath, {
           resumeSessionId: task.sessionId || undefined,
           timeout: agentProcessTimeoutMs,
           taskId: input.taskId,
           projectWorkspacePath: input.workspacePath, // Pass project workspace for database operations
         });
+        response = typeof fallbackResult === 'string' ? fallbackResult : fallbackResult.text;
       }
     } else {
       // Regular agent execution
-      response = await getAgentResponseActivity(enhancedPrompt, agentWorkspacePath, {
+      const agentResult = await getAgentResponseActivity(enhancedPrompt, agentWorkspacePath, {
         resumeSessionId: task.sessionId || undefined,
         timeout: agentProcessTimeoutMs,
         taskId: input.taskId,
         projectWorkspacePath: input.workspacePath, // Pass project workspace for database operations
       });
+      response = typeof agentResult === 'string' ? agentResult : agentResult.text;
     }
 
     log.info('✅ Agent execution completed', {

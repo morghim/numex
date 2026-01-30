@@ -432,7 +432,7 @@ export async function planningWorkflow(
 
     // Note: getAgentResponseActivity will automatically enhance prompt with MCP todo
     // instructions when taskId is provided (see cursor-agent.service.ts:269)
-    const plan = await getAgentResponseActivity(
+    const planResult = await getAgentResponseActivity(
       planningPrompt,
       plannerWorkspacePath,
       {
@@ -443,15 +443,19 @@ export async function planningWorkflow(
       }
     );
 
-    // Step 5b: Connect session to issue after agent (persist for future chat)
+    const plan = typeof planResult === 'string' ? planResult : planResult.text;
+    const sessionIdFromStream = typeof planResult === 'object' && planResult.sessionId ? planResult.sessionId : undefined;
+
+    // Step 5b: Connect session to issue after agent (use stream sessionId when available, else pre-created)
     if (sessionInfo && githubRepo && input.githubIssueNumber) {
+      const sessionIdToConnect = sessionIdFromStream ?? sessionInfo.sessionId;
       await connectSessionToIssueActivity(
         githubRepo,
         input.githubIssueNumber,
-        sessionInfo.sessionId,
+        sessionIdToConnect,
         plannerWorkspacePath
       );
-      log.info('✅ Session connected to issue', { sessionId: sessionInfo.sessionId });
+      log.info('✅ Session connected to issue', { sessionId: sessionIdToConnect });
     }
 
     log.info('✅ Planner agent completed', {

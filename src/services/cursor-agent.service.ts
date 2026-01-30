@@ -42,9 +42,11 @@ export interface SpawnAgentResult {
  */
 export interface AgentResponse {
   text: string;
-  mcpToolCalls: string[];
-  prReviewToolCalled: boolean;
-  totalToolCalls: number;
+  mcpToolCalls?: string[];
+  prReviewToolCalled?: boolean;
+  totalToolCalls?: number;
+  /** Session ID from agent stream when available (Cursor chat session) */
+  sessionId?: string;
 }
 
 export class CursorAgentService {
@@ -246,6 +248,7 @@ export class CursorAgentService {
     }
   ): Promise<string | AgentResponse> {
     await this.verifyAgent();
+    type ResolveT = string | AgentResponse;
 
     // Convert workspace path to absolute path to prevent path resolution issues
     workspacePath = path.resolve(workspacePath);
@@ -375,6 +378,7 @@ export class CursorAgentService {
     let toolCallsDetected = 0;
     const mcpToolCallsSet = new Set<string>();
     let prReviewToolCalled = false;
+    let streamSessionId: string | null = null;
 
     // Helper function to validate if a name is an actual MCP tool
     const isValidMCPToolName = (name: string | null | undefined): boolean => {
@@ -645,7 +649,7 @@ export class CursorAgentService {
       return null;
     };
 
-    return new Promise<string>((resolve, reject) => {
+    return new Promise<ResolveT>((resolve, reject) => {
       const child = spawn(this.agentCmd, args, {
         cwd: workspacePath,
         shell: false,
@@ -757,6 +761,12 @@ export class CursorAgentService {
               }
             }
 
+            // Capture session_id from stream (same as spawnAgent)
+            if (parsed.session_id && !streamSessionId) {
+              streamSessionId = parsed.session_id;
+              console.log(`✅ Found session_id in stream: ${streamSessionId}`);
+            }
+
             // Check for errors
             if (parsed.type === 'error' || parsed.type === 'message.error') {
               hasError = true;
@@ -781,11 +791,14 @@ export class CursorAgentService {
         console.log(`⚠️ Agent stderr: ${chunk.substring(0, 200)}`);
       });
 
+      const toResult = (text: string): ResolveT =>
+        streamSessionId ? { text, sessionId: streamSessionId } : text;
+
       // Timeout
       const timeout = setTimeout(() => {
         child.kill('SIGTERM');
         if (collectedText.trim()) {
-          resolve(collectedText.trim());
+          resolve(toResult(collectedText.trim()));
         } else {
           reject(new Error('Agent command timed out with no response'));
         }
@@ -823,11 +836,11 @@ export class CursorAgentService {
         if (hasError) {
           reject(new Error(`Agent error: ${errorMessage}`));
         } else if (collectedText.trim()) {
-          resolve(collectedText.trim());
+          resolve(toResult(collectedText.trim()));
         } else if (code !== 0) {
           reject(new Error(`Agent command exited with code ${code}, signal ${signal}`));
         } else {
-          resolve(collectedText.trim() || 'Agent completed but returned no text response.');
+          resolve(toResult(collectedText.trim() || 'Agent completed but returned no text response.'));
         }
       });
     });

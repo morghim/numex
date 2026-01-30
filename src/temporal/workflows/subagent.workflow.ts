@@ -76,7 +76,7 @@ export async function subagentOrchestrationWorkflow(
       });
 
       // Execute main agent without subagents
-      const mainOutput = await getAgentResponseActivity(
+      const mainOutputResult = await getAgentResponseActivity(
         input.basePrompt,
         input.workspacePath,
         {
@@ -85,6 +85,7 @@ export async function subagentOrchestrationWorkflow(
           projectWorkspacePath: input.projectWorkspacePath, // Pass project workspace for database operations
         }
       );
+      const mainOutput = typeof mainOutputResult === 'string' ? mainOutputResult : mainOutputResult.text;
 
       return {
         success: true,

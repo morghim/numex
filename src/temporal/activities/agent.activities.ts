@@ -37,8 +37,13 @@ export async function spawnAgentActivity(
   }
 }
 
+/** Result of getAgentResponseActivity: text and optional sessionId from agent stream */
+export type GetAgentResponseResult = string | { text: string; sessionId?: string };
+
 /**
- * Get agent response (spawn and collect)
+ * Get agent response (spawn and collect).
+ * When the agent stream emits session_id, the result includes sessionId so workflows
+ * can use the actual Cursor session ID (e.g. for connectSessionToIssueActivity).
  */
 export async function getAgentResponseActivity(
   prompt: string,
@@ -50,7 +55,7 @@ export async function getAgentResponseActivity(
     taskId?: string;
     projectWorkspacePath?: string; // Project workspace path for database operations
   }
-): Promise<string> {
+): Promise<GetAgentResponseResult> {
   const startTime = Date.now();
   console.log('🚀 [Activity] Starting agent execution...');
   console.log(`   Workspace: ${workspacePath}`);
@@ -75,6 +80,7 @@ export async function getAgentResponseActivity(
     );
     
     const responseText = typeof response === 'string' ? response : response.text;
+    const sessionId = typeof response === 'object' && 'sessionId' in response ? response.sessionId : undefined;
     
     const duration = Date.now() - startTime;
     console.log('✅ [Activity] Agent execution completed successfully');
@@ -82,7 +88,13 @@ export async function getAgentResponseActivity(
     console.log(`   End time: ${new Date().toISOString()}`);
     console.log(`   Duration: ${Math.round(duration / 1000)}s`);
     console.log(`   Response length: ${responseText?.length || 0} characters`);
+    if (sessionId) {
+      console.log(`   Session ID from stream: ${sessionId}`);
+    }
     
+    if (sessionId !== undefined) {
+      return { text: responseText, sessionId };
+    }
     return responseText;
   } catch (error: any) {
     const duration = Date.now() - startTime;
