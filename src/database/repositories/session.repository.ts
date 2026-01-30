@@ -1,6 +1,10 @@
 /**
  * Session Repository
- * Database operations for agent sessions
+ * Database operations for agent sessions (task/agent execution context: projectId, taskId, agentId, workspacePath).
+ *
+ * Storage: SQLite sessions table. This is separate from SessionManager (JSON file), which stores
+ * repo#issue → Cursor session ID mapping for resume. Do not use this repository for issue→session
+ * lookup; use SessionManager for that.
  */
 
 import Database from 'better-sqlite3';

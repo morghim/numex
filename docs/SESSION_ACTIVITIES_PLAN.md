@@ -28,14 +28,14 @@ Plan for session activities (get-or-create, connect to issue), using session bef
 
 ---
 
-## 2. Risks
+## 2. Risks (Dual storage, session ID from stream, workspace path, backward compatibility)
 
 | Risk | Description | Mitigation |
 |------|-------------|------------|
-| **Dual storage** | Repo#issue sessions live in **JSON file** (`SessionManager`); task/agent sessions live in **DB** (`SessionRepository`). Different keys and schemas. | Keep them separate: file = issue↔Cursor session; DB = task execution context. Document clearly; avoid mixing keys. |
-| **Session ID from stream** | Issue-opened flow gets `sessionId` from agent process stream (`onSessionId`). If stream is delayed or fails, session may not be saved. | Webhook already has fallback (wait 2s, then error). Optional: have `getAgentResponseActivity` / `spawnAgentAndCollectResponse` return `sessionId` when available for workflows. |
-| **Workspace path** | `snapshotWorkspacePath` can be stale if snapshot is moved/deleted. | Use resolved paths at use time; document that path is best-effort for resume. |
-| **Backward compatibility** | Old deployments may not have session activities registered or may use different session file location. | Activities are additive; worker must be redeployed to register them. Sessions file path is configurable via `SESSIONS_FILE`. |
+| **Dual storage** | Repo#issue sessions live in **JSON file** (`SessionManager`, `config.sessionsFile`); task/agent sessions live in **DB** (`SessionRepository`, `sessions` table). Different keys (repo#issue vs session_id/project_id/task_id) and schemas. Risk: two sources of truth; confusion about which to use; data not synced. | Keep them separate: **file** = issue↔Cursor session mapping for resume (used by planning workflow, webhook, CLI); **DB** = task execution context (project/task/agent). Do not use `SessionRepository` for issue→session lookup. Code comments in `session-manager.ts` and `session.repository.ts` document this. |
+| **Session ID from stream** | Issue-opened flow gets `sessionId` from agent stdout stream (`cursor-agent.service.ts`: parses `session_id` from stream; `onSessionId` callback). Planning workflow uses **pre-created** session ID (get-or-create activity) and does **not** receive sessionId from `getAgentResponseActivity` (it returns only `string`). Risk: if stream is delayed or agent never emits `session_id`, session may not be saved in webhook flow; in planning flow we persist the ID we created, so connect-session after agent is safe. | Webhook: fallback (e.g. wait 2s, then error). Optional (MEDIUM): have `getAgentResponseActivity` / `spawnAgentAndCollectResponse` return `sessionId` when available from stream so workflows can use the actual Cursor session ID if it differs. |
+| **Workspace path** | `snapshotWorkspacePath` is stored in the JSON session file and passed to resume. Path can be **host vs container** (`mapWorkspacePath` in `workspace-path.ts`); if stored on host and used in Docker (or vice versa), path may be wrong. Path can also be **stale** if snapshot is moved/deleted. | Use resolved paths at use time where possible. Treat stored `snapshotWorkspacePath` as best-effort for resume; document in code/docs. `workspace-path.ts` already handles host↔container mapping; ensure callers pass the path that matches the current environment. |
+| **Backward compatibility** | Old deployments may not have session activities registered; may use different session file location or no `SESSIONS_FILE` (defaults to `sessions.json` in cwd). Adding new fields to `SessionMapping` (e.g. `snapshotWorkspacePath`) is backward compatible if read as optional. | Session activities are additive; workflows that don’t call them are unchanged. Worker must be redeployed to register activities. Sessions file path is configurable via `SESSIONS_FILE`. Existing JSON files without new fields still parse (optional fields). |
 
 ---
 
