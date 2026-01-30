@@ -296,5 +296,36 @@ describe('Git Worktree Utilities', () => {
       expect(lsRemoteCall).toBeDefined();
       expect(lsRemoteCall![0]).toContain('refs/heads/feature');
     });
+
+    it('throws clear error when remote branch has slashes and does not exist', async () => {
+      execCommandMock.mockResolvedValueOnce({ stdout: '', stderr: '' });
+
+      await expect(
+        createWorktreeOnRemoteBranch(baseRepoPath, worktreePath, 'origin/feature/foo/bar')
+      ).rejects.toThrow("Branch 'feature/foo/bar' does not exist on remote 'origin'");
+
+      expect(execCommandMock).toHaveBeenCalledWith(
+        expect.stringMatching(/refs\/heads\/feature\/foo\/bar/),
+        expect.any(Object)
+      );
+    });
+
+    it('rethrows ls-remote errors (e.g. network) instead of masking as branch missing', async () => {
+      const networkError = new Error('fatal: Could not read from remote repository.');
+      execCommandMock.mockRejectedValueOnce(networkError);
+
+      await expect(
+        createWorktreeOnRemoteBranch(baseRepoPath, worktreePath, 'origin/feature')
+      ).rejects.toThrow('Could not read from remote repository');
+
+      expect(execCommandMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('throws for remoteBranch with no branch part (e.g. origin/)', async () => {
+      await expect(
+        createWorktreeOnRemoteBranch(baseRepoPath, worktreePath, 'origin/')
+      ).rejects.toThrow('Invalid remoteBranch: expected "remote/branch"');
+      expect(execCommandMock).not.toHaveBeenCalled();
+    });
   });
 });
