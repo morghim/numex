@@ -1,11 +1,13 @@
 /**
  * GitHub Webhook Handlers
- * 
+ *
  * This file contains webhook handler functions that process GitHub events.
- * The Express server setup and routing have been moved to src/server.ts.
- * 
- * Handler functions exported from this file are used by:
- * - src/api/routes/webhook.routes.ts (webhook route handlers)
+ * The Express server setup and routing live in src/server.ts.
+ *
+ * Handler functions exported from this file are used only by:
+ * - src/api/routes/webhook.routes.ts (mounts: /github/event, /event/github)
+ * - src/api/routes/workspace-webhook.routes.ts (mount: /api/:workspace_name/github)
+ * No duplicate route block; this file exports handlers only.
  */
 
 import { config } from './config/index.js';
@@ -2316,11 +2318,10 @@ export async function handlePRReview(repo: string, pr: any, reviewData: any): Pr
   }
 }
 
-// Note: Webhook routes have been moved to src/api/routes/webhook.routes.ts
-// Server mounts: app.post('/github/event', webhookRoutes) and app.post('/event/github', webhookRoutes) in src/server.ts
-// Note: Server setup has been moved to src/server.ts
-// This file now only contains webhook handler functions that are exported
-// and used by src/api/routes/webhook.routes.ts
+// --- Route ownership (verified) ---
+// Webhook routes live only in:
+//   - src/api/routes/webhook.routes.ts  (mounts: /github/event, /event/github in src/server.ts)
+//   - src/api/routes/workspace-webhook.routes.ts  (mount: /api/:workspace_name/github in src/server.ts)
+// Server setup is in src/server.ts. This file exports handler functions only; no duplicate route block.
 
-// Note: This file is meant to be imported, not run directly
-// Use src/webhook.ts as the entry point instead
+// Entry point: use src/webhook.ts when running the webhook server directly.
