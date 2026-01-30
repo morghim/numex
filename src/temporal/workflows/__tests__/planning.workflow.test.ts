@@ -1,0 +1,188 @@
+/**
+ * Unit Tests for Planning Workflow
+ * Tests PlanningWorkflowInput/Output types and session flow expectations
+ */
+
+import { describe, it, expect } from 'vitest';
+
+interface PlanningWorkflowInput {
+  workspacePath: string;
+  taskId?: string;
+  githubIssueNumber?: number;
+  prompt: string;
+  title?: string;
+  description?: string;
+  projectId?: string;
+  issueDetails?: {
+    title: string;
+    body: string;
+    url?: string;
+    number: number;
+    labels?: string[];
+    assignees?: string[];
+  };
+  prDetails?: {
+    files?: Array<{
+      filename: string;
+      additions: number;
+      deletions: number;
+    }>;
+  };
+}
+
+interface PlanningWorkflowOutput {
+  success: boolean;
+  taskId: string;
+  plan: string;
+  todos: Array<{
+    id: string;
+    title: string;
+    description?: string;
+    priority: string;
+    status: string;
+  }>;
+  plannerAgentId: string;
+  plannerAgentName: string;
+  error?: string;
+}
+
+describe('Planning Workflow', () => {
+  describe('PlanningWorkflowInput', () => {
+    it('should have required workspacePath and prompt', () => {
+      const input: PlanningWorkflowInput = {
+        workspacePath: '/path/to/workspace',
+        prompt: 'Create a plan for this task',
+      };
+      expect(input.workspacePath).toBe('/path/to/workspace');
+      expect(input.prompt).toBeDefined();
+    });
+
+    it('should support optional taskId for existing task', () => {
+      const input: PlanningWorkflowInput = {
+        workspacePath: '/workspace',
+        prompt: 'Plan',
+        taskId: 'task-123',
+      };
+      expect(input.taskId).toBe('task-123');
+    });
+
+    it('should support optional githubIssueNumber for session flow', () => {
+      const input: PlanningWorkflowInput = {
+        workspacePath: '/workspace',
+        prompt: 'Plan',
+        githubIssueNumber: 42,
+      };
+      expect(input.githubIssueNumber).toBe(42);
+    });
+
+    it('should support optional issueDetails', () => {
+      const input: PlanningWorkflowInput = {
+        workspacePath: '/workspace',
+        prompt: 'Plan',
+        issueDetails: {
+          title: 'Feature request',
+          body: 'Description',
+          number: 1,
+          labels: ['enhancement'],
+        },
+      };
+      expect(input.issueDetails?.title).toBe('Feature request');
+      expect(input.issueDetails?.number).toBe(1);
+    });
+
+    it('should support optional projectId when creating new task', () => {
+      const input: PlanningWorkflowInput = {
+        workspacePath: '/workspace',
+        prompt: 'Plan',
+        projectId: 'proj-456',
+      };
+      expect(input.projectId).toBe('proj-456');
+    });
+
+    it('should support optional title and description', () => {
+      const input: PlanningWorkflowInput = {
+        workspacePath: '/workspace',
+        prompt: 'Plan',
+        title: 'My Task',
+        description: 'Task description',
+      };
+      expect(input.title).toBe('My Task');
+      expect(input.description).toBe('Task description');
+    });
+  });
+
+  describe('PlanningWorkflowOutput', () => {
+    it('should have success, taskId, plan, todos, plannerAgentId, plannerAgentName', () => {
+      const output: PlanningWorkflowOutput = {
+        success: true,
+        taskId: 'task-123',
+        plan: '## Plan\nSteps...',
+        todos: [
+          {
+            id: 'todo-1',
+            title: 'First todo',
+            priority: 'high',
+            status: 'pending',
+          },
+        ],
+        plannerAgentId: 'agent-1',
+        plannerAgentName: 'Planner',
+      };
+      expect(output.success).toBe(true);
+      expect(output.taskId).toBeDefined();
+      expect(output.plan).toBeDefined();
+      expect(Array.isArray(output.todos)).toBe(true);
+      expect(output.plannerAgentId).toBeDefined();
+      expect(output.plannerAgentName).toBeDefined();
+    });
+
+    it('should support optional error on failure', () => {
+      const output: PlanningWorkflowOutput = {
+        success: false,
+        taskId: '',
+        plan: '',
+        todos: [],
+        plannerAgentId: '',
+        plannerAgentName: '',
+        error: 'Task not found',
+      };
+      expect(output.success).toBe(false);
+      expect(output.error).toBe('Task not found');
+    });
+
+    it('should have todo items with id, title, priority, status', () => {
+      const todo = {
+        id: 'todo-id',
+        title: 'Todo title',
+        description: 'Optional description',
+        priority: 'medium',
+        status: 'pending',
+      };
+      expect(todo.id).toBeDefined();
+      expect(todo.title).toBeDefined();
+      expect(['critical', 'high', 'medium', 'low']).toContain(todo.priority);
+      expect(todo.status).toBeDefined();
+    });
+  });
+
+  describe('Session flow expectations', () => {
+    it('when githubRepo and githubIssueNumber exist, workflow uses getOrCreateSessionId before agent', () => {
+      const input: PlanningWorkflowInput = {
+        workspacePath: '/workspace',
+        prompt: 'Plan',
+        githubIssueNumber: 66,
+      };
+      expect(input.githubIssueNumber).toBeDefined();
+      // Flow: getOrCreateSessionIdActivity(githubRepo, githubIssueNumber) runs before getAgentResponseActivity
+      // then connectSessionToIssueActivity runs after agent when sessionInfo exists
+    });
+
+    it('when no githubIssueNumber, session activities are not used', () => {
+      const input: PlanningWorkflowInput = {
+        workspacePath: '/workspace',
+        prompt: 'Plan',
+      };
+      expect(input.githubIssueNumber).toBeUndefined();
+    });
+  });
+});

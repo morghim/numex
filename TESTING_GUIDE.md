@@ -9,6 +9,8 @@ The test suite includes:
 - **Integration Tests**: Test complete request/response cycles
 - **System Tests**: Test end-to-end workflows
 
+For a concise test plan (unit tests for activities, integration for planning + CLI, regression for webhook), see **[docs/TEST_PLAN.md](docs/TEST_PLAN.md)**.
+
 ## Test Structure
 
 ```
