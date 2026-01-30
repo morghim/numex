@@ -250,18 +250,23 @@ export async function createWorktree(
       );
     } else {
       // Create new branch and worktree
-      console.log(`📸 Creating worktree at ${worktreePath} with new branch ${branchName} from ${actualBaseBranch}...`);
-      
-      // Try to use origin/baseBranch if it exists, otherwise use local
-      let baseRef = actualBaseBranch;
-      try {
-        await execCommand(
-          `git -C ${escapeShell(baseRepoPath)} show-ref --verify --quiet refs/remotes/origin/${escapeShell(actualBaseBranch)}`,
-          { cwd: baseRepoPath }
-        );
-        baseRef = `origin/${actualBaseBranch}`;
-      } catch {
-        // Use local branch
+      // When requireExistingBranch was true, we already verified the branch exists on origin; if not local yet, create from origin/branchName
+      let baseRef: string;
+      if (requireExistingBranch) {
+        baseRef = `origin/${branchName}`;
+        console.log(`📸 Creating worktree at ${worktreePath} with new branch ${branchName} from origin/${branchName}...`);
+      } else {
+        baseRef = actualBaseBranch;
+        try {
+          await execCommand(
+            `git -C ${escapeShell(baseRepoPath)} show-ref --verify --quiet refs/remotes/origin/${escapeShell(actualBaseBranch)}`,
+            { cwd: baseRepoPath }
+          );
+          baseRef = `origin/${actualBaseBranch}`;
+        } catch {
+          // Use local branch
+        }
+        console.log(`📸 Creating worktree at ${worktreePath} with new branch ${branchName} from ${actualBaseBranch}...`);
       }
 
       await execCommand(

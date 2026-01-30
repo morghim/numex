@@ -304,8 +304,7 @@ describe('Git Worktree Utilities', () => {
         .mockRejectedValueOnce(new Error('show-ref exit 1')) // show-ref refs/heads/... (requireExistingBranch - local missing)
         .mockResolvedValueOnce({ stdout: '', stderr: '' }) // show-ref refs/remotes/origin/... (requireExistingBranch - origin exists)
         .mockRejectedValueOnce(new Error('show-ref exit 1')) // show-ref refs/heads/... (branchExists - local still missing)
-        .mockResolvedValueOnce({ stdout: '', stderr: '' }) // show-ref refs/remotes/origin/main (baseRef)
-        .mockResolvedValueOnce({ stdout: '', stderr: '' }); // worktree add -b
+        .mockResolvedValueOnce({ stdout: '', stderr: '' }); // worktree add -b from origin/branchName (no baseRef lookup when requireExistingBranch)
 
       await expect(
         createWorktree(baseRepoPath, worktreePath, branchName, undefined, true)
