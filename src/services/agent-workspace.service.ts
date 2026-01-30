@@ -97,10 +97,11 @@ export class AgentWorkspaceService {
       // Not a worktree or can't determine, use original path as base
     }
 
-    // Generate branch name for this agent workspace
+    // Generate branch name for this agent workspace (new local branch, not a remote branch)
     const branchName = generateAgentBranchName(repoName, agentType, agentId, taskId, timestamp);
 
-    // Create worktree using git worktree
+    // Create worktree using createWorktree (not createWorktreeOnRemoteBranch): agent workspaces
+    // use a new local branch; createWorktreeOnRemoteBranch is for existing remote branches (e.g. PR).
     console.log(`📋 Creating git worktree...`);
     await createWorktree(baseRepoPath, agentWorkspacePath, branchName);
 
