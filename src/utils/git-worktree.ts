@@ -337,6 +337,28 @@ export async function createWorktreeOnRemoteBranch(
     const remoteName = (remoteParts[0] ?? '').trim();
     const branchName = remoteParts.slice(1).join('/').trim();
 
+    if (!remoteName || !branchName) {
+      throw new Error(
+        `Invalid remoteBranch: expected "<remote>/<branch>" (e.g. origin/feature-branch), got: ${JSON.stringify(remoteBranch)}`
+      );
+    }
+
+    // Check that the branch exists on the remote before fetching
+    let lsRemoteResult: { stdout: string; stderr: string };
+    try {
+      lsRemoteResult = await execCommand(
+        `git -C ${escapeShell(baseRepoPath)} ls-remote ${escapeShell(remoteName)} refs/heads/${escapeShell(branchName)}`,
+        { cwd: baseRepoPath }
+      );
+    } catch (lsRemoteError: unknown) {
+      // Network/auth errors: rethrow as-is, do not mask as "branch missing"
+      throw lsRemoteError;
+    }
+    const trimmed = (lsRemoteResult?.stdout ?? '').trim();
+    if (!trimmed) {
+      throw new Error(`Branch '${branchName}' does not exist on remote '${remoteName}'`);
+    }
+
     // Configure safe.directory before fetch
     await configureSafeDirectory(baseRepoPath);
 
