@@ -10,6 +10,10 @@ Table of the 5 relevant files for the git worktree / remote-branch existence che
 | **agent-workspace.service.ts** | `src/services/agent-workspace.service.ts` | Agent-specific workspace snapshots | `AgentWorkspaceService`, `createAgentWorkspace`, `cleanupAgentWorkspace`, `getAgentWorkspace`, `listAgentWorkspaces` | Uses **`createWorktree` only** (no `createWorktreeOnRemoteBranch`). Creates worktrees from base branch with `generateAgentBranchName`; no remote-branch existence check involved. |
 | **git-worktree.test.ts** | `src/utils/__tests__/git-worktree.test.ts` | Unit tests for git worktree utils | Tests for `sanitizeBranchName`, `generateSnapshotBranchName`, `generateAgentBranchName`, `createWorktreeOnRemoteBranch` | **Test coverage**: `createWorktreeOnRemoteBranch` — remote branch missing (ls-remote empty) → throw with clear message; remote branch exists (ls-remote returns ref) → no throw from check; malformed `remoteBranch` (empty, whitespace, no branch part, empty remote); branch names with slashes; rethrows ls-remote errors (e.g. network) instead of masking as “branch missing”. |
 
+## Network / auth
+
+`git ls-remote` in `createWorktreeOnRemoteBranch` uses the **same remote** (`remoteName`) and **same repo** (`baseRepoPath`) as the later `git fetch`. Auth and network requirements are therefore **unchanged**: no extra credentials, URL config, or network setup are needed beyond what fetch already requires.
+
 ## Summary
 
 - **git-worktree.ts**: Implements the remote-branch check and validation; all git invocations go through **shell.ts**.

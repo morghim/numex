@@ -29,6 +29,10 @@ Six actionable items aligned with **required** and **optional** work for `create
 - **Required**: Items 1–4 are implemented and tested.
 - **Optional**: Item 5 is implemented; item 6 is the only remaining optional enhancement (strict mode for `createWorktree`).
 
+## Network / auth
+
+`git ls-remote` uses the same remote and repo as the subsequent `git fetch`; auth and network requirements are unchanged (no extra credentials or config).
+
 ## Relevant Files
 
 | File | Role |
