@@ -68,6 +68,21 @@ npm test -- integration
 npm test -- routes
 ```
 
+### Full suite and quick manual check with real repo
+Runs the full Vitest suite, then a quick manual check that exercises `createWorktreeOnRemoteBranch` and `removeWorktree` using the current repository and a real remote branch (e.g. `origin/main` or current upstream):
+
+```bash
+./scripts/run-full-suite-and-manual-check.sh
+```
+
+Or step by step:
+```bash
+npm run test -- --run
+npx tsx scripts/manual-check-real-repo.ts
+```
+
+The manual check creates a temporary worktree under `.worktrees/manual-check-*` and removes it after the run.
+
 ## Test Coverage
 
 ### Routes Tested
