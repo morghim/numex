@@ -332,15 +332,40 @@ export async function createWorktreeOnRemoteBranch(
     const parentDir = path.dirname(worktreePath);
     await fs.mkdir(parentDir, { recursive: true });
 
+    // Parse remote/branch and validate
+    const remoteParts = remoteBranch.split('/');
+    const remoteName = (remoteParts[0] ?? '').trim() || 'origin';
+    const branchName = remoteParts.slice(1).join('/').trim();
+
+    if (!branchName) {
+      throw new Error(`Invalid remoteBranch: expected "remote/branch", got "${remoteBranch}"`);
+    }
+    if (!remoteName) {
+      throw new Error(`Invalid remoteBranch: remote name is empty, got "${remoteBranch}"`);
+    }
+
+    // Verify remote branch exists before fetching (clear early failure)
+    const remoteRef = `refs/heads/${branchName}`;
+    let lsOutput: string;
+    try {
+      const { stdout } = await execCommand(
+        `git -C ${escapeShell(baseRepoPath)} ls-remote ${escapeShell(remoteName)} ${escapeShell(remoteRef)}`,
+        { cwd: baseRepoPath }
+      );
+      lsOutput = stdout.trim();
+    } catch (lsError: unknown) {
+      // Network/auth or other errors: rethrow as-is (do not mask as "branch missing")
+      throw lsError;
+    }
+    if (!lsOutput) {
+      throw new Error(`Branch '${branchName}' does not exist on remote '${remoteName}'`);
+    }
+
     // Configure safe.directory before fetch
     await configureSafeDirectory(baseRepoPath);
 
-    // Fetch the remote branch first
+    // Fetch the remote branch
     console.log(`📥 Fetching remote branch: ${remoteBranch}...`);
-    const remoteParts = remoteBranch.split('/');
-    const remoteName = remoteParts[0] || 'origin';
-    const branchName = remoteParts.slice(1).join('/');
-    
     try {
       await execCommand(
         `git -C ${escapeShell(baseRepoPath)} fetch ${escapeShell(remoteName)} ${escapeShell(branchName)}`,

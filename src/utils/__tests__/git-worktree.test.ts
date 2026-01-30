@@ -3,12 +3,35 @@
  * Tests git worktree creation and management
  */
 
-import { describe, it, expect, vi } from 'vitest';
+import path from 'path';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
   sanitizeBranchName,
   generateSnapshotBranchName,
   generateAgentBranchName,
+  createWorktreeOnRemoteBranch,
 } from '../git-worktree';
+
+const execCommandMock = vi.fn();
+const escapeShellMock = vi.fn((s: string) => `'${String(s).replace(/'/g, "'\"'\"'")}'`);
+
+vi.mock('../shell', () => ({
+  execCommand: (...args: unknown[]) => execCommandMock(...args),
+  escapeShell: (s: string) => escapeShellMock(s),
+}));
+
+const fsAccessMock = vi.fn();
+const fsMkdirMock = vi.fn();
+const fsStatMock = vi.fn();
+
+vi.mock('fs', () => ({
+  promises: {
+    access: (...args: unknown[]) => fsAccessMock(...args),
+    mkdir: (...args: unknown[]) => fsMkdirMock(...args),
+    stat: (...args: unknown[]) => fsStatMock(...args),
+    rm: vi.fn(),
+  },
+}));
 
 describe('Git Worktree Utilities', () => {
   describe('sanitizeBranchName', () => {
@@ -222,6 +245,56 @@ describe('Git Worktree Utilities', () => {
       const result = generateAgentBranchName('repo', 'main', 'agent', 't1', 123);
 
       expect(result).toContain('t1');
+    });
+  });
+
+  describe('createWorktreeOnRemoteBranch', () => {
+    const baseRepoPath = path.resolve(__dirname, '..', '..');
+    const worktreePath = path.join(baseRepoPath, 'test-worktree-pr');
+
+    beforeEach(() => {
+      vi.clearAllMocks();
+      fsAccessMock.mockImplementation((p: string) => {
+        if (p === baseRepoPath) return Promise.resolve();
+        return Promise.reject(new Error('ENOENT'));
+      });
+      fsMkdirMock.mockResolvedValue(undefined);
+      fsStatMock.mockRejectedValue(new Error('ENOENT'));
+    });
+
+    it('throws when remote branch does not exist (ls-remote returns empty)', async () => {
+      execCommandMock.mockResolvedValueOnce({ stdout: '', stderr: '' });
+
+      await expect(
+        createWorktreeOnRemoteBranch(baseRepoPath, worktreePath, 'origin/feature-x')
+      ).rejects.toThrow("Branch 'feature-x' does not exist on remote 'origin'");
+
+      expect(execCommandMock).toHaveBeenCalledWith(
+        expect.stringContaining('ls-remote'),
+        expect.any(Object)
+      );
+    });
+
+    it('throws clear error for malformed remoteBranch (no branch part)', async () => {
+      await expect(
+        createWorktreeOnRemoteBranch(baseRepoPath, worktreePath, 'origin')
+      ).rejects.toThrow('Invalid remoteBranch: expected "remote/branch"');
+
+      expect(execCommandMock).not.toHaveBeenCalled();
+    });
+
+    it('does not throw from branch check when remote branch exists', async () => {
+      execCommandMock
+        .mockResolvedValueOnce({ stdout: 'abc123\trefs/heads/feature\n', stderr: '' })
+        .mockResolvedValue({ stdout: '', stderr: '' });
+
+      await createWorktreeOnRemoteBranch(baseRepoPath, worktreePath, 'origin/feature');
+
+      const lsRemoteCall = execCommandMock.mock.calls.find((c: [string]) =>
+        String(c[0]).includes('ls-remote')
+      );
+      expect(lsRemoteCall).toBeDefined();
+      expect(lsRemoteCall![0]).toContain('refs/heads/feature');
     });
   });
 });

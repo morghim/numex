@@ -340,9 +340,9 @@ export class WorkspaceSnapshotService {
         console.log(`✅ Worktree created directly on PR branch: ${prBranchName}`);
       } catch (error: unknown) {
         const errorMessage = error instanceof Error ? error.message : String(error);
-        
-        // If branch is already checked out, fall back to base branch + checkout
-        if (errorMessage.includes('BRANCH_ALREADY_CHECKED_OUT') || 
+        // Only fallback when branch is already checked out in another worktree.
+        // Do not fallback for "branch does not exist on remote" — let that error propagate.
+        if (errorMessage.includes('BRANCH_ALREADY_CHECKED_OUT') ||
             errorMessage.includes('already checked out')) {
           console.warn(`⚠️  PR branch ${prBranchName} already checked out, using fallback method...`);
           
