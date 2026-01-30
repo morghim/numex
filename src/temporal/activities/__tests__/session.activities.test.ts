@@ -1,0 +1,108 @@
+/**
+ * Unit Tests for Session Activities
+ * Tests getOrCreateSessionIdActivity and connectSessionToIssueActivity
+ */
+
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import type { GetOrCreateSessionIdResult } from '../session.activities.js';
+
+const mockGetSessionInfo = vi.fn();
+const mockSaveSession = vi.fn();
+
+vi.mock('../../../services/session-manager.js', () => ({
+  sessionManager: {
+    getSessionInfo: (...args: unknown[]) => mockGetSessionInfo(...args),
+    saveSession: (...args: unknown[]) => mockSaveSession(...args),
+  },
+}));
+
+describe('Session Activities', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  describe('getOrCreateSessionIdActivity', () => {
+    it('returns existing session when SessionManager has one', async () => {
+      const existing = {
+        sessionId: 'existing-session-123',
+        repo: 'owner/repo',
+        issueNum: 42,
+        snapshotWorkspacePath: '/snapshots/workspace',
+      };
+      mockGetSessionInfo.mockResolvedValue(existing);
+
+      const { getOrCreateSessionIdActivity } = await import('../session.activities.js');
+      const result = await getOrCreateSessionIdActivity('owner/repo', 42);
+
+      expect(result).toEqual<GetOrCreateSessionIdResult>({
+        sessionId: 'existing-session-123',
+        isNew: false,
+        snapshotWorkspacePath: '/snapshots/workspace',
+      });
+      expect(mockGetSessionInfo).toHaveBeenCalledWith('owner/repo', 42);
+    });
+
+    it('returns new session when SessionManager has none', async () => {
+      mockGetSessionInfo.mockResolvedValue(null);
+
+      const { getOrCreateSessionIdActivity } = await import('../session.activities.js');
+      const result = await getOrCreateSessionIdActivity('owner/repo', 1);
+
+      expect(result.sessionId).toBeDefined();
+      expect(result.sessionId).toMatch(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+      );
+      expect(result.isNew).toBe(true);
+      expect(result.snapshotWorkspacePath).toBeUndefined();
+      expect(mockGetSessionInfo).toHaveBeenCalledWith('owner/repo', 1);
+    });
+
+    it('throws when getSessionInfo fails', async () => {
+      mockGetSessionInfo.mockRejectedValue(new Error('Storage error'));
+
+      const { getOrCreateSessionIdActivity } = await import('../session.activities.js');
+      await expect(getOrCreateSessionIdActivity('owner/repo', 1)).rejects.toThrow(
+        'getOrCreateSessionId failed: Storage error'
+      );
+    });
+  });
+
+  describe('connectSessionToIssueActivity', () => {
+    it('calls saveSession with repo, issue, sessionId', async () => {
+      mockSaveSession.mockResolvedValue(undefined);
+
+      const { connectSessionToIssueActivity } = await import('../session.activities.js');
+      await connectSessionToIssueActivity('owner/repo', 10, 'session-xyz');
+
+      expect(mockSaveSession).toHaveBeenCalledWith('owner/repo', 10, 'session-xyz', undefined);
+    });
+
+    it('calls saveSession with optional snapshotWorkspacePath', async () => {
+      mockSaveSession.mockResolvedValue(undefined);
+
+      const { connectSessionToIssueActivity } = await import('../session.activities.js');
+      await connectSessionToIssueActivity(
+        'owner/repo',
+        5,
+        'session-abc',
+        '/path/to/snapshot/workspace'
+      );
+
+      expect(mockSaveSession).toHaveBeenCalledWith(
+        'owner/repo',
+        5,
+        'session-abc',
+        '/path/to/snapshot/workspace'
+      );
+    });
+
+    it('throws when saveSession fails', async () => {
+      mockSaveSession.mockRejectedValue(new Error('Write failed'));
+
+      const { connectSessionToIssueActivity } = await import('../session.activities.js');
+      await expect(
+        connectSessionToIssueActivity('owner/repo', 1, 'session-id')
+      ).rejects.toThrow('connectSessionToIssue failed: Write failed');
+    });
+  });
+});
