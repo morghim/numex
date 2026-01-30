@@ -98,14 +98,14 @@ async function configureSafeDirectory(workspacePath: string): Promise<void> {
  * @param worktreePath - Path where the worktree should be created
  * @param branchName - Branch name for the worktree (will be created if doesn't exist, unless requireExistingBranch is true)
  * @param baseBranch - Base branch to create from (default: current branch or 'main')
- * @param requireExistingBranch - If true, throw when branchName does not exist locally or on origin (default: false)
+ * @param requireExistingBranch - If true, throw when branchName does not exist locally or on origin (default: false; opt-in so existing callers keep current behavior)
  */
 export async function createWorktree(
   baseRepoPath: string,
   worktreePath: string,
   branchName: string,
   baseBranch?: string,
-  requireExistingBranch?: boolean
+  requireExistingBranch: boolean = false
 ): Promise<void> {
   try {
     // Ensure base repo exists
