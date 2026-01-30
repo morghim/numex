@@ -4,7 +4,8 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { escapeShell } from '../shell';
+import path from 'path';
+import { escapeShell, execCommand } from '../shell';
 
 describe('Shell Utilities', () => {
   describe('escapeShell', () => {
@@ -146,6 +147,50 @@ describe('Shell Utilities', () => {
       const input = 'Hello 世界 🌍';
       const result = escapeShell(input);
       expect(result).toBe("'Hello 世界 🌍'");
+    });
+  });
+
+  describe('execCommand', () => {
+    it('should resolve with stdout and stderr on success', async () => {
+      const result = await execCommand('echo hello');
+      expect(result).toHaveProperty('stdout');
+      expect(result).toHaveProperty('stderr');
+      expect(result.stdout.trim()).toBe('hello');
+      expect(typeof result.stderr).toBe('string');
+    });
+
+    it('should capture stderr', async () => {
+      const result = await execCommand('node -e "process.stderr.write(\'err\')"');
+      expect(result.stderr).toContain('err');
+    });
+
+    it('should pass cwd when provided', async () => {
+      const cwd = path.resolve(process.cwd());
+      const result = await execCommand('pwd', { cwd });
+      expect(result.stdout.trim()).toBe(cwd);
+    });
+
+    it('should reject when command exits non-zero', async () => {
+      await expect(execCommand('false')).rejects.toThrow();
+      await expect(execCommand('exit 1')).rejects.toThrow();
+    });
+
+    it('should reject when command is not found', async () => {
+      await expect(execCommand('nonexistent_command_xyz_123')).rejects.toThrow();
+    });
+
+    it('rejected error should include stdout/stderr when available', async () => {
+      try {
+        await execCommand('node -e "console.log(\'out\'); process.stderr.write(\'err\'); process.exit(1)"');
+      } catch (err: unknown) {
+        const e = err as { stdout?: string; stderr?: string };
+        expect(e.stdout).toBeDefined();
+        expect(e.stderr).toBeDefined();
+        expect(e.stdout).toContain('out');
+        expect(e.stderr).toContain('err');
+        return;
+      }
+      expect.fail('execCommand should have thrown');
     });
   });
 });
