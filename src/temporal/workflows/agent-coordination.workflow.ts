@@ -3,7 +3,7 @@
  * Coordinates multiple agents working on related tasks
  */
 
-import { proxyActivities, log, startChild } from '@temporalio/workflow';
+import { proxyActivities, log, startChild, ParentClosePolicy } from '@temporalio/workflow';
 import type { Task } from '../../database/repositories/task.repository.js';
 import type * as agentActivities from '../activities/agent.activities.js';
 import type * as taskActivities from '../activities/task.activities.js';
@@ -684,7 +684,7 @@ export async function agentCoordinationWorkflow(
           resumeSessionId: task.sessionId || undefined,
           timeout: agentProcessTimeoutMs,
           taskId: input.taskId,
-          projectWorkspacePath: input.workspacePath, // Pass project workspace for database operations
+          projectWorkspacePath: input.workspacePath,
         });
       }
     } else {
@@ -693,7 +693,7 @@ export async function agentCoordinationWorkflow(
         resumeSessionId: task.sessionId || undefined,
         timeout: agentProcessTimeoutMs,
         taskId: input.taskId,
-        projectWorkspacePath: input.workspacePath, // Pass project workspace for database operations
+        projectWorkspacePath: input.workspacePath,
       });
     }
 
@@ -886,16 +886,17 @@ export async function agentCoordinationWorkflow(
             projectWorkspacePath: input.workspacePath,
           });
 
-          // Start todo loop workflow as a child workflow (non-blocking)
-          // Pass project workspace path - the todo loop workflow will get agent workspace from task
-          // The child workflow will use the same task queue as the parent
+          // Start todo loop workflow as a child workflow (non-blocking).
+          // parentClosePolicy: ABANDON so the child keeps running after this workflow completes.
+          // Pass agent workspace so todo loop works in the same workspace instead of creating a new one.
           await startChild(todoLoopWorkflow, {
             workflowId: todoLoopWorkflowId,
-            // taskQueue omitted - will use parent's task queue
+            parentClosePolicy: ParentClosePolicy.ABANDON,
             args: [
               {
-                workspacePath: input.workspacePath, // Project workspace path
+                workspacePath: input.workspacePath,
                 taskId: input.taskId,
+                agentWorkspacePath: agentWorkspacePath ?? undefined,
                 maxIterations: 50,
                 checkIntervalMs: 5000,
               } as TodoLoopWorkflowInput,

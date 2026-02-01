@@ -142,6 +142,25 @@ export class AgentService {
     
     let sessionId: string | null = null;
     let sessionIdFound = false;
+    let rawStdoutBuffer = '';
+
+    // Extract session id from JSON object (top-level or nested)
+    const extractSessionIdFromObject = (obj: any): string | null => {
+      if (!obj || typeof obj !== 'object') return null;
+      if (typeof obj.session_id === 'string' && obj.session_id.trim()) return obj.session_id.trim();
+      if (typeof obj.sessionId === 'string' && obj.sessionId.trim()) return obj.sessionId.trim();
+      for (const key of ['data', 'payload', 'message', 'event', 'body']) {
+        const val = obj[key];
+        if (val && typeof val === 'object') {
+          const nested = extractSessionIdFromObject(val);
+          if (nested) return nested;
+        }
+      }
+      return null;
+    };
+
+    // Regex fallback for session id in raw text
+    const sessionIdRegex = /"(?:session_id|sessionId)"\s*:\s*"([a-zA-Z0-9_-]+)"/;
 
     // IMPORTANT: Set cwd to workspacePath to ensure agent runs in snapshot, not original repo
     const child = spawn(this.agentCmd, args, {
@@ -160,18 +179,21 @@ export class AgentService {
     console.log(`🔐 Agent process will run in: ${workspacePath}`);
     console.log(`🔐 PWD environment variable set to: ${workspacePath}`);
 
-    // Read stdout line by line
+    // Read stdout line by line; also accumulate raw output for regex fallback
     child.stdout?.on('data', (data: Buffer) => {
       const chunk = data.toString();
+      if (!sessionIdFound) rawStdoutBuffer += chunk;
+
       const lines = chunk.split('\n').filter((l) => l.trim());
 
       for (const line of lines) {
         try {
           const parsed: AgentStreamEvent = JSON.parse(line);
 
-          // Look for session_id in any event
-          if (parsed.session_id && !sessionIdFound) {
-            sessionId = parsed.session_id;
+          // Look for session_id in any event (top-level or nested)
+          const sid = extractSessionIdFromObject(parsed);
+          if (sid && !sessionIdFound) {
+            sessionId = sid;
             sessionIdFound = true;
             console.log(`✅ Found session_id in stream: ${sessionId}`);
             if (options?.onSessionId) {
@@ -181,6 +203,19 @@ export class AgentService {
         } catch (parseError) {
           // Skip invalid JSON lines
           continue;
+        }
+      }
+
+      // Fallback: try regex on accumulated stdout if no session_id from JSON yet
+      if (!sessionIdFound && rawStdoutBuffer.length > 0) {
+        const match = rawStdoutBuffer.match(sessionIdRegex);
+        if (match && match[1]) {
+          sessionId = match[1];
+          sessionIdFound = true;
+          console.log(`✅ Found session_id via regex in stream: ${sessionId}`);
+          if (options?.onSessionId) {
+            options.onSessionId(sessionId);
+          }
         }
       }
     });

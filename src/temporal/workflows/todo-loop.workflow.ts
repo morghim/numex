@@ -93,6 +93,8 @@ const {
 export interface TodoLoopWorkflowInput {
   workspacePath: string;
   taskId: string;
+  /** When provided (e.g. from parent workflow), use this agent workspace instead of resolving/creating one */
+  agentWorkspacePath?: string;
   maxIterations?: number; // Default: 50
   checkIntervalMs?: number; // Default: 5000 (5 seconds)
   enableParallelProcessing?: boolean; // Default: false
@@ -144,56 +146,53 @@ export async function todoLoopWorkflow(
     checkIntervalMs,
   });
 
-  // Get task to find assigned agent and agent workspace
+  // Resolve agent workspace: use passed-in path from parent, or get/create from task
   let agentWorkspacePath: string | null = null;
-  let agentId: string | null = null;
-  let agentType: string = 'unknown';
   let taskGithubIssueNumber: number | undefined = undefined;
-  
+
+  if (input.agentWorkspacePath) {
+    agentWorkspacePath = input.agentWorkspacePath;
+    log.info('✅ Using agent workspace passed from parent', {
+      taskId: input.taskId,
+      agentWorkspacePath,
+    });
+  }
+
   try {
     const task = await getTaskActivity(input.workspacePath, input.taskId, 'todoLoopWorkflow');
-    
-    // Store task info for commit messages
     if (task) {
       taskGithubIssueNumber = task.githubIssueNumber || undefined;
     }
-    
-    if (task && task.assignedAgent) {
-      agentId = task.assignedAgent;
-      agentType = task.agent?.type || 'unknown';
-      
-      log.info('🔍 Getting agent workspace for todo loop', {
-        taskId: input.taskId,
-        agentId,
-        agentType,
-        projectWorkspacePath: input.workspacePath,
-        githubIssueNumber: taskGithubIssueNumber,
-      });
-      
-      // Get or create agent workspace (same as agent coordination workflow)
+
+    if (!agentWorkspacePath) {
+      const agentId: string | null = task?.assignedAgent ?? null;
+      const agentType: string = task?.agent?.type || 'unknown';
       if (agentId) {
+        log.info('🔍 Getting agent workspace for todo loop', {
+          taskId: input.taskId,
+          agentId,
+          agentType,
+          projectWorkspacePath: input.workspacePath,
+          githubIssueNumber: taskGithubIssueNumber,
+        });
         agentWorkspacePath = await getAgentWorkspaceActivity(
           input.workspacePath,
           agentId,
           input.taskId
         );
-        
         if (!agentWorkspacePath) {
-          // Create new agent workspace if it doesn't exist
           log.info('📦 Creating agent workspace for todo loop', {
             taskId: input.taskId,
             agentId,
             agentType,
           });
-          
           agentWorkspacePath = await createAgentWorkspaceActivity(
             input.workspacePath,
             agentId,
             agentType,
             input.taskId,
-            task.sessionId || undefined
+            task?.sessionId || undefined
           );
-          
           log.info('✅ Agent workspace created for todo loop', {
             agentWorkspacePath,
             taskId: input.taskId,
@@ -204,22 +203,22 @@ export async function todoLoopWorkflow(
             taskId: input.taskId,
           });
         }
+      } else {
+        log.warn('⚠️ Task not assigned to agent, using project workspace for agent execution', {
+          taskId: input.taskId,
+          hasAssignedAgent: !!task?.assignedAgent,
+        });
+        agentWorkspacePath = input.workspacePath;
       }
-    } else {
-      log.warn('⚠️ Task not assigned to agent, using project workspace for agent execution', {
-        taskId: input.taskId,
-        hasAssignedAgent: !!task?.assignedAgent,
-      });
-      // Fallback to project workspace if no agent assigned
-      agentWorkspacePath = input.workspacePath;
     }
   } catch (error: any) {
     log.warn('⚠️ Failed to get agent workspace, falling back to project workspace', {
       taskId: input.taskId,
       error: error.message,
     });
-    // Fallback to project workspace on error
-    agentWorkspacePath = input.workspacePath;
+    if (!agentWorkspacePath) {
+      agentWorkspacePath = input.workspacePath;
+    }
   }
 
   try {

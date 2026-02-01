@@ -85,6 +85,7 @@ async function run() {
       getPRDetailsActivity: githubActivities.getPRDetailsActivity,
       getPRDiffWithContextActivity: githubActivities.getPRDiffWithContextActivity,
       getIssueDetailsForPromptActivity: githubActivities.getIssueDetailsForPromptActivity,
+      commitAndPushTodoChangesActivity: githubActivities.commitAndPushTodoChangesActivity,
       // Agent activities
       spawnAgent: agentActivities.spawnAgentActivity,
       getAgentResponseActivity: agentActivities.getAgentResponseActivity,
