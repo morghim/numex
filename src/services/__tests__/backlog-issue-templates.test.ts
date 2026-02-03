@@ -35,6 +35,23 @@ describe('backlog-issue-templates', () => {
       expect(parseTypeFromResponse('Type: task')).toBe('task');
       expect(parseTypeFromResponse('Type: docs')).toBe('docs');
     });
+
+    it('extracts Type case-insensitively', () => {
+      expect(parseTypeFromResponse('Type: FEATURE')).toBe('feature');
+      expect(parseTypeFromResponse('Type: Bug')).toBe('bug');
+      expect(parseTypeFromResponse('Type: TASK')).toBe('task');
+      expect(parseTypeFromResponse('Type: DOCS')).toBe('docs');
+    });
+
+    it('uses first occurrence when multiple Type: lines', () => {
+      const block = 'Type: bug\nTitle: Fix\nDescription: x\nType: feature\nLabels: a';
+      expect(parseTypeFromResponse(block)).toBe('bug');
+    });
+
+    it('returns DEFAULT_ISSUE_TYPE (feature) for unknown type', () => {
+      expect(parseTypeFromResponse('Type: unknown')).toBe(DEFAULT_ISSUE_TYPE);
+      expect(parseTypeFromResponse('Type: enhancement')).toBe(DEFAULT_ISSUE_TYPE);
+    });
   });
 
   describe('ensureValidType', () => {
@@ -80,6 +97,11 @@ describe('backlog-issue-templates', () => {
 
     it('handles undefined suggested', () => {
       expect(mergeLabels('feature', undefined)).toEqual(['enhancement']);
+    });
+
+    it('handles empty suggested labels (only type-derived label)', () => {
+      expect(mergeLabels('feature', [])).toEqual(['enhancement']);
+      expect(mergeLabels('bug', [])).toEqual(['bug']);
     });
   });
 
@@ -128,6 +150,25 @@ describe('backlog-issue-templates', () => {
     it('returns fallback when sections empty and usePlaceholdersForEmpty false (default)', () => {
       expect(buildIssueBody('feature', null, 'Fallback')).toBe('Fallback');
       expect(buildIssueBody('feature', {}, 'Fallback')).toBe('Fallback');
+    });
+
+    it('returns fallback when sections have only non-template keys', () => {
+      const sections = { Other: 'value', UnknownSection: 'x' };
+      expect(buildIssueBody('feature', sections, 'Fallback')).toBe('Fallback');
+      expect(buildIssueBody('bug', sections, 'Fallback')).toBe('Fallback');
+    });
+
+    it('returns fallback when sections have only empty or whitespace values', () => {
+      const sections = { Description: '', Summary: '   ', 'Acceptance criteria': '' };
+      expect(buildIssueBody('feature', sections, 'Fallback')).toBe('Fallback');
+    });
+
+    it('fallback: empty sections from parseSectionsFromResponse yields fallback body', () => {
+      const block = 'Title: T\nOverview: Something\nDetails: Other\nLabels: x\nNotes: n';
+      const sections = parseSectionsFromResponse(block, 'feature');
+      expect(Object.keys(sections).length).toBe(0);
+      const body = buildIssueBody('feature', sections, 'Plain fallback description');
+      expect(body).toBe('Plain fallback description');
     });
   });
 
