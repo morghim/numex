@@ -196,5 +196,17 @@ Notes: n`;
       expect(sections['Steps to Reproduce']).toContain('Click');
       expect(sections['Expected behavior']).toContain('Should work');
     });
+
+    it('returns empty sections when block has wrong/missing section names (fallback path)', () => {
+      const block = `Title: T
+Overview: Something
+Details: Other
+Labels: x
+Notes: n`;
+      const sections = parseSectionsFromResponse(block, 'feature');
+      expect(Object.keys(sections).length).toBe(0);
+      const body = buildIssueBody('feature', sections, 'Plain fallback description');
+      expect(body).toBe('Plain fallback description');
+    });
   });
 });
