@@ -13,6 +13,15 @@ import { analyzeCodebase } from '../../services/codebase-analysis.service.js';
 import { formatTable, formatSuccess, formatError, formatInfo, formatSection } from '../utils/output.js';
 import { selectProject } from '../utils/prompts.js';
 import { config } from '../../config/index.js';
+import {
+  type IssueType,
+  DEFAULT_ISSUE_TYPE,
+  parseTypeFromResponse,
+  ensureValidType,
+  buildIssueBody,
+  parseSectionsFromResponse,
+  mergeLabels as mergeTypeAndLabels,
+} from '../../services/backlog-issue-templates.js';
 
 export function registerBacklogCommands(program: Command) {
   const backlogCmd = program
@@ -235,6 +244,8 @@ export function registerBacklogCommands(program: Command) {
         let taskLabels: string[] | undefined = undefined;
         let taskNotes = '';
         let suggestedFiles = '';
+        let issueType: IssueType = DEFAULT_ISSUE_TYPE;
+        let finalSummaryBlockStored = '';
 
         // Step 4: Use AI to verify and refine the idea with codebase context (interactive if needed)
         formatInfo('\n🤖 AI Agent is analyzing your idea with codebase knowledge...\n');
@@ -259,14 +270,9 @@ ${conversationHistory ? `**CONVERSATION HISTORY:**
 ${conversationHistory}` : ''}
 
 **YOUR TASK:**
-1. Analyze if the user's idea is CLEAR and ACTIONABLE based on the codebase context
-2. If the idea is UNCLEAR or MISSING CRITICAL DETAILS, ask SPECIFIC clarifying questions (1-2 questions max)
-3. If the idea is CLEAR, provide a final summary with:
-   - A clear, concise task title (max 80 characters)
-   - A detailed description that references the codebase structure
-   - Suggested file locations or patterns based on existing code structure
-   - Suggested labels (if applicable)
-   - Any important notes, dependencies, or considerations specific to this codebase
+1. Analyze if the user's idea is CLEAR and ACTIONABLE based on the codebase context.
+2. If the idea is UNCLEAR or MISSING CRITICAL DETAILS, ask SPECIFIC clarifying questions (1-2 questions max).
+3. If the idea is CLEAR, provide a final summary with Type, Title, template sections, Suggested Files/Locations, Labels, and Notes.
 
 **DECISION RULES:**
 - If idea is vague (e.g., "add feature", "fix bug", "improve something") → ASK for clarification
@@ -279,13 +285,30 @@ If clarification is needed, respond with:
 NEED_CLARIFICATION:
 Question: [your specific clarifying question based on codebase context]
 
-If idea is clear, respond with:
-FINAL_SUMMARY:
-Title: [task title]
-Description: [detailed description with codebase-specific details]
-Suggested Files/Locations: [suggested file paths or directories based on codebase structure]
-Labels: [comma-separated labels or "none"]
-Notes: [any important notes, dependencies, or codebase-specific considerations]
+If idea is clear, respond with FINAL_SUMMARY. Include Type (bug | feature | task | docs; default feature). Then include sections by type:
+
+For Type bug:
+  Type: bug
+  Title: [task title, max 80 chars]
+  Description: [what’s wrong and impact]
+  Steps to Reproduce: [numbered steps]
+  Expected behavior: [what should happen]
+  Actual behavior: [what actually happens]
+  Environment: [OS, browser/version, or N/A]
+  Suggested Files/Locations: [file paths or directories]
+  Labels: [comma-separated or "none"]
+  Notes: [dependencies, considerations]
+
+For Type feature (or task/docs):
+  Type: feature
+  Title: [task title, max 80 chars]
+  Description: [overview of the feature]
+  Summary: [brief summary]
+  Acceptance criteria: [bullet list]
+  Suggested implementation: [high-level approach or file areas]
+  Suggested Files/Locations: [file paths or directories]
+  Labels: [comma-separated or "none"]
+  Notes: [dependencies, considerations]
 
 Analyze the idea and respond accordingly.`;
 
@@ -332,8 +355,11 @@ Analyze the idea and respond accordingly.`;
           if (!questionMatch2) {
             questionMatch2 = responseText.match(/Question\s*2:?\s*(.+?)(?:\n\n|\n\*\*|$)/is);
           }
-          
-          // Check for final summary
+
+          // Extract Type and FINAL_SUMMARY block for template parsing (full block for section extraction)
+          const parsedType = parseTypeFromResponse(responseText);
+          const finalSummaryBlockMatch = responseText.match(/FINAL_SUMMARY:\s*([\s\S]*)/);
+          const finalSummaryBlock = finalSummaryBlockMatch ? finalSummaryBlockMatch[1].trim() : '';
           const finalSummaryMatch = responseText.match(/FINAL_SUMMARY:\s*\nTitle:\s*(.+?)\nDescription:\s*(.+?)\n(?:Suggested Files\/Locations:\s*(.+?)\n)?Labels:\s*(.+?)\nNotes:\s*(.+?)(?:\n|$)/s);
 
           if (hasClarification && questionMatch) {
@@ -368,24 +394,24 @@ Analyze the idea and respond accordingly.`;
             
             formatInfo('🔄 Continuing analysis with additional information...\n');
           } else if (finalSummaryMatch) {
-            // Idea is clear - extract summary
             clarificationNeeded = false;
-            
-            // Extract final summary
+            issueType = ensureValidType(parsedType);
+            finalSummaryBlockStored = finalSummaryBlock;
             taskTitle = finalSummaryMatch[1].trim();
             taskDescription = finalSummaryMatch[2].trim();
             suggestedFiles = finalSummaryMatch[3]?.trim() || '';
             const labelsStr = finalSummaryMatch[4].trim();
-            if (labelsStr && labelsStr.toLowerCase() !== 'none') {
-              taskLabels = labelsStr.split(',').map(l => l.trim()).filter(Boolean);
-            }
+            const suggestedLabels = labelsStr && labelsStr.toLowerCase() !== 'none'
+              ? labelsStr.split(',').map(l => l.trim()).filter(Boolean)
+              : undefined;
+            taskLabels = mergeTypeAndLabels(issueType, suggestedLabels);
             taskNotes = finalSummaryMatch[5].trim();
           } else {
-            // Fallback: try to extract summary or ask for clarification
             formatInfo('⚠️  Could not parse AI response clearly. Proceeding with extracted information...');
             clarificationNeeded = false;
-            
-            // Try to extract title and description from response
+            issueType = parseTypeFromResponse(responseText);
+            issueType = ensureValidType(issueType);
+            taskLabels = mergeTypeAndLabels(issueType, undefined);
             const lines = responseText.split('\n').filter(l => l.trim());
             taskTitle = lines.find(l => l.toLowerCase().includes('title:'))?.replace(/title:/i, '').trim() || 
                        lines[0].substring(0, 80) || userIdea;
@@ -393,31 +419,50 @@ Analyze the idea and respond accordingly.`;
           }
         }
 
-        // If still need clarification after max rounds, use fallback
         if (clarificationNeeded) {
           formatInfo(`\n⚠️  Reached maximum clarification rounds (${maxClarificationRounds}). Using available information...`);
+          issueType = DEFAULT_ISSUE_TYPE;
+          taskLabels = mergeTypeAndLabels(issueType, undefined);
           taskTitle = currentIdea.substring(0, 80) || userIdea;
           taskDescription = currentIdea;
         }
 
-        // Step 5: Task details are already extracted in the loop above
-        // Variables are already set from the loop
+        // Build body from template when we have parsed FINAL_SUMMARY; otherwise use description as fallback.
+        // Fallback when section extraction fails or throws: use raw FINAL_SUMMARY block or taskDescription as body.
+        let issueBody: string;
+        if (finalSummaryBlockStored) {
+          const fallbackDescription = finalSummaryBlockStored.substring(0, 2000) || taskDescription;
+          try {
+            const sections = parseSectionsFromResponse(finalSummaryBlockStored, issueType);
+            const hasTemplateSections = Object.keys(sections).length > 0;
+            const bodyFallback = hasTemplateSections ? taskDescription : fallbackDescription;
+            issueBody = buildIssueBody(issueType, sections, bodyFallback);
+            if (!hasTemplateSections) {
+              formatInfo('⚠️  Template sections could not be extracted; using full summary as issue body.\n');
+            }
+          } catch (_err) {
+            issueBody = fallbackDescription;
+            formatInfo('⚠️  Template section extraction failed; using full summary as issue body.\n');
+          }
+        } else {
+          issueBody = taskDescription;
+        }
 
-        // Enhance description with codebase context if available
+        // Enhance body with codebase context if available
         if (codebaseContext && codebaseContext !== 'Codebase analysis unavailable') {
           const codebaseInfo = `\n\n## Codebase Context\n\n${codebaseContext}`;
-          taskDescription += codebaseInfo;
+          issueBody += codebaseInfo;
         }
 
         // Add suggested files if available
         if (suggestedFiles) {
-          taskDescription += `\n\n## Suggested Implementation Locations\n\n${suggestedFiles}`;
+          issueBody += `\n\n## Suggested Implementation Locations\n\n${suggestedFiles}`;
         }
 
         // Step 6: Display task summary and ask user to confirm
         formatSection('📋 Task Summary');
         console.log(`Title: ${taskTitle}`);
-        console.log(`Description: ${taskDescription.substring(0, 300)}${taskDescription.length > 300 ? '...' : ''}`);
+        console.log(`Description: ${issueBody.substring(0, 300)}${issueBody.length > 300 ? '...' : ''}`);
         if (suggestedFiles) {
           console.log(`\nSuggested Files/Locations: ${suggestedFiles.substring(0, 150)}${suggestedFiles.length > 150 ? '...' : ''}`);
         }
@@ -453,7 +498,7 @@ Analyze the idea and respond accordingly.`;
           repo,
           issueNumber: 0,
           title: taskTitle,
-          body: taskDescription + (taskNotes ? `\n\n**Notes:**\n${taskNotes}` : ''),
+          body: issueBody + (taskNotes ? `\n\n**Notes:**\n${taskNotes}` : ''),
           labels: taskLabels,
         });
 

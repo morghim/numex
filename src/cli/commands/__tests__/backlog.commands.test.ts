@@ -1,9 +1,17 @@
 /**
  * Unit Tests for Backlog CLI Commands
- * Tests backlog management commands including smart-add
+ * Tests backlog management commands including smart-add, Type/templates/body integration
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import {
+  parseTypeFromResponse,
+  ensureValidType,
+  mergeLabels,
+  buildIssueBody,
+  parseSectionsFromResponse,
+  DEFAULT_ISSUE_TYPE,
+} from '../../../services/backlog-issue-templates.js';
 
 // Mock command structure
 interface BacklogCommand {
@@ -175,17 +183,109 @@ User's initial idea: "${userIdea}"`;
       expect(prompt).toContain('AI assistant');
     });
 
-    it('should include task requirements in prompt', () => {
+    it('should include task requirements in prompt (FINAL_SUMMARY, Title, Description)', () => {
       const prompt = 'FINAL_SUMMARY:\nTitle: [task title]\nDescription: [detailed description]';
       
       expect(prompt).toContain('FINAL_SUMMARY');
       expect(prompt).toContain('Title:');
       expect(prompt).toContain('Description:');
     });
+
+    it('should include Type in prompt (bug | feature | task | docs)', () => {
+      const prompt = 'Type: bug\nType: feature\nSteps to Reproduce\nAcceptance criteria';
+      expect(prompt).toContain('Type:');
+    });
+  });
+
+  describe('Type extraction and type→label (templates)', () => {
+    it('should extract Type from response (default feature)', () => {
+      expect(parseTypeFromResponse('Type: feature')).toBe('feature');
+      expect(parseTypeFromResponse('No type here')).toBe(DEFAULT_ISSUE_TYPE);
+    });
+
+    it('should extract Type bug and map to label bug', () => {
+      expect(parseTypeFromResponse('Type: bug')).toBe('bug');
+      const labels = mergeLabels('bug', undefined);
+      expect(labels).toContain('bug');
+    });
+
+    it('should merge type-derived label with suggested labels', () => {
+      const merged = mergeLabels('feature', ['security', 'high-priority']);
+      expect(merged[0]).toBe('enhancement');
+      expect(merged).toContain('security');
+      expect(merged).toContain('high-priority');
+    });
+
+    it('should use DEFAULT_ISSUE_TYPE when Type invalid', () => {
+      expect(ensureValidType('unknown')).toBe(DEFAULT_ISSUE_TYPE);
+      expect(ensureValidType(undefined)).toBe(DEFAULT_ISSUE_TYPE);
+    });
+  });
+
+  describe('Body building from template', () => {
+    it('should build feature body from parsed sections', () => {
+      const sections = {
+        Description: 'Overview.',
+        Summary: 'Brief.',
+        'Acceptance criteria': '- AC1',
+        'Suggested implementation': 'Use X.',
+      };
+      const body = buildIssueBody('feature', sections, 'Fallback');
+      expect(body).toContain('## Description');
+      expect(body).toContain('Overview.');
+      expect(body).toContain('## Acceptance criteria');
+    });
+
+    it('should build bug body from parsed sections', () => {
+      const sections = {
+        Description: 'Bug desc',
+        'Steps to Reproduce': '1. Step',
+        'Expected behavior': 'Expected',
+        'Actual behavior': 'Actual',
+        Environment: 'Chrome',
+      };
+      const body = buildIssueBody('bug', sections, 'Fallback');
+      expect(body).toContain('## Steps to Reproduce');
+      expect(body).toContain('## Expected behavior');
+    });
+
+    it('should return fallback when sections empty (no template match)', () => {
+      expect(buildIssueBody('feature', null, 'Plain fallback')).toBe('Plain fallback');
+      expect(buildIssueBody('feature', {}, 'Plain fallback')).toBe('Plain fallback');
+    });
+
+    it('should use raw FINAL_SUMMARY block as body when section extraction fails (fallback)', () => {
+      const block = `Title: T
+Overview: Something
+Details: Other
+Labels: x
+Notes: n`;
+      const sections = parseSectionsFromResponse(block, 'feature');
+      expect(Object.keys(sections).length).toBe(0);
+      const fallbackDescription = block.substring(0, 2000);
+      const body = buildIssueBody('feature', sections, fallbackDescription);
+      expect(body).toBe(fallbackDescription);
+      expect(body).toContain('Overview: Something');
+    });
+
+    it('should parse sections from FINAL_SUMMARY block and build body', () => {
+      const block = `Title: T
+Description: Main desc
+Summary: Brief
+Acceptance criteria: - AC1
+Suggested implementation: Use X
+Labels: x
+Notes: n`;
+      const sections = parseSectionsFromResponse(block, 'feature');
+      expect(sections['Description']).toContain('Main desc');
+      const body = buildIssueBody('feature', sections, 'Fallback');
+      expect(body).toContain('## Description');
+      expect(body).not.toBe('Fallback');
+    });
   });
 
   describe('AI response parsing', () => {
-    it('should extract final summary from AI response', () => {
+    it('should extract final summary from AI response (with optional Suggested Files)', () => {
       const aiResponse = `Here's my analysis...
 
 FINAL_SUMMARY:
@@ -196,13 +296,35 @@ Notes: Consider OAuth integration for future enhancement
 
 This is a great idea!`;
 
-      const finalSummaryMatch = aiResponse.match(/FINAL_SUMMARY:\s*\nTitle:\s*(.+?)\nDescription:\s*(.+?)\nLabels:\s*(.+?)\nNotes:\s*(.+?)(?:\n|$)/s);
+      const finalSummaryMatch = aiResponse.match(
+        /FINAL_SUMMARY:\s*\nTitle:\s*(.+?)\nDescription:\s*(.+?)\n(?:Suggested Files\/Locations:\s*(.+?)\n)?Labels:\s*(.+?)\nNotes:\s*(.+?)(?:\n|$)/s
+      );
 
       expect(finalSummaryMatch).not.toBeNull();
       if (finalSummaryMatch) {
         expect(finalSummaryMatch[1].trim()).toBe('Add User Authentication System');
         expect(finalSummaryMatch[2].trim()).toContain('authentication');
-        expect(finalSummaryMatch[3].trim()).toContain('enhancement');
+        expect(finalSummaryMatch[4].trim()).toContain('enhancement');
+        expect(finalSummaryMatch[5].trim()).toContain('OAuth');
+      }
+    });
+
+    it('should extract final summary with Suggested Files', () => {
+      const aiResponse = `FINAL_SUMMARY:
+Title: Add dark mode
+Description: Implement dark theme support.
+Suggested Files/Locations: src/theme/
+Labels: enhancement,ui
+Notes: None`;
+
+      const finalSummaryMatch = aiResponse.match(
+        /FINAL_SUMMARY:\s*\nTitle:\s*(.+?)\nDescription:\s*(.+?)\n(?:Suggested Files\/Locations:\s*(.+?)\n)?Labels:\s*(.+?)\nNotes:\s*(.+?)(?:\n|$)/s
+      );
+
+      expect(finalSummaryMatch).not.toBeNull();
+      if (finalSummaryMatch) {
+        expect(finalSummaryMatch[1].trim()).toBe('Add dark mode');
+        expect(finalSummaryMatch[3].trim()).toBe('src/theme/');
       }
     });
 
