@@ -464,7 +464,7 @@ Analyze the idea and respond accordingly.`;
           issueBody = taskDescription;
         }
 
-        // Merge type-derived label with suggested labels
+        // Type→label and merge: apply type-derived label (e.g. feature→enhancement) and merge with AI-suggested labels before createIssueAndAddToBacklog
         const mergedLabels = mergeLabels(taskType, taskLabels);
 
         // Enhance body with codebase context if available
