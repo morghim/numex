@@ -18,6 +18,7 @@ import {
   buildIssueBody,
   mergeLabels,
   getTemplateSectionKeys,
+  ensureValidType,
 } from '../../services/backlog-issue-templates.js';
 import { formatTable, formatSuccess, formatError, formatInfo, formatSection } from '../utils/output.js';
 import { selectProject } from '../utils/prompts.js';
@@ -441,19 +442,28 @@ Analyze the idea and respond accordingly.`;
           }
         }
 
-        // If still need clarification after max rounds, use fallback
+        // If still need clarification after max rounds, use fallback: single body + Type = feature
         if (clarificationNeeded) {
           formatInfo(`\n⚠️  Reached maximum clarification rounds (${maxClarificationRounds}). Using available information...`);
           taskTitle = currentIdea.substring(0, 80) || userIdea;
           taskDescription = currentIdea;
+          finalSummaryBlock = '';
+          taskType = DEFAULT_ISSUE_TYPE;
         }
 
-        // Step 5: Build issue body from template (Bug/Feature sections) or fallback to single body (taskDescription)
-        // When AI omits Type or template sections, Type defaults to feature and buildIssueBody returns taskDescription
+        // Step 5: Build issue body from template (Bug/Feature sections) or fallback to single body (taskDescription).
+        // When AI does not adhere to Type or template sections: default Type = feature, fallback body = single block (taskDescription).
+        taskType = ensureValidType(taskType);
         let issueBody: string;
         if (finalSummaryBlock) {
           const sections = parseSectionsFromResponse(finalSummaryBlock, taskType);
-          issueBody = buildIssueBody(taskType, sections, taskDescription);
+          const hasSections = sections && Object.keys(sections).length > 0;
+          if (!hasSections) {
+            taskType = DEFAULT_ISSUE_TYPE;
+            issueBody = taskDescription;
+          } else {
+            issueBody = buildIssueBody(taskType, sections, taskDescription);
+          }
         } else {
           issueBody = taskDescription;
         }

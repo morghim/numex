@@ -180,14 +180,27 @@ export function mergeLabels(type: IssueType, suggestedLabels: string[] | undefin
   return result;
 }
 
+const VALID_ISSUE_TYPES: readonly IssueType[] = ['bug', 'feature', 'task', 'docs'];
+
 /**
  * Parse issue type from AI response. Looks for "Type: bug|feature|task|docs" (case-insensitive).
- * Default: feature.
+ * When AI omits Type or uses an invalid value, returns DEFAULT_ISSUE_TYPE (feature).
  */
 export function parseTypeFromResponse(responseText: string): IssueType {
-  const match = responseText.match(/Type:\s*(bug|feature|task|docs)/i);
+  const match = responseText.match(/Type:\s*(\w+)/i);
   if (!match) return DEFAULT_ISSUE_TYPE;
-  return match[1].toLowerCase() as IssueType;
+  const raw = match[1].toLowerCase();
+  return VALID_ISSUE_TYPES.includes(raw as IssueType) ? (raw as IssueType) : DEFAULT_ISSUE_TYPE;
+}
+
+/**
+ * Ensure the given type is a valid IssueType. When AI does not adhere to Type field,
+ * use this before building body/labels so we always default to DEFAULT_ISSUE_TYPE (feature).
+ */
+export function ensureValidType(type: string | undefined | null): IssueType {
+  if (type == null || typeof type !== 'string') return DEFAULT_ISSUE_TYPE;
+  const raw = type.toLowerCase().trim();
+  return VALID_ISSUE_TYPES.includes(raw as IssueType) ? (raw as IssueType) : DEFAULT_ISSUE_TYPE;
 }
 
 /** All possible section/header names that can appear in FINAL_SUMMARY (for regex terminators) */

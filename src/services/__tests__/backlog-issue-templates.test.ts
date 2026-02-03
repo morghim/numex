@@ -5,6 +5,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   parseTypeFromResponse,
+  ensureValidType,
   mergeLabels,
   buildIssueBody,
   parseSectionsFromResponse,
@@ -33,6 +34,25 @@ describe('backlog-issue-templates', () => {
     it('returns task and docs', () => {
       expect(parseTypeFromResponse('Type: task')).toBe('task');
       expect(parseTypeFromResponse('Type: docs')).toBe('docs');
+    });
+  });
+
+  describe('ensureValidType', () => {
+    it('returns valid types as-is (case-insensitive)', () => {
+      expect(ensureValidType('bug')).toBe('bug');
+      expect(ensureValidType('feature')).toBe('feature');
+      expect(ensureValidType('FEATURE')).toBe('feature');
+      expect(ensureValidType('Bug')).toBe('bug');
+      expect(ensureValidType('task')).toBe('task');
+      expect(ensureValidType('docs')).toBe('docs');
+    });
+
+    it('returns DEFAULT_ISSUE_TYPE (feature) when type missing or invalid', () => {
+      expect(ensureValidType(undefined)).toBe(DEFAULT_ISSUE_TYPE);
+      expect(ensureValidType(null)).toBe(DEFAULT_ISSUE_TYPE);
+      expect(ensureValidType('')).toBe(DEFAULT_ISSUE_TYPE);
+      expect(ensureValidType('unknown')).toBe(DEFAULT_ISSUE_TYPE);
+      expect(ensureValidType('enhancement')).toBe(DEFAULT_ISSUE_TYPE);
     });
   });
 
