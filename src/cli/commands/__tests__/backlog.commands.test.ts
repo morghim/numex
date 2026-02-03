@@ -4,6 +4,14 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import {
+  parseTypeFromResponse,
+  mergeLabels,
+  buildIssueBody,
+  parseSectionsFromResponse,
+  DEFAULT_ISSUE_TYPE,
+  getLabelForType,
+} from '../../../services/backlog-issue-templates.js';
 
 // Mock command structure
 interface BacklogCommand {
@@ -185,7 +193,7 @@ User's initial idea: "${userIdea}"`;
   });
 
   describe('AI response parsing', () => {
-    it('should extract final summary from AI response', () => {
+    it('should extract final summary from AI response (with optional Type and Suggested Files)', () => {
       const aiResponse = `Here's my analysis...
 
 FINAL_SUMMARY:
@@ -196,13 +204,37 @@ Notes: Consider OAuth integration for future enhancement
 
 This is a great idea!`;
 
-      const finalSummaryMatch = aiResponse.match(/FINAL_SUMMARY:\s*\nTitle:\s*(.+?)\nDescription:\s*(.+?)\nLabels:\s*(.+?)\nNotes:\s*(.+?)(?:\n|$)/s);
+      const finalSummaryMatch = aiResponse.match(
+        /FINAL_SUMMARY:\s*\n(?:Type:\s*(bug|feature|task|docs)\s*\n)?Title:\s*(.+?)\nDescription:\s*(.+?)\n(?:Suggested Files\/Locations:\s*(.+?)\n)?Labels:\s*(.+?)\nNotes:\s*(.+?)(?:\n|$)/s
+      );
 
       expect(finalSummaryMatch).not.toBeNull();
       if (finalSummaryMatch) {
-        expect(finalSummaryMatch[1].trim()).toBe('Add User Authentication System');
-        expect(finalSummaryMatch[2].trim()).toContain('authentication');
-        expect(finalSummaryMatch[3].trim()).toContain('enhancement');
+        expect(finalSummaryMatch[2].trim()).toBe('Add User Authentication System');
+        expect(finalSummaryMatch[3].trim()).toContain('authentication');
+        expect(finalSummaryMatch[5].trim()).toContain('enhancement');
+        expect(finalSummaryMatch[6].trim()).toContain('OAuth');
+      }
+    });
+
+    it('should extract final summary with Type and Suggested Files', () => {
+      const aiResponse = `FINAL_SUMMARY:
+Type: feature
+Title: Add dark mode
+Description: Implement dark theme support.
+Suggested Files/Locations: src/theme/
+Labels: enhancement,ui
+Notes: None`;
+
+      const finalSummaryMatch = aiResponse.match(
+        /FINAL_SUMMARY:\s*\n(?:Type:\s*(bug|feature|task|docs)\s*\n)?Title:\s*(.+?)\nDescription:\s*(.+?)\n(?:Suggested Files\/Locations:\s*(.+?)\n)?Labels:\s*(.+?)\nNotes:\s*(.+?)(?:\n|$)/s
+      );
+
+      expect(finalSummaryMatch).not.toBeNull();
+      if (finalSummaryMatch) {
+        expect(finalSummaryMatch[1].trim()).toBe('feature');
+        expect(finalSummaryMatch[2].trim()).toBe('Add dark mode');
+        expect(finalSummaryMatch[4].trim()).toBe('src/theme/');
       }
     });
 
@@ -234,6 +266,87 @@ This is a great idea!`;
       const labels = labelsStr.split(',').map(l => l.trim()).filter(Boolean);
 
       expect(labels).toHaveLength(0);
+    });
+  });
+
+  describe('Type and template (backlog-issue-templates)', () => {
+    it('should parse Type from response (default feature)', () => {
+      expect(parseTypeFromResponse('Type: bug')).toBe('bug');
+      expect(parseTypeFromResponse('Type: feature')).toBe('feature');
+      expect(parseTypeFromResponse('Type: task')).toBe('task');
+      expect(parseTypeFromResponse('Type: docs')).toBe('docs');
+      expect(parseTypeFromResponse('No type here')).toBe(DEFAULT_ISSUE_TYPE);
+    });
+
+    it('should default to feature when Type missing', () => {
+      expect(parseTypeFromResponse('Title: Something\nDescription: ...')).toBe('feature');
+    });
+
+    it('should map type to label', () => {
+      expect(getLabelForType('bug')).toBe('bug');
+      expect(getLabelForType('feature')).toBe('enhancement');
+      expect(getLabelForType('task')).toBe('task');
+      expect(getLabelForType('docs')).toBe('documentation');
+    });
+
+    it('should merge type label with suggested labels (no duplicates)', () => {
+      const merged = mergeLabels('feature', ['security', 'high-priority']);
+      expect(merged).toContain('enhancement');
+      expect(merged).toContain('security');
+      expect(merged).toContain('high-priority');
+      expect(merged[0]).toBe('enhancement');
+      const mergedBug = mergeLabels('bug', ['bug', 'urgent']);
+      expect(mergedBug.filter((l) => l.toLowerCase() === 'bug')).toHaveLength(1);
+    });
+
+    it('should build issue body from template sections (feature)', () => {
+      const sections = {
+        Description: 'Overview of the feature.',
+        Summary: 'Brief summary.',
+        'Acceptance criteria': '- Criterion 1\n- Criterion 2',
+        'Suggested implementation': 'Use theme service.',
+      };
+      const body = buildIssueBody('feature', sections, 'Fallback text');
+      expect(body).toContain('## Description');
+      expect(body).toContain('Overview of the feature.');
+      expect(body).toContain('## Acceptance criteria');
+      expect(body).toContain('Criterion 1');
+    });
+
+    it('should build issue body from template sections (bug)', () => {
+      const sections = {
+        Description: 'Button does not submit.',
+        'Steps to Reproduce': '1. Click button\n2. Nothing happens',
+        'Expected behavior': 'Form submits.',
+        'Actual behavior': 'No action.',
+        Environment: 'Chrome 120.',
+      };
+      const body = buildIssueBody('bug', sections, 'Fallback');
+      expect(body).toContain('## Steps to Reproduce');
+      expect(body).toContain('## Expected behavior');
+      expect(body).toContain('Form submits.');
+    });
+
+    it('should fallback to plain description when no sections', () => {
+      const body = buildIssueBody('feature', null, 'Plain fallback description');
+      expect(body).toBe('Plain fallback description');
+      const bodyEmpty = buildIssueBody('feature', {}, 'Fallback');
+      expect(bodyEmpty).toBe('Fallback');
+    });
+
+    it('should parse template sections from FINAL_SUMMARY block', () => {
+      const block = `Title: Add feature
+Description: Main description here.
+Summary: Brief summary.
+Acceptance criteria: - AC1
+Suggested implementation: Use X.
+Suggested Files/Locations: src/
+Labels: enhancement
+Notes: None`;
+      const sections = parseSectionsFromResponse(block, 'feature');
+      expect(sections['Description']).toContain('Main description');
+      expect(sections['Summary']).toContain('Brief summary');
+      expect(sections['Acceptance criteria']).toContain('AC1');
     });
   });
 
