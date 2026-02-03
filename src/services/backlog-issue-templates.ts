@@ -227,11 +227,15 @@ function escapeRegex(s: string): string {
  * Extract template sections from AI response text (typically the block after FINAL_SUMMARY:).
  * Looks for "SectionName:" followed by content until the next known header.
  * Returns key-value map; keys are section names (as in template).
+ * Returns empty object when input is missing/invalid (fallback-safe).
  */
 export function parseSectionsFromResponse(
   finalSummaryBlock: string,
   type: IssueType
 ): TemplateSections {
+  if (typeof finalSummaryBlock !== 'string' || !finalSummaryBlock.trim()) {
+    return {};
+  }
   const keys = getTemplateSectionKeys(type);
   const sections: TemplateSections = {};
 

@@ -427,11 +427,23 @@ Analyze the idea and respond accordingly.`;
           taskDescription = currentIdea;
         }
 
-        // Build body from template when we have parsed FINAL_SUMMARY; otherwise use description as fallback
+        // Build body from template when we have parsed FINAL_SUMMARY; otherwise use description as fallback.
+        // Fallback when section extraction fails or throws: use raw FINAL_SUMMARY block or taskDescription as body.
         let issueBody: string;
         if (finalSummaryBlockStored) {
-          const sections = parseSectionsFromResponse(finalSummaryBlockStored, issueType);
-          issueBody = buildIssueBody(issueType, sections, taskDescription);
+          const fallbackDescription = finalSummaryBlockStored.substring(0, 2000) || taskDescription;
+          try {
+            const sections = parseSectionsFromResponse(finalSummaryBlockStored, issueType);
+            const hasTemplateSections = Object.keys(sections).length > 0;
+            const bodyFallback = hasTemplateSections ? taskDescription : fallbackDescription;
+            issueBody = buildIssueBody(issueType, sections, bodyFallback);
+            if (!hasTemplateSections) {
+              formatInfo('⚠️  Template sections could not be extracted; using full summary as issue body.\n');
+            }
+          } catch (_err) {
+            issueBody = fallbackDescription;
+            formatInfo('⚠️  Template section extraction failed; using full summary as issue body.\n');
+          }
         } else {
           issueBody = taskDescription;
         }

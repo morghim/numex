@@ -254,6 +254,20 @@ User's initial idea: "${userIdea}"`;
       expect(buildIssueBody('feature', {}, 'Plain fallback')).toBe('Plain fallback');
     });
 
+    it('should use raw FINAL_SUMMARY block as body when section extraction fails (fallback)', () => {
+      const block = `Title: T
+Overview: Something
+Details: Other
+Labels: x
+Notes: n`;
+      const sections = parseSectionsFromResponse(block, 'feature');
+      expect(Object.keys(sections).length).toBe(0);
+      const fallbackDescription = block.substring(0, 2000);
+      const body = buildIssueBody('feature', sections, fallbackDescription);
+      expect(body).toBe(fallbackDescription);
+      expect(body).toContain('Overview: Something');
+    });
+
     it('should parse sections from FINAL_SUMMARY block and build body', () => {
       const block = `Title: T
 Description: Main desc

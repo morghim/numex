@@ -269,5 +269,10 @@ Notes: n`;
       const body = buildIssueBody('feature', sections, 'Plain fallback description');
       expect(body).toBe('Plain fallback description');
     });
+
+    it('returns empty sections for empty or whitespace-only block (fallback-safe)', () => {
+      expect(Object.keys(parseSectionsFromResponse('', 'feature')).length).toBe(0);
+      expect(Object.keys(parseSectionsFromResponse('   \n\t  ', 'feature')).length).toBe(0);
+    });
   });
 });
