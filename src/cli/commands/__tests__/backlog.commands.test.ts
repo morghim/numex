@@ -11,6 +11,9 @@ import {
   parseSectionsFromResponse,
   DEFAULT_ISSUE_TYPE,
   getLabelForType,
+  getTemplateSectionKeys,
+  BUG_TEMPLATE_SECTIONS,
+  FEATURE_TEMPLATE_SECTIONS,
 } from '../../../services/backlog-issue-templates.js';
 
 // Mock command structure
@@ -358,6 +361,80 @@ Notes: None`;
       expect(sections['Description']).toContain('Main description');
       expect(sections['Summary']).toContain('Brief summary');
       expect(sections['Acceptance criteria']).toContain('AC1');
+    });
+
+    it('should parse Type case-insensitively', () => {
+      expect(parseTypeFromResponse('Type: FEATURE')).toBe('feature');
+      expect(parseTypeFromResponse('Type: Bug')).toBe('bug');
+      expect(parseTypeFromResponse('Type: TASK')).toBe('task');
+      expect(parseTypeFromResponse('Type: DOCS')).toBe('docs');
+    });
+
+    it('should default to feature when Type is unknown or invalid', () => {
+      expect(parseTypeFromResponse('Type: unknown')).toBe(DEFAULT_ISSUE_TYPE);
+      expect(parseTypeFromResponse('Type: enhancement')).toBe(DEFAULT_ISSUE_TYPE);
+      expect(parseTypeFromResponse('Random text without Type:')).toBe('feature');
+    });
+
+    it('should return template section keys for type', () => {
+      const bugKeys = getTemplateSectionKeys('bug');
+      expect(bugKeys).toEqual(BUG_TEMPLATE_SECTIONS);
+      expect(bugKeys).toContain('Steps to Reproduce');
+      expect(bugKeys).toContain('Expected behavior');
+      const featureKeys = getTemplateSectionKeys('feature');
+      expect(featureKeys).toEqual(FEATURE_TEMPLATE_SECTIONS);
+      expect(featureKeys).toContain('Acceptance criteria');
+      expect(getTemplateSectionKeys('task')).toEqual(FEATURE_TEMPLATE_SECTIONS);
+      expect(getTemplateSectionKeys('docs')).toEqual(FEATURE_TEMPLATE_SECTIONS);
+    });
+
+    it('should build body from placeholders when sections empty and usePlaceholdersForEmpty true', () => {
+      const body = buildIssueBody('feature', {}, 'Fallback', { usePlaceholdersForEmpty: true });
+      expect(body).not.toBe('Fallback');
+      expect(body).toContain('## Description');
+      expect(body).toContain('## Summary');
+      expect(body).toContain('## Acceptance criteria');
+    });
+
+    it('should build body with partial sections (only some keys present)', () => {
+      const sections = { Description: 'Only description filled.' };
+      const body = buildIssueBody('feature', sections, 'Fallback');
+      expect(body).toContain('## Description');
+      expect(body).toContain('Only description filled.');
+      expect(body).not.toContain('## Summary');
+    });
+
+    it('should parse sections from FINAL_SUMMARY block for bug type', () => {
+      const block = `Title: Fix submit button
+Description: Button does not submit.
+Steps to Reproduce: 1. Click 2. Nothing
+Expected behavior: Form submits.
+Actual behavior: No action.
+Environment: Chrome 120.
+Suggested Files/Locations: src/form.ts
+Labels: bug
+Notes: None`;
+      const sections = parseSectionsFromResponse(block, 'bug');
+      expect(sections['Description']).toContain('Button does not submit');
+      expect(sections['Steps to Reproduce']).toContain('1. Click');
+      expect(sections['Expected behavior']).toContain('Form submits');
+      expect(sections['Actual behavior']).toContain('No action');
+      expect(sections['Environment']).toContain('Chrome 120');
+    });
+
+    it('should return empty sections when block is empty or has no matching headers', () => {
+      const empty = parseSectionsFromResponse('', 'feature');
+      expect(Object.keys(empty)).toHaveLength(0);
+      const noHeaders = parseSectionsFromResponse('Just some random text', 'feature');
+      expect(Object.keys(noHeaders)).toHaveLength(0);
+    });
+
+    it('should build bug body with usePlaceholdersForEmpty when sections empty', () => {
+      const body = buildIssueBody('bug', {}, 'Fallback', { usePlaceholdersForEmpty: true });
+      expect(body).not.toBe('Fallback');
+      expect(body).toContain('## Description');
+      expect(body).toContain('## Steps to Reproduce');
+      expect(body).toContain('## Expected behavior');
     });
   });
 
