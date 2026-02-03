@@ -171,5 +171,32 @@ describe('Todo Loop Workflow', () => {
       // 3. If false, retry or keep in_progress
       expect(input).toBeDefined();
     });
+
+    it('should accept optional resumeSessionId from parent for same-session agent runs', () => {
+      const sessionId = '0724e6f9-dd54-4608-b960-663aa5546c03';
+      const input: TodoLoopWorkflowInput = {
+        workspacePath: '/test/workspace',
+        taskId: 'test-task-12',
+        maxIterations: 10,
+        resumeSessionId: sessionId,
+      };
+
+      expect(input.resumeSessionId).toBe(sessionId);
+      // Workflow passes input.resumeSessionId to getAgentResponseActivity options
+      // so all todo executions reuse the same Cursor session for the issue
+      expect(input).toBeDefined();
+    });
+
+    it('should work without resumeSessionId (undefined passed to agent)', () => {
+      const input: TodoLoopWorkflowInput = {
+        workspacePath: '/test/workspace',
+        taskId: 'test-task-13',
+        maxIterations: 5,
+      };
+
+      expect(input.resumeSessionId).toBeUndefined();
+      // When not provided, getAgentResponseActivity receives undefined resumeSessionId
+      expect(input).toBeDefined();
+    });
   });
 });

@@ -940,6 +940,7 @@ export async function agentCoordinationWorkflow(
                 workspacePath: input.workspacePath,
                 taskId: input.taskId,
                 agentWorkspacePath: agentWorkspacePath ?? undefined,
+                resumeSessionId: resumeSessionId ?? undefined,
                 maxIterations: 50,
                 checkIntervalMs: 5000,
               } as TodoLoopWorkflowInput,

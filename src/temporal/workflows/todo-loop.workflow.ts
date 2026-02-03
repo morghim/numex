@@ -95,6 +95,8 @@ export interface TodoLoopWorkflowInput {
   taskId: string;
   /** When provided (e.g. from parent workflow), use this agent workspace instead of resolving/creating one */
   agentWorkspacePath?: string;
+  /** Parent's session ID for the issue; all todo runs reuse this Cursor session instead of creating new ones */
+  resumeSessionId?: string;
   maxIterations?: number; // Default: 50
   checkIntervalMs?: number; // Default: 5000 (5 seconds)
   enableParallelProcessing?: boolean; // Default: false
@@ -442,6 +444,7 @@ export async function todoLoopWorkflow(
                   timeout: 10 * 60 * 1000,
                   taskId: input.taskId,
                   projectWorkspacePath: input.workspacePath, // Pass project workspace for database operations
+                  resumeSessionId: input.resumeSessionId,
                 });
                 const response = typeof responseResult === 'string' ? responseResult : responseResult.text;
 
@@ -579,6 +582,7 @@ export async function todoLoopWorkflow(
                   timeout: 10 * 60 * 1000,
                   taskId: input.taskId,
                   projectWorkspacePath: input.workspacePath, // Pass project workspace for database operations
+                  resumeSessionId: input.resumeSessionId,
                 });
                 const response = typeof responseResult === 'string' ? responseResult : responseResult.text;
 
