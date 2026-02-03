@@ -255,6 +255,7 @@ export function registerBacklogCommands(program: Command) {
         let conversationHistory = '';
         const maxClarificationRounds = 3;
         let clarificationRound = 0;
+        let resumeSessionId: string | undefined;
 
         // Loop to get clarification if needed
         while (clarificationNeeded && clarificationRound < maxClarificationRounds) {
@@ -319,9 +320,13 @@ Analyze the idea and respond accordingly.`;
               mode: 'ask', // Use 'ask' mode for interactive clarification
               timeout: 300000, // 5 minutes
               model: config.model, // Use MODEL from environment variable
+              resumeSessionId,
             }
           );
 
+          if (typeof aiResponse === 'object' && aiResponse !== null && 'sessionId' in aiResponse && aiResponse.sessionId) {
+            resumeSessionId = aiResponse.sessionId;
+          }
           const responseText = typeof aiResponse === 'string' ? aiResponse : aiResponse.text;
           console.log('\n🤖 AI Agent Response:');
           console.log(responseText);
