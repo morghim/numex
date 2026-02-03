@@ -4,6 +4,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { Command } from 'commander';
 import {
   parseTypeFromResponse,
   ensureValidType,
@@ -12,6 +13,30 @@ import {
   parseSectionsFromResponse,
   DEFAULT_ISSUE_TYPE,
 } from '../../../services/backlog-issue-templates.js';
+
+// Mocks for resumeSessionId test (used by vi.mock factories when backlog.commands is imported)
+const resumeSessionIdMocks = {
+  spawnAgent: vi.fn(),
+  getProjectByWorkspace: vi.fn(),
+  analyzeCodebase: vi.fn(),
+  inquirerPrompt: vi.fn(),
+};
+const resumeSessionIdConfig = { model: 'test-model' };
+
+vi.mock('../../../services/cursor-agent.service.js', () => ({
+  cursorAgentService: {
+    spawnAgentAndCollectResponse: (prompt: string, workspacePath: string, options?: { resumeSessionId?: string }) =>
+      resumeSessionIdMocks.spawnAgent(prompt, workspacePath, options),
+  },
+}));
+vi.mock('../../../services/project.service.js', () => ({
+  projectService: { getProjectByWorkspace: () => resumeSessionIdMocks.getProjectByWorkspace() },
+}));
+vi.mock('../../../services/codebase-analysis.service.js', () => ({
+  analyzeCodebase: () => resumeSessionIdMocks.analyzeCodebase(),
+}));
+vi.mock('inquirer', () => ({ default: { prompt: (q: unknown) => resumeSessionIdMocks.inquirerPrompt(q) } }));
+vi.mock('../../../config/index.js', () => ({ config: resumeSessionIdConfig }));
 
 // Mock command structure
 interface BacklogCommand {
@@ -608,6 +633,66 @@ Notes: None`;
       const display = `Notes: ${notes}`;
 
       expect(display).toContain(notes);
+    });
+  });
+
+  describe('resumeSessionId in clarification loop (smart-add)', () => {
+    beforeEach(() => {
+      vi.clearAllMocks();
+      resumeSessionIdMocks.getProjectByWorkspace.mockResolvedValue({
+        project: {
+          name: 'Test Project',
+          githubRepo: 'owner/repo',
+          githubProjectNumber: 1,
+          githubProjectOwner: 'owner',
+        },
+        agents: [],
+      });
+      resumeSessionIdMocks.analyzeCodebase.mockResolvedValue({
+        framework: 'none',
+        primaryLanguage: 'TypeScript',
+        packageManager: 'npm',
+        dependencies: { backend: [] },
+      });
+      resumeSessionIdMocks.inquirerPrompt
+        .mockResolvedValueOnce({ answer: 'Dark mode toggle' })
+        .mockResolvedValueOnce({ confirm: false });
+    });
+
+    it('passes resumeSessionId from first response into second spawnAgentAndCollectResponse call', async () => {
+      const sessionId = 'test-session-id-123';
+      const needClarification = `NEED_CLARIFICATION:
+Question: Which feature do you mean?`;
+      const finalSummary = `FINAL_SUMMARY:
+Title: Add dark mode
+Description: Add a dark mode toggle.
+Labels: none
+Notes: None`;
+
+      resumeSessionIdMocks.spawnAgent
+        .mockResolvedValueOnce({ text: needClarification, sessionId })
+        .mockResolvedValueOnce({ text: finalSummary, sessionId });
+
+      const program = new Command();
+      const { registerBacklogCommands } = await import('../backlog.commands.js');
+      registerBacklogCommands(program);
+
+      await program.parseAsync([
+        'node',
+        'cli',
+        'backlog',
+        'smart-add',
+        '--workspace',
+        '/tmp/test-workspace',
+        '--idea',
+        'add feature',
+      ]);
+
+      expect(resumeSessionIdMocks.spawnAgent).toHaveBeenCalledTimes(2);
+      const firstCallOptions = resumeSessionIdMocks.spawnAgent.mock.calls[0]?.[2];
+      const secondCallOptions = resumeSessionIdMocks.spawnAgent.mock.calls[1]?.[2];
+      expect(firstCallOptions?.resumeSessionId).toBeUndefined();
+      expect(secondCallOptions?.resumeSessionId).toBe(sessionId);
     });
   });
 });
