@@ -33,6 +33,51 @@ export const FEATURE_TEMPLATE_SECTIONS = [
   'Suggested implementation',
 ] as const;
 
+/**
+ * Definition of an issue template: section keys and optional placeholder text per section.
+ * Used for building issue bodies and for documentation.
+ */
+export interface IssueTemplateDefinition {
+  /** Section headers in display order */
+  sectionKeys: readonly string[];
+  /** Optional placeholder or default text when section content is missing */
+  placeholders?: Partial<Record<string, string>>;
+}
+
+/** Bug template: sections and default placeholders for bug reports */
+export const BUG_TEMPLATE: IssueTemplateDefinition = {
+  sectionKeys: BUG_TEMPLATE_SECTIONS,
+  placeholders: {
+    Description: 'Describe the bug and impact.',
+    'Steps to Reproduce': '1. Step one\n2. Step two\n3. ...',
+    'Expected behavior': 'What should happen.',
+    'Actual behavior': 'What actually happens.',
+    Environment: 'OS, browser/version, app version (or N/A).',
+  },
+};
+
+/** Feature template: sections and default placeholders for feature requests */
+export const FEATURE_TEMPLATE: IssueTemplateDefinition = {
+  sectionKeys: FEATURE_TEMPLATE_SECTIONS,
+  placeholders: {
+    Description: 'Overview of the feature.',
+    Summary: 'Brief summary.',
+    'Acceptance criteria': '- Criterion 1\n- Criterion 2',
+    'Suggested implementation': 'High-level approach or file areas.',
+  },
+};
+
+/**
+ * Canonical Bug and Feature templates by issue type.
+ * task/docs use FEATURE_TEMPLATE.
+ */
+export const ISSUE_TEMPLATES: Record<IssueType, IssueTemplateDefinition> = {
+  bug: BUG_TEMPLATE,
+  feature: FEATURE_TEMPLATE,
+  task: FEATURE_TEMPLATE,
+  docs: FEATURE_TEMPLATE,
+};
+
 export type BugSectionKey = (typeof BUG_TEMPLATE_SECTIONS)[number];
 export type FeatureSectionKey = (typeof FEATURE_TEMPLATE_SECTIONS)[number];
 
@@ -40,49 +85,67 @@ export type FeatureSectionKey = (typeof FEATURE_TEMPLATE_SECTIONS)[number];
 export type TemplateSections = Partial<Record<string, string>>;
 
 /**
- * Get section keys for the given issue type
+ * Get the full template definition (section keys + placeholders) for the given issue type
  */
-export function getTemplateSectionKeys(type: IssueType): readonly string[] {
+export function getTemplateDefinition(type: IssueType): IssueTemplateDefinition {
   switch (type) {
     case 'bug':
-      return BUG_TEMPLATE_SECTIONS;
+      return BUG_TEMPLATE;
     case 'feature':
     case 'task':
     case 'docs':
     default:
-      return FEATURE_TEMPLATE_SECTIONS;
+      return FEATURE_TEMPLATE;
   }
 }
 
 /**
+ * Get section keys for the given issue type
+ */
+export function getTemplateSectionKeys(type: IssueType): readonly string[] {
+  return getTemplateDefinition(type).sectionKeys;
+}
+
+/**
  * Build issue body from template sections.
- * Uses provided sections when present; otherwise leaves section header with empty content.
- * If no sections are provided, returns fallbackDescription (single-block body).
+ * Uses provided sections when present; when usePlaceholdersForEmpty is true, fills missing
+ * sections with the template placeholder (if any). If no sections are provided and not
+ * using placeholders, returns fallbackDescription (single-block body).
  */
 export function buildIssueBody(
   type: IssueType,
   sections: TemplateSections | null,
-  fallbackDescription: string
+  fallbackDescription: string,
+  options?: { usePlaceholdersForEmpty?: boolean }
 ): string {
+  const usePlaceholders = options?.usePlaceholdersForEmpty ?? false;
+  const def = getTemplateDefinition(type);
+  const keys = def.sectionKeys;
+
   if (!sections || Object.keys(sections).length === 0) {
-    return fallbackDescription;
+    if (!usePlaceholders || !def.placeholders) {
+      return fallbackDescription;
+    }
+    // Build body from template placeholders only
+    const parts = keys.map((key) => {
+      const value = def.placeholders?.[key] ?? '';
+      return value ? `## ${key}\n\n${value}` : '';
+    }).filter(Boolean);
+    return parts.length > 0 ? parts.join('\n\n') : fallbackDescription;
   }
 
-  const keys = getTemplateSectionKeys(type);
   const parts: string[] = [];
-
   for (const key of keys) {
     const value = sections[key]?.trim();
-    if (value) {
-      parts.push(`## ${key}\n\n${value}`);
+    const content = value || (usePlaceholders ? def.placeholders?.[key] : undefined);
+    if (content) {
+      parts.push(`## ${key}\n\n${content}`);
     }
   }
 
-  // If we have at least one section, use it; otherwise fallback
   if (parts.length === 0) {
     return fallbackDescription;
   }
-
   return parts.join('\n\n');
 }
 

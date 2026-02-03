@@ -11,7 +11,11 @@ import {
   DEFAULT_ISSUE_TYPE,
   getLabelForType,
   getTemplateSectionKeys,
+  getTemplateDefinition,
   TYPE_TO_LABEL,
+  BUG_TEMPLATE,
+  FEATURE_TEMPLATE,
+  ISSUE_TEMPLATES,
 } from '../backlog-issue-templates.js';
 
 describe('backlog-issue-templates', () => {
@@ -92,6 +96,19 @@ describe('backlog-issue-templates', () => {
       expect(body).toContain('## Expected behavior');
       expect(body).toContain('Expected');
     });
+
+    it('builds body from template placeholders when sections empty and usePlaceholdersForEmpty true', () => {
+      const body = buildIssueBody('feature', null, 'Fallback', { usePlaceholdersForEmpty: true });
+      expect(body).toContain('## Description');
+      expect(body).toContain('Overview of the feature');
+      expect(body).toContain('## Acceptance criteria');
+      expect(body).not.toBe('Fallback');
+    });
+
+    it('returns fallback when sections empty and usePlaceholdersForEmpty false (default)', () => {
+      expect(buildIssueBody('feature', null, 'Fallback')).toBe('Fallback');
+      expect(buildIssueBody('feature', {}, 'Fallback')).toBe('Fallback');
+    });
   });
 
   describe('getTemplateSectionKeys', () => {
@@ -104,6 +121,49 @@ describe('backlog-issue-templates', () => {
     it('returns feature sections for feature/task/docs', () => {
       expect(getTemplateSectionKeys('feature')).toContain('Acceptance criteria');
       expect(getTemplateSectionKeys('task')).toContain('Summary');
+    });
+  });
+
+  describe('Bug and Feature template definitions', () => {
+    it('BUG_TEMPLATE has sectionKeys and placeholders', () => {
+      expect(BUG_TEMPLATE.sectionKeys).toEqual([
+        'Description',
+        'Steps to Reproduce',
+        'Expected behavior',
+        'Actual behavior',
+        'Environment',
+      ]);
+      expect(BUG_TEMPLATE.placeholders).toBeDefined();
+      expect(BUG_TEMPLATE.placeholders!['Steps to Reproduce']).toContain('Step');
+      expect(BUG_TEMPLATE.placeholders!['Expected behavior']).toBeDefined();
+    });
+
+    it('FEATURE_TEMPLATE has sectionKeys and placeholders', () => {
+      expect(FEATURE_TEMPLATE.sectionKeys).toEqual([
+        'Description',
+        'Summary',
+        'Acceptance criteria',
+        'Suggested implementation',
+      ]);
+      expect(FEATURE_TEMPLATE.placeholders).toBeDefined();
+      expect(FEATURE_TEMPLATE.placeholders!['Acceptance criteria']).toContain('Criterion');
+    });
+
+    it('getTemplateDefinition returns BUG_TEMPLATE for bug', () => {
+      expect(getTemplateDefinition('bug')).toBe(BUG_TEMPLATE);
+    });
+
+    it('getTemplateDefinition returns FEATURE_TEMPLATE for feature/task/docs', () => {
+      expect(getTemplateDefinition('feature')).toBe(FEATURE_TEMPLATE);
+      expect(getTemplateDefinition('task')).toBe(FEATURE_TEMPLATE);
+      expect(getTemplateDefinition('docs')).toBe(FEATURE_TEMPLATE);
+    });
+
+    it('ISSUE_TEMPLATES maps bug to BUG_TEMPLATE and feature/task/docs to FEATURE_TEMPLATE', () => {
+      expect(ISSUE_TEMPLATES.bug).toBe(BUG_TEMPLATE);
+      expect(ISSUE_TEMPLATES.feature).toBe(FEATURE_TEMPLATE);
+      expect(ISSUE_TEMPLATES.task).toBe(FEATURE_TEMPLATE);
+      expect(ISSUE_TEMPLATES.docs).toBe(FEATURE_TEMPLATE);
     });
   });
 

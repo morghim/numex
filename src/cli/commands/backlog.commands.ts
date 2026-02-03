@@ -17,6 +17,7 @@ import {
   parseSectionsFromResponse,
   buildIssueBody,
   mergeLabels,
+  getTemplateSectionKeys,
 } from '../../services/backlog-issue-templates.js';
 import { formatTable, formatSuccess, formatError, formatInfo, formatSection } from '../utils/output.js';
 import { selectProject } from '../utils/prompts.js';
@@ -288,20 +289,13 @@ Question: [your specific clarifying question based on codebase context]
 If idea is clear, respond with FINAL_SUMMARY using this structure:
 - **Type** (first line, required): exactly one of bug, feature, task, docs. Default if omitted: **feature**.
 - **Title** and **Description**: always include.
-- Then include the template sections that match the type:
+- Then include the template sections that match the type (section names from code templates):
 
 **For Type: bug** — include these sections (fill with content or "N/A" if not applicable):
-- Description: [what the bug is]
-- Steps to Reproduce: [numbered steps]
-- Expected behavior: [what should happen]
-- Actual behavior: [what actually happens]
-- Environment: [OS, version, etc.]
+${getTemplateSectionKeys('bug').map((s) => `- ${s}: [content]`).join('\n')}
 
 **For Type: feature** (or task/docs) — include these sections:
-- Description: [overview]
-- Summary: [brief summary]
-- Acceptance criteria: [bullet list]
-- Suggested implementation: [high-level approach, file areas]
+${getTemplateSectionKeys('feature').map((s) => `- ${s}: [content]`).join('\n')}
 
 Then always include:
 - Suggested Files/Locations: [file paths or directories]
@@ -312,10 +306,7 @@ Example FINAL_SUMMARY (Type must be first line; default: feature):
 FINAL_SUMMARY:
 Type: feature
 Title: [task title, max 80 chars]
-Description: [detailed description]
-Summary: [brief summary]
-Acceptance criteria: [criteria]
-Suggested implementation: [approach]
+${getTemplateSectionKeys('feature').map((s) => `${s}: [content]`).join('\n')}
 Suggested Files/Locations: [paths]
 Labels: [labels or none]
 Notes: [notes]
