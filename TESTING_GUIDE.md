@@ -281,6 +281,26 @@ To confirm that multiple clarification rounds use a **single Cursor agent sessio
 
 So: one `session_id` found on first response, then the same session resumed via `--resume` on subsequent rounds.
 
+## Manual test: backlog smart-add with clear idea (regression, no clarification)
+
+To confirm that **smart-add still works when no clarification is needed** (single round, no `resumeSessionId` used):
+
+**Prerequisites:** Same as above (Cursor agent CLI, project initialized, workspace linked).
+
+**Steps:**
+
+1. Run smart-add with a **clear, specific idea** so the AI goes straight to FINAL_SUMMARY (e.g. a concrete feature with context):
+   ```bash
+   npm run cli -- backlog smart-add --workspace /path/to/your/workspace --idea "Add a dark mode toggle to the settings page that persists in localStorage"
+   ```
+2. The AI should **not** ask for clarification; it should output FINAL_SUMMARY (Type, Title, Description, etc.) and then prompt to confirm adding the issue.
+
+**Success criteria (no regression):**
+
+- No clarification prompt: you are **not** asked "Your answer:" for a clarifying question.
+- One agent run only: one AI response, then task fields (title, description, labels, etc.) are parsed and the flow continues to create/add the backlog item (or confirm before adding).
+- No errors from the new session/resume logic: `resumeSessionId` stays `undefined` for this path; behavior is unchanged from before the session-resume feature.
+
 ## Additional Resources
 
 - [Vitest Documentation](https://vitest.dev/)
