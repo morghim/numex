@@ -1,6 +1,9 @@
 /**
- * Backlog issue templates
- * Bug/feature classification and template-based issue body building
+ * Backlog issue templates — canonical module for template definitions and body building.
+ *
+ * Defines Bug and Feature issue templates (section keys + placeholders), parses AI
+ * FINAL_SUMMARY output into sections, and builds GitHub issue body from template.
+ * Used by backlog CLI (smart-add) and tests.
  */
 
 export type IssueType = 'bug' | 'feature' | 'task' | 'docs';
