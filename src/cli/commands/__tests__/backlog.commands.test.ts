@@ -183,10 +183,11 @@ User's initial idea: "${userIdea}"`;
       expect(prompt).toContain('AI assistant');
     });
 
-    it('should include task requirements in prompt', () => {
-      const prompt = 'FINAL_SUMMARY:\nTitle: [task title]\nDescription: [detailed description]';
+    it('should include task requirements in prompt (Type, FINAL_SUMMARY, Title, Description)', () => {
+      const prompt = 'FINAL_SUMMARY:\nType: feature\nTitle: [task title]\nDescription: [detailed description]';
       
       expect(prompt).toContain('FINAL_SUMMARY');
+      expect(prompt).toContain('Type:');
       expect(prompt).toContain('Title:');
       expect(prompt).toContain('Description:');
     });
@@ -280,6 +281,16 @@ Notes: None`;
 
     it('should default to feature when Type missing', () => {
       expect(parseTypeFromResponse('Title: Something\nDescription: ...')).toBe('feature');
+    });
+
+    it('should default to feature when FINAL_SUMMARY block has no Type line', () => {
+      const finalSummaryBlock = `Title: Add dark mode
+Description: Implement dark theme support.
+Suggested Files/Locations: src/theme/
+Labels: enhancement,ui
+Notes: None`;
+      expect(parseTypeFromResponse(finalSummaryBlock)).toBe(DEFAULT_ISSUE_TYPE);
+      expect(parseTypeFromResponse(finalSummaryBlock)).toBe('feature');
     });
 
     it('should map type to label', () => {

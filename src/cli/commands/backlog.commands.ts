@@ -285,7 +285,10 @@ If clarification is needed, respond with:
 NEED_CLARIFICATION:
 Question: [your specific clarifying question based on codebase context]
 
-If idea is clear, respond with FINAL_SUMMARY using this structure. Include **Type** and **Title** and **Description** always. Then include the template sections that match the type:
+If idea is clear, respond with FINAL_SUMMARY using this structure:
+- **Type** (first line, required): exactly one of bug, feature, task, docs. Default if omitted: **feature**.
+- **Title** and **Description**: always include.
+- Then include the template sections that match the type:
 
 **For Type: bug** — include these sections (fill with content or "N/A" if not applicable):
 - Description: [what the bug is]
@@ -305,7 +308,7 @@ Then always include:
 - Labels: [comma-separated labels or "none"]
 - Notes: [dependencies, considerations]
 
-Example FINAL_SUMMARY:
+Example FINAL_SUMMARY (Type must be first line; default: feature):
 FINAL_SUMMARY:
 Type: feature
 Title: [task title, max 80 chars]
@@ -403,9 +406,10 @@ Analyze the idea and respond accordingly.`;
             
             formatInfo('🔄 Continuing analysis with additional information...\n');
           } else if (finalSummaryMatch) {
-            // Idea is clear - extract summary (legacy regex: Type?, Title, Description, Suggested Files?, Labels, Notes)
+            // Idea is clear - extract summary (regex: Type?, Title, Description, Suggested Files?, Labels, Notes). Type default: feature.
             clarificationNeeded = false;
-            taskType = (finalSummaryMatch[1]?.toLowerCase() as IssueType) || parseTypeFromResponse(responseText);
+            const extractedType = finalSummaryMatch[1]?.toLowerCase() as IssueType | undefined;
+            taskType = extractedType ?? DEFAULT_ISSUE_TYPE;
             taskTitle = finalSummaryMatch[2].trim();
             taskDescription = finalSummaryMatch[3].trim();
             suggestedFiles = finalSummaryMatch[4]?.trim() || '';
@@ -415,9 +419,9 @@ Analyze the idea and respond accordingly.`;
             }
             taskNotes = finalSummaryMatch[6].trim();
           } else if (hasFinalSummary) {
-            // Flexible block parsing when strict regex did not match
+            // Flexible block parsing when strict regex did not match; extract Type from block (default: feature via parseTypeFromResponse)
             clarificationNeeded = false;
-            taskType = parseTypeFromResponse(responseText);
+            taskType = parseTypeFromResponse(finalSummaryBlock);
             const titleM = finalSummaryBlock.match(/Title:\s*(.+?)(?=\n)/s);
             taskTitle = titleM?.[1]?.trim() || taskTitle;
             const descM = finalSummaryBlock.match(/Description:\s*([\s\S]*?)(?=\n(?:Steps to Reproduce|Expected behavior|Actual behavior|Environment|Summary|Acceptance criteria|Suggested implementation|Suggested Files)/i);
@@ -432,10 +436,10 @@ Analyze the idea and respond accordingly.`;
             const notesM = finalSummaryBlock.match(/Notes:\s*([\s\S]*?)(?=\n|$)/);
             taskNotes = notesM?.[1]?.trim() || '';
           } else {
-            // Fallback: try to extract summary or ask for clarification
+            // Fallback: try to extract summary or ask for clarification; Type defaults to feature (DEFAULT_ISSUE_TYPE)
             formatInfo('⚠️  Could not parse AI response clearly. Proceeding with extracted information...');
             clarificationNeeded = false;
-            
+            taskType = parseTypeFromResponse(responseText);
             // Try to extract title and description from response
             const lines = responseText.split('\n').filter(l => l.trim());
             taskTitle = lines.find(l => l.toLowerCase().includes('title:'))?.replace(/title:/i, '').trim() || 
