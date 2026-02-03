@@ -273,7 +273,7 @@ ${conversationHistory}` : ''}
 1. Classify the idea as a **bug**, **feature**, **task**, or **docs** (use "feature" for new functionality, "bug" for defects).
 2. Analyze if the user's idea is CLEAR and ACTIONABLE based on the codebase context.
 3. If the idea is UNCLEAR or MISSING CRITICAL DETAILS, ask SPECIFIC clarifying questions (1-2 questions max).
-4. If the idea is CLEAR, provide a final summary with Type, Title, Description, template sections (see below), Suggested Files/Locations, Labels, and Notes.
+4. If the idea is CLEAR, provide a final summary with Type, Title, Description, template sections (see below), Suggested Files/Locations, Labels, and Notes. The system will parse these sections and build the GitHub issue body from the template.
 
 **DECISION RULES:**
 - If idea is vague (e.g., "add feature", "fix bug", "improve something") → ASK for clarification
@@ -286,23 +286,25 @@ If clarification is needed, respond with:
 NEED_CLARIFICATION:
 Question: [your specific clarifying question based on codebase context]
 
-If idea is clear, respond with FINAL_SUMMARY using this structure:
-- **Type** (first line, required): exactly one of bug, feature, task, docs. Default if omitted: **feature**.
-- **Title** and **Description**: always include.
-- Then include the template sections that match the type (section names from code templates):
+If idea is clear, respond with FINAL_SUMMARY. Use the **exact section names** below (spelling and punctuation) so the system can parse and build the issue body. Order: Type, Title, then each template section, then Suggested Files/Locations, Labels, Notes.
 
-**For Type: bug** — include these sections (fill with content or "N/A" if not applicable):
+- **Type** (first line): exactly one of bug, feature, task, docs. Default if omitted: **feature**.
+- **Title**: one line, max ~80 chars.
+- **Description**: short overview (can be one or more lines).
+- **Template sections**: include every section for the chosen type, each on its own line as "SectionName: content". Use the exact names below.
+
+**For Type: bug** — include these sections in this order (exact names; use "N/A" if not applicable):
 ${getTemplateSectionKeys('bug').map((s) => `- ${s}: [content]`).join('\n')}
 
-**For Type: feature** (or task/docs) — include these sections:
+**For Type: feature** (or task/docs) — include these sections in this order (exact names):
 ${getTemplateSectionKeys('feature').map((s) => `- ${s}: [content]`).join('\n')}
 
-Then always include:
+**Then always include (exact names):**
 - Suggested Files/Locations: [file paths or directories]
 - Labels: [comma-separated labels or "none"]
 - Notes: [dependencies, considerations]
 
-Example FINAL_SUMMARY (Type must be first line; default: feature):
+**Example FINAL_SUMMARY (feature).** Section names must match exactly so the body can be built from the template:
 FINAL_SUMMARY:
 Type: feature
 Title: [task title, max 80 chars]
@@ -357,8 +359,8 @@ Analyze the idea and respond accordingly.`;
             questionMatch2 = responseText.match(/Question\s*2:?\s*(.+?)(?:\n\n|\n\*\*|$)/is);
           }
           
-          // Extract FINAL_SUMMARY block (everything after FINAL_SUMMARY:)
-          const blockMatch = responseText.match(/FINAL_SUMMARY:\s*([\s\S]+?)(?=\n\n\n|$)/);
+          // Extract FINAL_SUMMARY block (everything after FINAL_SUMMARY: so we can parse template sections and build body)
+          const blockMatch = responseText.match(/FINAL_SUMMARY:\s*([\s\S]+)/);
           finalSummaryBlock = blockMatch ? blockMatch[1].trim() : '';
           const hasFinalSummary = finalSummaryBlock.length > 0;
 
