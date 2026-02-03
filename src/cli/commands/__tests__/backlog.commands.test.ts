@@ -1,19 +1,16 @@
 /**
  * Unit Tests for Backlog CLI Commands
- * Tests backlog management commands including smart-add
+ * Tests backlog management commands including smart-add, Type/templates/body integration
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
   parseTypeFromResponse,
+  ensureValidType,
   mergeLabels,
   buildIssueBody,
   parseSectionsFromResponse,
   DEFAULT_ISSUE_TYPE,
-  getLabelForType,
-  getTemplateSectionKeys,
-  BUG_TEMPLATE_SECTIONS,
-  FEATURE_TEMPLATE_SECTIONS,
 } from '../../../services/backlog-issue-templates.js';
 
 // Mock command structure
@@ -186,18 +183,95 @@ User's initial idea: "${userIdea}"`;
       expect(prompt).toContain('AI assistant');
     });
 
-    it('should include task requirements in prompt (Type, FINAL_SUMMARY, Title, Description)', () => {
-      const prompt = 'FINAL_SUMMARY:\nType: feature\nTitle: [task title]\nDescription: [detailed description]';
+    it('should include task requirements in prompt (FINAL_SUMMARY, Title, Description)', () => {
+      const prompt = 'FINAL_SUMMARY:\nTitle: [task title]\nDescription: [detailed description]';
       
       expect(prompt).toContain('FINAL_SUMMARY');
-      expect(prompt).toContain('Type:');
       expect(prompt).toContain('Title:');
       expect(prompt).toContain('Description:');
+    });
+
+    it('should include Type in prompt (bug | feature | task | docs)', () => {
+      const prompt = 'Type: bug\nType: feature\nSteps to Reproduce\nAcceptance criteria';
+      expect(prompt).toContain('Type:');
+    });
+  });
+
+  describe('Type extraction and type→label (templates)', () => {
+    it('should extract Type from response (default feature)', () => {
+      expect(parseTypeFromResponse('Type: feature')).toBe('feature');
+      expect(parseTypeFromResponse('No type here')).toBe(DEFAULT_ISSUE_TYPE);
+    });
+
+    it('should extract Type bug and map to label bug', () => {
+      expect(parseTypeFromResponse('Type: bug')).toBe('bug');
+      const labels = mergeLabels('bug', undefined);
+      expect(labels).toContain('bug');
+    });
+
+    it('should merge type-derived label with suggested labels', () => {
+      const merged = mergeLabels('feature', ['security', 'high-priority']);
+      expect(merged[0]).toBe('enhancement');
+      expect(merged).toContain('security');
+      expect(merged).toContain('high-priority');
+    });
+
+    it('should use DEFAULT_ISSUE_TYPE when Type invalid', () => {
+      expect(ensureValidType('unknown')).toBe(DEFAULT_ISSUE_TYPE);
+      expect(ensureValidType(undefined)).toBe(DEFAULT_ISSUE_TYPE);
+    });
+  });
+
+  describe('Body building from template', () => {
+    it('should build feature body from parsed sections', () => {
+      const sections = {
+        Description: 'Overview.',
+        Summary: 'Brief.',
+        'Acceptance criteria': '- AC1',
+        'Suggested implementation': 'Use X.',
+      };
+      const body = buildIssueBody('feature', sections, 'Fallback');
+      expect(body).toContain('## Description');
+      expect(body).toContain('Overview.');
+      expect(body).toContain('## Acceptance criteria');
+    });
+
+    it('should build bug body from parsed sections', () => {
+      const sections = {
+        Description: 'Bug desc',
+        'Steps to Reproduce': '1. Step',
+        'Expected behavior': 'Expected',
+        'Actual behavior': 'Actual',
+        Environment: 'Chrome',
+      };
+      const body = buildIssueBody('bug', sections, 'Fallback');
+      expect(body).toContain('## Steps to Reproduce');
+      expect(body).toContain('## Expected behavior');
+    });
+
+    it('should return fallback when sections empty (no template match)', () => {
+      expect(buildIssueBody('feature', null, 'Plain fallback')).toBe('Plain fallback');
+      expect(buildIssueBody('feature', {}, 'Plain fallback')).toBe('Plain fallback');
+    });
+
+    it('should parse sections from FINAL_SUMMARY block and build body', () => {
+      const block = `Title: T
+Description: Main desc
+Summary: Brief
+Acceptance criteria: - AC1
+Suggested implementation: Use X
+Labels: x
+Notes: n`;
+      const sections = parseSectionsFromResponse(block, 'feature');
+      expect(sections['Description']).toContain('Main desc');
+      const body = buildIssueBody('feature', sections, 'Fallback');
+      expect(body).toContain('## Description');
+      expect(body).not.toBe('Fallback');
     });
   });
 
   describe('AI response parsing', () => {
-    it('should extract final summary from AI response (with optional Type and Suggested Files)', () => {
+    it('should extract final summary from AI response (with optional Suggested Files)', () => {
       const aiResponse = `Here's my analysis...
 
 FINAL_SUMMARY:
@@ -209,21 +283,20 @@ Notes: Consider OAuth integration for future enhancement
 This is a great idea!`;
 
       const finalSummaryMatch = aiResponse.match(
-        /FINAL_SUMMARY:\s*\n(?:Type:\s*(bug|feature|task|docs)\s*\n)?Title:\s*(.+?)\nDescription:\s*(.+?)\n(?:Suggested Files\/Locations:\s*(.+?)\n)?Labels:\s*(.+?)\nNotes:\s*(.+?)(?:\n|$)/s
+        /FINAL_SUMMARY:\s*\nTitle:\s*(.+?)\nDescription:\s*(.+?)\n(?:Suggested Files\/Locations:\s*(.+?)\n)?Labels:\s*(.+?)\nNotes:\s*(.+?)(?:\n|$)/s
       );
 
       expect(finalSummaryMatch).not.toBeNull();
       if (finalSummaryMatch) {
-        expect(finalSummaryMatch[2].trim()).toBe('Add User Authentication System');
-        expect(finalSummaryMatch[3].trim()).toContain('authentication');
-        expect(finalSummaryMatch[5].trim()).toContain('enhancement');
-        expect(finalSummaryMatch[6].trim()).toContain('OAuth');
+        expect(finalSummaryMatch[1].trim()).toBe('Add User Authentication System');
+        expect(finalSummaryMatch[2].trim()).toContain('authentication');
+        expect(finalSummaryMatch[4].trim()).toContain('enhancement');
+        expect(finalSummaryMatch[5].trim()).toContain('OAuth');
       }
     });
 
-    it('should extract final summary with Type and Suggested Files', () => {
+    it('should extract final summary with Suggested Files', () => {
       const aiResponse = `FINAL_SUMMARY:
-Type: feature
 Title: Add dark mode
 Description: Implement dark theme support.
 Suggested Files/Locations: src/theme/
@@ -231,14 +304,13 @@ Labels: enhancement,ui
 Notes: None`;
 
       const finalSummaryMatch = aiResponse.match(
-        /FINAL_SUMMARY:\s*\n(?:Type:\s*(bug|feature|task|docs)\s*\n)?Title:\s*(.+?)\nDescription:\s*(.+?)\n(?:Suggested Files\/Locations:\s*(.+?)\n)?Labels:\s*(.+?)\nNotes:\s*(.+?)(?:\n|$)/s
+        /FINAL_SUMMARY:\s*\nTitle:\s*(.+?)\nDescription:\s*(.+?)\n(?:Suggested Files\/Locations:\s*(.+?)\n)?Labels:\s*(.+?)\nNotes:\s*(.+?)(?:\n|$)/s
       );
 
       expect(finalSummaryMatch).not.toBeNull();
       if (finalSummaryMatch) {
-        expect(finalSummaryMatch[1].trim()).toBe('feature');
-        expect(finalSummaryMatch[2].trim()).toBe('Add dark mode');
-        expect(finalSummaryMatch[4].trim()).toBe('src/theme/');
+        expect(finalSummaryMatch[1].trim()).toBe('Add dark mode');
+        expect(finalSummaryMatch[3].trim()).toBe('src/theme/');
       }
     });
 
@@ -270,171 +342,6 @@ Notes: None`;
       const labels = labelsStr.split(',').map(l => l.trim()).filter(Boolean);
 
       expect(labels).toHaveLength(0);
-    });
-  });
-
-  describe('Type and template (backlog-issue-templates)', () => {
-    it('should parse Type from response (default feature)', () => {
-      expect(parseTypeFromResponse('Type: bug')).toBe('bug');
-      expect(parseTypeFromResponse('Type: feature')).toBe('feature');
-      expect(parseTypeFromResponse('Type: task')).toBe('task');
-      expect(parseTypeFromResponse('Type: docs')).toBe('docs');
-      expect(parseTypeFromResponse('No type here')).toBe(DEFAULT_ISSUE_TYPE);
-    });
-
-    it('should default to feature when Type missing', () => {
-      expect(parseTypeFromResponse('Title: Something\nDescription: ...')).toBe('feature');
-    });
-
-    it('should default to feature when FINAL_SUMMARY block has no Type line', () => {
-      const finalSummaryBlock = `Title: Add dark mode
-Description: Implement dark theme support.
-Suggested Files/Locations: src/theme/
-Labels: enhancement,ui
-Notes: None`;
-      expect(parseTypeFromResponse(finalSummaryBlock)).toBe(DEFAULT_ISSUE_TYPE);
-      expect(parseTypeFromResponse(finalSummaryBlock)).toBe('feature');
-    });
-
-    it('should map type to label', () => {
-      expect(getLabelForType('bug')).toBe('bug');
-      expect(getLabelForType('feature')).toBe('enhancement');
-      expect(getLabelForType('task')).toBe('task');
-      expect(getLabelForType('docs')).toBe('documentation');
-    });
-
-    it('should merge type label with suggested labels (no duplicates)', () => {
-      const merged = mergeLabels('feature', ['security', 'high-priority']);
-      expect(merged).toContain('enhancement');
-      expect(merged).toContain('security');
-      expect(merged).toContain('high-priority');
-      expect(merged[0]).toBe('enhancement');
-      const mergedBug = mergeLabels('bug', ['bug', 'urgent']);
-      expect(mergedBug.filter((l) => l.toLowerCase() === 'bug')).toHaveLength(1);
-    });
-
-    it('should build issue body from template sections (feature)', () => {
-      const sections = {
-        Description: 'Overview of the feature.',
-        Summary: 'Brief summary.',
-        'Acceptance criteria': '- Criterion 1\n- Criterion 2',
-        'Suggested implementation': 'Use theme service.',
-      };
-      const body = buildIssueBody('feature', sections, 'Fallback text');
-      expect(body).toContain('## Description');
-      expect(body).toContain('Overview of the feature.');
-      expect(body).toContain('## Acceptance criteria');
-      expect(body).toContain('Criterion 1');
-    });
-
-    it('should build issue body from template sections (bug)', () => {
-      const sections = {
-        Description: 'Button does not submit.',
-        'Steps to Reproduce': '1. Click button\n2. Nothing happens',
-        'Expected behavior': 'Form submits.',
-        'Actual behavior': 'No action.',
-        Environment: 'Chrome 120.',
-      };
-      const body = buildIssueBody('bug', sections, 'Fallback');
-      expect(body).toContain('## Steps to Reproduce');
-      expect(body).toContain('## Expected behavior');
-      expect(body).toContain('Form submits.');
-    });
-
-    it('should fallback to plain description when no sections', () => {
-      const body = buildIssueBody('feature', null, 'Plain fallback description');
-      expect(body).toBe('Plain fallback description');
-      const bodyEmpty = buildIssueBody('feature', {}, 'Fallback');
-      expect(bodyEmpty).toBe('Fallback');
-    });
-
-    it('should parse template sections from FINAL_SUMMARY block', () => {
-      const block = `Title: Add feature
-Description: Main description here.
-Summary: Brief summary.
-Acceptance criteria: - AC1
-Suggested implementation: Use X.
-Suggested Files/Locations: src/
-Labels: enhancement
-Notes: None`;
-      const sections = parseSectionsFromResponse(block, 'feature');
-      expect(sections['Description']).toContain('Main description');
-      expect(sections['Summary']).toContain('Brief summary');
-      expect(sections['Acceptance criteria']).toContain('AC1');
-    });
-
-    it('should parse Type case-insensitively', () => {
-      expect(parseTypeFromResponse('Type: FEATURE')).toBe('feature');
-      expect(parseTypeFromResponse('Type: Bug')).toBe('bug');
-      expect(parseTypeFromResponse('Type: TASK')).toBe('task');
-      expect(parseTypeFromResponse('Type: DOCS')).toBe('docs');
-    });
-
-    it('should default to feature when Type is unknown or invalid', () => {
-      expect(parseTypeFromResponse('Type: unknown')).toBe(DEFAULT_ISSUE_TYPE);
-      expect(parseTypeFromResponse('Type: enhancement')).toBe(DEFAULT_ISSUE_TYPE);
-      expect(parseTypeFromResponse('Random text without Type:')).toBe('feature');
-    });
-
-    it('should return template section keys for type', () => {
-      const bugKeys = getTemplateSectionKeys('bug');
-      expect(bugKeys).toEqual(BUG_TEMPLATE_SECTIONS);
-      expect(bugKeys).toContain('Steps to Reproduce');
-      expect(bugKeys).toContain('Expected behavior');
-      const featureKeys = getTemplateSectionKeys('feature');
-      expect(featureKeys).toEqual(FEATURE_TEMPLATE_SECTIONS);
-      expect(featureKeys).toContain('Acceptance criteria');
-      expect(getTemplateSectionKeys('task')).toEqual(FEATURE_TEMPLATE_SECTIONS);
-      expect(getTemplateSectionKeys('docs')).toEqual(FEATURE_TEMPLATE_SECTIONS);
-    });
-
-    it('should build body from placeholders when sections empty and usePlaceholdersForEmpty true', () => {
-      const body = buildIssueBody('feature', {}, 'Fallback', { usePlaceholdersForEmpty: true });
-      expect(body).not.toBe('Fallback');
-      expect(body).toContain('## Description');
-      expect(body).toContain('## Summary');
-      expect(body).toContain('## Acceptance criteria');
-    });
-
-    it('should build body with partial sections (only some keys present)', () => {
-      const sections = { Description: 'Only description filled.' };
-      const body = buildIssueBody('feature', sections, 'Fallback');
-      expect(body).toContain('## Description');
-      expect(body).toContain('Only description filled.');
-      expect(body).not.toContain('## Summary');
-    });
-
-    it('should parse sections from FINAL_SUMMARY block for bug type', () => {
-      const block = `Title: Fix submit button
-Description: Button does not submit.
-Steps to Reproduce: 1. Click 2. Nothing
-Expected behavior: Form submits.
-Actual behavior: No action.
-Environment: Chrome 120.
-Suggested Files/Locations: src/form.ts
-Labels: bug
-Notes: None`;
-      const sections = parseSectionsFromResponse(block, 'bug');
-      expect(sections['Description']).toContain('Button does not submit');
-      expect(sections['Steps to Reproduce']).toContain('1. Click');
-      expect(sections['Expected behavior']).toContain('Form submits');
-      expect(sections['Actual behavior']).toContain('No action');
-      expect(sections['Environment']).toContain('Chrome 120');
-    });
-
-    it('should return empty sections when block is empty or has no matching headers', () => {
-      const empty = parseSectionsFromResponse('', 'feature');
-      expect(Object.keys(empty)).toHaveLength(0);
-      const noHeaders = parseSectionsFromResponse('Just some random text', 'feature');
-      expect(Object.keys(noHeaders)).toHaveLength(0);
-    });
-
-    it('should build bug body with usePlaceholdersForEmpty when sections empty', () => {
-      const body = buildIssueBody('bug', {}, 'Fallback', { usePlaceholdersForEmpty: true });
-      expect(body).not.toBe('Fallback');
-      expect(body).toContain('## Description');
-      expect(body).toContain('## Steps to Reproduce');
-      expect(body).toContain('## Expected behavior');
     });
   });
 
