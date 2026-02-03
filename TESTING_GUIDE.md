@@ -259,6 +259,28 @@ Tests run automatically in CI/CD pipeline:
 2. Check import paths match actual file structure
 3. Verify TypeScript configuration
 
+## Manual test: backlog smart-add (single session across clarification rounds)
+
+To confirm that multiple clarification rounds use a **single Cursor agent session** (via `resumeSessionId`):
+
+**Prerequisites:** Cursor agent CLI available (`agent` in PATH or configured path), project initialized with `npm run init`, and a workspace that has a GitHub project linked.
+
+**Steps:**
+
+1. Run smart-add with a **vague idea** so the AI asks for clarification (e.g. "add feature" or "improve something"):
+   ```bash
+   npm run cli -- backlog smart-add --workspace /path/to/your/workspace --idea "add feature"
+   ```
+2. When the AI asks a clarifying question, answer it (e.g. "Add a dark mode toggle to the settings page").
+3. If it asks again, answer again (up to 3 rounds).
+
+**Success criteria (single session):**
+
+- **First round:** Console shows `✅ Found session_id in stream: <id>` (from `cursor-agent.service.ts`).
+- **Second (and later) round:** When the agent is spawned again, the process args include `--resume <session_id>` (you can confirm by logging or by seeing one continuous “session” in Cursor instead of a new chat per round).
+
+So: one `session_id` found on first response, then the same session resumed via `--resume` on subsequent rounds.
+
 ## Additional Resources
 
 - [Vitest Documentation](https://vitest.dev/)
