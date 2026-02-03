@@ -448,7 +448,8 @@ Analyze the idea and respond accordingly.`;
           taskDescription = currentIdea;
         }
 
-        // Step 5: Build issue body from template (or fallback to plain description)
+        // Step 5: Build issue body from template (Bug/Feature sections) or fallback to single body (taskDescription)
+        // When AI omits Type or template sections, Type defaults to feature and buildIssueBody returns taskDescription
         let issueBody: string;
         if (finalSummaryBlock) {
           const sections = parseSectionsFromResponse(finalSummaryBlock, taskType);
