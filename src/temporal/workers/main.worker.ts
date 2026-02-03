@@ -27,6 +27,7 @@ import * as subagentActivities from '../activities/subagent.activities.js';
 import * as skillActivities from '../activities/skill.activities.js';
 import * as taskIntelligenceActivities from '../activities/task-intelligence.activities.js';
 import * as backlogProcessorActivities from '../activities/backlog-processor.activities.js';
+import * as sessionActivities from '../activities/session.activities.js';
 
 // Import workflows
 import { taskLifecycleWorkflow } from '../workflows/task-lifecycle.workflow.js';
@@ -110,6 +111,9 @@ async function run() {
       verifyWorkspaceActivity: fileActivities.verifyWorkspaceActivity,
       cleanupWorkspaceSnapshotActivity: fileActivities.cleanupWorkspaceSnapshotActivity,
       resolveSnapshotWorkspaceForIssueActivity: fileActivities.resolveSnapshotWorkspaceForIssueActivity,
+      // Session activities
+      getOrCreateSessionIdActivity: sessionActivities.getOrCreateSessionIdActivity,
+      connectSessionToIssueActivity: sessionActivities.connectSessionToIssueActivity,
       // Task activities
       updateTaskStateActivity: taskActivities.updateTaskStateActivity,
       assignTaskActivity: taskActivities.assignTaskActivity,
@@ -176,6 +180,7 @@ async function run() {
   console.log('   - Knowledge Base activities');
   console.log('   - Validation activities');
   console.log('   - File activities');
+  console.log('   - Session activities');
   console.log('   - Task activities');
   console.log('   - Scheduler activities');
   console.log('   - Error tracking activities');

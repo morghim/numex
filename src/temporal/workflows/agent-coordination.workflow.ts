@@ -15,6 +15,7 @@ import type * as contextPackActivities from '../activities/context-pack.activiti
 import type * as todoActivities from '../activities/todo.activities.js';
 import type * as subagentActivities from '../activities/subagent.activities.js';
 import type * as skillActivities from '../activities/skill.activities.js';
+import type * as sessionActivities from '../activities/session.activities.js';
 import { subagentOrchestrationWorkflow } from './subagent.workflow.js';
 import { todoLoopWorkflow, type TodoLoopWorkflowInput } from './todo-loop.workflow.js';
 
@@ -114,6 +115,14 @@ const {
   retry: {
     maximumAttempts: 2,
   },
+});
+
+const {
+  getOrCreateSessionIdActivity,
+  connectSessionToIssueActivity,
+} = proxyActivities<typeof sessionActivities>({
+  startToCloseTimeout: '1 minute',
+  retry: { maximumAttempts: 2 },
 });
 
 function truncateText(text: string | null | undefined, max = 220): string {
@@ -634,6 +643,25 @@ export async function agentCoordinationWorkflow(
       await createIssueCommentActivity(githubRepo, githubIssueNumber, startComment);
     }
 
+    // Get or create session before agent chat when issue context exists (for Cursor chat resume)
+    let resumeSessionId: string | undefined = task.sessionId || undefined;
+    if (githubRepo && githubIssueNumber) {
+      try {
+        const sessionInfo = await getOrCreateSessionIdActivity(githubRepo, githubIssueNumber);
+        resumeSessionId = sessionInfo.sessionId;
+        log.info('✅ Session resolved before agent chat', {
+          taskId: input.taskId,
+          sessionId: resumeSessionId,
+          isNew: sessionInfo.isNew,
+        });
+      } catch (sessionError: any) {
+        log.warn('⚠️ Session get-or-create failed, continuing without resume', {
+          taskId: input.taskId,
+          error: sessionError?.message,
+        });
+      }
+    }
+
     // Execute agent in its own isolated workspace
     log.info('🚀 Step 8: Starting agent execution', {
       taskId: input.taskId,
@@ -680,21 +708,23 @@ export async function agentCoordinationWorkflow(
           taskId: input.taskId,
           error: subagentResult.error,
         });
-        response = await getAgentResponseActivity(enhancedPrompt, agentWorkspacePath, {
-          resumeSessionId: task.sessionId || undefined,
+        const fallbackResult = await getAgentResponseActivity(enhancedPrompt, agentWorkspacePath, {
+          resumeSessionId,
           timeout: agentProcessTimeoutMs,
           taskId: input.taskId,
           projectWorkspacePath: input.workspacePath,
         });
+        response = typeof fallbackResult === 'string' ? fallbackResult : fallbackResult.text;
       }
     } else {
       // Regular agent execution
-      response = await getAgentResponseActivity(enhancedPrompt, agentWorkspacePath, {
-        resumeSessionId: task.sessionId || undefined,
+      const agentResult = await getAgentResponseActivity(enhancedPrompt, agentWorkspacePath, {
+        resumeSessionId,
         timeout: agentProcessTimeoutMs,
         taskId: input.taskId,
         projectWorkspacePath: input.workspacePath,
       });
+      response = typeof agentResult === 'string' ? agentResult : agentResult.text;
     }
 
     log.info('✅ Agent execution completed', {
@@ -704,6 +734,19 @@ export async function agentCoordinationWorkflow(
       status: 'COMPLETED',
       endTime: new Date().toISOString(),
     });
+
+    // Connect session to issue after agent when we have session and issue context
+    if (resumeSessionId && githubRepo && githubIssueNumber) {
+      try {
+        await connectSessionToIssueActivity(githubRepo, githubIssueNumber, resumeSessionId, agentWorkspacePath);
+        log.info('✅ Session connected to issue after agent', { taskId: input.taskId, sessionId: resumeSessionId });
+      } catch (connectError: any) {
+        log.warn('⚠️ Connect session to issue failed', {
+          taskId: input.taskId,
+          error: connectError?.message,
+        });
+      }
+    }
 
     // Check todo completion status
     log.info('📋 Step 9: Checking todo completion status', { taskId: input.taskId });
@@ -938,7 +981,7 @@ export async function agentCoordinationWorkflow(
 
     return {
       success: true,
-      sessionId: task.sessionId || null,
+      sessionId: resumeSessionId ?? task.sessionId ?? null,
       response,
       prInfo: prInfo || undefined,
     };

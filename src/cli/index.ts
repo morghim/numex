@@ -16,6 +16,7 @@ import { registerWorkspaceCommands } from './commands/workspace.commands.js';
 import { registerBacklogCommands } from './commands/backlog.commands.js';
 import { registerBacklogProcessorCommands } from './commands/backlog-processor.commands.js';
 import { registerStatusCommands } from './commands/status.commands.js';
+import { registerSessionCommands } from './commands/session.commands.js';
 import { registerSkillCommands } from './commands/skill.commands.js';
 import { registerMetricsCommands } from './commands/metrics.commands.js';
 import { formatError } from './utils/output.js';
@@ -39,6 +40,7 @@ registerWorkspaceCommands(program);
 registerBacklogCommands(program);
 registerBacklogProcessorCommands(program);
 registerStatusCommands(program);
+registerSessionCommands(program);
 registerSkillCommands(program);
 registerMetricsCommands(program);
 

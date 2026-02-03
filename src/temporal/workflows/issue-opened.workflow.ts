@@ -11,6 +11,7 @@
 import { proxyActivities, log } from '@temporalio/workflow';
 import type * as fileActivities from '../activities/file.activities.js';
 import type * as githubActivities from '../activities/github.activities.js';
+import type * as sessionActivities from '../activities/session.activities.js';
 
 export interface IssueOpenedWorkflowInput {
   repo: string;
@@ -50,6 +51,14 @@ const {
     maximumAttempts: 3,
     initialInterval: '2s',
   },
+});
+
+const {
+  getOrCreateSessionIdActivity,
+  connectSessionToIssueActivity,
+} = proxyActivities<typeof sessionActivities>({
+  startToCloseTimeout: '1 minute',
+  retry: { maximumAttempts: 2 },
 });
 
 /**
@@ -101,6 +110,29 @@ export async function issueOpenedWorkflow(
       cleanupWorkspace: snapshotResult.cleanupWorkspace,
     });
 
+    // Use session activity when issue context exists (session ready before agent chat in planning/agent-coordination)
+    let sessionId: string | null = snapshotResult.sessionId;
+    if (input.repo && input.issueNum) {
+      try {
+        if (!sessionId) {
+          const sessionInfo = await getOrCreateSessionIdActivity(input.repo, input.issueNum);
+          sessionId = sessionInfo.sessionId;
+          log.info('✅ [Workflow] Session get-or-create for issue', {
+            sessionId,
+            isNew: sessionInfo.isNew,
+          });
+        }
+        await connectSessionToIssueActivity(input.repo, input.issueNum, sessionId, tempSnapshotPath);
+        log.info('✅ [Workflow] Session connected to issue (ready before agent chat)', {
+          sessionId,
+          snapshotPath: tempSnapshotPath,
+        });
+      } catch (sessionError: unknown) {
+        const msg = sessionError instanceof Error ? sessionError.message : String(sessionError);
+        log.warn('⚠️ [Workflow] Session activity failed, continuing', { error: msg });
+      }
+    }
+
     // Step 3: Get issue details (for logging/context)
     log.info('📋 [Workflow] Step 3: Getting issue details');
     const issueDetails = await getIssueDetailsForPromptActivity(
@@ -122,13 +154,13 @@ export async function issueOpenedWorkflow(
 
     log.info('✅ [Workflow] Issue opened workflow completed successfully', {
       snapshotPath: tempSnapshotPath,
-      sessionId: snapshotResult.sessionId,
+      sessionId,
     });
 
     return {
       success: true,
       snapshotPath: tempSnapshotPath,
-      sessionId: snapshotResult.sessionId,
+      sessionId,
     };
   } catch (error: unknown) {
     const errorMessage = error instanceof Error ? error.message : String(error);

@@ -438,11 +438,12 @@ export async function todoLoopWorkflow(
 
               try {
                 // Use agent workspace for agent execution (same workspace as agent coordination)
-                const response = await getAgentResponseActivity(todoPrompt, agentWorkspacePath || input.workspacePath, {
+                const responseResult = await getAgentResponseActivity(todoPrompt, agentWorkspacePath || input.workspacePath, {
                   timeout: 10 * 60 * 1000,
                   taskId: input.taskId,
                   projectWorkspacePath: input.workspacePath, // Pass project workspace for database operations
                 });
+                const response = typeof responseResult === 'string' ? responseResult : responseResult.text;
 
                 // Use project workspace for database operations
                 const verification = await verifyTodoCompletionActivity(input.workspacePath, todo.id, response);
@@ -574,11 +575,12 @@ export async function todoLoopWorkflow(
                 });
 
                 // Use agent workspace for agent execution (same workspace as agent coordination)
-                const response = await getAgentResponseActivity(todoPrompt, agentWorkspacePath || input.workspacePath, {
+                const responseResult = await getAgentResponseActivity(todoPrompt, agentWorkspacePath || input.workspacePath, {
                   timeout: 10 * 60 * 1000,
                   taskId: input.taskId,
                   projectWorkspacePath: input.workspacePath, // Pass project workspace for database operations
                 });
+                const response = typeof responseResult === 'string' ? responseResult : responseResult.text;
 
                 log.info(`✅ Agent completed for todo: ${todo.title}`, {
                   taskId: input.taskId,

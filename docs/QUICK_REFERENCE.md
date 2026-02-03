@@ -227,6 +227,9 @@ gh auth status
 export AGENT_CMD=/path/to/agent
 ```
 
+### Rollback worker/workflow changes
+See [WORKER_WORKFLOW_ROLLBACK.md](WORKER_WORKFLOW_ROLLBACK.md). Quick steps: revert code (`git revert HEAD` or checkout previous tag), rebuild, then restart workers (`./scripts/scale-workers.sh restart` or `docker compose up -d --build temporal-worker`).
+
 ---
 
 ## Common Workflows / سير العمل الشائعة

@@ -1,6 +1,10 @@
 /**
  * Session management service
- * Handles loading, saving, and retrieving session information
+ * Handles loading, saving, and retrieving session information for repo#issue → Cursor session mapping.
+ *
+ * Storage: JSON file (config.sessionsFile). This is separate from SessionRepository (DB sessions table),
+ * which stores task/agent execution context (projectId, taskId, agentId). Do not use SessionRepository
+ * for issue→session lookup; use this SessionManager only for that.
  */
 
 import { promises as fs } from 'fs';

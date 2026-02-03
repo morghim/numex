@@ -19,6 +19,7 @@
     "temporal:setup": "bash scripts/temporal-setup.sh",
     "lint": "eslint . --max-warnings 0",
     "test": "vitest",
+    "test:webhook": "vitest run --testPathPattern=webhook",
     "migrate": "tsx scripts/migrate.ts",
     "build:ui": "bash scripts/build-ui.sh",
     "start:all": "npm run build && npm run webhook",

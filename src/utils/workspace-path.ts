@@ -34,6 +34,8 @@ export function mapWorkspacePath(workspacePath: string): string {
   
   // Default Docker mapping for common workspace paths
   // Map host workspace paths to /workspaces in Docker container (Docker volume)
+  // Backward compatibility: keep old path mappings so stored paths (e.g. snapshotWorkspacePath
+  // in sessions.json) from previous deployments still resolve correctly.
   const workspaceMappings: Array<[string | RegExp, string]> = [
     // Old path (for backward compatibility)
     ['/home/github/numrh-platform', '/workspaces/numrh-development-platform'],
