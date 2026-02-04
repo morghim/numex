@@ -13,6 +13,8 @@ vi.mock('../../../services/subagent.service', () => ({
   subagentService: {
     shouldUseSubagents: vi.fn(),
     createSubagentConfigs: vi.fn(),
+    loadFileBasedSubagentConfigs: vi.fn().mockResolvedValue([]),
+    mergeSubagentConfigs: vi.fn((taskConfigs: unknown[]) => taskConfigs),
     buildPromptWithSubagents: vi.fn(),
     parseSubagentResults: vi.fn(),
     mergeSubagentResults: vi.fn(),
@@ -153,7 +155,8 @@ describe('Subagent Activities', () => {
 
       expect(subagentService.buildPromptWithSubagents).toHaveBeenCalledWith(
         'Base prompt',
-        mockConfigs
+        mockConfigs,
+        '/workspace'
       );
       expect(cursorAgentService.spawnAgentAndCollectResponse).toHaveBeenCalledWith(
         'Enhanced prompt',

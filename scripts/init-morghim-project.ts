@@ -174,6 +174,8 @@ async function initializeProject() {
         GITHUB_REPO,
         WORKSPACE_PATH,
         githubProjectId,
+        null, // githubProjectNumber
+        GITHUB_REPO.split('/')[0] ?? null, // githubProjectOwner
         analysis,
         agents,
         {
@@ -200,12 +202,15 @@ async function initializeProject() {
     let successCount = 0;
     let errorCount = 0;
 
+    const projectOwner = GITHUB_REPO.split('/')[0];
+    const projectNumber = Number(projectId);
     for (const feature of FEATURES) {
       try {
         console.log(`\n📌 Adding: ${feature.title}`);
         const result = await githubProjectBacklogService.createIssueAndAddToBacklog({
-          projectId: projectId,
-          repo: 'morghim/numrh-development-platform',
+          projectNumber,
+          projectOwner,
+          repo: GITHUB_REPO,
           issueNumber: 0, // Auto-assign
           title: feature.title,
           body: feature.description,

@@ -18,6 +18,7 @@ import { registerBacklogProcessorCommands } from './commands/backlog-processor.c
 import { registerStatusCommands } from './commands/status.commands.js';
 import { registerSessionCommands } from './commands/session.commands.js';
 import { registerSkillCommands } from './commands/skill.commands.js';
+import { registerCursurCommands } from './commands/cursur.commands.js';
 import { registerMetricsCommands } from './commands/metrics.commands.js';
 import { formatError } from './utils/output.js';
 
@@ -42,6 +43,7 @@ registerBacklogProcessorCommands(program);
 registerStatusCommands(program);
 registerSessionCommands(program);
 registerSkillCommands(program);
+registerCursurCommands(program);
 registerMetricsCommands(program);
 
 // Global error handler

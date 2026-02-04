@@ -4,6 +4,7 @@
  */
 
 import { Task } from '../database/repositories/task.repository.js';
+import { cursurService } from './cursur.service.js';
 
 export interface SubagentConfig {
   name: string;
@@ -124,6 +125,49 @@ export class SubagentService {
     }
 
     return configs;
+  }
+
+  /**
+   * Load file-based subagent configs from .cursur/agents/*.md.
+   * Returns SubagentConfig[] with name, specialization (from description or name), and prompt (body).
+   */
+  async loadFileBasedSubagentConfigs(workspacePath: string): Promise<SubagentConfig[]> {
+    const contents = await cursurService.getSubagentContents(workspacePath);
+    return contents.map((c) => ({
+      name: c.name,
+      specialization: c.description || c.name,
+      prompt: c.body || '',
+      tools: undefined,
+      model: undefined,
+    }));
+  }
+
+  /**
+   * Merge task-derived configs with file-based configs.
+   * By name, file-based overrides task-derived; then file-based configs not in task list are appended.
+   */
+  mergeSubagentConfigs(
+    taskConfigs: SubagentConfig[],
+    fileConfigs: SubagentConfig[]
+  ): SubagentConfig[] {
+    const byName = new Map<string, SubagentConfig>();
+    for (const c of taskConfigs) {
+      byName.set(c.name, c);
+    }
+    for (const c of fileConfigs) {
+      byName.set(c.name, c);
+    }
+    const taskNames = new Set(taskConfigs.map((c) => c.name));
+    const merged = [...taskConfigs];
+    for (const c of fileConfigs) {
+      if (!taskNames.has(c.name)) {
+        merged.push(c);
+      } else {
+        const idx = merged.findIndex((m) => m.name === c.name);
+        if (idx >= 0) merged[idx] = c;
+      }
+    }
+    return merged;
   }
 
   /**

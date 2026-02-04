@@ -243,8 +243,14 @@ async function addFeaturesToBacklog() {
 
   console.log(`🚀 Adding ${features.length} features to backlog...\n`);
 
+  const projectOwner = project.project.githubRepo.split('/')[0];
+  if (!projectOwner) {
+    console.error('❌ Invalid GitHub repo format (expected owner/repo)');
+    process.exit(1);
+  }
   const results = await githubProjectBacklogService.addMultipleTasksToBacklog(
-    project.project.githubProjectId,
+    Number(project.project.githubProjectId),
+    projectOwner,
     project.project.githubRepo,
     features
   );

@@ -39,8 +39,11 @@ async function testBacklogUtils() {
   // Test 1: List backlog items
   console.log('📋 Test 1: Listing backlog items...\n');
   try {
+    const projectOwner = project.project.githubRepo.split('/')[0];
+    const projectNumber = Number(project.project.githubProjectId);
     const backlogItems = await githubProjectBacklogService.getBacklogItems(
-      project.project.githubProjectId
+      projectNumber,
+      projectOwner
     );
     
     console.log(`✅ Found ${backlogItems.length} item(s) in backlog\n`);

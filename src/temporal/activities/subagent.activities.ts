@@ -46,6 +46,15 @@ export async function createSubagentsActivity(
 
   if (shouldUse) {
     subagentConfigs = subagentService.createSubagentConfigs(task);
+    try {
+      const fileConfigs = await subagentService.loadFileBasedSubagentConfigs(workspacePath);
+      if (fileConfigs.length > 0) {
+        subagentConfigs = subagentService.mergeSubagentConfigs(subagentConfigs, fileConfigs);
+        console.log(`✅ Merged ${fileConfigs.length} file-based subagent(s) from .cursur/agents/`);
+      }
+    } catch (err) {
+      console.warn('⚠️  Failed to load file-based subagents from .cursur/agents/, using task-derived only:', err);
+    }
     console.log(`✅ Created ${subagentConfigs.length} subagent config(s) for task ${task.id}`);
   } else {
     console.log(`ℹ️  Task ${task.id} does not require subagents (complexity threshold: ${complexityThreshold})`);

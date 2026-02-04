@@ -11,6 +11,11 @@ import { projectService } from '../src/services/project.service.js';
 import { cursorAgentService } from '../src/services/cursor-agent.service.js';
 import { agentWorkspaceService } from '../src/services/agent-workspace.service.js';
 import { formatSuccess, formatError, formatInfo, formatSection, formatWarning } from '../src/cli/utils/output.js';
+import type { AgentResponse } from '../src/services/cursor-agent.service.js';
+
+function getResponseText(response: string | AgentResponse): string {
+  return typeof response === 'string' ? response : response.text;
+}
 
 export interface WorkflowResult {
   success: boolean;
@@ -117,11 +122,12 @@ Format your response as a structured plan with clear sections.`;
     );
 
     formatSuccess('✅ Planner agent completed');
-    formatInfo(`Plan generated: ${response.substring(0, 200)}...\n`);
+    const responseText = getResponseText(response);
+    formatInfo(`Plan generated: ${responseText.substring(0, 200)}...\n`);
 
     return {
       sessionId: null, // Would be tracked if using spawnAgent
-      plan: response,
+      plan: responseText,
       success: true,
     };
   } catch (error: any) {
@@ -186,7 +192,8 @@ Focus on quality and correctness.`;
     );
 
     formatSuccess('✅ Implementer agent completed');
-    formatInfo(`Implementation completed: ${response.substring(0, 200)}...\n`);
+    const responseText = getResponseText(response);
+    formatInfo(`Implementation completed: ${responseText.substring(0, 200)}...\n`);
 
     // Extract changes (simplified - in production, parse actual file changes)
     const changes: string[] = ['Code implementation completed'];
@@ -264,10 +271,10 @@ Report any issues or discrepancies found.`;
     );
 
     formatSuccess('✅ Verifier agent completed');
-    
+    const responseText = getResponseText(response);
     // Parse issues from response (simplified)
     const issues: string[] = [];
-    if (response.toLowerCase().includes('issue') || response.toLowerCase().includes('problem')) {
+    if (responseText.toLowerCase().includes('issue') || responseText.toLowerCase().includes('problem')) {
       issues.push('Some verification issues found - review recommended');
     }
 
@@ -338,12 +345,13 @@ Report test results and any issues found.`;
     );
 
     formatSuccess('✅ QA agent completed');
-    formatInfo(`Test results: ${response.substring(0, 200)}...\n`);
+    const responseText = getResponseText(response);
+    formatInfo(`Test results: ${responseText.substring(0, 200)}...\n`);
 
     return {
       sessionId: null,
       success: true,
-      testResults: response,
+      testResults: responseText,
     };
   } catch (error: any) {
     formatError(`❌ QA agent failed: ${error.message}`);
@@ -410,16 +418,16 @@ Focus on OWASP Top 10 and secure coding best practices. Report any vulnerabiliti
     );
 
     formatSuccess('✅ Security agent completed');
-    
+    const responseText = getResponseText(response);
     // Parse vulnerabilities and recommendations (simplified)
     const vulnerabilities: string[] = [];
     const recommendations: string[] = [];
     
-    if (response.toLowerCase().includes('vulnerability') || response.toLowerCase().includes('security issue')) {
+    if (responseText.toLowerCase().includes('vulnerability') || responseText.toLowerCase().includes('security issue')) {
       vulnerabilities.push('Security issues found - review required');
     }
     
-    if (response.toLowerCase().includes('recommend')) {
+    if (responseText.toLowerCase().includes('recommend')) {
       recommendations.push('Security recommendations provided');
     }
 
@@ -620,4 +628,4 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   });
 }
 
-export { runComplexWorkflow, WorkflowResult };
+export { runComplexWorkflow };

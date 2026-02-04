@@ -71,6 +71,8 @@ async function initProject(
       githubRepo,
       resolvedWorkspacePath,
       githubProjectId || null,
+      null, // githubProjectNumber
+      githubRepo.split('/')[0] ?? null, // githubProjectOwner
       analysis,
       agents
     );

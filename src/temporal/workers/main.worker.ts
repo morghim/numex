@@ -28,6 +28,7 @@ import * as skillActivities from '../activities/skill.activities.js';
 import * as taskIntelligenceActivities from '../activities/task-intelligence.activities.js';
 import * as backlogProcessorActivities from '../activities/backlog-processor.activities.js';
 import * as sessionActivities from '../activities/session.activities.js';
+import * as prReviewActivities from '../activities/pr-review.activities.js';
 
 // Import workflows
 import { taskLifecycleWorkflow } from '../workflows/task-lifecycle.workflow.js';
@@ -87,6 +88,13 @@ async function run() {
       getPRDiffWithContextActivity: githubActivities.getPRDiffWithContextActivity,
       getIssueDetailsForPromptActivity: githubActivities.getIssueDetailsForPromptActivity,
       commitAndPushTodoChangesActivity: githubActivities.commitAndPushTodoChangesActivity,
+      // PR Review activities
+      runPRReviewWithAgentActivity: prReviewActivities.runPRReviewWithAgentActivity,
+      verifyPRReviewSubmissionActivity: prReviewActivities.verifyPRReviewSubmissionActivity,
+      submitPRReviewActivity: prReviewActivities.submitPRReviewActivity,
+      markCommandRunDoneActivity: prReviewActivities.markCommandRunDoneActivity,
+      getPRDiffLineMapSerializableActivity: prReviewActivities.getPRDiffLineMapSerializableActivity,
+      getPRDiffWithContextSerializableActivity: prReviewActivities.getPRDiffWithContextSerializableActivity,
       // Agent activities
       spawnAgent: agentActivities.spawnAgentActivity,
       getAgentResponseActivity: agentActivities.getAgentResponseActivity,

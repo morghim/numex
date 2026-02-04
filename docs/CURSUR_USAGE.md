@@ -1,0 +1,104 @@
+# Cursur CLI and .cursur Layout
+
+This document describes how to use the Cursur CLI and the `.cursur/` directory layout for skills, rules, subagents, and commands. The Cursur CLI is part of the OpenCode GitHub Bridge and operates on `.cursur/` as the source of truth (no migration to `.cursor/` unless you configure it).
+
+## Prerequisites
+
+- Run CLI from the project root or pass `--workspace <path>`.
+- Optional: set `CURSUR_DIR` to use a directory other than `.cursur` (e.g. `.cursor`).
+
+## Commands
+
+### List
+
+List skills, rules, subagents, or commands:
+
+```bash
+# List all (skills, rules, subagents, commands)
+npx tsx src/cli/index.ts cursur list
+# or: opencode-bridge cursur list
+
+# List one kind
+opencode-bridge cursur list skills
+opencode-bridge cursur list rules
+opencode-bridge cursur list subagents
+opencode-bridge cursur list commands
+
+# JSON output
+opencode-bridge cursur list --json
+opencode-bridge cursur list skills --json
+
+# Custom workspace
+opencode-bridge cursur list --workspace /path/to/repo
+```
+
+### Create skill
+
+Create a skill in `.cursur/skills/<name>/SKILL.md`:
+
+```bash
+opencode-bridge cursur skill create api-review --description "Review API routes"
+# Prompts for description if --description is omitted
+opencode-bridge cursur skill create my-skill
+```
+
+### Create rule
+
+Create a rule in `.cursur/rules/<name>.mdc`:
+
+```bash
+opencode-bridge cursur rule create typescript-standards --description "TS conventions" --globs "**/*.ts"
+opencode-bridge cursur rule create core --description "Core standards" --always-apply
+```
+
+### Create subagent
+
+Create a subagent in `.cursur/agents/<name>.md`:
+
+```bash
+opencode-bridge cursur subagent create code-reviewer --description "Reviews code for quality"
+```
+
+### Migrate to skills
+
+Convert "applied intelligently" rules (no globs, no alwaysApply) and all slash commands into skills under `.cursur/skills/`:
+
+```bash
+opencode-bridge cursur migrate
+# Remove original rule/command files after migration
+opencode-bridge cursur migrate --delete-originals
+```
+
+## .cursur layout
+
+| Path | Purpose |
+|------|--------|
+| `.cursur/skills/` | Agent skills (directory per skill with `SKILL.md`). |
+| `.cursur/skills-cursor/` | Built-in Cursor skills (create-skill, create-rule, etc.); do not remove. |
+| `.cursur/rules/` | Cursor rules (`.mdc` files with description, optional globs, alwaysApply). |
+| `.cursur/agents/` | Subagent definitions (`.md` files with name, description, and system prompt body). |
+| `.cursur/commands/` | Slash commands (`.md` files; can be migrated to skills with `cursur migrate`). |
+
+- **Skills**: Each skill is a directory `<name>/` containing `SKILL.md` with YAML frontmatter (`name`, `description`) and markdown body. The existing `skill` CLI and Temporal workflows discover any `**/SKILL.md` under the workspace, including `.cursur/skills/` and `.cursur/skills-cursor/`.
+- **Rules**: Rules are `.mdc` files with frontmatter (`description`, optional `globs`, `alwaysApply`). File-specific rules use `globs` (e.g. `**/*.ts`). "Applied intelligently" rules have no globs and no `alwaysApply: true` and can be migrated to skills.
+- **Subagents**: Each subagent is a `.md` file with frontmatter (`name`, `description`) and a body used as the system prompt. Optional: the platform can load these for Temporal subagent orchestration (see optional implementation).
+- **Commands**: Slash commands are plain `.md` files (name = filename). Use `cursur migrate` to convert them to skills with `disable-model-invocation: true`.
+
+## Cursor IDE and .cursur
+
+If your Cursor IDE reads from `.cursor/` instead of `.cursur/`, you can:
+
+- Symlink: `ln -s .cursur .cursor` (in the repo root), or
+- Set `CURSUR_DIR=.cursor` when running the CLI so the CLI writes to `.cursor/` while still using the same layout.
+
+The CLI always uses `CURSUR_DIR` (default `.cursur`) relative to the workspace path.
+
+## Initial content
+
+After implementation, the repo includes:
+
+- **Skills**: `api-review`, `commit-message` (in `.cursur/skills/`).
+- **Rule**: `typescript-standards.mdc` (applies to `**/*.ts`) in `.cursur/rules/`.
+- **Subagent**: `code-reviewer.md` in `.cursur/agents/`.
+
+Create more with the commands above or by adding files under `.cursur/` following the same format.
