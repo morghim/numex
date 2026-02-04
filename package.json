@@ -37,7 +37,7 @@
     "@temporalio/worker": "^1.8.0",
     "@temporalio/workflow": "^1.8.0",
     "bcryptjs": "^2.4.3",
-    "better-sqlite3": "^9.0.0",
+    "better-sqlite3": "^9.6.0",
     "bottleneck": "^2.19.0",
     "commander": "^11.0.0",
     "cookie-parser": "^1.4.6",

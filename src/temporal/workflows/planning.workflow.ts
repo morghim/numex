@@ -518,6 +518,8 @@ export async function planningWorkflow(
         '',
         `Other agents can access these todos via MCP todo server using taskId: \`${taskId}\``,
         `The MCP todo server will automatically load todos for this taskId.`,
+        '',
+        '<!-- numrh-saas:command-run -->',
       ]
         .filter(Boolean)
         .join('\n');

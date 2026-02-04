@@ -2102,12 +2102,18 @@ export async function handleIssueComment(repo: string, issueNum: number, comment
   const userLogin = comment.user?.login || '';
   const userType = comment.user?.type || '';
   
-  const isBot = userType === 'Bot' || 
+  const isBot = userType === 'Bot' ||
                 userLogin.includes('[bot]') ||
                 userLogin.endsWith('[bot]') ||
                 userLogin === 'github-actions[bot]' ||
                 userLogin === 'dependabot[bot]';
-  
+
+  // Skip comments from the app/bot user (optional: set GITHUB_BOT_USERNAME to the GitHub login used by the app)
+  if (process.env.GITHUB_BOT_USERNAME && userLogin === process.env.GITHUB_BOT_USERNAME) {
+    console.log(`⏭️ Skipping comment from bot user: ${userLogin}`);
+    return;
+  }
+
   // Also skip our own comments with session IDs (more specific)
   const commentBody = comment.body || '';
   // Hard stop: any comment with our command-run marker is a system comment and must never be re-processed.
@@ -2129,7 +2135,8 @@ export async function handleIssueComment(repo: string, issueNum: number, comment
                        commentBody.includes('🔗 **Pull Request Created') ||
                        commentBody.includes('❌ **Error') ||
                        commentBody.includes('ℹ️ **No changes to create PR') ||
-                       (commentBody.includes('**Error') && commentBody.includes('processing comment'));
+                       (commentBody.includes('**Error') && commentBody.includes('processing comment')) ||
+                       commentBody.includes('Planning Complete');
 
   if (isBot) {
     console.log(`⏭️ Skipping bot comment from: ${userLogin} (type: ${userType})`);
@@ -2162,15 +2169,18 @@ export async function handleIssueComment(repo: string, issueNum: number, comment
   // Legacy keyword-based PR review is disabled.
   // Reviews should be triggered only via explicit mention commands: @numrh-saas /review
   
-  // Check for feature implementation request
-  const implementRequest = commentText.includes('implement') ||
-                          commentText.includes('add feature') ||
-                          commentText.includes('build feature');
+  // Check for feature implementation request only when user explicitly mentioned the bot (avoids plan comment triggering implementation)
+  const hasExplicitMention = commentText.includes('@numrh-saas');
+  const implementRequest = hasExplicitMention &&
+                          (commentText.includes('implement') ||
+                           commentText.includes('add feature') ||
+                           commentText.includes('build feature'));
   
-  // Check for bug fix request
-  const fixBugRequest = commentText.includes('fix bug') ||
-                       commentText.includes('fix issue') ||
-                       commentText.includes('debug');
+  // Check for bug fix request only when user explicitly mentioned the bot
+  const fixBugRequest = hasExplicitMention &&
+                        (commentText.includes('fix bug') ||
+                         commentText.includes('fix issue') ||
+                         commentText.includes('debug'));
 
   try {
     // Get session ID from storage
