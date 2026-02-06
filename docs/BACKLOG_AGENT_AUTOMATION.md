@@ -27,6 +27,11 @@ Agent-driven automation for manual backlog steps: backlog items are turned into 
 - **Body/CLI:** Request body `agentAutomationEnabled: true` or CLI `--agent-automation` overrides (when set, automation is on for that request).
 - When off (default), the backlog workflow uses the legacy path: `processBacklogItem` activity per item (no agent coordination workflow).
 
+## Concurrency and "no project for repo" (mitigations)
+
+- **Concurrency:** Items are processed **sequentially** in a single workflow run. After each item the workflow runs `sleep('2s')` before the next, so agent coordination workflows are not all started at once. This limits concurrent agent runs per backlog run. For stricter limits across the system, the task scheduler’s `maxConcurrentTasks` (and running workflows) still apply.
+- **No project for repo:** If `prepareTaskForBacklogItemActivity` fails (e.g. "Project not found for repo \<repo\>"), the workflow **catches the error**, increments the **failed** count, moves the issue back to **backlog** via `updateIssueStatus`, and **continues** with the next item. The run does not abort; the result’s `processed` / `completed` / `failed` counts reflect success and failure. Ensure projects exist for repos you add to the backlog, or those items will be skipped and left in backlog.
+
 ## Code references
 
 - Workflow: `src/temporal/workflows/backlog-processor.workflow.ts`
