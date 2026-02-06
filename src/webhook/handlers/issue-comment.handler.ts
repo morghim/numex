@@ -3,12 +3,7 @@
  * Handles new comments on issues (agent chat, PR creation, etc.).
  */
 
-import { config } from '../../config/index.js';
-import { sessionManager } from '../../services/session-manager.js';
-import { workspaceSnapshot } from '../../services/workspace-snapshot.js';
-import { githubService } from '../../services/github.js';
-import { agentService } from '../../services/agent.js';
-import { prReviewer } from '../../services/pr-reviewer.js';
+import { container } from '../../container.js';
 import { logger } from '../../utils/logger.js';
 import { parseMentionCommand, isBotUser, truncateForGitHub } from '../utils/webhook.helpers.js';
 
@@ -21,6 +16,11 @@ export async function handleIssueComment(
   comment: any,
   providedWorkspacePath?: string
 ): Promise<void> {
+  const sessionManager = container.sessionManager;
+  const workspaceSnapshot = container.workspaceSnapshot;
+  const githubService = container.github;
+  const agentService = container.agentProcess;
+
   logger.info(`Received comment event for ${repo}#${issueNum}`, {
     author: comment?.user?.login,
     type: comment?.user?.type,

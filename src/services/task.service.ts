@@ -4,11 +4,11 @@
  */
 
 import path from 'path';
+import { logger } from '../utils/logger.js';
 import { createProjectDatabase } from '../database/db.js';
 import { TaskRepository, CreateTaskInput, Task } from '../database/repositories/task.repository.js';
 import { AgentRepository } from '../database/repositories/agent.repository.js';
 import { taskAnalysisService, TaskAnalysis } from './task-analysis.service.js';
-import { logger } from '../utils/logger.js';
 import { mapWorkspacePath } from '../utils/workspace-path.js';
 
 /**
@@ -72,19 +72,16 @@ export class TaskService {
       resolvedPath,
     });
     
-    console.log('═══════════════════════════════════════════════════════════════');
-    console.log('📋 [TaskService] Input parameters received:');
-    console.log('═══════════════════════════════════════════════════════════════');
-    console.log(`   Full Input: ${JSON.stringify(input, null, 2)}`);
-    console.log(`   Input Keys: ${Object.keys(input).join(', ')}`);
-    console.log(`   Has workspacePath in input: ${workspacePathFromInput ? 'YES ✅' : 'NO ❌'}`);
-    console.log(`   workspacePath from input: ${workspacePathFromInput || 'NOT_IN_INPUT'}`);
-    console.log(`   workspacePath parameter: ${workspacePath}`);
-    console.log(`   workspacePath source: ${workspacePathSource}`);
-    console.log(`   Actual workspacePath used: ${actualWorkspacePath}`);
-    console.log(`   Mapped workspacePath: ${mappedWorkspacePath}`);
-    console.log(`   Resolved path: ${resolvedPath}`);
-    console.log('═══════════════════════════════════════════════════════════════');
+    logger.debug('[TaskService] Input parameters received', {
+      inputKeys: Object.keys(input).join(', '),
+      hasWorkspacePathInInput: !!workspacePathFromInput,
+      workspacePathFromInput: workspacePathFromInput || 'NOT_IN_INPUT',
+      workspacePathParam: workspacePath,
+      workspacePathSource,
+      actualWorkspacePath,
+      mappedWorkspacePath,
+      resolvedPath,
+    });
     
     // Detailed logging with caller context
     logger.info('📝 [TaskService] createTask called', {
@@ -427,11 +424,11 @@ export class TaskService {
           const { githubSyncService } = await import('./github-sync.service.js');
           // Sync asynchronously (don't wait)
           githubSyncService.syncTaskStateToGitHub(workspacePath, taskId).catch((error) => {
-            console.warn(`Failed to sync task state to GitHub: ${error}`);
+            logger.warn(`Failed to sync task state to GitHub: ${error}`);
           });
         } catch (syncError) {
           // Ignore sync errors - don't fail the state update
-          console.warn(`Could not sync to GitHub: ${syncError}`);
+          logger.warn(`Could not sync to GitHub: ${syncError}`);
         }
       }
 

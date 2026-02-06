@@ -3,11 +3,7 @@
  * Handles pull request events (opened, review, etc.).
  */
 
-import { config } from '../../config/index.js';
-import { sessionManager } from '../../services/session-manager.js';
-import { githubService } from '../../services/github.js';
-import { agentService } from '../../services/agent.js';
-import { prReviewer } from '../../services/pr-reviewer.js';
+import { container } from '../../container.js';
 import { logger } from '../../utils/logger.js';
 
 /**
@@ -19,6 +15,12 @@ export async function handlePullRequest(
   action: string,
   providedWorkspacePath?: string
 ): Promise<void> {
+  const config = container.config;
+  const sessionManager = container.sessionManager;
+  const githubService = container.github;
+  const agentService = container.agentProcess;
+  const prReviewer = container.prReviewer;
+
   logger.info(`PR #${pr.number} - Action: ${action}`, { repo, title: pr.title, state: pr.state });
 
   try {

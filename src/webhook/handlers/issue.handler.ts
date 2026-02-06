@@ -3,11 +3,7 @@
  * Handles new issue opened events (agent session creation).
  */
 
-import { config } from '../../config/index.js';
-import { sessionManager } from '../../services/session-manager.js';
-import { workspaceSnapshot } from '../../services/workspace-snapshot.js';
-import { githubService } from '../../services/github.js';
-import { agentService } from '../../services/agent.js';
+import { container } from '../../container.js';
 import { logger } from '../../utils/logger.js';
 
 /**
@@ -15,6 +11,12 @@ import { logger } from '../../utils/logger.js';
  * Creates a snapshot workspace and spawns an agent session.
  */
 export async function handleIssueOpened(repo: string, issueNum: number, issue: any): Promise<void> {
+  const config = container.config;
+  const sessionManager = container.sessionManager;
+  const workspaceSnapshot = container.workspaceSnapshot;
+  const githubService = container.github;
+  const agentService = container.agentProcess;
+
   logger.info(`Issue #${issueNum} opened. Initializing new Agent session...`, { repo, issueNum, title: issue.title });
 
   // Verify workspace exists

@@ -3,9 +3,7 @@
  * Starts Temporal agent coordination workflow for GitHub issues.
  */
 
-import { config } from '../../config/index.js';
-import { taskService } from '../../services/task.service.js';
-import { projectService } from '../../services/project.service.js';
+import { container } from '../../container.js';
 import { logger } from '../../utils/logger.js';
 
 /**
@@ -20,6 +18,12 @@ export async function startAgentWorkflowForIssue(
   triggerCommand?: string,
   providedWorkspacePath?: string
 ): Promise<string> {
+  const { config, taskService, projectService } = {
+    config: container.config,
+    taskService: container.taskService,
+    projectService: container.projectService,
+  };
+
   const candidatePath = providedWorkspacePath || config.workspacePath;
   let project = await projectService.getProjectByWorkspace(candidatePath);
   if (!project) {
