@@ -1,152 +1,160 @@
 # Code Organization / تنظيم الكود
 
-This document describes the clean code organization and DRY principles applied to the codebase.
+This document describes the modular code organization and the design
+principles applied during the `refactor/modular-architecture` effort.
 
-## Directory Structure / هيكل المجلدات
+## Directory Layout / هيكل المجلدات
 
 ```
-opencode-github-bridge/
-├── src/                    # Source code (organized modules)
-│   ├── config/            # Configuration management
-│   │   └── index.ts      # Centralized config with env vars
-│   ├── services/         # Service modules (DRY - reusable)
-│   │   ├── agent.ts      # Agent process management
-│   │   ├── github.ts     # GitHub API interactions
-│   │   ├── session-manager.ts  # Session storage/retrieval
-│   │   └── workspace-snapshot.ts  # Workspace snapshot management
-│   ├── types/            # Shared TypeScript types
-│   │   └── index.ts      # All type definitions
-│   ├── utils/            # Utility functions
-│   │   ├── shell.ts      # Shell command utilities
-│   │   └── paths.ts      # Path manipulation utilities
-│   ├── webhook-server.ts # Main webhook server (refactored)
-│   ├── webhook.ts        # Entry point
-│   └── index.ts          # Public API exports
-├── tests/                 # All test files
-├── docs/                  # All documentation
-├── scripts/               # Utility scripts
-├── services/             # Systemd service files
-└── workspace-snapshots/  # Snapshot workspaces (gitignored)
+numrh-development-platform/
+├── src/                        # TypeScript source (ESM)
+│   ├── config/                 # Configuration & startup validation
+│   ├── container.ts            # Dependency-injection container
+│   ├── server.ts               # Unified Express server
+│   ├── webhook.ts              # Entry-point script
+│   │
+│   ├── server/                 # Server factory (createServer)
+│   ├── webhook/                # Modular webhook processing
+│   │   ├── handlers/           # Per-event handlers
+│   │   │   └── commands/       # Per-command handlers (/plan, /review, …)
+│   │   ├── utils/              # Webhook helpers
+│   │   └── webhook.types.ts    # Typed GitHub payloads
+│   │
+│   ├── api/                    # REST API
+│   │   ├── routes/             # Express route modules
+│   │   ├── middleware/         # Auth, error handler
+│   │   └── schemas/            # Zod validation schemas
+│   │
+│   ├── services/               # Business-logic singletons
+│   │   └── interfaces/         # Service contracts
+│   ├── database/               # Data access
+│   │   ├── repositories/       # Repository pattern
+│   │   │   ├── base/           # BaseRepository, types, UnitOfWork
+│   │   │   ├── interfaces/     # IRepository, ITaskRepository, …
+│   │   │   └── specifications/ # Query specifications
+│   │   └── migrations/         # SQL migration files
+│   │
+│   ├── temporal/               # Temporal workflows & activities
+│   ├── cli/                    # CLI commands (Commander.js)
+│   ├── middleware/             # Global Express middleware
+│   ├── utils/                  # Shared utilities
+│   │   ├── errors.ts           # Error-handling helpers
+│   │   ├── logger.ts           # Winston structured logger
+│   │   └── shell.ts            # Shell command utilities
+│   └── types/                  # Shared TypeScript types
+│
+├── frontend/                   # React UI (Vite)
+├── scripts/                    # Utility / dev scripts
+│   ├── dev/                    # Development helpers
+│   ├── docker/                 # Docker management
+│   ├── maintenance/            # Maintenance scripts
+│   └── setup/                  # Initial setup
+├── docs/                       # Documentation
+│   └── archive/                # Historical / superseded docs
+├── .github/workflows/          # CI/CD (GitHub Actions)
+└── services/                   # Systemd service files
 ```
 
-## DRY Principles Applied / مبادئ DRY المطبقة
+## Key Principles / المبادئ الأساسية
 
-### 1. Configuration Management
-**Before**: Configuration scattered across files
-**After**: Centralized in `src/config/index.ts`
+### 1. Single Responsibility
 
-- Single source of truth for all environment variables
-- Helper functions for complex config parsing
-- Type-safe configuration access
+Each file has one job:
 
-### 2. Session Management
-**Before**: Duplicate session loading/saving logic
-**After**: `SessionManager` service class
+| File | Responsibility |
+|------|----------------|
+| `container.ts` | Wires dependencies |
+| `server.factory.ts` | Builds Express apps |
+| `mention-command.handler.ts` | Dispatches `/` commands |
+| `plan.command.ts` | Handles `/plan` command |
+| `validate.ts` | Validates config at startup |
 
-- Reusable session operations
-- Consistent error handling
-- Single implementation for all session needs
+### 2. Dependency Injection
 
-### 3. Workspace Snapshots
-**Before**: Snapshot logic mixed with webhook handler
-**After**: `WorkspaceSnapshotService` class
-
-- Isolated snapshot creation/cleanup
-- Reusable across different contexts
-- Clear separation of concerns
-
-### 4. Agent Management
-**Before**: Agent spawning code duplicated
-**After**: `AgentService` class
-
-- Unified agent process management
-- Consistent error handling
-- Reusable spawn methods
-
-### 5. GitHub Interactions
-**Before**: GitHub comment posting scattered
-**After**: `GitHubService` class
-
-- Centralized GitHub API calls
-- Consistent error handling
-- Reusable comment posting
-
-### 6. Utility Functions
-**Before**: Helper functions duplicated
-**After**: Organized utility modules
-
-- `shell.ts`: Shell command utilities
-- `paths.ts`: Path manipulation
-- Reusable across all modules
-
-## Benefits / الفوائد
-
-### 1. Maintainability / القابلية للصيانة
-- Single place to update logic
-- Easier to find and fix bugs
-- Clear module boundaries
-
-### 2. Testability / القابلية للاختبار
-- Services can be tested independently
-- Mock dependencies easily
-- Clear interfaces
-
-### 3. Reusability / إعادة الاستخدام
-- Services can be used in different contexts
-- No code duplication
-- Consistent behavior
-
-### 4. Readability / القابلية للقراءة
-- Clear file organization
-- Self-documenting structure
-- Easy to navigate
-
-## Migration Guide / دليل الانتقال
-
-### Old File → New Location
-
-- `cursur-webhook.ts` → `src/webhook-server.ts` (refactored)
-- Test files → `tests/`
-- Documentation → `docs/`
-- Service files → `services/`
-- Scripts → `scripts/`
-
-### Using the New Structure
+Services are accessed through the DI container, not via direct imports
+of singletons:
 
 ```typescript
-// Import from centralized modules
-import { config } from './config';
-import { sessionManager } from './services/session-manager';
-import { workspaceSnapshot } from './services/workspace-snapshot';
-import { agentService } from './services/agent';
-import { githubService } from './services/github';
+// ✅ Good — uses container
+import { container } from '../container.js';
+await container.github.postComment(repo, issueNum, body);
+
+// ❌ Avoid — tight coupling to singleton
+import { githubService } from '../services/github.js';
 ```
 
-## Running the Refactored Code
+### 3. Structured Logging
 
-```bash
-# Development
-npm run webhook:dev
+All runtime code uses the Winston logger. `console.*` is reserved for
+CLI user-facing output only.
 
-# Production
-npm run webhook
+```typescript
+import { logger } from '../utils/logger.js';
 
-# Or directly
-npm exec tsx src/webhook.ts
+logger.info('Processing webhook', { repo, action });
+logger.error('Failed to create PR', { error: toErrorMessage(err) });
 ```
 
-## Next Steps / الخطوات التالية
+### 4. Type Safety
 
-1. ✅ Code organized into modules
-2. ✅ DRY principles applied
-3. ✅ Services extracted
-4. ✅ Configuration centralized
-5. ⏳ Update old files to use new structure (optional)
-6. ⏳ Add unit tests for services
-7. ⏳ Add integration tests
+- GitHub webhook payloads use typed interfaces (`GitHubIssue`,
+  `GitHubComment`, `GitHubPullRequest`) instead of `any`
+- Repository layer uses `Record<string, unknown>` for row mapping
+- Catch blocks use `unknown` with `toErrorMessage()` from `utils/errors.ts`
 
-## Notes / ملاحظات
+### 5. Fail-Fast Config
 
-- Old `cursur-webhook.ts` is backed up as `cursur-webhook.ts.backup`
-- Service file updated to use new path: `src/webhook.ts`
-- All functionality preserved, just better organized
+`assertConfigValid()` runs before the server binds its port:
+
+```typescript
+// src/server.ts
+export async function startServer(): Promise<void> {
+  assertConfigValid();  // Throws with clear message on bad config
+  // …
+}
+```
+
+## Import Conventions / اتفاقيات الاستيراد
+
+```typescript
+// Use .js extensions (ESM)
+import { config } from '../config/index.js';
+import { container } from '../container.js';
+import { toErrorMessage } from '../utils/errors.js';
+import { logger } from '../utils/logger.js';
+
+// Type-only imports
+import type { GitHubIssue } from '../webhook/webhook.types.js';
+```
+
+## Testing Conventions / اتفاقيات الاختبار
+
+- Test files live alongside source in `__tests__/` directories
+- Use `vi.mock()` to mock the container or individual services
+- Use `supertest` for HTTP route tests
+
+```typescript
+// Example: mocking the DI container
+vi.mock('../container.js', () => ({
+  container: {
+    github: { postComment: vi.fn() },
+    commandRunService: { startRun: vi.fn(), completeRun: vi.fn() },
+  },
+}));
+```
+
+## Migration From Old Structure / الانتقال من الهيكل القديم
+
+| Old | New | Status |
+|-----|-----|--------|
+| `src/webhook-server.ts` (monolithic) | `src/webhook/` (modular) | ✅ Removed |
+| `src/services/agent.ts` (shim) | `src/services/agent-process.service.ts` | ✅ Removed |
+| `console.log` everywhere | `logger.*` from Winston | ✅ Migrated |
+| Direct singleton imports | DI container | ✅ Migrated |
+| `catch (e: any)` | `catch (e: unknown)` + `toErrorMessage()` | 🔄 In progress |
+| No config validation | `assertConfigValid()` at startup | ✅ Added |
+| CI with `continue-on-error` | Strict CI (lint + tests must pass) | ✅ Updated |
+
+---
+
+*Last updated: February 2026*

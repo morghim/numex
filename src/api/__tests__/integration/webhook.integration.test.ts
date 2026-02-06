@@ -108,7 +108,7 @@ describe('Webhook Integration Tests', () => {
     });
 
     it('should trigger workflow on issue labeled with ready', async () => {
-      const { startAgentWorkflowForIssue } = await import('../../../webhook-server.js');
+      const { startAgentWorkflowForIssue } = await import('../../../webhook/index.js');
       vi.mocked(startAgentWorkflowForIssue).mockResolvedValue('workflow-id-123');
 
       const payload = JSON.stringify({
@@ -140,7 +140,7 @@ describe('Webhook Integration Tests', () => {
 
   describe('Pull Request Events', () => {
     it('should handle pull request opened', async () => {
-      const { handlePullRequest } = await import('../../../webhook-server.js');
+      const { handlePullRequest } = await import('../../../webhook/index.js');
       vi.mocked(handlePullRequest).mockResolvedValue(undefined);
 
       const payload = JSON.stringify({
@@ -169,7 +169,7 @@ describe('Webhook Integration Tests', () => {
 
   describe('Issue Comment Events', () => {
     it('should handle issue comment created', async () => {
-      const { handleIssueComment } = await import('../../../webhook-server.js');
+      const { handleIssueComment } = await import('../../../webhook/index.js');
       vi.mocked(handleIssueComment).mockResolvedValue(undefined);
 
       const payload = JSON.stringify({
