@@ -14,7 +14,7 @@ export { WorkspaceSnapshotService, workspaceSnapshot } from './services/workspac
 export { WorkspacePermissionsService, workspacePermissions } from './services/workspace-permissions.js';
 export { GitHubService, githubService } from './services/github.js';
 export { PRReviewerService, prReviewer } from './services/pr-reviewer.js';
-export { AgentService, agentService } from './services/agent.js';
+export { AgentProcessService as AgentService, agentProcessService as agentService } from './services/agent-process.service.js';
 
 // Utils
 export { escapeShell, execCommand } from './utils/shell.js';
