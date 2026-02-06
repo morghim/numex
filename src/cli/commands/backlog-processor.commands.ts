@@ -1,6 +1,8 @@
 /**
  * Backlog Processor CLI Commands
- * Commands to start and manage backlog processing
+ * Commands to start and manage backlog processing. Start/run both start processBacklogWorkflow
+ * (same workflow as POST /api/backlog/process). Options align with API body: projectId, owner,
+ * maxItems, autoAssign, agentAutomationEnabled (via --agent-automation or BACKLOG_AGENT_AUTOMATION_ENABLED).
  */
 
 import { Command } from 'commander';

@@ -21,7 +21,10 @@ const router = Router();
 
 /**
  * POST /api/backlog/process
- * Start processing backlog items
+ * Start processing backlog items. Starts processBacklogWorkflow (same workflow as CLI
+ * backlog-processor start/run). Body: projectId, owner (required); maxItems?, autoAssign?,
+ * agentAutomationEnabled? (optional). Agent automation can also be enabled via env
+ * BACKLOG_AGENT_AUTOMATION_ENABLED=true.
  */
 router.post(
   '/process',
