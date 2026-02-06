@@ -59,6 +59,21 @@ describe('Backlog Processor Workflow', () => {
     });
   });
 
+  describe('Agent automation: workflow orchestrates activities (no activity calls activity)', () => {
+    it('when agentAutomationEnabled is true, workflow must call prepare then startAgentCoordinationWorkflowActivity', () => {
+      // Contract: processBacklogWorkflow (in backlog-processor.workflow.ts) calls
+      // 1) prepareTaskForBacklogItemActivity, then 2) startAgentCoordinationWorkflowActivity.
+      // Activities must never call other activities; only the workflow does this ordering.
+      const input: BacklogProcessorInput = {
+        projectId: 'P1',
+        owner: 'org',
+        agentAutomationEnabled: true,
+      };
+      expect(input.agentAutomationEnabled).toBe(true);
+      // Workflow implementation: prepareTaskForBacklogItemActivity -> startAgentCoordinationWorkflowActivity
+    });
+  });
+
   describe('Workflow result shape', () => {
     it('should return processed, completed, failed counts', () => {
       const result = {

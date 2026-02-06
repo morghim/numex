@@ -76,7 +76,10 @@ export async function syncBacklogFromGitHub(input: {
 /**
  * Prepare task for a backlog item: resolve project by repo, get or create task by issue number.
  * Returns { workspacePath, taskId } for use by the workflow to start agent coordination.
- * Used when BACKLOG_AGENT_AUTOMATION_ENABLED: workflow calls this then startAgentCoordinationWorkflowActivity.
+ *
+ * IMPORTANT: Activities must not call other activities (Temporal rule). This activity only
+ * prepares task/project data. The workflow must call startAgentCoordinationWorkflowActivity
+ * after this one; see processBacklogWorkflow when agentAutomationEnabled is true.
  */
 export async function prepareTaskForBacklogItemActivity(input: {
   repository: string;
