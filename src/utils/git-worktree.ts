@@ -258,12 +258,74 @@ export async function createWorktree(
 }
 
 /**
+ * Safety check: refuse to delete a path that looks like a real project workspace.
+ * Returns true if safe to proceed, false to block deletion.
+ */
+async function isSafeWorktreeRemoval(worktreePath: string, baseRepoPath: string): Promise<boolean> {
+  const resolved = path.resolve(worktreePath);
+  const resolvedBase = path.resolve(baseRepoPath);
+
+  // Never delete the base repo itself
+  if (resolved === resolvedBase) {
+    console.error(`🛡️ SAFETY: Refusing to remove base repo as worktree: ${resolved}`);
+    return false;
+  }
+
+  // Never delete root-level or very short paths
+  if (resolved === '/' || resolved.split(path.sep).filter(Boolean).length < 2) {
+    console.error(`🛡️ SAFETY: Refusing to remove root-level path: ${resolved}`);
+    return false;
+  }
+
+  // Check if this is a real git repo (has .git as a directory, not a file)
+  // Worktrees always have .git as a file, real repos have .git as a directory
+  try {
+    const gitPath = path.join(resolved, '.git');
+    const gitStat = await fs.stat(gitPath);
+    if (gitStat.isDirectory()) {
+      console.error(`🛡️ SAFETY: Refusing to remove real git repo (has .git directory): ${resolved}`);
+      return false;
+    }
+  } catch {
+    // .git doesn't exist — could be a broken worktree, allow removal
+  }
+
+  return true;
+}
+
+/**
+ * Remove known symlinks (node_modules, .cache) from a directory before recursive deletion
+ * to prevent following symlinks into real shared directories.
+ */
+async function unlinkSymlinksInDir(dirPath: string): Promise<void> {
+  const knownSymlinkDirs = ['node_modules', '.cache'];
+  for (const dir of knownSymlinkDirs) {
+    const target = path.join(dirPath, dir);
+    try {
+      const stat = await fs.lstat(target);
+      if (stat.isSymbolicLink()) {
+        await fs.unlink(target);
+        console.log(`🔗 Unlinked symlink before removal: ${target}`);
+      }
+    } catch {
+      // Doesn't exist — skip
+    }
+  }
+}
+
+/**
  * Remove a git worktree
  * @param baseRepoPath - Path to the main repository
  * @param worktreePath - Path of the worktree to remove
  */
 export async function removeWorktree(baseRepoPath: string, worktreePath: string): Promise<void> {
   try {
+    // Safety check: refuse to delete project workspaces
+    if (!(await isSafeWorktreeRemoval(worktreePath, baseRepoPath))) {
+      console.error(`🛡️ BLOCKED: removeWorktree refusing to delete: ${worktreePath}`);
+      return;
+    }
+
     // Check if worktree exists
     if (!(await worktreeExists(worktreePath))) {
       console.log(`ℹ️  Worktree does not exist: ${worktreePath}`);
@@ -271,6 +333,9 @@ export async function removeWorktree(baseRepoPath: string, worktreePath: string)
     }
 
     console.log(`🧹 Removing worktree: ${worktreePath}`);
+
+    // Unlink symlinks before any deletion to protect shared directories
+    await unlinkSymlinksInDir(worktreePath);
     
     // Use git worktree remove (safer than manual deletion)
     try {
@@ -299,7 +364,7 @@ export async function removeWorktree(baseRepoPath: string, worktreePath: string)
         const forceErrorMessage = forceError instanceof Error ? forceError.message : String(forceError);
         console.warn(`⚠️  Force remove also failed: ${forceErrorMessage}, falling back to manual deletion...`);
         
-        // Fallback: manual deletion
+        // Fallback: manual deletion (symlinks already unlinked above)
         await fs.rm(worktreePath, { recursive: true, force: true });
         console.log(`✅ Worktree directory manually deleted: ${worktreePath}`);
       }

@@ -136,7 +136,7 @@ export class GitHubService {
     } catch (e: any) {
       console.error('❌ Error submitting PR review:', e);
       console.error('Command output:', e.stdout || e.stderr || e.message);
-      return { url: null, id: null };
+      throw new Error(`Failed to submit PR review: ${e.message || e}`);
     }
   }
 

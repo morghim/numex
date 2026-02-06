@@ -43,6 +43,8 @@ import { lintWorkflow } from '../workflows/lint.workflow.js';
 import { subagentOrchestrationWorkflow } from '../workflows/subagent.workflow.js';
 import { processBacklogWorkflow, continuousBacklogProcessor } from '../workflows/backlog-processor.workflow.js';
 import { planningWorkflow } from '../workflows/planning.workflow.js';
+import { buildAndFixWorkflow } from '../workflows/build-and-fix.workflow.js';
+import { todoLoopWorkflow } from '../workflows/todo-loop.workflow.js';
 
 async function run() {
   const config = getTemporalConfig();
@@ -79,6 +81,7 @@ async function run() {
       syncFromGitHub: githubActivities.syncFromGitHubActivity,
       getSyncState: githubActivities.getSyncStateActivity,
       createDraftPullRequestActivity: githubActivities.createDraftPullRequestActivity,
+      getExistingPRForIssueActivity: githubActivities.getExistingPRForIssueActivity,
       getProjectRepoActivity: githubActivities.getProjectRepoActivity,
       getProjectByWorkspaceActivity: githubActivities.getProjectByWorkspaceActivity,
       createPRCheckoutWorktreeActivity: githubActivities.createPRCheckoutWorktreeActivity,
@@ -119,6 +122,7 @@ async function run() {
       verifyWorkspaceActivity: fileActivities.verifyWorkspaceActivity,
       cleanupWorkspaceSnapshotActivity: fileActivities.cleanupWorkspaceSnapshotActivity,
       resolveSnapshotWorkspaceForIssueActivity: fileActivities.resolveSnapshotWorkspaceForIssueActivity,
+      findExistingIssueWorktreeActivity: fileActivities.findExistingIssueWorktreeActivity,
       // Session activities
       getOrCreateSessionIdActivity: sessionActivities.getOrCreateSessionIdActivity,
       connectSessionToIssueActivity: sessionActivities.connectSessionToIssueActivity,
@@ -140,6 +144,8 @@ async function run() {
       buildContextPackActivity: contextPackActivities.buildContextPackActivity,
       // Build activities
       runBuildChecksActivity: buildActivities.runBuildChecksActivity,
+      runTargetedBuildCheckActivity: buildActivities.runTargetedBuildCheckActivity,
+      runSmartBuildCheckActivity: buildActivities.runSmartBuildCheckActivity,
       runLintActivity: buildActivities.runLintActivity,
       // Todo activities
       createTodosFromPlanActivity: todoActivities.createTodosFromPlanActivity,
@@ -213,6 +219,8 @@ async function run() {
   console.log('   - lintWorkflow');
   console.log('   - subagentOrchestrationWorkflow');
   console.log('   - planningWorkflow');
+  console.log('   - buildAndFixWorkflow');
+  console.log('   - todoLoopWorkflow');
   console.log('');
   console.log('⏳ Waiting for work...');
 

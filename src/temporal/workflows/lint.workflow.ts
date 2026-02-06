@@ -60,6 +60,18 @@ function truncate(text: string, maxLen: number): string {
   return text.slice(0, maxLen) + '\n...(truncated)';
 }
 
+/** Normalize a path for safe comparison (strip trailing slashes) */
+function normalizePath(p: string): string {
+  let normalized = p.replace(/\/+$/, '') || '/';
+  normalized = normalized.replace(/\/+/g, '/');
+  return normalized;
+}
+
+/** Check if cleanup target is safe (not the project workspace itself) */
+function isSafeCleanupTarget(runPath: string, workspacePath: string): boolean {
+  return normalizePath(runPath) !== normalizePath(workspacePath);
+}
+
 /**
  * Lint Workflow
  * Resolves workspace (PR or issue), runs lint, cleans up, posts result comment
@@ -107,7 +119,7 @@ export async function lintWorkflow(input: LintWorkflowInput): Promise<LintWorkfl
     const durationMs = Date.now() - startedAt;
 
     // Step 3: Cleanup if we created a snapshot
-    if (needsCleanup && runPath && runPath !== input.workspacePath) {
+    if (needsCleanup && runPath && isSafeCleanupTarget(runPath, input.workspacePath)) {
       log.info('🧹 [Workflow] Step 3: Cleaning up snapshot');
       try {
         await cleanupWorkspaceSnapshotActivity(runPath, input.workspacePath);
@@ -148,7 +160,7 @@ export async function lintWorkflow(input: LintWorkflowInput): Promise<LintWorkfl
     const errorMessage = error instanceof Error ? error.message : String(error);
     log.error('❌ [Workflow] Lint workflow failed', { error: errorMessage });
 
-    if (needsCleanup && runPath && runPath !== input.workspacePath) {
+    if (needsCleanup && runPath && isSafeCleanupTarget(runPath, input.workspacePath)) {
       try {
         await cleanupWorkspaceSnapshotActivity(runPath, input.workspacePath);
         log.info('🧹 [Workflow] Cleaned up snapshot on error');

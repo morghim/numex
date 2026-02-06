@@ -70,32 +70,34 @@ export async function startAgentWorkflowForIssue(
   triggerCommand?: string,
   providedWorkspacePath?: string // Optional workspace path (for workspace-specific routes)
 ): Promise<string> {
-  // Use provided workspace path if available, otherwise fall back to global config
-  const workspacePath = providedWorkspacePath || config.workspacePath;
-  
-  console.log('🔧 [Webhook] startAgentWorkflowForIssue workspace path resolved', {
-    providedWorkspacePath,
-    configWorkspacePath: config.workspacePath,
-    finalWorkspacePath: workspacePath,
-    usingProvided: !!providedWorkspacePath,
-    usingConfig: !providedWorkspacePath,
-  });
-
-  const project = await projectService.getProjectByWorkspace(workspacePath);
+  // Resolve to canonical project workspace path (from route/project), not snapshot
+  const candidatePath = providedWorkspacePath || config.workspacePath;
+  let project = await projectService.getProjectByWorkspace(candidatePath);
   if (!project) {
-    throw new Error(`Project not found for workspace ${workspacePath}`);
+    project = await projectService.getProjectByGithubRepo(repo);
+  }
+  if (!project) {
+    throw new Error(`Project not found for workspace ${candidatePath} or repo ${repo}`);
   }
   if (!project.project.githubRepo) {
     throw new Error('GitHub repo not configured for this project');
   }
+  const projectWorkspacePath = project.project.workspacePath;
 
-  // Find existing task by GitHub issue number
-  const tasks = await taskService.getTasksByProject(workspacePath);
+  console.log('🔧 [Webhook] startAgentWorkflowForIssue workspace path resolved', {
+    providedWorkspacePath,
+    candidatePath,
+    projectWorkspacePath,
+    repo,
+  });
+
+  // Find existing task by GitHub issue number (use project workspace for DB)
+  const tasks = await taskService.getTasksByProject(projectWorkspacePath);
   let task = tasks.find((t) => t.githubIssueNumber === issueNum);
 
   // Create task if missing
   if (!task) {
-    task = await taskService.createTask(workspacePath, {
+    task = await taskService.createTask(projectWorkspacePath, {
       projectId: project.project.id,
       githubIssueNumber: issueNum,
       title: issue.title || `Issue #${issueNum}`,
@@ -111,7 +113,7 @@ export async function startAgentWorkflowForIssue(
       workflowName: 'startAgentWorkflowForIssue',
       activityName: 'direct-call',
       source: 'webhook-server',
-      workspaceSource: providedWorkspacePath ? 'function-parameter' : 'config.workspacePath',
+      workspaceSource: providedWorkspacePath ? 'function-parameter' : (candidatePath === projectWorkspacePath ? 'config.workspacePath' : 'getProjectByGithubRepo'),
       additionalInfo: {
         issueNumber: issueNum,
         repo,
@@ -134,7 +136,7 @@ export async function startAgentWorkflowForIssue(
       ? promptOverride.trim()
       : issue.body || issue.title || `Issue #${issueNum}`;
 
-  // Start agent coordination workflow
+  // Start agent coordination workflow (always pass original project workspace path)
   await temporalClient.workflow.start(agentCoordinationWorkflow, {
     taskQueue: temporalCfg.taskQueue,
     workflowId,
@@ -142,7 +144,7 @@ export async function startAgentWorkflowForIssue(
       {
         subagentComplexityThreshold: parseInt(process.env.SUBAGENT_COMPLEXITY_THRESHOLD || '5', 10),
         enableSubagents: process.env.ENABLE_SUBAGENTS !== 'false',
-        workspacePath,
+        workspacePath: projectWorkspacePath,
         taskId: task.id,
         prompt,
         triggerCommand,
@@ -174,6 +176,7 @@ type ParsedCommand = {
     | '/check'
     | '/refactor'
     | '/lint'
+    | '/build-and-fix'
     | '/security'
     | '/scope'
     | '/explain'
@@ -197,6 +200,7 @@ type MentionCommand =
   | '/check'
   | '/refactor'
   | '/lint'
+  | '/build-and-fix'
   | '/security'
   | '/scope'
   | '/explain'
@@ -213,7 +217,7 @@ function parseMentionCommand(body: string | undefined | null): ParsedCommand {
 
   // Support one command per comment (first match wins)
   const m = text.match(
-    /(^|\s)(\/review|\/plan|\/fix|\/implement|\/impolement|\/continue|\/status|\/rerun|\/diff-summary|\/tests|\/check|\/refactor|\/lint|\/security|\/scope|\/explain|\/summarize|\/closeout|\/commit-push)(\s|$)/i
+    /(^|\s)(\/review|\/plan|\/fix|\/implement|\/impolement|\/continue|\/status|\/rerun|\/diff-summary|\/tests|\/check|\/refactor|\/lint|\/build-and-fix|\/security|\/scope|\/explain|\/summarize|\/closeout|\/commit-push)(\s|$)/i
   );
   if (!m) return null;
   let cmd = m[2].toLowerCase() as MentionCommand;
@@ -231,7 +235,7 @@ function stripMentionAndCommand(body: string): string {
   let out = text.replace(/@numrh-saas/gi, '').trim();
   // Remove first command occurrence
   out = out.replace(
-    /(^|\s)(\/review|\/plan|\/fix|\/implement|\/impolement|\/continue|\/status|\/rerun|\/diff-summary|\/tests|\/check|\/refactor|\/lint|\/security|\/scope|\/explain|\/summarize|\/closeout|\/commit-push)(\s|$)/i,
+    /(^|\s)(\/review|\/plan|\/fix|\/implement|\/impolement|\/continue|\/status|\/rerun|\/diff-summary|\/tests|\/check|\/refactor|\/lint|\/build-and-fix|\/security|\/scope|\/explain|\/summarize|\/closeout|\/commit-push)(\s|$)/i,
     ' '
   );
   // Remove force token
@@ -257,110 +261,8 @@ async function runWithTimeout<T>(p: Promise<T>, timeoutMs: number, label: string
   }
 }
 
-/**
- * Verify if agent submitted a PR review via GitHub MCP
- * @param repo - Repository name (owner/repo)
- * @param prNumber - Pull request number
- * @param agentStartTime - Timestamp when agent started (to check reviews submitted after this time)
- * @returns Verification result with submission status, review URL, and event type
- */
-async function verifyAgentReviewSubmission(
-  repo: string,
-  prNumber: number,
-  agentStartTime: number
-): Promise<{
-  submitted: boolean;
-  reviewUrl: string | null;
-  reviewId: number | null;
-  reviewEvent: string | null;
-}> {
-  try {
-    // Wait a bit longer for review to be submitted by agent
-    await new Promise(resolve => setTimeout(resolve, 5000));
-    
-    // Get bot username to verify review author
-    let botUsername: string | null = null;
-    try {
-      const userResult = await execCommand('gh api user --jq .login');
-      botUsername = userResult.stdout.trim(); // --jq .login returns just the username string, not JSON
-      console.log(`🔍 Verifying review submission by bot: ${botUsername}`);
-    } catch (e: any) {
-      console.warn(`⚠️ Could not get bot username: ${e.message}`);
-    }
-    
-    // Get all recent reviews (last 10, sorted by submission time)
-    const reviewsResult = await execCommand(
-      `gh api repos/${repo}/pulls/${prNumber}/reviews --jq 'sort_by(.submitted_at) | reverse | .[0:10]'`
-    );
-    const recentReviews = JSON.parse(reviewsResult.stdout || '[]');
-    
-    if (!Array.isArray(recentReviews) || recentReviews.length === 0) {
-      console.log(`ℹ️  No reviews found for PR #${prNumber}`);
-      return { submitted: false, reviewUrl: null, reviewId: null, reviewEvent: null };
-    }
-    
-    // Find review submitted by bot after agent started
-    const now = Date.now();
-    const maxAge = 10 * 60 * 1000; // 10 minutes max age
-    
-    for (const review of recentReviews) {
-      if (!review.submitted_at || !review.user || review.state === 'PENDING') {
-        continue;
-      }
-      
-      const reviewTime = new Date(review.submitted_at).getTime();
-      const isAfterStart = reviewTime >= agentStartTime;
-      const isFromBot = botUsername ? review.user.login === botUsername : true; // If we can't get bot username, accept any recent review
-      const isRecent = (now - reviewTime) < maxAge;
-      const isSubmitted = review.state !== 'PENDING' && review.state !== 'DISMISSED';
-      
-      if (isAfterStart && isFromBot && isRecent && isSubmitted) {
-        // Additional verification: check if review body contains expected content
-        const hasExpectedContent = 
-          review.body?.includes('Business Logic Review') ||
-          review.body?.includes('Code Quality Review') ||
-          review.body?.includes('Security Review') ||
-          review.body?.includes('Technical Review') ||
-          review.body?.includes('Comprehensive Review') ||
-          review.body?.includes('Todo Coverage');
-        
-        if (hasExpectedContent || !botUsername) {
-          // Map GitHub review state to event type
-          const reviewEvent = review.state === 'APPROVED' ? 'APPROVE' : 
-                             review.state === 'CHANGES_REQUESTED' ? 'REQUEST_CHANGES' : 
-                             review.state === 'COMMENTED' ? 'COMMENT' : null;
-          
-          console.log(`✅ Verified review submitted by agent:`);
-          console.log(`   Review ID: ${review.id}`);
-          console.log(`   URL: ${review.html_url}`);
-          console.log(`   State: ${review.state}`);
-          console.log(`   Submitted at: ${review.submitted_at}`);
-          console.log(`   Author: ${review.user.login}`);
-          
-          return {
-            submitted: true,
-            reviewUrl: review.html_url,
-            reviewId: review.id,
-            reviewEvent
-          };
-        }
-      }
-    }
-    
-    console.log(`⚠️  Could not find review submitted by agent after ${agentStartTime}`);
-    console.log(`   Checked ${recentReviews.length} recent reviews`);
-    if (botUsername) {
-      console.log(`   Looking for reviews by: ${botUsername}`);
-    }
-    
-    return { submitted: false, reviewUrl: null, reviewId: null, reviewEvent: null };
-  } catch (e: any) {
-    console.warn(`⚠️ Could not verify review submission: ${e.message}`);
-    console.warn(`   Stack: ${e.stack}`);
-    // Continue anyway - agent may have submitted it
-    return { submitted: false, reviewUrl: null, reviewId: null, reviewEvent: null };
-  }
-}
+// NOTE: Review verification logic lives in pr-review.activities.ts (verifyPRReviewSubmissionActivity).
+// The /review command uses the Temporal prReviewWorkflow which handles verification internally.
 
 async function resolveSnapshotWorkspaceForIssue(repo: string, issueNum: number): Promise<{
   workspacePath: string;
@@ -1305,6 +1207,53 @@ export async function handleMentionCommandFromIssueComment(payload: {
       await commandRunService.markDone(workspacePath, commandKey, {
         url: null,
         json: { kind: 'lint', workflowId },
+      });
+      return;
+    }
+
+    if (parsed.command === '/build-and-fix') {
+      // Resolve project for validation only; pass webhook workspace as-is to workflow
+      let buildFixProject = await projectService.getProjectByWorkspace(workspacePath);
+      if (!buildFixProject) {
+        buildFixProject = await projectService.getProjectByGithubRepo(repo);
+      }
+      if (!buildFixProject) {
+        await githubService.postComment(
+          repo,
+          issueNum,
+          `⚠️ **Build-and-fix failed**\n\nProject not found for workspace or repo \`${repo}\`. Use a workspace-specific webhook or configure the project.\n\n<!-- numrh-saas:command-run -->`
+        );
+        await commandRunService.markDone(workspacePath, commandKey, { url: null, json: { kind: 'build-and-fix', error: 'project_not_found' } });
+        return;
+      }
+
+      const { createTemporalClient } = await import('./temporal/client.js');
+      const { getTemporalConfig } = await import('./config/temporal.config.js');
+      const { buildAndFixWorkflow } = await import('./temporal/workflows/build-and-fix.workflow.js');
+
+      const temporalClient = await createTemporalClient();
+      const temporalCfg = getTemporalConfig();
+      const workflowId = `build-and-fix-${repo.replace(/\//g, '-')}-${issueNum}-${Date.now()}`;
+
+      await temporalClient.workflow.start(buildAndFixWorkflow, {
+        taskQueue: temporalCfg.taskQueue,
+        workflowId,
+        args: [{
+          repo,
+          issueNum,
+          workspacePath,
+          isPR,
+        }],
+      });
+
+      await githubService.postComment(
+        repo,
+        issueNum,
+        `🔨 **Build-and-fix started**\n\nWorkflow ID: \`${workflowId}\`\n\nRuns \`yarn build\`; if it fails, the agent will fix the code and may open a PR. Results will be posted when the run finishes.\n\n<!-- numrh-saas:command-run -->`
+      );
+      await commandRunService.markDone(workspacePath, commandKey, {
+        url: null,
+        json: { kind: 'build-and-fix', workflowId },
       });
       return;
     }

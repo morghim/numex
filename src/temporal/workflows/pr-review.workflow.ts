@@ -47,7 +47,7 @@ const {
   getPRDiffWithContextSerializableActivity,
 } = proxyActivities<typeof prReviewActivities>({
   startToCloseTimeout: '20 minutes', // agent can run long
-  retry: { maximumAttempts: 1 },
+  retry: { maximumAttempts: 2, initialInterval: '30s' },
 });
 
 /** Build review body from review result (deterministic). */
@@ -163,11 +163,14 @@ function buildInlineCommentsForSubmit(
   diffContext: Record<
     string,
     Array<{
+      line: number;
       newLineNumber: number;
+      oldLineNumber?: number;
       oldLine?: string;
       newLine?: string;
       contextBefore: string[];
       contextAfter: string[];
+      changeType: 'added' | 'deleted' | 'modified';
     }>
   >
 ): Array<{ path: string; line: number; body: string; side: 'RIGHT' }> {
@@ -192,7 +195,7 @@ function buildInlineCommentsForSubmit(
     let body = c.body;
     const fileChanges = diffContext[path] ?? diffContext[normalizePath(path)];
     if (fileChanges && !body.includes('```')) {
-      const change = fileChanges.find((ch) => ch.newLineNumber === line);
+      const change = fileChanges.find((ch) => ch.newLineNumber === line || ch.line === line);
       if (change) {
         body = formatCommentWithSnippets(
           body,
@@ -235,11 +238,10 @@ export async function prReviewWorkflow(input: PRReviewWorkflowInput): Promise<PR
     const initialComment = `🔍 **PR Review Started**\n\nReviewing PR #${input.prNumber}: ${prDetails.title}\n\nWorkspace prepared. Review in progress...\n\n<!-- numrh-saas:command-run -->`;
     await createIssueCommentActivity(input.repo, input.prNumber, initialComment);
 
-    log.info('📋 [Workflow] Step 4: Getting PR diff context and line map');
-    const [lineMap, diffContext] = await Promise.all([
-      getPRDiffLineMapSerializableActivity(input.repo, input.prNumber),
-      getPRDiffWithContextSerializableActivity(input.repo, input.prNumber, 3),
-    ]);
+    log.info('📋 [Workflow] Step 4a: Getting PR diff line map');
+    const lineMap = await getPRDiffLineMapSerializableActivity(input.repo, input.prNumber);
+    log.info('📋 [Workflow] Step 4b: Getting PR diff context');
+    const diffContext = await getPRDiffWithContextSerializableActivity(input.repo, input.prNumber, 3);
 
     log.info('🤖 [Workflow] Step 5: Running PR review with agent');
     const { review, agentStartTime } = await runPRReviewWithAgentActivity(
@@ -275,6 +277,9 @@ export async function prReviewWorkflow(input: PRReviewWorkflowInput): Promise<PR
         validComments
       );
       if (!fallback.url && validComments.length > 0) {
+        log.warn('⚠️ [Workflow] Fallback review with inline comments failed, retrying without inline comments', {
+          droppedComments: validComments.length,
+        });
         fallback = await submitPRReviewActivity(input.repo, input.prNumber, body, reviewEvent, []);
       }
       if (fallback.url) {

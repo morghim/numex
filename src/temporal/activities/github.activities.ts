@@ -199,6 +199,23 @@ export async function createDraftPullRequestActivity(
 }
 
 /**
+ * Get existing open pull request for an issue (by search issue:N in PR list).
+ * Returns PR info or null if none.
+ */
+export async function getExistingPRForIssueActivity(
+  repo: string,
+  issueNum: number
+): Promise<{ number: number; url: string; title: string } | null> {
+  try {
+    return await githubService.getExistingPR(repo, issueNum);
+  } catch (error: unknown) {
+    const errorMessage = error instanceof Error ? error.message : String(error);
+    console.warn(`⚠️ [Activity] Could not check for existing PR: ${errorMessage}`);
+    return null;
+  }
+}
+
+/**
  * Get GitHub repo for a workspace (used by workflows via activity)
  */
 export async function getProjectRepoActivity(workspacePath: string): Promise<string | null> {

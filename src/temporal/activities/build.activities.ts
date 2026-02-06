@@ -133,6 +133,444 @@ export async function runLintActivity(input: {
 }
 
 /**
+ * Run targeted build check on only the files the agent changed.
+ * 1. Discovers changed files via git diff (uncommitted, staged, and branch changes vs main)
+ * 2. Filters to .ts/.tsx files
+ * 3. Runs tsc --noEmit on those files only
+ * Returns the list of changed files, which were checked, and the tsc output.
+ */
+export async function runTargetedBuildCheckActivity(input: {
+  workspacePath: string;
+  timeoutMs: number;
+}): Promise<{
+  ok: boolean;
+  changedFiles: string[];
+  tsFiles: string[];
+  stdout: string;
+  stderr: string;
+  skipped: boolean;
+}> {
+  console.log(`🎯 [Activity] Running targeted build check`);
+  console.log(`   Workspace: ${input.workspacePath}`);
+  console.log(`   Timeout: ${input.timeoutMs}ms`);
+
+  // Step 1: Discover changed files from multiple sources
+  const allFiles = new Set<string>();
+
+  // 1a. Uncommitted changes (modified but not staged)
+  try {
+    const res = await execCommand('git diff --name-only HEAD', { cwd: input.workspacePath });
+    for (const f of res.stdout.trim().split('\n')) {
+      if (f && f.trim()) allFiles.add(f.trim());
+    }
+  } catch {
+    // HEAD may not exist (initial commit), ignore
+  }
+
+  // 1b. Staged changes
+  try {
+    const res = await execCommand('git diff --cached --name-only', { cwd: input.workspacePath });
+    for (const f of res.stdout.trim().split('\n')) {
+      if (f && f.trim()) allFiles.add(f.trim());
+    }
+  } catch {
+    // Ignore
+  }
+
+  // 1c. All branch changes vs main (committed but not in main)
+  try {
+    const res = await execCommand('git diff --name-only main..HEAD', { cwd: input.workspacePath });
+    for (const f of res.stdout.trim().split('\n')) {
+      if (f && f.trim()) allFiles.add(f.trim());
+    }
+  } catch {
+    // main branch may not exist or no commits yet, ignore
+  }
+
+  // 1d. Untracked new files
+  try {
+    const res = await execCommand('git ls-files --others --exclude-standard', { cwd: input.workspacePath });
+    for (const f of res.stdout.trim().split('\n')) {
+      if (f && f.trim()) allFiles.add(f.trim());
+    }
+  } catch {
+    // Ignore
+  }
+
+  const changedFiles = Array.from(allFiles).sort();
+  console.log(`   Changed files: ${changedFiles.length}`);
+  if (changedFiles.length > 0) {
+    console.log(`   Files: ${changedFiles.slice(0, 10).join(', ')}${changedFiles.length > 10 ? ` ... and ${changedFiles.length - 10} more` : ''}`);
+  }
+
+  // Step 2: Filter to TypeScript files only
+  const tsFiles = changedFiles.filter(f => /\.(ts|tsx)$/.test(f) && !f.endsWith('.d.ts'));
+  console.log(`   TypeScript files to check: ${tsFiles.length}`);
+
+  if (tsFiles.length === 0) {
+    console.log(`   ⏭️ No TypeScript files changed, skipping build check`);
+    return {
+      ok: true,
+      changedFiles,
+      tsFiles: [],
+      stdout: '',
+      stderr: '',
+      skipped: true,
+    };
+  }
+
+  // Step 3: Run tsc --noEmit on changed TS files
+  // We pass files as arguments to tsc for targeted checking
+  const fileArgs = tsFiles.join(' ');
+  const tscCmd = `npx tsc --noEmit ${fileArgs}`;
+  console.log(`   Running: tsc --noEmit on ${tsFiles.length} file(s)`);
+
+  try {
+    const res = await runWithTimeout(
+      execCommand(tscCmd, { cwd: input.workspacePath }),
+      input.timeoutMs,
+      'tsc --noEmit (targeted)'
+    );
+    console.log(`   ✅ Targeted build check passed`);
+    return {
+      ok: true,
+      changedFiles,
+      tsFiles,
+      stdout: res.stdout || '',
+      stderr: res.stderr || '',
+      skipped: false,
+    };
+  } catch (e: any) {
+    const stdout = typeof e?.stdout === 'string' ? e.stdout : '';
+    const stderr = typeof e?.stderr === 'string' ? e.stderr : (e instanceof Error ? e.message : String(e));
+    console.error(`   ❌ Targeted build check failed`);
+    console.error(`   Checked files: ${tsFiles.join(', ')}`);
+    return {
+      ok: false,
+      changedFiles,
+      tsFiles,
+      stdout,
+      stderr,
+      skipped: false,
+    };
+  }
+}
+
+/**
+ * Smart build check — works for both single projects and monorepos.
+ *
+ * 1. Reads root package.json to detect monorepo (workspaces field).
+ * 2. Gets changed files via git diff.
+ * 3. If monorepo: maps changed files → affected workspaces, builds only those.
+ *    Also rebuilds workspaces that depend on affected shared packages.
+ * 4. If single project: runs the project's build script.
+ * 5. Falls back to full `build` if detection or targeted build fails.
+ */
+export async function runSmartBuildCheckActivity(input: {
+  workspacePath: string;
+  timeoutMs: number;
+}): Promise<{
+  ok: boolean;
+  steps: Array<{ label: string; ok: boolean; stdout: string; stderr: string }>;
+  affectedWorkspaces: string[];
+  changedFiles: string[];
+  isMonorepo: boolean;
+}> {
+  const { workspacePath, timeoutMs } = input;
+  const steps: Array<{ label: string; ok: boolean; stdout: string; stderr: string }> = [];
+
+  console.log(`🧠 [Activity] Running smart build check`);
+  console.log(`   Workspace: ${workspacePath}`);
+  console.log(`   Timeout: ${timeoutMs}ms`);
+
+  // --- Step 1: Read root package.json ---
+  let rootPkg: any = null;
+  try {
+    const { promises: fs } = await import('fs');
+    const { join } = await import('path');
+    const raw = await fs.readFile(join(workspacePath, 'package.json'), 'utf-8');
+    rootPkg = JSON.parse(raw);
+  } catch (e: any) {
+    console.warn(`⚠️  Could not read root package.json: ${e.message}`);
+  }
+
+  // --- Step 2: Detect monorepo ---
+  // Supports: workspaces as string[] or { packages: string[] }
+  let workspaceGlobs: string[] = [];
+  if (rootPkg?.workspaces) {
+    if (Array.isArray(rootPkg.workspaces)) {
+      workspaceGlobs = rootPkg.workspaces;
+    } else if (Array.isArray(rootPkg.workspaces.packages)) {
+      workspaceGlobs = rootPkg.workspaces.packages;
+    }
+  }
+  const isMonorepo = workspaceGlobs.length > 0;
+  console.log(`   Monorepo detected: ${isMonorepo}${isMonorepo ? ` (${workspaceGlobs.join(', ')})` : ''}`);
+
+  if (!isMonorepo) {
+    // Single project — run build normally
+    console.log(`   Single project — running full build`);
+    return runFullBuildFallback(workspacePath, timeoutMs, [], [], false);
+  }
+
+  // --- Step 3: Get changed files ---
+  const changedFiles = await discoverChangedFiles(workspacePath);
+  console.log(`   Changed files: ${changedFiles.length}`);
+  if (changedFiles.length === 0) {
+    console.log(`   ⏭️  No changed files detected, skipping build`);
+    return { ok: true, steps: [], affectedWorkspaces: [], changedFiles: [], isMonorepo: true };
+  }
+  if (changedFiles.length > 0) {
+    console.log(`   Files: ${changedFiles.slice(0, 10).join(', ')}${changedFiles.length > 10 ? ` ... +${changedFiles.length - 10} more` : ''}`);
+  }
+
+  // --- Step 4: Resolve workspace directories from globs ---
+  // "services/*" → list actual dirs under services/
+  const { promises: fs } = await import('fs');
+  const { join } = await import('path');
+
+  const workspaceDirs: string[] = []; // relative dirs, e.g. "services/customer-portal"
+  for (const glob of workspaceGlobs) {
+    if (glob.endsWith('/*')) {
+      const parent = glob.slice(0, -2); // "services"
+      try {
+        const entries = await fs.readdir(join(workspacePath, parent), { withFileTypes: true });
+        for (const entry of entries) {
+          if (entry.isDirectory()) {
+            workspaceDirs.push(`${parent}/${entry.name}`);
+          }
+        }
+      } catch {
+        // Parent directory doesn't exist, skip
+      }
+    } else {
+      // Exact path (e.g. "packages/shared")
+      workspaceDirs.push(glob);
+    }
+  }
+  console.log(`   Workspace directories: ${workspaceDirs.length} (${workspaceDirs.slice(0, 5).join(', ')}${workspaceDirs.length > 5 ? ' ...' : ''})`);
+
+  // --- Step 5: Map changed files → affected workspace dirs ---
+  const affectedDirs = new Set<string>();
+  let rootFilesChanged = false;
+
+  for (const file of changedFiles) {
+    let matched = false;
+    for (const dir of workspaceDirs) {
+      if (file.startsWith(dir + '/')) {
+        affectedDirs.add(dir);
+        matched = true;
+        break;
+      }
+    }
+    if (!matched) {
+      // File is in the root (e.g. package.json, tsconfig.json) — flag for full build
+      rootFilesChanged = true;
+    }
+  }
+
+  // If root config files changed (package.json, tsconfig, etc.), fall back to full build
+  if (rootFilesChanged && affectedDirs.size === 0) {
+    console.log(`   Root files changed with no workspace changes — running full build`);
+    return runFullBuildFallback(workspacePath, timeoutMs, changedFiles, [], true);
+  }
+
+  console.log(`   Affected workspace dirs: ${Array.from(affectedDirs).join(', ')}`);
+  console.log(`   Root files also changed: ${rootFilesChanged}`);
+
+  // --- Step 6: Read each affected workspace's package.json to get name ---
+  type WorkspaceInfo = { dir: string; name: string; dependencies: string[] };
+  const affectedWorkspaces: WorkspaceInfo[] = [];
+  const allWorkspaceMap = new Map<string, WorkspaceInfo>(); // name → info
+
+  for (const dir of workspaceDirs) {
+    try {
+      const raw = await fs.readFile(join(workspacePath, dir, 'package.json'), 'utf-8');
+      const pkg = JSON.parse(raw);
+      const deps = [
+        ...Object.keys(pkg.dependencies || {}),
+        ...Object.keys(pkg.devDependencies || {}),
+        ...Object.keys(pkg.peerDependencies || {}),
+      ];
+      const info: WorkspaceInfo = { dir, name: pkg.name || dir, dependencies: deps };
+      allWorkspaceMap.set(info.name, info);
+      if (affectedDirs.has(dir)) {
+        affectedWorkspaces.push(info);
+      }
+    } catch {
+      // Can't read this workspace's package.json, skip
+    }
+  }
+
+  // --- Step 7: Find dependents of affected shared packages ---
+  // If shared/contracts changed, also rebuild services that depend on it
+  const affectedNames = new Set(affectedWorkspaces.map(w => w.name));
+  const dependentsToAdd: WorkspaceInfo[] = [];
+
+  for (const [name, info] of allWorkspaceMap) {
+    if (affectedNames.has(name)) continue; // Already affected
+    // Check if this workspace depends on any affected workspace
+    for (const depName of info.dependencies) {
+      if (affectedNames.has(depName)) {
+        dependentsToAdd.push(info);
+        console.log(`   📦 ${name} depends on ${depName} — adding to build`);
+        break;
+      }
+    }
+  }
+  for (const dep of dependentsToAdd) {
+    affectedWorkspaces.push(dep);
+    affectedNames.add(dep.name);
+  }
+
+  if (affectedWorkspaces.length === 0) {
+    console.log(`   No affected workspaces resolved — running full build`);
+    return runFullBuildFallback(workspacePath, timeoutMs, changedFiles, [], true);
+  }
+
+  // --- Step 8: Detect package manager ---
+  let pmCmd = 'yarn'; // default
+  try {
+    await fs.access(join(workspacePath, 'pnpm-lock.yaml'));
+    pmCmd = 'pnpm';
+  } catch {
+    try {
+      await fs.access(join(workspacePath, 'package-lock.json'));
+      pmCmd = 'npm';
+    } catch {
+      // Default to yarn (yarn.lock or no lock file)
+    }
+  }
+  console.log(`   Package manager: ${pmCmd}`);
+
+  // --- Step 9: Build order — shared/lib packages first, then services ---
+  // Simple heuristic: workspaces whose name is a dependency of others go first
+  const buildOrder = [...affectedWorkspaces].sort((a, b) => {
+    const aIsDep = affectedWorkspaces.some(w => w !== a && w.dependencies.includes(a.name));
+    const bIsDep = affectedWorkspaces.some(w => w !== b && w.dependencies.includes(b.name));
+    if (aIsDep && !bIsDep) return -1;
+    if (!aIsDep && bIsDep) return 1;
+    return 0;
+  });
+
+  const workspaceNames = buildOrder.map(w => w.name);
+  console.log(`   Build order: ${workspaceNames.join(' → ')}`);
+
+  // --- Step 10: Run build for each affected workspace ---
+  let allOk = true;
+  for (const ws of buildOrder) {
+    let cmd: string;
+    switch (pmCmd) {
+      case 'pnpm':
+        cmd = `pnpm --filter ${ws.name} run build`;
+        break;
+      case 'npm':
+        cmd = `npm run build -w ${ws.name}`;
+        break;
+      default: // yarn
+        cmd = `yarn workspace ${ws.name} build`;
+        break;
+    }
+
+    const label = `build ${ws.name}`;
+    console.log(`   🔨 Running: ${cmd}`);
+    try {
+      const res = await runWithTimeout(
+        execCommand(cmd, { cwd: workspacePath }),
+        timeoutMs,
+        label
+      );
+      steps.push({ label, ok: true, stdout: res.stdout || '', stderr: res.stderr || '' });
+      console.log(`   ✅ ${label} passed`);
+    } catch (e: any) {
+      allOk = false;
+      const stdout = typeof e?.stdout === 'string' ? e.stdout : '';
+      const stderr = typeof e?.stderr === 'string' ? e.stderr : (e instanceof Error ? e.message : String(e));
+      steps.push({ label, ok: false, stdout, stderr });
+      console.error(`   ❌ ${label} failed`);
+      // Stop on first failure — agent needs to fix this workspace first
+      break;
+    }
+  }
+
+  console.log(`${allOk ? '✅' : '❌'} [Activity] Smart build check ${allOk ? 'passed' : 'failed'} (${workspaceNames.length} workspace(s))`);
+  return { ok: allOk, steps, affectedWorkspaces: workspaceNames, changedFiles, isMonorepo: true };
+}
+
+/** Discover changed files from git (uncommitted, staged, branch diff, untracked). */
+async function discoverChangedFiles(workspacePath: string): Promise<string[]> {
+  const allFiles = new Set<string>();
+  const sources = [
+    'git diff --name-only HEAD',
+    'git diff --cached --name-only',
+    'git diff --name-only main..HEAD',
+    'git ls-files --others --exclude-standard',
+  ];
+  for (const cmd of sources) {
+    try {
+      const res = await execCommand(cmd, { cwd: workspacePath });
+      for (const f of res.stdout.trim().split('\n')) {
+        if (f && f.trim()) allFiles.add(f.trim());
+      }
+    } catch {
+      // Ignore — some commands may fail depending on repo state
+    }
+  }
+  return Array.from(allFiles).sort();
+}
+
+/** Fallback: run the project's full build script. */
+async function runFullBuildFallback(
+  workspacePath: string,
+  timeoutMs: number,
+  changedFiles: string[],
+  affectedWorkspaces: string[],
+  isMonorepo: boolean
+): Promise<{
+  ok: boolean;
+  steps: Array<{ label: string; ok: boolean; stdout: string; stderr: string }>;
+  affectedWorkspaces: string[];
+  changedFiles: string[];
+  isMonorepo: boolean;
+}> {
+  const steps: Array<{ label: string; ok: boolean; stdout: string; stderr: string }> = [];
+
+  // Detect package manager for build command
+  const { promises: fs } = await import('fs');
+  const { join } = await import('path');
+  let buildCmd = 'yarn build';
+  try {
+    await fs.access(join(workspacePath, 'pnpm-lock.yaml'));
+    buildCmd = 'pnpm run build';
+  } catch {
+    try {
+      await fs.access(join(workspacePath, 'package-lock.json'));
+      buildCmd = 'npm run build';
+    } catch {
+      // Default to yarn
+    }
+  }
+
+  console.log(`   Running full build: ${buildCmd}`);
+  try {
+    const res = await runWithTimeout(
+      execCommand(buildCmd, { cwd: workspacePath }),
+      timeoutMs,
+      buildCmd
+    );
+    steps.push({ label: buildCmd, ok: true, stdout: res.stdout || '', stderr: res.stderr || '' });
+    console.log(`   ✅ Full build passed`);
+    return { ok: true, steps, affectedWorkspaces, changedFiles, isMonorepo };
+  } catch (e: any) {
+    const stdout = typeof e?.stdout === 'string' ? e.stdout : '';
+    const stderr = typeof e?.stderr === 'string' ? e.stderr : (e instanceof Error ? e.message : String(e));
+    steps.push({ label: buildCmd, ok: false, stdout, stderr });
+    console.error(`   ❌ Full build failed`);
+    return { ok: false, steps, affectedWorkspaces, changedFiles, isMonorepo };
+  }
+}
+
+/**
  * Helper function to run promise with timeout
  */
 async function runWithTimeout<T>(p: Promise<T>, timeoutMs: number, label: string): Promise<T> {

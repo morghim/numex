@@ -56,6 +56,7 @@ const {
   cleanupAgentWorkspaceActivity,
 } = proxyActivities<typeof agentWorkspaceActivities>({
   startToCloseTimeout: '5 minutes',
+  retry: { maximumAttempts: 1 },
 });
 
 const {
@@ -609,24 +610,28 @@ export async function agentCoordinationWorkflow(
       });
     }
 
-    // Add workspace instructions to prompt
-    const workspaceInstructions = `\n\n=== WORKSPACE PATHS ===
-**Agent Workspace (for file operations, code changes, terminal commands):**
-- Path: \`${agentWorkspacePath}\`
-- Use this workspace for:
-  * All file operations (read, write, create, delete files)
-  * Terminal commands (git, npm, build, test, etc.)
-  * Code changes and implementations
-  * Running scripts and tools
-- Your current working directory is already set to this path. You don't need to \`cd\` to it.
+    // Add workspace instructions to prompt — only expose the agent workspace path.
+    // The project workspace path is passed programmatically via options.projectWorkspacePath
+    // and must NOT appear in the prompt to prevent the agent from editing files in the main repo.
+    const workspaceInstructions = `\n\n=== CRITICAL: WORKSPACE RULES ===
 
-**Project Workspace (for database operations via MCP todo server):**
-- Path: \`${input.workspacePath}\`
-- Use this workspace for:
-  * MCP todo server operations (create, update, complete todos)
-  * Database operations (the MCP todo server automatically uses the project workspace database)
-  * Task and project metadata access
-- The MCP todo server is configured to use the project workspace database automatically.`;
+**Your workspace: \`${agentWorkspacePath}\`**
+
+⛔ STRICT RULE: You MUST ONLY read, write, create, delete, or modify files inside this workspace path.
+⛔ NEVER use \`cd\` to navigate outside this workspace.
+⛔ NEVER use absolute paths pointing outside this workspace to edit files.
+⛔ NEVER modify files in any parent directory or sibling directory of this workspace.
+⛔ If you discover a path that is outside \`${agentWorkspacePath}\`, do NOT edit files there.
+
+All your work happens here:
+- File operations (read, write, create, delete)
+- Terminal commands (git, npm, build, test, etc.)
+- Code changes and implementations
+- Running scripts and tools
+
+Your current working directory is already set to this path. Do not \`cd\` out of it.
+
+**Database/MCP operations:** The MCP todo server is pre-configured to use the correct database automatically. You do NOT need a separate path for database operations — just use the MCP tools normally.`;
 
     enhancedPrompt = `${enhancedPrompt}${workspaceInstructions}`;
 

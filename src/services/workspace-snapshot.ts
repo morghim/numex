@@ -276,6 +276,50 @@ export class WorkspaceSnapshotService {
   }
 
   /**
+   * Safety check: refuse to delete a path that looks like a real project workspace.
+   */
+  private async isSafeToDelete(targetPath: string, baseRepoPath?: string): Promise<boolean> {
+    const { resolve: pathResolve } = await import('path');
+    const resolved = pathResolve(targetPath);
+
+    // Never delete root-level or very short paths
+    if (resolved === '/' || resolved.split('/').filter(Boolean).length < 2) {
+      console.error(`🛡️ SAFETY: Refusing to delete root-level path: ${resolved}`);
+      return false;
+    }
+
+    // Never delete the configured workspace path
+    const configWorkspace = pathResolve(this.workspacePath);
+    if (resolved === configWorkspace) {
+      console.error(`🛡️ SAFETY: Refusing to delete workspace path: ${resolved}`);
+      return false;
+    }
+
+    // Never delete the base repo path
+    if (baseRepoPath) {
+      const resolvedBase = pathResolve(baseRepoPath);
+      if (resolved === resolvedBase) {
+        console.error(`🛡️ SAFETY: Refusing to delete base repo path: ${resolved}`);
+        return false;
+      }
+    }
+
+    // Check if this is a real git repo (has .git as a directory, not a file)
+    try {
+      const gitPath = join(resolved, '.git');
+      const gitStat = await fs.stat(gitPath);
+      if (gitStat.isDirectory()) {
+        console.error(`🛡️ SAFETY: Refusing to delete real git repo (has .git directory): ${resolved}`);
+        return false;
+      }
+    } catch {
+      // .git doesn't exist — safe to proceed
+    }
+
+    return true;
+  }
+
+  /**
    * Clean up snapshot workspace (optional - can be called when session is done)
    * Uses git worktree remove for proper cleanup.
    * @param baseRepoPathOverride - When provided (e.g. workspace path from webhook), use this as the git repo path for removeWorktree
@@ -287,6 +331,13 @@ export class WorkspaceSnapshotService {
       const baseRepoPath = baseRepoPathOverride != null
         ? await findGitRepository(baseRepoPathOverride)
         : await this.getBaseRepoPath();
+
+      // Safety check: refuse to delete project workspaces
+      if (!(await this.isSafeToDelete(snapshotPath, baseRepoPath))) {
+        console.error(`🛡️ BLOCKED: workspace-snapshot cleanup refusing to delete: ${snapshotPath}`);
+        return;
+      }
+
       await removeWorktree(baseRepoPath, snapshotPath);
       
       console.log(`✅ Snapshot workspace cleaned up: ${snapshotPath}`);

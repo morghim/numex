@@ -4,7 +4,8 @@
  */
 
 import path from 'path';
-import { promises as fs } from 'fs';
+import { type Dirent, promises as fs } from 'fs';
+import { config } from '../config/index.js';
 import { createProjectDatabase, DatabaseManager } from '../database/db.js';
 import { ProjectRepository, CreateProjectInput } from '../database/repositories/project.repository.js';
 import { AgentRepository, CreateAgentInput } from '../database/repositories/agent.repository.js';
@@ -199,6 +200,36 @@ export class ProjectService {
       project,
       agents,
     };
+  }
+
+  /**
+   * Get project by GitHub repo (owner/repo).
+   * Scans workspaces under config.workspacesDir and returns the project whose githubRepo matches.
+   */
+  async getProjectByGithubRepo(repo: string): Promise<ProjectWithAgents | null> {
+    const workspacesDir = config.workspacesDir;
+    let entries: Dirent[];
+    try {
+      entries = await fs.readdir(workspacesDir, { withFileTypes: true });
+    } catch {
+      return null;
+    }
+    const normalizedRepo = repo.replace(/^\s+|\s+$/g, '');
+    for (const entry of entries) {
+      if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
+      // Skip snapshot and agent worktree directories to avoid matching copied databases
+      if (/_issue\d+_temp_\d+/.test(entry.name) || entry.name.includes('_agent_')) continue;
+      const workspacePath = path.join(workspacesDir, entry.name);
+      try {
+        const projectData = await this.getProjectByWorkspace(workspacePath);
+        if (projectData?.project.githubRepo === normalizedRepo) {
+          return projectData;
+        }
+      } catch {
+        continue;
+      }
+    }
+    return null;
   }
 
   /**

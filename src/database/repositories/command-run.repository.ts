@@ -21,6 +21,7 @@ export type CommandType =
   | '/check'
   | '/refactor'
   | '/lint'
+  | '/build-and-fix'
   | '/security'
   | '/scope'
   | '/explain'

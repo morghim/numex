@@ -12,6 +12,7 @@ export { issueOpenedWorkflow } from './issue-opened.workflow.js';
 export { prCheckoutBuildWorkflow } from './pr-checkout-build.workflow.js';
 export { prReviewWorkflow } from './pr-review.workflow.js';
 export { lintWorkflow } from './lint.workflow.js';
+export { buildAndFixWorkflow } from './build-and-fix.workflow.js';
 export { todoLoopWorkflow } from './todo-loop.workflow.js';
 export { subagentOrchestrationWorkflow } from './subagent.workflow.js';
 export { planningWorkflow } from './planning.workflow.js';

@@ -6,7 +6,7 @@
 
 import { promises as fs } from 'fs';
 import path from 'path';
-import { execCommand } from '../utils/shell.js';
+import { execCommand, escapeShell } from '../utils/shell.js';
 import { config } from '../config/index.js';
 import {
   createWorktree,
@@ -37,6 +37,33 @@ export class AgentWorkspaceService {
     }
 
     return path.join(projectWorkspacePath, '.opencode', 'snapshots');
+  }
+
+  private async isGitRepo(dirPath: string): Promise<boolean> {
+    try {
+      await execCommand(`git -C ${escapeShell(dirPath)} rev-parse --git-dir`);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * When originalWorkspacePath is a snapshot (e.g. .../repo_issue295_temp_177), derive main project path.
+   */
+  private async resolveMainProjectPath(snapshotPath: string): Promise<string | null> {
+    const base = path.basename(snapshotPath);
+    const match = base.match(/^(.+)_issue\d+_temp_\d+$/);
+    if (match) {
+      const candidate = path.join(path.dirname(snapshotPath), match[1]);
+      if (await this.isGitRepo(candidate)) return candidate;
+    }
+    const altMatch = snapshotPath.match(/^(.+)_issue\d+_temp_\d+$/);
+    if (altMatch) {
+      const candidate = altMatch[1];
+      if (await this.isGitRepo(candidate)) return candidate;
+    }
+    return null;
   }
 
   /**
@@ -97,6 +124,15 @@ export class AgentWorkspaceService {
       // Not a worktree or can't determine, use original path as base
     }
 
+    // If baseRepoPath is not a git repo (e.g. snapshot path was passed), resolve main project path
+    if (!(await this.isGitRepo(baseRepoPath))) {
+      const mainPath = await this.resolveMainProjectPath(originalWorkspacePath);
+      if (mainPath) {
+        console.log(`   Resolved main project path (snapshot was not a git repo): ${mainPath}`);
+        baseRepoPath = mainPath;
+      }
+    }
+
     // Generate branch name for this agent workspace
     const branchName = generateAgentBranchName(repoName, agentType, agentId, taskId, timestamp);
 
@@ -148,12 +184,72 @@ export class AgentWorkspaceService {
   }
 
   /**
+   * Safety check: refuse to delete a path that looks like a real project workspace.
+   */
+  private async isSafeToDelete(targetPath: string): Promise<boolean> {
+    const resolved = path.resolve(targetPath);
+
+    // Never delete root-level or very short paths
+    if (resolved === '/' || resolved.split(path.sep).filter(Boolean).length < 2) {
+      console.error(`🛡️ SAFETY: Refusing to delete root-level path: ${resolved}`);
+      return false;
+    }
+
+    // Never delete the configured workspace path
+    const configWorkspace = path.resolve(config.workspacePath);
+    if (resolved === configWorkspace) {
+      console.error(`🛡️ SAFETY: Refusing to delete config workspace: ${resolved}`);
+      return false;
+    }
+
+    // Check if this is a real git repo (has .git as a directory, not a file)
+    try {
+      const gitPath = path.join(resolved, '.git');
+      const gitStat = await fs.stat(gitPath);
+      if (gitStat.isDirectory()) {
+        console.error(`🛡️ SAFETY: Refusing to delete real git repo (has .git directory): ${resolved}`);
+        return false;
+      }
+    } catch {
+      // .git doesn't exist — not a git repo, safe to proceed
+    }
+
+    return true;
+  }
+
+  /**
+   * Remove known symlinks (node_modules, .cache) before recursive deletion
+   * to prevent following them into real shared directories.
+   */
+  private async unlinkSymlinksBeforeDelete(dirPath: string): Promise<void> {
+    const knownSymlinkDirs = ['node_modules', '.cache'];
+    for (const dir of knownSymlinkDirs) {
+      const target = path.join(dirPath, dir);
+      try {
+        const stat = await fs.lstat(target);
+        if (stat.isSymbolicLink()) {
+          await fs.unlink(target);
+          console.log(`🔗 Unlinked symlink before delete: ${target}`);
+        }
+      } catch {
+        // Doesn't exist — skip
+      }
+    }
+  }
+
+  /**
    * Cleanup agent workspace
    * Uses git worktree remove for proper cleanup
    */
   async cleanupAgentWorkspace(workspacePath: string): Promise<void> {
     try {
       console.log(`🧹 Cleaning up agent workspace: ${workspacePath}`);
+
+      // Safety check: refuse to delete project workspaces
+      if (!(await this.isSafeToDelete(workspacePath))) {
+        console.error(`🛡️ BLOCKED: cleanupAgentWorkspace refusing to delete: ${workspacePath}`);
+        return;
+      }
       
       // Determine base repo path
       let baseRepoPath = workspacePath;
@@ -179,6 +275,9 @@ export class AgentWorkspaceService {
         // Fallback to config workspace path
         baseRepoPath = config.workspacePath;
       }
+
+      // Unlink symlinks before deletion to protect shared directories
+      await this.unlinkSymlinksBeforeDelete(workspacePath);
 
       // Use git worktree remove for proper cleanup
       await removeWorktree(baseRepoPath, workspacePath);

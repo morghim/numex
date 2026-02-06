@@ -12,6 +12,7 @@ import type * as mcpTodoSyncActivities from '../activities/mcp-todo-sync.activit
 import type * as todoAdvancedActivities from '../activities/todo-advanced.activities.js';
 import type * as agentWorkspaceActivities from '../activities/agent-workspace.activities.js';
 import type * as githubActivities from '../activities/github.activities.js';
+import type * as buildActivities from '../activities/build.activities.js';
 
 const {
   getPendingTodosActivity,
@@ -79,6 +80,7 @@ const {
   createAgentWorkspaceActivity,
 } = proxyActivities<typeof agentWorkspaceActivities>({
   startToCloseTimeout: '5 minutes',
+  retry: { maximumAttempts: 1 },
 });
 
 const {
@@ -89,6 +91,50 @@ const {
     maximumAttempts: 2,
   },
 });
+
+const {
+  runTargetedBuildCheckActivity,
+} = proxyActivities<typeof buildActivities>({
+  startToCloseTimeout: '12 minutes',
+  retry: { maximumAttempts: 1 },
+});
+
+const MAX_BUILD_FIX_ATTEMPTS = 3;
+const BUILD_CHECK_TIMEOUT_MS = 10 * 60 * 1000;
+
+function buildFixPrompt(
+  changedFiles: string[],
+  tsFiles: string[],
+  errorOutput: string,
+  attempt: number,
+  maxAttempts: number
+): string {
+  const filesList = tsFiles.length > 0
+    ? tsFiles.map(f => `- \`${f}\``).join('\n')
+    : changedFiles.map(f => `- \`${f}\``).join('\n');
+
+  return [
+    `The **TypeScript type-check** on your changed files has **failed** (attempt ${attempt}/${maxAttempts}).`,
+    'Your task: **fix the build errors** by editing the necessary files in this workspace.',
+    'Do NOT only add a todo or describe the fix — actually edit the code so the type-check passes.',
+    'Do NOT run tsc or yarn build yourself; the workflow will re-run it after you finish.',
+    '',
+    '### Changed files being checked',
+    filesList,
+    '',
+    '### Type-check error output',
+    '```',
+    errorOutput.length > 6000 ? errorOutput.slice(0, 6000) + '\n...(truncated)' : errorOutput,
+    '```',
+    '',
+    '### Instructions',
+    '1. Read the error output above carefully — it tells you the exact file(s) and line(s).',
+    '2. Apply the minimal code changes to fix the type errors.',
+    '3. Reply briefly with what you changed (file names and a one-line summary).',
+    '',
+    '⛔ STRICT RULE: You MUST ONLY edit files inside your current workspace. NEVER edit files outside it. NEVER `cd` to a different directory.',
+  ].join('\n');
+}
 
 export interface TodoLoopWorkflowInput {
   workspacePath: string;
@@ -114,6 +160,13 @@ export interface TodoLoopWorkflowOutput {
   parallelProcessed?: number;
   retriedTodos?: number;
   error?: string;
+  buildVerification?: {
+    passed: boolean;
+    fixAttempts: number;
+    fixedOnAttempt?: number;
+    changedFiles: string[];
+    checkedFiles: string[];
+  };
 }
 
 /**
@@ -328,6 +381,157 @@ export async function todoLoopWorkflow(
             totalTodos,
           });
 
+          // Build verification — check all changed files before transitioning to TESTING
+          log.info('🔨 Running build verification after all todos completed', {
+            taskId: input.taskId,
+            agentWorkspacePath: agentWorkspacePath || input.workspacePath,
+          });
+
+          let buildVerification: {
+            passed: boolean;
+            fixAttempts: number;
+            fixedOnAttempt?: number;
+            changedFiles: string[];
+            checkedFiles: string[];
+          } | undefined;
+
+          try {
+            let buildResult = await runTargetedBuildCheckActivity({
+              workspacePath: agentWorkspacePath || input.workspacePath,
+              timeoutMs: BUILD_CHECK_TIMEOUT_MS,
+            });
+
+            if (buildResult.skipped) {
+              log.info('⏭️ Build check skipped — no TypeScript files changed', {
+                taskId: input.taskId,
+                changedFiles: buildResult.changedFiles,
+              });
+              buildVerification = {
+                passed: true,
+                fixAttempts: 0,
+                changedFiles: buildResult.changedFiles,
+                checkedFiles: [],
+              };
+            } else if (buildResult.ok) {
+              log.info('✅ Build verification passed after all todos', {
+                taskId: input.taskId,
+                checkedFiles: buildResult.tsFiles.length,
+                changedFiles: buildResult.changedFiles.length,
+              });
+              buildVerification = {
+                passed: true,
+                fixAttempts: 0,
+                changedFiles: buildResult.changedFiles,
+                checkedFiles: buildResult.tsFiles,
+              };
+            } else {
+              // Build failed — enter fix loop
+              log.warn('⚠️ Build check failed after todos, entering fix loop', {
+                taskId: input.taskId,
+                failedFiles: buildResult.tsFiles,
+                errorLength: (buildResult.stderr || '').length,
+              });
+
+              let fixAttempt = 0;
+              let buildFixed = false;
+
+              while (fixAttempt < MAX_BUILD_FIX_ATTEMPTS && !buildFixed) {
+                fixAttempt++;
+
+                const errorOutput = [buildResult.stdout, buildResult.stderr]
+                  .filter(Boolean)
+                  .join('\n\n');
+
+                const fixPromptText = buildFixPrompt(
+                  buildResult.changedFiles,
+                  buildResult.tsFiles,
+                  errorOutput,
+                  fixAttempt,
+                  MAX_BUILD_FIX_ATTEMPTS
+                );
+
+                log.info(`🔧 Build fix attempt ${fixAttempt}/${MAX_BUILD_FIX_ATTEMPTS}`, {
+                  taskId: input.taskId,
+                  failedFiles: buildResult.tsFiles,
+                });
+
+                // Tell agent to fix — same workspace, same session for full context
+                const buildFixWorkspace = agentWorkspacePath || input.workspacePath;
+                if (!agentWorkspacePath) {
+                  log.warn('⚠️ WORKSPACE FALLBACK (build-fix): agentWorkspacePath is null, falling back to project workspace. Agent will edit files in the MAIN REPO!', {
+                    taskId: input.taskId,
+                    fallbackPath: input.workspacePath,
+                    fixAttempt,
+                    reason: 'agentWorkspacePath not set — worktree may have failed to create',
+                  });
+                }
+                try {
+                  const fixResult = await getAgentResponseActivity(
+                    fixPromptText,
+                    buildFixWorkspace,
+                    {
+                      timeout: 10 * 60 * 1000,
+                      taskId: input.taskId,
+                      projectWorkspacePath: input.workspacePath,
+                      resumeSessionId: input.resumeSessionId,
+                    }
+                  );
+                  const fixResponse = typeof fixResult === 'string' ? fixResult : fixResult.text;
+                  log.info('✅ Agent fix attempt completed', {
+                    taskId: input.taskId,
+                    attempt: fixAttempt,
+                    responseLength: fixResponse?.length || 0,
+                  });
+                } catch (fixError: any) {
+                  log.warn('⚠️ Agent fix attempt failed', {
+                    taskId: input.taskId,
+                    attempt: fixAttempt,
+                    error: fixError.message,
+                  });
+                }
+
+                // Re-run targeted build check (re-discovers changed files)
+                buildResult = await runTargetedBuildCheckActivity({
+                  workspacePath: agentWorkspacePath || input.workspacePath,
+                  timeoutMs: BUILD_CHECK_TIMEOUT_MS,
+                });
+
+                if (buildResult.ok || buildResult.skipped) {
+                  buildFixed = true;
+                  log.info(`✅ Build fixed on attempt ${fixAttempt}`, {
+                    taskId: input.taskId,
+                    attempt: fixAttempt,
+                  });
+                } else {
+                  log.warn(`❌ Build still failing after attempt ${fixAttempt}`, {
+                    taskId: input.taskId,
+                    attempt: fixAttempt,
+                  });
+                }
+              }
+
+              buildVerification = {
+                passed: buildFixed,
+                fixAttempts: fixAttempt,
+                fixedOnAttempt: buildFixed ? fixAttempt : undefined,
+                changedFiles: buildResult.changedFiles,
+                checkedFiles: buildResult.tsFiles,
+              };
+
+              log.info('🔨 Build verification completed', {
+                taskId: input.taskId,
+                passed: buildFixed,
+                fixAttempts: fixAttempt,
+              });
+            }
+          } catch (buildError: any) {
+            log.warn('⚠️ Build verification failed (non-fatal), continuing to TESTING', {
+              taskId: input.taskId,
+              error: buildError.message,
+            });
+            buildVerification = undefined;
+          }
+
           // Update task state to TESTING
           // Use project workspace for database operations
           await updateTaskStateActivity(input.workspacePath, input.taskId, 'testing', 'todoLoopWorkflow');
@@ -340,6 +544,7 @@ export async function todoLoopWorkflow(
             iterations,
             parallelProcessed: enableParallel ? parallelProcessed : undefined,
             retriedTodos: enableRetry ? retriedTodos : undefined,
+            buildVerification,
           };
         } else {
           // Wait before checking again
@@ -422,7 +627,8 @@ export async function todoLoopWorkflow(
             // Mark in_progress
             await updateTodoStatusActivity(input.workspacePath, todo.id, 'in_progress');
             
-            const todoPrompt = `Complete the following todo:\n\n**Todo**: ${todo.title}\n${todo.priority ? `**Priority**: ${todo.priority}` : ''}\n\nWork on this todo item. When you complete it, mark it as completed using the MCP todo server.`;
+            const todoWorkspace = agentWorkspacePath || input.workspacePath;
+            const todoPrompt = `Complete the following todo:\n\n**Todo**: ${todo.title}\n${todo.priority ? `**Priority**: ${todo.priority}` : ''}\n\nWork on this todo item. When you complete it, mark it as completed using the MCP todo server.\n\n⛔ STRICT RULE: You MUST ONLY edit files inside your workspace: \`${todoWorkspace}\`. NEVER edit files outside this path. NEVER \`cd\` to a different directory.`;
             
             // Retry logic
             let attempt = 0;
@@ -440,7 +646,17 @@ export async function todoLoopWorkflow(
 
               try {
                 // Use agent workspace for agent execution (same workspace as agent coordination)
-                const responseResult = await getAgentResponseActivity(todoPrompt, agentWorkspacePath || input.workspacePath, {
+                const effectiveWorkspace = agentWorkspacePath || input.workspacePath;
+                if (!agentWorkspacePath) {
+                  log.warn('⚠️ WORKSPACE FALLBACK: agentWorkspacePath is null, falling back to project workspace. Agent will edit files in the MAIN REPO!', {
+                    taskId: input.taskId,
+                    todoId: todo.id,
+                    todoTitle: todo.title,
+                    fallbackPath: input.workspacePath,
+                    reason: 'agentWorkspacePath not set — worktree may have failed to create',
+                  });
+                }
+                const responseResult = await getAgentResponseActivity(todoPrompt, effectiveWorkspace, {
                   timeout: 10 * 60 * 1000,
                   taskId: input.taskId,
                   projectWorkspacePath: input.workspacePath, // Pass project workspace for database operations
@@ -545,7 +761,8 @@ export async function todoLoopWorkflow(
             // Mark in_progress
             await updateTodoStatusActivity(input.workspacePath, todo.id, 'in_progress');
             
-            const todoPrompt = `Complete the following todo:\n\n**Todo**: ${todo.title}\n${todo.priority ? `**Priority**: ${todo.priority}` : ''}\n\nWork on this todo item. When you complete it, mark it as completed using the MCP todo server.`;
+            const seqTodoWorkspace = agentWorkspacePath || input.workspacePath;
+            const todoPrompt = `Complete the following todo:\n\n**Todo**: ${todo.title}\n${todo.priority ? `**Priority**: ${todo.priority}` : ''}\n\nWork on this todo item. When you complete it, mark it as completed using the MCP todo server.\n\n⛔ STRICT RULE: You MUST ONLY edit files inside your workspace: \`${seqTodoWorkspace}\`. NEVER edit files outside this path. NEVER \`cd\` to a different directory.`;
             
             // Retry logic
             let attempt = 0;
@@ -578,7 +795,17 @@ export async function todoLoopWorkflow(
                 });
 
                 // Use agent workspace for agent execution (same workspace as agent coordination)
-                const responseResult = await getAgentResponseActivity(todoPrompt, agentWorkspacePath || input.workspacePath, {
+                const effectiveWorkspace = agentWorkspacePath || input.workspacePath;
+                if (!agentWorkspacePath) {
+                  log.warn('⚠️ WORKSPACE FALLBACK: agentWorkspacePath is null, falling back to project workspace. Agent will edit files in the MAIN REPO!', {
+                    taskId: input.taskId,
+                    todoId: todo.id,
+                    todoTitle: todo.title,
+                    fallbackPath: input.workspacePath,
+                    reason: 'agentWorkspacePath not set — worktree may have failed to create',
+                  });
+                }
+                const responseResult = await getAgentResponseActivity(todoPrompt, effectiveWorkspace, {
                   timeout: 10 * 60 * 1000,
                   taskId: input.taskId,
                   projectWorkspacePath: input.workspacePath, // Pass project workspace for database operations

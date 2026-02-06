@@ -106,7 +106,10 @@ export async function verifyPRReviewSubmissionActivity(
 }> {
   console.log(`🔨 [Activity] Verifying PR review submission`);
   try {
-    await new Promise((resolve) => setTimeout(resolve, 5000));
+    // Wait for GitHub API eventual consistency before checking for the review.
+    // Configurable via PR_REVIEW_VERIFY_DELAY_MS (default 3s).
+    const delayMs = parseInt(process.env.PR_REVIEW_VERIFY_DELAY_MS || '3000', 10);
+    await new Promise((resolve) => setTimeout(resolve, delayMs));
 
     let botUsername: string | null = null;
     try {
@@ -191,8 +194,15 @@ export async function submitPRReviewActivity(
   inlineComments: Array<{ path: string; line: number; body: string; side?: 'RIGHT' | 'LEFT' }>
 ): Promise<{ url: string | null; id: number | null }> {
   console.log(`🔨 [Activity] Submitting PR review`);
-  const result = await githubService.submitPRReview(repo, prNumber, body, event, inlineComments);
-  return { url: result.url, id: result.id };
+  try {
+    const result = await githubService.submitPRReview(repo, prNumber, body, event, inlineComments);
+    return { url: result.url, id: result.id };
+  } catch (error: unknown) {
+    const errorMessage = error instanceof Error ? error.message : String(error);
+    console.error(`❌ [Activity] Failed to submit PR review: ${errorMessage}`);
+    // Return null values so the workflow can try the fallback (e.g. retry without inline comments)
+    return { url: null, id: null };
+  }
 }
 
 /**
