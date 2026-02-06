@@ -1,0 +1,36 @@
+# Backlog Agent Automation (Issue #76)
+
+Agent-driven automation for manual backlog steps: backlog items are turned into tasks and the existing **agent coordination workflow** is started (same path as the task scheduler). No new agent-spawning logic; the workflow orchestrates prepare → start agent workflow.
+
+## What is automated
+
+- **Workflow:** For each backlog item (when agent automation is enabled):
+  1. Sync backlog from GitHub Project.
+  2. For each item: move issue to "In Progress", then:
+     - **Prepare:** Resolve project by repo, get or create task by issue number (`prepareTaskForBacklogItemActivity`).
+     - **Start agent workflow:** Call `startAgentCoordinationWorkflowActivity` with `{ workspacePath, taskId }` (same activity used by the task scheduler).
+  3. Activities do **not** call other activities; the **workflow** calls prepare then start-agent-workflow.
+
+- **Observability:** Workflow ID and run ID are returned by the API/CLI; Temporal UI and logs show workflow/activity runs.
+
+## How to trigger
+
+| Trigger | How |
+|--------|-----|
+| **API** | `POST /api/backlog/process` with body `{ projectId, owner }`. Optional: `agentAutomationEnabled: true` or set env `BACKLOG_AGENT_AUTOMATION_ENABLED=true`. |
+| **CLI** | `backlog-processor start [--project-id ID] [--owner OWNER] [--agent-automation]` or set `BACKLOG_AGENT_AUTOMATION_ENABLED=true`. |
+| **Scripts** | Any script that starts the `processBacklogWorkflow` Temporal workflow with `agentAutomationEnabled: true`. |
+
+## Feature flag
+
+- **Env:** `BACKLOG_AGENT_AUTOMATION_ENABLED=true` turns on agent automation for that run (API and CLI).
+- **Body/CLI:** Request body `agentAutomationEnabled: true` or CLI `--agent-automation` overrides (when set, automation is on for that request).
+- When off (default), the backlog workflow uses the legacy path: `processBacklogItem` activity per item (no agent coordination workflow).
+
+## Code references
+
+- Workflow: `src/temporal/workflows/backlog-processor.workflow.ts`
+- Prepare activity: `src/temporal/activities/backlog-processor.activities.ts` → `prepareTaskForBacklogItemActivity`
+- Start agent workflow: `src/temporal/activities/scheduler.activities.ts` → `startAgentCoordinationWorkflowActivity`
+- API: `src/api/routes/backlog.routes.ts` (POST `/api/backlog/process`)
+- CLI: `src/cli/commands/backlog-processor.commands.ts` (`backlog-processor start`)

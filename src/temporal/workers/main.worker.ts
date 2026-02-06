@@ -160,6 +160,7 @@ async function run() {
       processBacklogItem: backlogProcessorActivities.processBacklogItem,
       syncBacklogFromGitHub: backlogProcessorActivities.syncBacklogFromGitHub,
       updateIssueStatus: backlogProcessorActivities.updateIssueStatus,
+      prepareTaskForBacklogItemActivity: backlogProcessorActivities.prepareTaskForBacklogItemActivity,
       // Task intelligence activities
       analyzeTaskActivity: taskIntelligenceActivities.analyzeTaskActivity,
       decomposeTaskActivity: taskIntelligenceActivities.decomposeTaskActivity,
@@ -199,6 +200,13 @@ async function run() {
   console.log('   - lintWorkflow');
   console.log('   - subagentOrchestrationWorkflow');
   console.log('   - planningWorkflow');
+<<<<<<< Updated upstream
+=======
+  console.log('   - buildAndFixWorkflow');
+  console.log('   - todoLoopWorkflow');
+  console.log('   - processBacklogWorkflow');
+  console.log('   - continuousBacklogProcessor');
+>>>>>>> Stashed changes
   console.log('');
   console.log('⏳ Waiting for work...');
 

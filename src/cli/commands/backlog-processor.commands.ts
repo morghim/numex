@@ -20,12 +20,14 @@ export function registerBacklogProcessorCommands(program: Command) {
     .option('--owner <owner>', 'GitHub owner', 'morghim')
     .option('--max-items <number>', 'Maximum items to process', '50')
     .option('--auto-assign', 'Auto-assign to agents', true)
+    .option('--agent-automation', 'Enable agent automation (prepare task + start agent workflow per item)', false)
     .action(async (options) => {
       try {
         console.log('🚀 Starting backlog processor...\n');
 
         const client = await createTemporalClient();
 
+        const agentAutomationEnabled = options.agentAutomation === true || process.env.BACKLOG_AGENT_AUTOMATION_ENABLED === 'true';
         const workflowId = `backlog-processor-${Date.now()}`;
         const handle = await client.workflow.start(processBacklogWorkflow, {
           taskQueue: process.env.TEMPORAL_TASK_QUEUE || 'opencode-tasks',
@@ -35,6 +37,7 @@ export function registerBacklogProcessorCommands(program: Command) {
             owner: options.owner,
             maxItems: parseInt(options.maxItems, 10),
             autoAssign: options.autoAssign !== false,
+            agentAutomationEnabled,
           }],
         });
 

@@ -6,10 +6,17 @@
 import { githubCLI } from '../../services/github-cli.service.js';
 import { githubProjectBacklogService } from '../../services/github-project-backlog.service.js';
 import { projectService } from '../../services/project.service.js';
+import { taskService, TaskServiceCallerContext } from '../../services/task.service.js';
 import { analyzeCodebase } from '../../services/codebase-analysis.service.js';
 import { setupAgents } from '../../services/agent-setup.service.js';
 import { execCommand } from '../../utils/shell.js';
 import path from 'path';
+
+/** Result of preparing a task for a backlog item: used to start agent coordination workflow. */
+export interface PrepareTaskForBacklogItemResult {
+  workspacePath: string;
+  taskId: string;
+}
 
 export interface BacklogItem {
   id: string;
@@ -64,6 +71,53 @@ export async function syncBacklogFromGitHub(input: {
     console.error('Failed to sync backlog:', error.message);
     return [];
   }
+}
+
+/**
+ * Prepare task for a backlog item: resolve project by repo, get or create task by issue number.
+ * Returns { workspacePath, taskId } for use by the workflow to start agent coordination.
+ * Used when BACKLOG_AGENT_AUTOMATION_ENABLED: workflow calls this then startAgentCoordinationWorkflowActivity.
+ */
+export async function prepareTaskForBacklogItemActivity(input: {
+  repository: string;
+  issueNumber: number;
+  title: string;
+  body: string;
+}): Promise<PrepareTaskForBacklogItemResult> {
+  const { repository, issueNumber, title, body } = input;
+  const project = await projectService.getProjectByGithubRepo(repository);
+  if (!project) {
+    throw new Error(`Project not found for repo ${repository}`);
+  }
+  if (!project.project.githubRepo) {
+    throw new Error('GitHub repo not configured for this project');
+  }
+  const projectWorkspacePath = project.project.workspacePath;
+  const tasks = await taskService.getTasksByProject(projectWorkspacePath);
+  let task = tasks.find((t) => t.githubIssueNumber === issueNumber);
+  if (!task) {
+    const callerContext: TaskServiceCallerContext = {
+      workflowName: 'processBacklogWorkflow',
+      activityName: 'prepareTaskForBacklogItemActivity',
+      source: 'temporal-activity',
+      workspaceSource: 'project.project.workspacePath',
+      additionalInfo: { issueNumber, repo: repository },
+    };
+    task = await taskService.createTask(projectWorkspacePath, {
+      projectId: project.project.id,
+      githubIssueNumber: issueNumber,
+      title: title || `Issue #${issueNumber}`,
+      description: body || '',
+      state: 'BACKLOG',
+      priority: 'MEDIUM',
+      filesToModify: [],
+      filesToRead: [],
+      filesToIgnore: [],
+      dependencies: [],
+      blockers: [],
+    }, callerContext);
+  }
+  return { workspacePath: projectWorkspacePath, taskId: task.id };
 }
 
 /**

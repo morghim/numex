@@ -1,6 +1,13 @@
 /**
  * Backlog Routes
- * API endpoints for backlog processing
+ * API endpoints for backlog processing.
+ *
+ * Agent-driven automation (issue #76):
+ * - When agentAutomationEnabled is true (body or env BACKLOG_AGENT_AUTOMATION_ENABLED),
+ *   the backlog workflow for each item: prepares a task (project/task resolution),
+ *   then starts the existing agent coordination workflow (same path as task scheduler).
+ * - Triggers: POST /api/backlog/process (body: projectId, owner; optional agentAutomationEnabled),
+ *   CLI `backlog-processor start` (env BACKLOG_AGENT_AUTOMATION_ENABLED or --agent-automation).
  */
 
 import { Router, Request, Response } from 'express';
@@ -30,6 +37,10 @@ router.post(
     // Connect to Temporal
     const client = await createTemporalClient();
 
+    // Feature flag: agent-driven automation (prepare task + start agent coordination workflow per item)
+    const agentAutomationEnabled = req.body.agentAutomationEnabled === true
+      || process.env.BACKLOG_AGENT_AUTOMATION_ENABLED === 'true';
+
     // Start workflow
     const workflowId = `backlog-processor-${Date.now()}`;
     const handle = await client.workflow.start(processBacklogWorkflow, {
@@ -40,6 +51,7 @@ router.post(
         owner,
         maxItems: maxItems || 50,
         autoAssign: autoAssign !== false,
+        agentAutomationEnabled,
       }],
     });
 
