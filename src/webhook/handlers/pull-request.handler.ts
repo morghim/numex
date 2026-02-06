@@ -1,0 +1,102 @@
+/**
+ * Pull Request Handler
+ * Handles pull request events (opened, review, etc.).
+ */
+
+import { config } from '../../config/index.js';
+import { sessionManager } from '../../services/session-manager.js';
+import { githubService } from '../../services/github.js';
+import { agentService } from '../../services/agent.js';
+import { prReviewer } from '../../services/pr-reviewer.js';
+import { logger } from '../../utils/logger.js';
+
+/**
+ * Handle pull request events.
+ */
+export async function handlePullRequest(
+  repo: string,
+  pr: any,
+  action: string,
+  providedWorkspacePath?: string
+): Promise<void> {
+  logger.info(`PR #${pr.number} - Action: ${action}`, { repo, title: pr.title, state: pr.state });
+
+  try {
+    const prBody = pr.body || '';
+    const issueMatch = prBody.match(/issue\s*#?(\d+)|fixes?\s*#?(\d+)|closes?\s*#?(\d+)/i);
+    const issueNum = issueMatch ? parseInt(issueMatch[1] || issueMatch[2] || issueMatch[3], 10) : null;
+
+    const identifier = issueNum || pr.number;
+    const sessionInfo = issueNum ? await sessionManager.getSessionInfo(repo, issueNum) : null;
+    const workspacePath = providedWorkspacePath || sessionInfo?.snapshotWorkspacePath || config.workspacePath;
+
+    // Handle feature implementation request
+    if (action === 'opened' && pr.body?.toLowerCase().includes('implement')) {
+      logger.info(`Feature implementation requested for PR #${pr.number}`);
+
+      const implementationPrompt = await prReviewer.implementFeature(repo, pr.number, workspacePath);
+
+      if (sessionInfo?.sessionId) {
+        const responseText = await agentService.spawnAgentAndCollectResponse(
+          implementationPrompt as string,
+          workspacePath,
+          { resumeSessionId: sessionInfo.sessionId, timeout: 10 * 60 * 1000 }
+        );
+
+        await githubService.postPRComment(repo, pr.number,
+          `🤖 **Implementation Update:**\n\n${responseText.substring(0, 5000)}`
+        );
+      } else if (issueNum) {
+        await githubService.postComment(repo, issueNum,
+          `🚀 **Feature Implementation Started**\n\nWorking on implementing feature from PR #${pr.number}...`
+        );
+      }
+    }
+
+    // Handle bug fix request
+    if (action === 'opened' && pr.body?.toLowerCase().includes('fix bug')) {
+      logger.info(`Bug fix requested for PR #${pr.number}`);
+
+      const review = await prReviewer.reviewPullRequest(repo, pr.number, workspacePath);
+
+      if (review.bugsFound.length > 0) {
+        await prReviewer.autoFixBugs(repo, pr.number, workspacePath, review.bugsFound);
+        await githubService.postPRComment(repo, pr.number,
+          `🔧 **Auto-fixed ${review.bugsFound.length} bugs**\n\nPlease review the changes and commit if acceptable.`
+        );
+      }
+    }
+  } catch (err: any) {
+    logger.error('Error handling PR', { error: err.message, stack: err.stack });
+    await githubService.postErrorComment(repo, pr.number, err);
+  }
+}
+
+/**
+ * Handle PR review comments.
+ */
+export async function handlePRReview(
+  repo: string,
+  pr: any,
+  reviewData: any,
+  providedWorkspacePath?: string
+): Promise<void> {
+  logger.info(`PR Review comment on PR #${pr.number}`, { repo });
+
+  try {
+    const comment = reviewData.comment || reviewData.review;
+    if (!comment) return;
+
+    const body = comment.body?.toLowerCase() || '';
+
+    if (body.includes('implement') || body.includes('add feature')) {
+      logger.info('Feature implementation requested via review comment');
+    }
+
+    if (body.includes('fix') || body.includes('bug')) {
+      logger.info('Bug fix requested via review comment');
+    }
+  } catch (err: any) {
+    logger.error('Error handling PR review', { error: err.message });
+  }
+}
