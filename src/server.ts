@@ -8,6 +8,7 @@ import { join } from 'path';
 import { existsSync, readFileSync } from 'fs';
 import { Request, Response } from 'express';
 import { config } from './config/index.js';
+import { assertConfigValid } from './config/validate.js';
 import { createServer, applyRateLimiting, applyErrorHandling, applyHealthCheck } from './server/server.factory.js';
 import apiRoutes from './api/routes/index.js';
 import webhookRoutes from './api/routes/webhook.routes.js';
@@ -119,6 +120,9 @@ applyErrorHandling(app);
 // Server Startup
 // ============================================================================
 export async function startServer(): Promise<void> {
+  // Validate configuration before binding the port
+  assertConfigValid();
+
   return new Promise((resolve) => {
     app.listen(config.port, async () => {
       logger.info(`OpenCode Bridge Server Active on http://localhost:${config.port}`, {
