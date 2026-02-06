@@ -8,6 +8,7 @@ import { join } from 'path';
 import { execCommand, escapeShell } from '../utils/shell.js';
 import { getSnapshotPath } from '../utils/paths.js';
 import { config } from '../config/index.js';
+import { logger } from '../utils/logger.js';
 import {
   createWorktree,
   removeWorktree,
@@ -28,14 +29,14 @@ async function fixGitRepositoryPermissions(repoPath: string): Promise<void> {
     // This might fail if we don't have root permissions, but we try anyway
     try {
       await execCommand(`chmod -R u+w ${escapeShell(objectsDir)}`, { cwd: repoPath });
-      console.log(`✅ Fixed permissions for ${objectsDir}`);
+      logger.info(`✅ Fixed permissions for ${objectsDir}`);
     } catch {
       // If chmod fails, try with chmod 777 (more permissive)
       try {
         await execCommand(`chmod -R 777 ${escapeShell(objectsDir)}`, { cwd: repoPath });
-        console.log(`✅ Fixed permissions (777) for ${objectsDir}`);
+        logger.info(`✅ Fixed permissions (777) for ${objectsDir}`);
       } catch (chmodError) {
-        console.warn(`⚠️  Could not fix permissions for ${objectsDir}: ${chmodError instanceof Error ? chmodError.message : String(chmodError)}`);
+        logger.warn(`⚠️  Could not fix permissions for ${objectsDir}: ${chmodError instanceof Error ? chmodError.message : String(chmodError)}`);
       }
     }
     
@@ -51,7 +52,7 @@ async function fixGitRepositoryPermissions(repoPath: string): Promise<void> {
     }
   } catch (error) {
     // Non-critical - just log and continue
-    console.warn(`⚠️  Could not fix git repository permissions: ${error instanceof Error ? error.message : String(error)}`);
+    logger.warn(`⚠️  Could not fix git repository permissions: ${error instanceof Error ? error.message : String(error)}`);
   }
 }
 
@@ -78,7 +79,7 @@ async function findGitRepository(basePath: string): Promise<string> {
       try {
         await fs.access(possiblePath);
         await execCommand(`git -C ${escapeShell(possiblePath)} rev-parse --git-dir`, { cwd: possiblePath });
-        console.log(`✅ Found git repository at: ${possiblePath}`);
+        logger.info(`✅ Found git repository at: ${possiblePath}`);
         // Fix permissions when we find the repository
         await fixGitRepositoryPermissions(possiblePath);
         return possiblePath;
@@ -88,7 +89,7 @@ async function findGitRepository(basePath: string): Promise<string> {
     }
 
     // If none found, return original path (will fail later with better error message)
-    console.warn(`⚠️  Could not find git repository. Using base path: ${basePath}`);
+    logger.warn(`⚠️  Could not find git repository. Using base path: ${basePath}`);
     return basePath;
   }
 }
@@ -130,18 +131,18 @@ export class WorkspaceSnapshotService {
 
       // Check if worktree already exists
       if (await worktreeExists(snapshotPath)) {
-        console.log(`📸 Snapshot worktree already exists: ${snapshotPath}`);
+        logger.info(`📸 Snapshot worktree already exists: ${snapshotPath}`);
         return snapshotPath;
       }
 
-      console.log(`📸 Creating snapshot worktree at: ${snapshotPath}`);
+      logger.info(`📸 Creating snapshot worktree at: ${snapshotPath}`);
       
       // Generate branch name for this snapshot
       const branchName = generateSnapshotBranchName(repo, issueNum, tempId);
 
       // Create worktree using git worktree
       const baseRepoPath = await this.getBaseRepoPath();
-      console.log(`📸 Base repository: ${baseRepoPath}`);
+      logger.info(`📸 Base repository: ${baseRepoPath}`);
       await createWorktree(baseRepoPath, snapshotPath, branchName);
 
       // Link shared directories to avoid duplicating heavy folders
@@ -152,13 +153,13 @@ export class WorkspaceSnapshotService {
       if (files.length === 0) {
         throw new Error(`CRITICAL: Snapshot worktree creation failed! No files in worktree: ${snapshotPath}`);
       }
-      console.log(`✅ Snapshot worktree verified: ${files.length} items`);
-      console.log(`✅ Worktree branch: ${branchName}`);
+      logger.info(`✅ Snapshot worktree verified: ${files.length} items`);
+      logger.info(`✅ Worktree branch: ${branchName}`);
 
-      console.log(`✅ Temporary snapshot workspace created: ${snapshotPath}`);
+      logger.info(`✅ Temporary snapshot workspace created: ${snapshotPath}`);
       return snapshotPath;
     } catch (e) {
-      console.error('❌ Error creating temporary snapshot workspace:', e);
+      logger.error('❌ Error creating temporary snapshot workspace:', e);
       throw e;
     }
   }
@@ -174,7 +175,7 @@ export class WorkspaceSnapshotService {
       
       // Check if new path already exists
       if (await worktreeExists(newPath)) {
-        console.log(`📸 Snapshot already exists at target: ${newPath}`);
+        logger.info(`📸 Snapshot already exists at target: ${newPath}`);
         // Remove old temp snapshot worktree
         await removeWorktree(baseRepoPath, oldPath);
         return newPath;
@@ -196,7 +197,7 @@ export class WorkspaceSnapshotService {
         branchName = generateSnapshotBranchName(repo, issueNum, sessionId);
       }
 
-      console.log(`🔄 Moving snapshot worktree: ${oldPath} → ${newPath}`);
+      logger.info(`🔄 Moving snapshot worktree: ${oldPath} → ${newPath}`);
       
       // Create new worktree at the new path
       const newBranchName = generateSnapshotBranchName(repo, issueNum, sessionId);
@@ -207,8 +208,8 @@ export class WorkspaceSnapshotService {
       try {
         const { stdout: status } = await execCommand(`git -C ${oldPath} status --porcelain`);
         if (status.trim()) {
-          console.log(`⚠️  Old worktree has uncommitted changes - they will be lost`);
-          console.log(`   Consider committing changes before renaming snapshots`);
+          logger.info(`⚠️  Old worktree has uncommitted changes - they will be lost`);
+          logger.info(`   Consider committing changes before renaming snapshots`);
         }
       } catch {
         // Ignore status check errors
@@ -220,10 +221,10 @@ export class WorkspaceSnapshotService {
       // Remove old worktree (baseRepoPath already declared above)
       await removeWorktree(baseRepoPath, oldPath);
 
-      console.log(`✅ Snapshot worktree moved to: ${newPath}`);
+      logger.info(`✅ Snapshot worktree moved to: ${newPath}`);
       return newPath;
     } catch (e) {
-      console.error('❌ Error renaming snapshot workspace:', e);
+      logger.error('❌ Error renaming snapshot workspace:', e);
       throw e;
     }
   }
@@ -242,18 +243,18 @@ export class WorkspaceSnapshotService {
 
       // Check if worktree already exists
       if (await worktreeExists(snapshotPath)) {
-        console.log(`📸 Snapshot worktree already exists: ${snapshotPath}`);
+        logger.info(`📸 Snapshot worktree already exists: ${snapshotPath}`);
         return snapshotPath;
       }
 
-      console.log(`📸 Creating snapshot worktree at: ${snapshotPath}`);
+      logger.info(`📸 Creating snapshot worktree at: ${snapshotPath}`);
       
       // Generate branch name for this snapshot
       const branchName = generateSnapshotBranchName(repo, issueNum, sessionId);
 
       // Create worktree using git worktree
       const baseRepoPath = await this.getBaseRepoPath();
-      console.log(`📸 Base repository: ${baseRepoPath}`);
+      logger.info(`📸 Base repository: ${baseRepoPath}`);
       await createWorktree(baseRepoPath, snapshotPath, branchName);
 
       // Link shared directories to avoid duplicating heavy folders
@@ -264,13 +265,13 @@ export class WorkspaceSnapshotService {
       if (files.length === 0) {
         throw new Error(`CRITICAL: Snapshot worktree creation failed! No files in worktree: ${snapshotPath}`);
       }
-      console.log(`✅ Snapshot worktree verified: ${files.length} items`);
-      console.log(`✅ Worktree branch: ${branchName}`);
+      logger.info(`✅ Snapshot worktree verified: ${files.length} items`);
+      logger.info(`✅ Worktree branch: ${branchName}`);
 
-      console.log(`✅ Snapshot workspace created: ${snapshotPath}`);
+      logger.info(`✅ Snapshot workspace created: ${snapshotPath}`);
       return snapshotPath;
     } catch (e) {
-      console.error('❌ Error creating snapshot workspace:', e);
+      logger.error('❌ Error creating snapshot workspace:', e);
       throw e;
     }
   }
@@ -284,14 +285,14 @@ export class WorkspaceSnapshotService {
 
     // Never delete root-level or very short paths
     if (resolved === '/' || resolved.split('/').filter(Boolean).length < 2) {
-      console.error(`🛡️ SAFETY: Refusing to delete root-level path: ${resolved}`);
+      logger.error(`🛡️ SAFETY: Refusing to delete root-level path: ${resolved}`);
       return false;
     }
 
     // Never delete the configured workspace path
     const configWorkspace = pathResolve(this.workspacePath);
     if (resolved === configWorkspace) {
-      console.error(`🛡️ SAFETY: Refusing to delete workspace path: ${resolved}`);
+      logger.error(`🛡️ SAFETY: Refusing to delete workspace path: ${resolved}`);
       return false;
     }
 
@@ -299,7 +300,7 @@ export class WorkspaceSnapshotService {
     if (baseRepoPath) {
       const resolvedBase = pathResolve(baseRepoPath);
       if (resolved === resolvedBase) {
-        console.error(`🛡️ SAFETY: Refusing to delete base repo path: ${resolved}`);
+        logger.error(`🛡️ SAFETY: Refusing to delete base repo path: ${resolved}`);
         return false;
       }
     }
@@ -309,7 +310,7 @@ export class WorkspaceSnapshotService {
       const gitPath = join(resolved, '.git');
       const gitStat = await fs.stat(gitPath);
       if (gitStat.isDirectory()) {
-        console.error(`🛡️ SAFETY: Refusing to delete real git repo (has .git directory): ${resolved}`);
+        logger.error(`🛡️ SAFETY: Refusing to delete real git repo (has .git directory): ${resolved}`);
         return false;
       }
     } catch {
@@ -326,7 +327,7 @@ export class WorkspaceSnapshotService {
    */
   async cleanup(snapshotPath: string, baseRepoPathOverride?: string): Promise<void> {
     try {
-      console.log(`🧹 Cleaning up snapshot workspace: ${snapshotPath}`);
+      logger.info(`🧹 Cleaning up snapshot workspace: ${snapshotPath}`);
       
       const baseRepoPath = baseRepoPathOverride != null
         ? await findGitRepository(baseRepoPathOverride)
@@ -334,15 +335,15 @@ export class WorkspaceSnapshotService {
 
       // Safety check: refuse to delete project workspaces
       if (!(await this.isSafeToDelete(snapshotPath, baseRepoPath))) {
-        console.error(`🛡️ BLOCKED: workspace-snapshot cleanup refusing to delete: ${snapshotPath}`);
+        logger.error(`🛡️ BLOCKED: workspace-snapshot cleanup refusing to delete: ${snapshotPath}`);
         return;
       }
 
       await removeWorktree(baseRepoPath, snapshotPath);
       
-      console.log(`✅ Snapshot workspace cleaned up: ${snapshotPath}`);
+      logger.info(`✅ Snapshot workspace cleaned up: ${snapshotPath}`);
     } catch (e) {
-      console.error('❌ Error cleaning up snapshot workspace:', e);
+      logger.error('❌ Error cleaning up snapshot workspace:', e);
       // Don't throw - cleanup failures shouldn't break the flow
     }
   }
@@ -370,12 +371,12 @@ export class WorkspaceSnapshotService {
 
       // Check if worktree already exists
       if (await worktreeExists(snapshotPath)) {
-        console.log(`📸 PR snapshot worktree already exists: ${snapshotPath}`);
+        logger.info(`📸 PR snapshot worktree already exists: ${snapshotPath}`);
         return snapshotPath;
       }
 
-      console.log(`📸 Creating optimized PR snapshot worktree at: ${snapshotPath}`);
-      console.log(`📸 PR branch: ${prBranchName} from ${prRemote}`);
+      logger.info(`📸 Creating optimized PR snapshot worktree at: ${snapshotPath}`);
+      logger.info(`📸 PR branch: ${prBranchName} from ${prRemote}`);
 
       // Import optimized function
       const { createWorktreeOnRemoteBranch } = await import('../utils/git-worktree.js');
@@ -388,7 +389,7 @@ export class WorkspaceSnapshotService {
 
       // Try to create worktree directly on PR branch (OPTIMIZED PATH)
       try {
-        console.log(`📸 Base repository: ${baseRepoPathToUse}`);
+        logger.info(`📸 Base repository: ${baseRepoPathToUse}`);
         const remoteBranch = `${prRemote}/${prBranchName}`;
         await createWorktreeOnRemoteBranch(
           baseRepoPathToUse,
@@ -396,14 +397,14 @@ export class WorkspaceSnapshotService {
           remoteBranch,
           prBranchName
         );
-        console.log(`✅ Worktree created directly on PR branch: ${prBranchName}`);
+        logger.info(`✅ Worktree created directly on PR branch: ${prBranchName}`);
       } catch (error: unknown) {
         const errorMessage = error instanceof Error ? error.message : String(error);
         
         // If branch is already checked out, fall back to base branch + checkout
         if (errorMessage.includes('BRANCH_ALREADY_CHECKED_OUT') || 
             errorMessage.includes('already checked out')) {
-          console.warn(`⚠️  PR branch ${prBranchName} already checked out, using fallback method...`);
+          logger.warn(`⚠️  PR branch ${prBranchName} already checked out, using fallback method...`);
           
           // Fallback: Create on base branch, then checkout PR branch
           const baseRepoPath = baseRepoPathToUse;
@@ -422,7 +423,7 @@ export class WorkspaceSnapshotService {
               `cd ${escapeShell(snapshotPath)} && git show-ref --verify --quiet refs/heads/${escapeShell(prBranchName)}`
             );
             branchExists = true;
-            console.log(`ℹ️  Branch ${prBranchName} already exists locally`);
+            logger.info(`ℹ️  Branch ${prBranchName} already exists locally`);
           } catch {
             // Branch doesn't exist locally
             branchExists = false;
@@ -434,25 +435,25 @@ export class WorkspaceSnapshotService {
               await execCommand(
                 `cd ${escapeShell(snapshotPath)} && git checkout ${escapeShell(prBranchName)}`
               );
-              console.log(`✅ Checked out existing branch: ${prBranchName}`);
+              logger.info(`✅ Checked out existing branch: ${prBranchName}`);
             } catch (checkoutError) {
               // If checkout fails (e.g., branch is already checked out), try to reset to remote
               const errorMsg = checkoutError instanceof Error ? checkoutError.message : String(checkoutError);
-              console.warn(`⚠️  Checkout failed: ${errorMsg}, trying to reset to remote...`);
+              logger.warn(`⚠️  Checkout failed: ${errorMsg}, trying to reset to remote...`);
               await execCommand(
                 `cd ${escapeShell(snapshotPath)} && git checkout -B ${escapeShell(prBranchName)} ${escapeShell(prRemote)}/${escapeShell(prBranchName)}`
               );
-              console.log(`✅ Reset branch to remote: ${prBranchName}`);
+              logger.info(`✅ Reset branch to remote: ${prBranchName}`);
             }
           } else {
             // Branch doesn't exist, create it with tracking
             await execCommand(
               `cd ${escapeShell(snapshotPath)} && git checkout -b ${escapeShell(prBranchName)} ${escapeShell(prRemote)}/${escapeShell(prBranchName)}`
             );
-            console.log(`✅ Created and checked out new branch: ${prBranchName}`);
+            logger.info(`✅ Created and checked out new branch: ${prBranchName}`);
           }
           
-          console.log(`✅ Fallback: Worktree created on base branch, then checked out PR branch`);
+          logger.info(`✅ Fallback: Worktree created on base branch, then checked out PR branch`);
         } else {
           // Re-throw other errors
           throw error;
@@ -467,12 +468,12 @@ export class WorkspaceSnapshotService {
       if (files.length === 0) {
         throw new Error(`CRITICAL: PR snapshot worktree creation failed! No files in worktree: ${snapshotPath}`);
       }
-      console.log(`✅ PR snapshot worktree verified: ${files.length} items`);
+      logger.info(`✅ PR snapshot worktree verified: ${files.length} items`);
 
-      console.log(`✅ Optimized PR snapshot workspace created: ${snapshotPath}`);
+      logger.info(`✅ Optimized PR snapshot workspace created: ${snapshotPath}`);
       return snapshotPath;
     } catch (e) {
-      console.error('❌ Error creating PR snapshot workspace:', e);
+      logger.error('❌ Error creating PR snapshot workspace:', e);
       throw e;
     }
   }
@@ -509,10 +510,10 @@ export class WorkspaceSnapshotService {
       }
       try {
         await fs.symlink(source, destination, 'dir');
-        console.log(`🔗 Linked ${dir} → ${source}`);
+        logger.info(`🔗 Linked ${dir} → ${source}`);
       } catch (error: unknown) {
         const message = error instanceof Error ? error.message : String(error);
-        console.warn(`⚠️ Could not link ${dir}: ${message}`);
+        logger.warn(`⚠️ Could not link ${dir}: ${message}`);
       }
     }
 
@@ -537,10 +538,10 @@ export class WorkspaceSnapshotService {
           await fs.symlink(source, destination, linkType);
         } catch (error: unknown) {
           const message = error instanceof Error ? error.message : String(error);
-          console.warn(`⚠️ Could not link .opencode/${entry.name}: ${message}`);
+          logger.warn(`⚠️ Could not link .opencode/${entry.name}: ${message}`);
         }
       }
-      console.log(`🔗 Linked .opencode contents (excluding snapshots)`);
+      logger.info(`🔗 Linked .opencode contents (excluding snapshots)`);
     } catch {
       // .opencode doesn't exist; skip
     }

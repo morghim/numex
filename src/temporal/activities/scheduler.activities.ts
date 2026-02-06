@@ -3,6 +3,7 @@
  * Activities for task scheduling and workflow management
  */
 
+import { logger } from '../../utils/logger.js';
 import { createTemporalClient } from '../client.js';
 import { getTemporalConfig, getTemporalTimeoutConfig } from '../../config/temporal.config.js';
 import { agentCoordinationWorkflow } from '../workflows/agent-coordination.workflow.js';
@@ -18,9 +19,9 @@ export interface StartWorkflowInput {
 export async function startAgentCoordinationWorkflowActivity(
   input: StartWorkflowInput
 ): Promise<string> {
-  console.log('🚀 [Activity] Starting agent coordination workflow');
-  console.log(`   Task ID: ${input.taskId}`);
-  console.log(`   Workspace: ${input.workspacePath}`);
+  logger.info('🚀 [Activity] Starting agent coordination workflow');
+  logger.info(`   Task ID: ${input.taskId}`);
+  logger.info(`   Workspace: ${input.workspacePath}`);
 
   try {
     const client = await createTemporalClient();
@@ -48,15 +49,15 @@ export async function startAgentCoordinationWorkflowActivity(
       ],
     });
 
-    console.log('✅ [Activity] Workflow started successfully');
-    console.log(`   Workflow ID: ${handle.workflowId}`);
-    console.log(`   Task ID: ${input.taskId}`);
+    logger.info('✅ [Activity] Workflow started successfully');
+    logger.info(`   Workflow ID: ${handle.workflowId}`);
+    logger.info(`   Task ID: ${input.taskId}`);
 
     return handle.workflowId;
   } catch (error: any) {
-    console.error('❌ [Activity] Failed to start workflow');
-    console.error(`   Task ID: ${input.taskId}`);
-    console.error(`   Error: ${error.message}`);
+    logger.error('❌ [Activity] Failed to start workflow');
+    logger.error(`   Task ID: ${input.taskId}`);
+    logger.error(`   Error: ${error.message}`);
     throw new Error(`Failed to start workflow: ${error.message}`);
   }
 }
@@ -68,8 +69,8 @@ export async function startAgentCoordinationWorkflowActivity(
 export async function getRunningWorkflowsActivity(
   workspacePath: string
 ): Promise<string[]> {
-  console.log('🔍 [Activity] Getting running workflows');
-  console.log(`   Workspace: ${workspacePath}`);
+  logger.info('🔍 [Activity] Getting running workflows');
+  logger.info(`   Workspace: ${workspacePath}`);
 
   try {
     const client = await createTemporalClient();
@@ -87,13 +88,13 @@ export async function getRunningWorkflowsActivity(
 
     // This is a placeholder - in production, implement proper workflow listing
     // You can use: client.workflow.list() or Temporal's gRPC API
-    console.log('ℹ️  [Activity] Workflow listing - using placeholder');
-    console.log(`   Note: Implement proper workflow listing in production`);
+    logger.info('ℹ️  [Activity] Workflow listing - using placeholder');
+    logger.info(`   Note: Implement proper workflow listing in production`);
 
     return workflowIds;
   } catch (error: any) {
-    console.error('❌ [Activity] Failed to get running workflows');
-    console.error(`   Error: ${error.message}`);
+    logger.error('❌ [Activity] Failed to get running workflows');
+    logger.error(`   Error: ${error.message}`);
     // Return empty array on error to allow scheduling to continue
     return [];
   }

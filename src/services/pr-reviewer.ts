@@ -4,6 +4,7 @@
  */
 
 import { execCommand } from '../utils/shell.js';
+import { logger } from '../utils/logger.js';
 import { escapeShell } from '../utils/shell.js';
 import { githubService } from './github.js';
 
@@ -40,7 +41,7 @@ export class PRReviewerService {
     workspacePath: string
   ): Promise<PRReviewResult> {
     try {
-      console.log(`🔍 Reviewing PR #${prNumber}...`);
+      logger.info(`🔍 Reviewing PR #${prNumber}...`);
 
       // Get PR details
       const prInfo = await this.getPRDetails(repo, prNumber);
@@ -75,7 +76,7 @@ export class PRReviewerService {
         summary,
       };
     } catch (e: any) {
-      console.error('❌ Error reviewing PR:', e);
+      logger.error('❌ Error reviewing PR:', e);
       throw e;
     }
   }
@@ -89,7 +90,7 @@ export class PRReviewerService {
       const result = await execCommand(cmd);
       return JSON.parse(result.stdout);
     } catch (e: any) {
-      console.warn(`⚠️ Could not get PR details: ${e.message}`);
+      logger.warn(`⚠️ Could not get PR details: ${e.message}`);
       return {};
     }
   }
@@ -103,7 +104,7 @@ export class PRReviewerService {
       const result = await execCommand(cmd);
       return result.stdout.trim().split('\n').filter(f => f && f.length > 0);
     } catch (e: any) {
-      console.warn(`⚠️ Could not get PR changed files: ${e.message}`);
+      logger.warn(`⚠️ Could not get PR changed files: ${e.message}`);
       return [];
     }
   }
@@ -154,7 +155,7 @@ export class PRReviewerService {
           }
         }
       } catch (e: any) {
-        console.warn(`⚠️ Could not analyze ${file}: ${e.message}`);
+        logger.warn(`⚠️ Could not analyze ${file}: ${e.message}`);
       }
     }
 
@@ -240,7 +241,7 @@ export class PRReviewerService {
           }
         });
       } catch (e: any) {
-        console.warn(`⚠️ Could not analyze ${file} for bugs: ${e.message}`);
+        logger.warn(`⚠️ Could not analyze ${file} for bugs: ${e.message}`);
       }
     }
 
@@ -296,7 +297,7 @@ export class PRReviewerService {
           }
         });
       } catch (e: any) {
-        console.warn(`⚠️ Could not check security for ${file}: ${e.message}`);
+        logger.warn(`⚠️ Could not check security for ${file}: ${e.message}`);
       }
     }
 
@@ -402,11 +403,11 @@ export class PRReviewerService {
           const cmd = `gh pr comment ${prNumber} --repo ${repo} --body ${escapeShell(comment.body)}`;
           await execCommand(cmd);
         } catch (e: any) {
-          console.warn(`⚠️ Could not post comment for ${comment.path}:${comment.line}: ${e.message}`);
+          logger.warn(`⚠️ Could not post comment for ${comment.path}:${comment.line}: ${e.message}`);
         }
       }
     } catch (e: any) {
-      console.error('❌ Error posting review comments:', e);
+      logger.error('❌ Error posting review comments:', e);
       throw e;
     }
   }
@@ -420,7 +421,7 @@ export class PRReviewerService {
     workspacePath: string
   ): Promise<string> {
     try {
-      console.log(`🚀 Implementing feature from PR #${prNumber}...`);
+      logger.info(`🚀 Implementing feature from PR #${prNumber}...`);
 
       // Get PR description
       const prInfo = await this.getPRDetails(repo, prNumber);
@@ -436,7 +437,7 @@ export class PRReviewerService {
       // This would be called from webhook handler
       return prompt;
     } catch (e: any) {
-      console.error('❌ Error implementing feature:', e);
+      logger.error('❌ Error implementing feature:', e);
       throw e;
     }
   }
@@ -485,7 +486,7 @@ Please implement this feature following best practices and ensure all requiremen
     bugs: BugReport[]
   ): Promise<void> {
     try {
-      console.log(`🔧 Auto-fixing ${bugs.length} bugs...`);
+      logger.info(`🔧 Auto-fixing ${bugs.length} bugs...`);
 
       // Filter fixable bugs
       const fixableBugs = bugs.filter(bug => bug.suggestedFix);
@@ -494,13 +495,13 @@ Please implement this feature following best practices and ensure all requiremen
         try {
           await this.fixBug(workspacePath, bug);
         } catch (e: any) {
-          console.warn(`⚠️ Could not fix bug in ${bug.file}:${bug.line}: ${e.message}`);
+          logger.warn(`⚠️ Could not fix bug in ${bug.file}:${bug.line}: ${e.message}`);
         }
       }
 
-      console.log(`✅ Fixed ${fixableBugs.length} bugs`);
+      logger.info(`✅ Fixed ${fixableBugs.length} bugs`);
     } catch (e: any) {
-      console.error('❌ Error auto-fixing bugs:', e);
+      logger.error('❌ Error auto-fixing bugs:', e);
       throw e;
     }
   }

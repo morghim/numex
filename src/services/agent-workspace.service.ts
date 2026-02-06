@@ -5,6 +5,7 @@
  */
 
 import { promises as fs } from 'fs';
+import { logger } from '../utils/logger.js';
 import path from 'path';
 import { execCommand, escapeShell } from '../utils/shell.js';
 import { config } from '../config/index.js';
@@ -89,17 +90,17 @@ export class AgentWorkspaceService {
 
     // Check if worktree already exists
     if (await worktreeExists(agentWorkspacePath)) {
-      console.log(`📸 Agent workspace worktree already exists: ${agentWorkspacePath}`);
+      logger.info(`📸 Agent workspace worktree already exists: ${agentWorkspacePath}`);
       return agentWorkspacePath;
     }
 
     if (snapshotsBaseDir.includes(path.join(config.snapshotsDir, 'agent-workspaces'))) {
-      console.log(`⚠️  Workspace is already a snapshot; using shared agent-workspaces directory`);
+      logger.info(`⚠️  Workspace is already a snapshot; using shared agent-workspaces directory`);
     }
-    console.log(`📸 Creating agent-specific workspace for ${agentType} agent...`);
-    console.log(`   Agent ID: ${agentId}`);
-    console.log(`   Task ID: ${taskId}`);
-    console.log(`   Workspace: ${agentWorkspacePath}`);
+    logger.info(`📸 Creating agent-specific workspace for ${agentType} agent...`);
+    logger.info(`   Agent ID: ${agentId}`);
+    logger.info(`   Task ID: ${taskId}`);
+    logger.info(`   Workspace: ${agentWorkspacePath}`);
 
     // Determine base repo path
     // If originalWorkspacePath is already a worktree, we need to find the main repo
@@ -117,7 +118,7 @@ export class AgentWorkspaceService {
           const worktreeGitDir = gitdirMatch[1].trim();
           const mainGitDir = path.dirname(path.dirname(worktreeGitDir));
           baseRepoPath = path.dirname(mainGitDir);
-          console.log(`   Detected worktree, using base repo: ${baseRepoPath}`);
+          logger.info(`   Detected worktree, using base repo: ${baseRepoPath}`);
         }
       }
     } catch {
@@ -128,7 +129,7 @@ export class AgentWorkspaceService {
     if (!(await this.isGitRepo(baseRepoPath))) {
       const mainPath = await this.resolveMainProjectPath(originalWorkspacePath);
       if (mainPath) {
-        console.log(`   Resolved main project path (snapshot was not a git repo): ${mainPath}`);
+        logger.info(`   Resolved main project path (snapshot was not a git repo): ${mainPath}`);
         baseRepoPath = mainPath;
       }
     }
@@ -137,7 +138,7 @@ export class AgentWorkspaceService {
     const branchName = generateAgentBranchName(repoName, agentType, agentId, taskId, timestamp);
 
     // Create worktree using git worktree
-    console.log(`📋 Creating git worktree...`);
+    logger.info(`📋 Creating git worktree...`);
     await createWorktree(baseRepoPath, agentWorkspacePath, branchName);
 
     // Link shared directories to avoid duplicating heavy folders
@@ -149,10 +150,10 @@ export class AgentWorkspaceService {
       throw new Error(`CRITICAL: Agent workspace creation failed! No files in workspace: ${agentWorkspacePath}`);
     }
 
-    console.log(`✅ Agent workspace created: ${agentWorkspacePath}`);
-    console.log(`   Files: ${files.length} items`);
-    console.log(`   Worktree branch: ${branchName}`);
-    console.log(`   Isolated workspace for agent: ${agentType}`);
+    logger.info(`✅ Agent workspace created: ${agentWorkspacePath}`);
+    logger.info(`   Files: ${files.length} items`);
+    logger.info(`   Worktree branch: ${branchName}`);
+    logger.info(`   Isolated workspace for agent: ${agentType}`);
 
     return agentWorkspacePath;
   }
@@ -191,14 +192,14 @@ export class AgentWorkspaceService {
 
     // Never delete root-level or very short paths
     if (resolved === '/' || resolved.split(path.sep).filter(Boolean).length < 2) {
-      console.error(`🛡️ SAFETY: Refusing to delete root-level path: ${resolved}`);
+      logger.error(`🛡️ SAFETY: Refusing to delete root-level path: ${resolved}`);
       return false;
     }
 
     // Never delete the configured workspace path
     const configWorkspace = path.resolve(config.workspacePath);
     if (resolved === configWorkspace) {
-      console.error(`🛡️ SAFETY: Refusing to delete config workspace: ${resolved}`);
+      logger.error(`🛡️ SAFETY: Refusing to delete config workspace: ${resolved}`);
       return false;
     }
 
@@ -207,7 +208,7 @@ export class AgentWorkspaceService {
       const gitPath = path.join(resolved, '.git');
       const gitStat = await fs.stat(gitPath);
       if (gitStat.isDirectory()) {
-        console.error(`🛡️ SAFETY: Refusing to delete real git repo (has .git directory): ${resolved}`);
+        logger.error(`🛡️ SAFETY: Refusing to delete real git repo (has .git directory): ${resolved}`);
         return false;
       }
     } catch {
@@ -229,7 +230,7 @@ export class AgentWorkspaceService {
         const stat = await fs.lstat(target);
         if (stat.isSymbolicLink()) {
           await fs.unlink(target);
-          console.log(`🔗 Unlinked symlink before delete: ${target}`);
+          logger.info(`🔗 Unlinked symlink before delete: ${target}`);
         }
       } catch {
         // Doesn't exist — skip
@@ -243,11 +244,11 @@ export class AgentWorkspaceService {
    */
   async cleanupAgentWorkspace(workspacePath: string): Promise<void> {
     try {
-      console.log(`🧹 Cleaning up agent workspace: ${workspacePath}`);
+      logger.info(`🧹 Cleaning up agent workspace: ${workspacePath}`);
 
       // Safety check: refuse to delete project workspaces
       if (!(await this.isSafeToDelete(workspacePath))) {
-        console.error(`🛡️ BLOCKED: cleanupAgentWorkspace refusing to delete: ${workspacePath}`);
+        logger.error(`🛡️ BLOCKED: cleanupAgentWorkspace refusing to delete: ${workspacePath}`);
         return;
       }
       
@@ -282,10 +283,10 @@ export class AgentWorkspaceService {
       // Use git worktree remove for proper cleanup
       await removeWorktree(baseRepoPath, workspacePath);
       
-      console.log(`✅ Agent workspace cleaned up`);
+      logger.info(`✅ Agent workspace cleaned up`);
     } catch (error: unknown) {
       const errorMessage = error instanceof Error ? error.message : String(error);
-      console.warn(`⚠️  Failed to cleanup agent workspace: ${errorMessage}`);
+      logger.warn(`⚠️  Failed to cleanup agent workspace: ${errorMessage}`);
       // Don't throw - cleanup failures shouldn't break the flow
     }
   }
@@ -375,10 +376,10 @@ export class AgentWorkspaceService {
       }
       try {
         await fs.symlink(source, destination, 'dir');
-        console.log(`🔗 Linked ${dir} → ${source}`);
+        logger.info(`🔗 Linked ${dir} → ${source}`);
       } catch (error: unknown) {
         const message = error instanceof Error ? error.message : String(error);
-        console.warn(`⚠️  Failed to link ${dir}: ${message}`);
+        logger.warn(`⚠️  Failed to link ${dir}: ${message}`);
       }
     }
 
@@ -403,10 +404,10 @@ export class AgentWorkspaceService {
           await fs.symlink(source, destination, linkType);
         } catch (error: unknown) {
           const message = error instanceof Error ? error.message : String(error);
-          console.warn(`⚠️  Failed to link .opencode/${entry.name}: ${message}`);
+          logger.warn(`⚠️  Failed to link .opencode/${entry.name}: ${message}`);
         }
       }
-      console.log(`🔗 Linked .opencode contents (excluding snapshots)`);
+      logger.info(`🔗 Linked .opencode contents (excluding snapshots)`);
     } catch {
       // .opencode doesn't exist; skip
     }

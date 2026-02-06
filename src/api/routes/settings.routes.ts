@@ -3,6 +3,7 @@
  * Handles application configuration and settings
  */
 
+import { logger } from '../../utils/logger.js';
 import { Router, Request, Response } from 'express';
 import { authenticate } from '../../middleware/auth.middleware.js';
 import { auditLog } from '../../middleware/security.middleware.js';
@@ -48,7 +49,7 @@ router.get(
 
       res.json({ settings });
     } catch (error: any) {
-      console.error('Error getting settings:', error);
+      logger.error('Error getting settings:', error);
       res.status(500).json({ error: 'Failed to get settings', message: error.message });
     }
   }
@@ -85,7 +86,7 @@ router.put(
         },
       });
     } catch (error: any) {
-      console.error('Error updating settings:', error);
+      logger.error('Error updating settings:', error);
       res.status(500).json({ error: 'Failed to update settings', message: error.message });
     }
   }
@@ -122,7 +123,7 @@ router.get(
 
       res.json({ health });
     } catch (error: any) {
-      console.error('Error getting system health:', error);
+      logger.error('Error getting system health:', error);
       res.status(500).json({ error: 'Failed to get system health', message: error.message });
     }
   }

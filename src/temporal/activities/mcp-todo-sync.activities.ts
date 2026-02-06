@@ -3,6 +3,7 @@
  * Temporal activities for syncing MCP todo operations
  */
 
+import { logger } from '../../utils/logger.js';
 import { mcpTodoSyncService, MCPTodoOperation, MCPTodoSyncResult } from '../../services/mcp-todo-sync.service.js';
 import { mapWorkspacePath } from '../../utils/workspace-path.js';
 
@@ -13,7 +14,7 @@ export async function syncMCPTodoOperationActivity(
   workspacePath: string,
   operation: MCPTodoOperation
 ): Promise<MCPTodoSyncResult> {
-  console.log('🔄 [MCP Todo Sync Activity] syncMCPTodoOperationActivity called', {
+  logger.info('🔄 [MCP Todo Sync Activity] syncMCPTodoOperationActivity called', {
     inputWorkspacePath: workspacePath,
     operation: operation.operation,
     taskId: operation.taskId,
@@ -22,7 +23,7 @@ export async function syncMCPTodoOperationActivity(
 
   try {
     const actualWorkspacePath = mapWorkspacePath(workspacePath);
-    console.log('📍 [MCP Todo Sync Activity] Workspace path mapped', {
+    logger.info('📍 [MCP Todo Sync Activity] Workspace path mapped', {
       inputWorkspacePath: workspacePath,
       mappedWorkspacePath: actualWorkspacePath,
       pathChanged: workspacePath !== actualWorkspacePath,
@@ -30,7 +31,7 @@ export async function syncMCPTodoOperationActivity(
 
     const result = await mcpTodoSyncService.syncMCPOperation(actualWorkspacePath, operation);
     
-    console.log('✅ [MCP Todo Sync Activity] Sync operation completed', {
+    logger.info('✅ [MCP Todo Sync Activity] Sync operation completed', {
       success: result.success,
       operation: operation.operation,
       taskId: operation.taskId,
@@ -41,7 +42,7 @@ export async function syncMCPTodoOperationActivity(
 
     return result;
   } catch (error: any) {
-    console.error('❌ [MCP Todo Sync Activity] Sync operation failed', {
+    logger.error('❌ [MCP Todo Sync Activity] Sync operation failed', {
       operation: operation.operation,
       taskId: operation.taskId,
       workspacePath,
@@ -63,7 +64,7 @@ export async function getTodosForMCPActivity(
   taskId: string,
   status?: 'pending' | 'in_progress' | 'completed' | 'blocked'
 ): Promise<Array<{ id: string; title: string; status: string; priority: string }>> {
-  console.log('📖 [MCP Todo Sync Activity] getTodosForMCPActivity called', {
+  logger.info('📖 [MCP Todo Sync Activity] getTodosForMCPActivity called', {
     inputWorkspacePath: workspacePath,
     taskId,
     status,
@@ -71,7 +72,7 @@ export async function getTodosForMCPActivity(
 
   try {
     const actualWorkspacePath = mapWorkspacePath(workspacePath);
-    console.log('📍 [MCP Todo Sync Activity] Workspace path mapped', {
+    logger.info('📍 [MCP Todo Sync Activity] Workspace path mapped', {
       inputWorkspacePath: workspacePath,
       mappedWorkspacePath: actualWorkspacePath,
       pathChanged: workspacePath !== actualWorkspacePath,
@@ -86,7 +87,7 @@ export async function getTodosForMCPActivity(
       priority: todo.priority,
     }));
 
-    console.log('✅ [MCP Todo Sync Activity] Todos retrieved for MCP', {
+    logger.info('✅ [MCP Todo Sync Activity] Todos retrieved for MCP', {
       taskId,
       status,
       count: mappedTodos.length,
@@ -95,7 +96,7 @@ export async function getTodosForMCPActivity(
 
     return mappedTodos;
   } catch (error: any) {
-    console.error('❌ [MCP Todo Sync Activity] Failed to get todos for MCP', {
+    logger.error('❌ [MCP Todo Sync Activity] Failed to get todos for MCP', {
       taskId,
       workspacePath,
       error: error.message,
@@ -113,7 +114,7 @@ export async function checkMCPUpdatesActivity(
   taskId: string,
   lastCheckTime: string // ISO date string
 ): Promise<Array<{ id: string; title: string; status: string; updatedAt: string }>> {
-  console.log('🔍 [MCP Todo Sync Activity] checkMCPUpdatesActivity called', {
+  logger.info('🔍 [MCP Todo Sync Activity] checkMCPUpdatesActivity called', {
     inputWorkspacePath: workspacePath,
     taskId,
     lastCheckTime,
@@ -121,7 +122,7 @@ export async function checkMCPUpdatesActivity(
 
   try {
     const actualWorkspacePath = mapWorkspacePath(workspacePath);
-    console.log('📍 [MCP Todo Sync Activity] Workspace path mapped', {
+    logger.info('📍 [MCP Todo Sync Activity] Workspace path mapped', {
       inputWorkspacePath: workspacePath,
       mappedWorkspacePath: actualWorkspacePath,
       pathChanged: workspacePath !== actualWorkspacePath,
@@ -141,7 +142,7 @@ export async function checkMCPUpdatesActivity(
       updatedAt: todo.updatedAt.toISOString(),
     }));
 
-    console.log('✅ [MCP Todo Sync Activity] MCP updates check completed', {
+    logger.info('✅ [MCP Todo Sync Activity] MCP updates check completed', {
       taskId,
       count: mappedTodos.length,
       workspacePath: actualWorkspacePath,
@@ -150,7 +151,7 @@ export async function checkMCPUpdatesActivity(
 
     return mappedTodos;
   } catch (error: any) {
-    console.error('❌ [MCP Todo Sync Activity] Failed to check MCP updates', {
+    logger.error('❌ [MCP Todo Sync Activity] Failed to check MCP updates', {
       taskId,
       workspacePath,
       lastCheckTime,

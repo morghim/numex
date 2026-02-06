@@ -3,6 +3,7 @@
  * Activities for subagent creation and execution
  */
 
+import { logger } from '../../utils/logger.js';
 import { proxyActivities } from '@temporalio/workflow';
 import { subagentService, SubagentConfig, SubagentResult } from '../../services/subagent.service.js';
 import { Task } from '../../database/repositories/task.repository.js';
@@ -50,14 +51,14 @@ export async function createSubagentsActivity(
       const fileConfigs = await subagentService.loadFileBasedSubagentConfigs(workspacePath);
       if (fileConfigs.length > 0) {
         subagentConfigs = subagentService.mergeSubagentConfigs(subagentConfigs, fileConfigs);
-        console.log(`✅ Merged ${fileConfigs.length} file-based subagent(s) from .cursur/agents/`);
+        logger.info(`✅ Merged ${fileConfigs.length} file-based subagent(s) from .cursur/agents/`);
       }
     } catch (err) {
-      console.warn('⚠️  Failed to load file-based subagents from .cursur/agents/, using task-derived only:', err);
+      logger.warn('⚠️  Failed to load file-based subagents from .cursur/agents/, using task-derived only:', err);
     }
-    console.log(`✅ Created ${subagentConfigs.length} subagent config(s) for task ${task.id}`);
+    logger.info(`✅ Created ${subagentConfigs.length} subagent config(s) for task ${task.id}`);
   } else {
-    console.log(`ℹ️  Task ${task.id} does not require subagents (complexity threshold: ${complexityThreshold})`);
+    logger.info(`ℹ️  Task ${task.id} does not require subagents (complexity threshold: ${complexityThreshold})`);
   }
 
   return {
@@ -74,9 +75,9 @@ export async function executeSubagentsActivity(
 ): Promise<ExecuteSubagentsOutput> {
   const { workspacePath, task, basePrompt, subagentConfigs, projectWorkspacePath } = input;
 
-  console.log(`📊 [Subagent Activity] Workspace paths for task ${task.id}`);
-  console.log(`   Agent workspace: ${workspacePath}`);
-  console.log(`   Project workspace: ${projectWorkspacePath || 'not provided (using agent workspace)'}`);
+  logger.info(`📊 [Subagent Activity] Workspace paths for task ${task.id}`);
+  logger.info(`   Agent workspace: ${workspacePath}`);
+  logger.info(`   Project workspace: ${projectWorkspacePath || 'not provided (using agent workspace)'}`);
 
   // Build prompt with subagent instructions (include workspace path)
   const enhancedPrompt = subagentService.buildPromptWithSubagents(
@@ -108,9 +109,9 @@ export async function executeSubagentsActivity(
     subagentResults
   );
 
-  console.log(`✅ Subagent execution completed for task ${task.id}`);
-  console.log(`   Main output length: ${mainOutputText.length}`);
-  console.log(`   Subagent results: ${subagentResults.length}`);
+  logger.info(`✅ Subagent execution completed for task ${task.id}`);
+  logger.info(`   Main output length: ${mainOutputText.length}`);
+  logger.info(`   Subagent results: ${subagentResults.length}`);
 
   return {
     mainAgentOutput: mainOutputText,
@@ -132,7 +133,7 @@ export async function collectSubagentResultsActivity(
     (result) => result.success && result.output.trim().length > 0
   );
 
-  console.log(`✅ Collected ${validResults.length} valid subagent result(s) for task ${taskId}`);
+  logger.info(`✅ Collected ${validResults.length} valid subagent result(s) for task ${taskId}`);
 
   return validResults;
 }

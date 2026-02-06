@@ -2,6 +2,7 @@
  * Authentication API Routes
  */
 
+import { logger } from '../../utils/logger.js';
 import { Router, Request, Response } from 'express';
 import { body, validationResult } from 'express-validator';
 import cookieParser from 'cookie-parser';
@@ -79,7 +80,7 @@ router.post(
         },
       });
     } catch (error: any) {
-      console.error('Login error:', error.message, error.stack);
+      logger.error('Login error:', error.message, error.stack);
       throw new ApiError(
         error.message || 'Login failed',
         401,

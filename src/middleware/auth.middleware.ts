@@ -3,6 +3,7 @@
  * Protects API routes with authentication and authorization
  */
 
+import { logger } from '../utils/logger.js';
 import { Request, Response, NextFunction } from 'express';
 import { authService } from '../services/auth.service.js';
 
@@ -124,7 +125,7 @@ export async function authenticate(
 
     next();
   } catch (error: any) {
-    console.error('Authentication error:', error);
+    logger.error('Authentication error:', error);
     res.status(401).json({ 
       error: 'Authentication failed',
       code: 'AUTH_ERROR',

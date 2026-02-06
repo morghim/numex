@@ -3,6 +3,7 @@
  * Handles Temporal workflow monitoring and management
  */
 
+import { logger } from '../../utils/logger.js';
 import { Router, Request, Response } from 'express';
 import { authenticate } from '../../middleware/auth.middleware.js';
 import { auditLog } from '../../middleware/security.middleware.js';
@@ -42,7 +43,7 @@ router.get(
         },
       });
     } catch (error: any) {
-      console.error('Error listing workflows:', error);
+      logger.error('Error listing workflows:', error);
       res.status(500).json({ error: 'Failed to list workflows', message: error.message });
     }
   }
@@ -88,7 +89,7 @@ router.get(
         },
       });
     } catch (error: any) {
-      console.error('Error getting workflow:', error);
+      logger.error('Error getting workflow:', error);
       if (error.message?.includes('not found')) {
         return res.status(404).json({ error: 'Workflow not found' });
       }
@@ -123,7 +124,7 @@ router.get(
         closeTime: description.closeTime,
       });
     } catch (error: any) {
-      console.error('Error getting workflow status:', error);
+      logger.error('Error getting workflow status:', error);
       if (error.message?.includes('not found')) {
         return res.status(404).json({ error: 'Workflow not found' });
       }
@@ -154,7 +155,7 @@ router.post(
 
       res.json({ message: 'Workflow terminated successfully' });
     } catch (error: any) {
-      console.error('Error terminating workflow:', error);
+      logger.error('Error terminating workflow:', error);
       if (error.message?.includes('not found')) {
         return res.status(404).json({ error: 'Workflow not found' });
       }
@@ -186,7 +187,7 @@ router.get(
         },
       });
     } catch (error: any) {
-      console.error('Error getting workflow metrics:', error);
+      logger.error('Error getting workflow metrics:', error);
       res.status(500).json({ error: 'Failed to get workflow metrics', message: error.message });
     }
   }

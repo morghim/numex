@@ -4,6 +4,7 @@
  */
 
 import { promises as fs } from 'fs';
+import { logger } from '../utils/logger.js';
 import path from 'path';
 import { glob } from 'glob';
 
@@ -48,14 +49,14 @@ export class SkillService {
             skills.push(skill);
           }
         } catch (error: any) {
-          console.warn(`Failed to parse skill file ${skillFile}: ${error.message}`);
+          logger.warn(`Failed to parse skill file ${skillFile}: ${error.message}`);
         }
       }
 
-      console.log(`✅ Discovered ${skills.length} skill(s) in ${workspacePath}`);
+      logger.info(`✅ Discovered ${skills.length} skill(s) in ${workspacePath}`);
       return skills;
     } catch (error: any) {
-      console.warn(`Failed to discover skills: ${error.message}`);
+      logger.warn(`Failed to discover skills: ${error.message}`);
       return [];
     }
   }
@@ -316,7 +317,7 @@ export class SkillService {
     });
 
     await fs.writeFile(skillFile, content, 'utf-8');
-    console.log(`✅ Created skill file: ${skillFile}`);
+    logger.info(`✅ Created skill file: ${skillFile}`);
 
     return skillFile;
   }

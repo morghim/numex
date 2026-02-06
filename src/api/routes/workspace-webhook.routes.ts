@@ -17,7 +17,7 @@ import {
   handlePullRequest,
   handlePRReview,
   handleMentionCommandFromIssueComment,
-} from '../../webhook-server.js';
+} from '../../webhook/index.js';
 import { logger } from '../../utils/logger.js';
 import path from 'path';
 
