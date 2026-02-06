@@ -127,5 +127,40 @@ describe('Backlog Processor Activities', () => {
         })
       ).rejects.toThrow('GitHub repo not configured for this project');
     });
+
+    it('calls createTask with caller context when creating new task', async () => {
+      const repo = 'org/repo';
+      const project = {
+        project: {
+          id: 'proj-1',
+          workspacePath: '/ws/repo',
+          githubRepo: repo,
+        },
+      };
+      const newTask = { id: 'task-99', githubIssueNumber: 3 };
+
+      vi.mocked(projectService.getProjectByGithubRepo).mockResolvedValue(project as any);
+      vi.mocked(taskService.getTasksByProject).mockResolvedValue([]);
+      vi.mocked(taskService.createTask).mockResolvedValue(newTask as any);
+
+      await prepareTaskForBacklogItemActivity({
+        repository: repo,
+        issueNumber: 3,
+        title: 'Issue 3',
+        body: 'Body text',
+      });
+
+      expect(taskService.createTask).toHaveBeenCalledWith(
+        '/ws/repo',
+        expect.any(Object),
+        expect.objectContaining({
+          workflowName: 'processBacklogWorkflow',
+          activityName: 'prepareTaskForBacklogItemActivity',
+          source: 'temporal-activity',
+          workspaceSource: 'project.project.workspacePath',
+          additionalInfo: { issueNumber: 3, repo },
+        })
+      );
+    });
   });
 });

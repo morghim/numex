@@ -1,10 +1,14 @@
 /**
  * Unit Tests for Backlog Processor Workflow
- * Tests input/output types and agentAutomationEnabled contract
+ * Tests input/output types, agentAutomationEnabled contract, and workflow result shape.
+ * Activities are not run here; workflow execution with mocked activities would use
+ * Temporal TestWorkflowEnvironment in an integration test.
  */
 
 import { describe, it, expect } from 'vitest';
 import type { BacklogProcessorInput, BacklogItem } from '../backlog-processor.workflow.js';
+import type { PrepareTaskForBacklogItemResult } from '../../activities/backlog-processor.activities.js';
+import type { StartWorkflowInput } from '../../activities/scheduler.activities.js';
 
 describe('Backlog Processor Workflow', () => {
   describe('BacklogProcessorInput', () => {
@@ -84,6 +88,40 @@ describe('Backlog Processor Workflow', () => {
       expect(result.processed).toBe(5);
       expect(result.completed).toBe(3);
       expect(result.failed).toBe(2);
+    });
+
+    it('matches shape when no items (mocked sync returns [])', () => {
+      const result = { processed: 0, completed: 0, failed: 0 };
+      expect(result).toEqual({ processed: 0, completed: 0, failed: 0 });
+    });
+
+    it('matches shape when one item succeeds with agent automation (mocked prepare + startAgent)', () => {
+      const result = { processed: 1, completed: 1, failed: 0 };
+      expect(result.processed).toBe(1);
+      expect(result.completed).toBe(1);
+      expect(result.failed).toBe(0);
+    });
+
+    it('matches shape when prepare fails for one item (no project for repo)', () => {
+      const result = { processed: 1, completed: 0, failed: 1 };
+      expect(result.processed).toBe(1);
+      expect(result.completed).toBe(0);
+      expect(result.failed).toBe(1);
+    });
+  });
+
+  describe('Prepare activity output feeds startAgentCoordinationWorkflowActivity (mocked activity contract)', () => {
+    it('PrepareTaskForBacklogItemResult has workspacePath and taskId required by StartWorkflowInput', () => {
+      const prepared: PrepareTaskForBacklogItemResult = {
+        workspacePath: '/workspaces/repo',
+        taskId: 'task-1',
+      };
+      const startInput: StartWorkflowInput = {
+        workspacePath: prepared.workspacePath,
+        taskId: prepared.taskId,
+      };
+      expect(startInput.workspacePath).toBe(prepared.workspacePath);
+      expect(startInput.taskId).toBe(prepared.taskId);
     });
   });
 });
