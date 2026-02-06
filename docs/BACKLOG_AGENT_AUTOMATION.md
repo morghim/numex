@@ -2,6 +2,8 @@
 
 Agent-driven automation for manual backlog steps: backlog items are turned into tasks and the existing **agent coordination workflow** is started (same path as the task scheduler). No new agent-spawning logic; the workflow orchestrates prepare → start agent workflow.
 
+**Implementation:** A “prepare task for backlog item” activity (project/task resolution in `backlog-processor.activities.ts`) returns `{ workspacePath, taskId }`; the backlog workflow calls it then `startAgentCoordinationWorkflowActivity` when agent automation is enabled. Optional feature flag `BACKLOG_AGENT_AUTOMATION_ENABLED` (and body/CLI) enables safe rollout; default is off.
+
 ## What is automated
 
 - **Workflow:** For each backlog item (when agent automation is enabled):
