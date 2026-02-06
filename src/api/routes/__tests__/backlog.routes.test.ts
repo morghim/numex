@@ -1,5 +1,5 @@
 /**
- * Unit Tests for Backlog Routes
+ * Unit and integration tests for Backlog Routes
  * POST /api/backlog/process starts processBacklogWorkflow with optional agentAutomationEnabled
  */
 
@@ -8,6 +8,7 @@ import request from 'supertest';
 import express from 'express';
 import backlogRoutes from '../backlog.routes.js';
 import { createTemporalClient } from '../../../temporal/client.js';
+import { processBacklogWorkflow } from '../../../temporal/workflows/backlog-processor.workflow.js';
 
 vi.mock('../../../temporal/client.js', () => ({
   createTemporalClient: vi.fn(),
@@ -98,6 +99,39 @@ describe('Backlog Routes', () => {
       const args = mockWorkflowStart.mock.calls[0][1].args[0];
       expect(args.agentAutomationEnabled).toBe(true);
       process.env.BACKLOG_AGENT_AUTOMATION_ENABLED = orig;
+    });
+  });
+
+  describe('Integration: POST /api/backlog/process starts a workflow', () => {
+    it('starts processBacklogWorkflow and returns workflowId and runId', async () => {
+      const res = await request(app)
+        .post('/api/backlog/process')
+        .send({ projectId: 'PVT_xxx', owner: 'acme', maxItems: 10 })
+        .expect(200);
+
+      expect(res.body).toMatchObject({
+        success: true,
+        message: 'Backlog processing started',
+      });
+      expect(res.body.workflowId).toBe('backlog-processor-123');
+      expect(res.body.runId).toBe('run-456');
+
+      expect(mockWorkflowStart).toHaveBeenCalledTimes(1);
+      const [workflowFn, options] = mockWorkflowStart.mock.calls[0];
+      expect(workflowFn).toBe(processBacklogWorkflow);
+      expect(options).toMatchObject({
+        taskQueue: 'opencode-tasks',
+        workflowId: expect.stringMatching(/^backlog-processor-\d+$/),
+        args: [
+          {
+            projectId: 'PVT_xxx',
+            owner: 'acme',
+            maxItems: 10,
+            autoAssign: true,
+            agentAutomationEnabled: false,
+          },
+        ],
+      });
     });
   });
 });
