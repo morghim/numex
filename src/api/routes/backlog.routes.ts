@@ -41,7 +41,8 @@ router.post(
     // Connect to Temporal
     const client = await createTemporalClient();
 
-    // Feature flag: agent-driven automation (prepare task + start agent coordination workflow per item)
+    // Feature flag: agent-driven automation (prepare task + start agent coordination workflow per item).
+    // Default is false for safe rollout; set via body or BACKLOG_AGENT_AUTOMATION_ENABLED to enable.
     const agentAutomationEnabled = req.body.agentAutomationEnabled === true
       || process.env.BACKLOG_AGENT_AUTOMATION_ENABLED === 'true';
 

@@ -27,6 +27,12 @@ Agent-driven automation for manual backlog steps: backlog items are turned into 
 - **Body/CLI:** Request body `agentAutomationEnabled: true` or CLI `--agent-automation` overrides (when set, automation is on for that request).
 - When off (default), the backlog workflow uses the legacy path: `processBacklogItem` activity per item (no agent coordination workflow).
 
+## Feature flag off / Revert (safe rollout)
+
+- **Default is off:** Agent automation is **disabled** unless you explicitly enable it (env, body, or CLI). New deployments and existing calls that do not set the flag use the legacy path.
+- **To turn off:** Do not set `BACKLOG_AGENT_AUTOMATION_ENABLED` (or set it to anything other than `'true'`). Do not send `agentAutomationEnabled: true` in the request body or use `--agent-automation` on the CLI. Existing backlog runs will continue to completion; new runs will use the legacy path.
+- **To revert after enabling:** Unset the env var (`unset BACKLOG_AGENT_AUTOMATION_ENABLED` or remove it from your environment). Stop passing `agentAutomationEnabled: true` in API requests and `--agent-automation` on the CLI. No code revert is required; the same code path supports both modes.
+
 ## Concurrency and "no project for repo" (mitigations)
 
 - **Concurrency:** Items are processed **sequentially** in a single workflow run. After each item the workflow runs `sleep('2s')` before the next, so agent coordination workflows are not all started at once. This limits concurrent agent runs per backlog run. For stricter limits across the system, the task scheduler’s `maxConcurrentTasks` (and running workflows) still apply.
