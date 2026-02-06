@@ -5,13 +5,14 @@
 
 import { container } from '../../container.js';
 import { logger } from '../../utils/logger.js';
+import type { GitHubPullRequest, GitHubReview } from '../webhook.types.js';
 
 /**
  * Handle pull request events.
  */
 export async function handlePullRequest(
   repo: string,
-  pr: any,
+  pr: GitHubPullRequest,
   action: string,
   providedWorkspacePath?: string
 ): Promise<void> {
@@ -79,17 +80,17 @@ export async function handlePullRequest(
  */
 export async function handlePRReview(
   repo: string,
-  pr: any,
-  reviewData: any,
+  pr: GitHubPullRequest,
+  reviewData: Record<string, unknown>,
   _providedWorkspacePath?: string
 ): Promise<void> {
   logger.info(`PR Review comment on PR #${pr.number}`, { repo });
 
   try {
-    const comment = reviewData.comment || reviewData.review;
+    const comment = (reviewData.comment || reviewData.review) as GitHubReview | undefined;
     if (!comment) return;
 
-    const body = comment.body?.toLowerCase() || '';
+    const body = (comment.body ?? '').toLowerCase();
 
     if (body.includes('implement') || body.includes('add feature')) {
       logger.info('Feature implementation requested via review comment');

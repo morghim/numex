@@ -17,7 +17,7 @@ export async function handleCommitPushCommand(ctx: CmdContext): Promise<void> {
   const workspaceSnapshot = container.workspaceSnapshot;
   const commandRunService = container.commandRunService;
 
-  const commitMessage = stripMentionAndCommand(comment.body || '').trim();
+  const commitMessage = stripMentionAndCommand(comment?.body || '').trim();
 
   if (!commitMessage) {
     await githubService.postComment(repo, issueNum,

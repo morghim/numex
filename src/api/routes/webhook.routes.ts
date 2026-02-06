@@ -15,6 +15,7 @@ import {
   handlePRReview,
   handleMentionCommandFromIssueComment,
 } from '../../webhook/index.js';
+import type { GitHubIssue, GitHubComment, GitHubPullRequest } from '../../webhook/index.js';
 
 const router = Router();
 
@@ -194,12 +195,12 @@ async function handlePRReviewEvent(
   Promise.all([
     Promise.resolve(handleMentionCommandFromIssueComment({
       repo,
-      issue: { number: pull_request.number, pull_request: {} },
-      comment: reviewComment,
+      issue: { number: pull_request.number, pull_request: {} } as GitHubIssue,
+      comment: reviewComment as GitHubComment,
     })).catch((err: Error) => {
       logger.error('❌ Unhandled error in mention-command handler (PR review event):', err);
     }),
-    Promise.resolve(handlePRReview(repo, pull_request, req.body)).catch((err: Error) => {
+    Promise.resolve(handlePRReview(repo, pull_request as GitHubPullRequest, req.body as Record<string, unknown>)).catch((err: Error) => {
       logger.error('❌ Unhandled error in handlePRReview:', err);
     }),
   ]).catch(() => {
@@ -326,10 +327,10 @@ async function handleIssueCommentEvent(
 
   // Process asynchronously
   Promise.all([
-    Promise.resolve(handleMentionCommandFromIssueComment({ repo, issue, comment })).catch((err: Error) => {
+    Promise.resolve(handleMentionCommandFromIssueComment({ repo, issue: issue as GitHubIssue, comment: comment as GitHubComment })).catch((err: Error) => {
       logger.error('❌ Unhandled error in mention-command handler (issue_comment):', err);
     }),
-    Promise.resolve(handleIssueComment(repo, issueNum, comment)).catch((err: Error) => {
+    Promise.resolve(handleIssueComment(repo, issueNum, comment as GitHubComment)).catch((err: Error) => {
       logger.error('❌ Unhandled error in handleIssueComment:', err);
       logger.error('Error stack:', (err as any).stack);
     }),

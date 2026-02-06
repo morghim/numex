@@ -15,7 +15,7 @@ export async function handleImplementCommand(ctx: CmdContext): Promise<void> {
   const githubService = container.github;
   const commandRunService = container.commandRunService;
 
-  const extra = stripMentionAndCommand(comment.body || '');
+  const extra = stripMentionAndCommand(comment?.body || '');
 
   if (isPR) {
     const prNumber = issueNum;

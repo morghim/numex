@@ -14,7 +14,17 @@ export {
 } from './handlers/index.js';
 
 // Types
-export type { ParsedCommand, MentionCommand, MentionCommandPayload, CommandTargetType } from './webhook.types.js';
+export type {
+  ParsedCommand,
+  MentionCommand,
+  MentionCommandPayload,
+  CommandTargetType,
+  GitHubUser,
+  GitHubIssue,
+  GitHubComment,
+  GitHubPullRequest,
+  GitHubReview,
+} from './webhook.types.js';
 
 // Utilities
 export {

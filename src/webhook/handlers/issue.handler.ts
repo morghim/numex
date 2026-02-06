@@ -5,12 +5,13 @@
 
 import { container } from '../../container.js';
 import { logger } from '../../utils/logger.js';
+import type { GitHubIssue } from '../webhook.types.js';
 
 /**
  * Handle new issue opened event.
  * Creates a snapshot workspace and spawns an agent session.
  */
-export async function handleIssueOpened(repo: string, issueNum: number, issue: any): Promise<void> {
+export async function handleIssueOpened(repo: string, issueNum: number, issue: GitHubIssue): Promise<void> {
   const config = container.config;
   const sessionManager = container.sessionManager;
   const workspaceSnapshot = container.workspaceSnapshot;

@@ -17,7 +17,7 @@ export async function handleRefactorCommand(ctx: CmdContext): Promise<void> {
   const agentService = container.agentProcess;
   const commandRunService = container.commandRunService;
 
-  const extra = stripMentionAndCommand(comment.body || '');
+  const extra = stripMentionAndCommand(comment?.body || '');
 
   if (isPR) {
     const prNumber = issueNum;

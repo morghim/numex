@@ -6,6 +6,7 @@
 import { container } from '../../container.js';
 import { logger } from '../../utils/logger.js';
 import { parseMentionCommand, isBotUser, truncateForGitHub } from '../utils/webhook.helpers.js';
+import type { GitHubComment } from '../webhook.types.js';
 
 /**
  * Handle new comment added event.
@@ -13,7 +14,7 @@ import { parseMentionCommand, isBotUser, truncateForGitHub } from '../utils/webh
 export async function handleIssueComment(
   repo: string,
   issueNum: number,
-  comment: any,
+  comment: GitHubComment,
   providedWorkspacePath?: string
 ): Promise<void> {
   const sessionManager = container.sessionManager;
@@ -169,7 +170,7 @@ export async function handleIssueComment(
     }
 
     // Default: spawn agent with comment body
-    const responseText = await agentService.spawnAgentAndCollectResponse(comment.body, workspacePath, {
+    const responseText = await agentService.spawnAgentAndCollectResponse(comment.body || '', workspacePath, {
       resumeSessionId: sessionInfo?.sessionId,
       timeout: 5 * 60 * 1000,
     });

@@ -17,7 +17,7 @@ export async function handlePlanCommand(ctx: CmdContext): Promise<void> {
     projectService: container.projectService,
   };
 
-  const extra = stripMentionAndCommand(comment.body || '');
+  const extra = stripMentionAndCommand(comment?.body || '');
   const details = isPR
     ? await getPRDetailsForPrompt(repo, issueNum)
     : await getIssueDetailsForPrompt(repo, issueNum);
