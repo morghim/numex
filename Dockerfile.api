@@ -76,7 +76,7 @@ COPY --from=builder /app/src ./src
 # Copy necessary runtime files
 COPY templates/ ./templates/
 # Copy entrypoint script first (before scripts/ copy which excludes .sh files)
-COPY scripts/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+COPY scripts/deploy/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh
 # Copy scripts directory for admin user creation and other utilities
 COPY scripts/ ./scripts/
