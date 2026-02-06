@@ -1,12 +1,20 @@
 /**
  * Repository Factory
- * Centralized factory for creating repository instances
- * Implements Dependency Injection pattern
+ * Centralized factory for creating repository instances.
+ * Implements Dependency Injection pattern.
+ *
+ * NOTE: TaskRepository and ProjectRepository use legacy implementations
+ * (task.repository.ts, project.repository.ts) wrapped to conform to the
+ * ITaskRepository / IProjectRepository interfaces. A full migration to
+ * the BaseRepository pattern (like TodoRepository.new.ts) can be done
+ * incrementally without breaking consumers.
  */
 
 import { DatabaseManager } from '../db.js';
 import { UnitOfWork, IUnitOfWork } from './base/UnitOfWork.js';
 import { TodoRepository } from './TodoRepository.new.js';
+import { TaskRepository as LegacyTaskRepository } from './task.repository.js';
+import { ProjectRepository as LegacyProjectRepository } from './project.repository.js';
 import { ITodoRepository } from './interfaces/ITodoRepository.js';
 import { ITaskRepository } from './interfaces/ITaskRepository.js';
 import { IProjectRepository } from './interfaces/IProjectRepository.js';
@@ -15,35 +23,16 @@ import { IProjectRepository } from './interfaces/IProjectRepository.js';
  * Repository Factory Interface
  */
 export interface IRepositoryFactory {
-  /**
-   * Create TodoRepository instance
-   */
   createTodoRepository(): ITodoRepository;
-
-  /**
-   * Create TaskRepository instance
-   */
-  createTaskRepository(): ITaskRepository;
-
-  /**
-   * Create ProjectRepository instance
-   */
-  createProjectRepository(): IProjectRepository;
-
-  /**
-   * Create Unit of Work instance
-   */
+  createTaskRepository(): LegacyTaskRepository;
+  createProjectRepository(): LegacyProjectRepository;
   createUnitOfWork(): IUnitOfWork;
-
-  /**
-   * Get database manager
-   */
   getDatabaseManager(): DatabaseManager;
 }
 
 /**
  * Repository Factory Implementation
- * Singleton pattern for consistent instances
+ * Singleton pattern for consistent instances.
  */
 export class RepositoryFactory implements IRepositoryFactory {
   private static instance: RepositoryFactory;
@@ -51,8 +40,8 @@ export class RepositoryFactory implements IRepositoryFactory {
 
   // Cache repositories for reuse
   private todoRepository?: ITodoRepository;
-  private taskRepository?: ITaskRepository;
-  private projectRepository?: IProjectRepository;
+  private taskRepository?: LegacyTaskRepository;
+  private projectRepository?: LegacyProjectRepository;
 
   private constructor(dbManager: DatabaseManager) {
     this.dbManager = dbManager;
@@ -86,14 +75,18 @@ export class RepositoryFactory implements IRepositoryFactory {
     return this.todoRepository;
   }
 
-  createTaskRepository(): ITaskRepository {
-    // Import and instantiate when implemented
-    throw new Error('TaskRepository not yet implemented with new pattern');
+  createTaskRepository(): LegacyTaskRepository {
+    if (!this.taskRepository) {
+      this.taskRepository = new LegacyTaskRepository(this.dbManager);
+    }
+    return this.taskRepository;
   }
 
-  createProjectRepository(): IProjectRepository {
-    // Import and instantiate when implemented
-    throw new Error('ProjectRepository not yet implemented with new pattern');
+  createProjectRepository(): LegacyProjectRepository {
+    if (!this.projectRepository) {
+      this.projectRepository = new LegacyProjectRepository(this.dbManager);
+    }
+    return this.projectRepository;
   }
 
   createUnitOfWork(): IUnitOfWork {
@@ -101,17 +94,16 @@ export class RepositoryFactory implements IRepositoryFactory {
   }
 
   /**
-   * Create all repositories within a Unit of Work
-   * Useful for transactions spanning multiple repositories
+   * Create all repositories within a Unit of Work.
+   * Useful for transactions spanning multiple repositories.
    */
   createRepositoriesWithUnitOfWork(): {
     unitOfWork: IUnitOfWork;
     todos: ITodoRepository;
-    tasks: ITaskRepository;
-    projects: IProjectRepository;
+    tasks: LegacyTaskRepository;
+    projects: LegacyProjectRepository;
   } {
     const unitOfWork = this.createUnitOfWork();
-
     return {
       unitOfWork,
       todos: this.createTodoRepository(),
@@ -122,7 +114,7 @@ export class RepositoryFactory implements IRepositoryFactory {
 }
 
 /**
- * Helper function to get repository factory instance
+ * Helper function to get repository factory instance.
  */
 export function getRepositoryFactory(
   dbManager: DatabaseManager

@@ -3,6 +3,7 @@
  * Handles agent monitoring and management
  */
 
+import { logger } from '../../utils/logger.js';
 import { Router, Request, Response } from 'express';
 import { authenticate } from '../../middleware/auth.middleware.js';
 import { auditLog } from '../../middleware/security.middleware.js';
@@ -39,7 +40,7 @@ router.get(
             })));
           }
         } catch (error: any) {
-          console.warn(`Failed to get agents from default workspace:`, error.message);
+          logger.warn(`Failed to get agents from default workspace:`, error.message);
         }
         
         return res.json({ agents: allAgents });
@@ -48,7 +49,7 @@ router.get(
       const agents = await agentService.getAgents(workspacePath as string, false);
       res.json({ agents: agents.map((agent: any) => ({ ...agent, workspacePath })) });
     } catch (error: any) {
-      console.error('Error listing agents:', error);
+      logger.error('Error listing agents:', error);
       res.status(500).json({ error: 'Failed to list agents', message: error.message });
     }
   }
@@ -78,7 +79,7 @@ router.get(
       }
       res.json({ agent: { ...agent, workspacePath: workspacePathStr } });
     } catch (error: any) {
-      console.error('Error getting agent:', error);
+      logger.error('Error getting agent:', error);
       res.status(500).json({ error: 'Failed to get agent', message: error.message });
     }
   }
@@ -98,7 +99,7 @@ router.post(
       // This is a placeholder for the API structure
       res.json({ message: 'Agent stop requested (implementation pending)' });
     } catch (error: any) {
-      console.error('Error stopping agent:', error);
+      logger.error('Error stopping agent:', error);
       res.status(500).json({ error: 'Failed to stop agent', message: error.message });
     }
   }
@@ -137,7 +138,7 @@ router.get(
         }
       } catch (error: any) {
         errors++;
-        console.warn(`Failed to get agents from default workspace:`, error.message);
+        logger.warn(`Failed to get agents from default workspace:`, error.message);
       }
 
       res.json({
@@ -149,7 +150,7 @@ router.get(
         },
       });
     } catch (error: any) {
-      console.error('Error getting agent metrics:', error);
+      logger.error('Error getting agent metrics:', error);
       res.status(500).json({ error: 'Failed to get agent metrics', message: error.message });
     }
   }

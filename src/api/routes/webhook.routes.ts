@@ -3,6 +3,7 @@
  * Handles GitHub webhook events following Express best practices
  */
 
+import { logger } from '../../utils/logger.js';
 import { Router, Request, Response, NextFunction } from 'express';
 import { config } from '../../config/index.js';
 import { verifyGitHubWebhook } from '../../utils/webhook-verification.js';
@@ -13,7 +14,8 @@ import {
   handlePullRequest,
   handlePRReview,
   handleMentionCommandFromIssueComment,
-} from '../../webhook-server.js';
+} from '../../webhook/index.js';
+import type { GitHubIssue, GitHubComment, GitHubPullRequest } from '../../webhook/index.js';
 
 const router = Router();
 
@@ -30,7 +32,7 @@ function verifyWebhookSignature(
   const rawBody = req.body; // This is a Buffer from express.raw()
 
   if (!rawBody || !Buffer.isBuffer(rawBody)) {
-    console.error('❌ Webhook body is not a Buffer - middleware configuration error');
+    logger.error('❌ Webhook body is not a Buffer - middleware configuration error');
     res.status(500).json({
       error: 'Server configuration error',
       message: 'Webhook body parsing failed',
@@ -45,7 +47,7 @@ function verifyWebhookSignature(
   );
 
   if (!isValid) {
-    console.error('❌ Webhook signature verification failed - rejecting request');
+    logger.error('❌ Webhook signature verification failed - rejecting request');
     res.status(401).json({
       error: 'Invalid webhook signature',
       message: 'Request signature does not match expected signature. Please verify GITHUB_WEBHOOK_SECRET is set correctly.',
@@ -60,7 +62,7 @@ function verifyWebhookSignature(
   try {
     req.body = JSON.parse(rawBody.toString('utf8'));
   } catch (parseError: any) {
-    console.error('❌ Failed to parse webhook body as JSON:', parseError);
+    logger.error('❌ Failed to parse webhook body as JSON:', parseError);
     res.status(400).json({
       error: 'Invalid JSON payload',
       message: 'Request body is not valid JSON',
@@ -115,9 +117,9 @@ async function handlePingEvent(req: Request, res: Response): Promise<void> {
   const deliveryId = req.headers['x-github-delivery'] || req.headers['X-GitHub-Delivery'];
   const hookId = req.headers['x-github-hook-id'] || req.headers['X-GitHub-Hook-ID'];
   
-  console.log('✅ GitHub connection verified.');
-  console.log(`📦 Delivery ID: ${deliveryId || '(none)'}`);
-  console.log(`🔗 Hook ID: ${hookId || '(none)'}`);
+  logger.info('✅ GitHub connection verified.');
+  logger.info(`📦 Delivery ID: ${deliveryId || '(none)'}`);
+  logger.info(`🔗 Hook ID: ${hookId || '(none)'}`);
   
   res.status(200).json({
     status: 'ok',
@@ -131,14 +133,14 @@ async function handlePingEvent(req: Request, res: Response): Promise<void> {
  * Handle pull request events
  */
 async function handlePullRequestEvent(
-  req: Request<{}, {}, GitHubWebhookPayload>,
+  req: Request<Record<string, string>, unknown, GitHubWebhookPayload>,
   res: Response
 ): Promise<void> {
   const { action, pull_request, repository } = req.body;
   const repo = repository?.full_name;
 
   if (!repo || !pull_request) {
-    console.warn('⚠️ Pull request event missing required data');
+    logger.warn('⚠️ Pull request event missing required data');
     res.status(400).json({
       error: 'Missing required data',
       message: 'Repository or pull_request data is missing',
@@ -146,7 +148,7 @@ async function handlePullRequestEvent(
     return;
   }
 
-  console.log(`📥 Received pull_request event: ${action}`);
+  logger.info(`📥 Received pull_request event: ${action}`);
   
   // Respond immediately (202 Accepted)
   res.status(202).json({
@@ -156,7 +158,7 @@ async function handlePullRequestEvent(
 
   // Process asynchronously
   handlePullRequest(repo, pull_request, action || 'unknown').catch((err: Error) => {
-    console.error('❌ Unhandled error in handlePullRequest:', err);
+    logger.error('❌ Unhandled error in handlePullRequest:', err);
   });
 }
 
@@ -164,14 +166,14 @@ async function handlePullRequestEvent(
  * Handle PR review events
  */
 async function handlePRReviewEvent(
-  req: Request<{}, {}, GitHubWebhookPayload>,
+  req: Request<Record<string, string>, unknown, GitHubWebhookPayload>,
   res: Response
 ): Promise<void> {
   const { action, pull_request, repository, comment, review } = req.body;
   const repo = repository?.full_name;
 
   if (!repo || !pull_request) {
-    console.warn('⚠️ PR review event missing required data');
+    logger.warn('⚠️ PR review event missing required data');
     res.status(400).json({
       error: 'Missing required data',
       message: 'Repository or pull_request data is missing',
@@ -179,7 +181,7 @@ async function handlePRReviewEvent(
     return;
   }
 
-  console.log(`📥 Received PR review event: ${action}`);
+  logger.info(`📥 Received PR review event: ${action}`);
   
   // Respond immediately
   res.status(202).json({
@@ -193,13 +195,13 @@ async function handlePRReviewEvent(
   Promise.all([
     Promise.resolve(handleMentionCommandFromIssueComment({
       repo,
-      issue: { number: pull_request.number, pull_request: {} },
-      comment: reviewComment,
+      issue: { number: pull_request.number, pull_request: {} } as GitHubIssue,
+      comment: reviewComment as GitHubComment,
     })).catch((err: Error) => {
-      console.error('❌ Unhandled error in mention-command handler (PR review event):', err);
+      logger.error('❌ Unhandled error in mention-command handler (PR review event):', err);
     }),
-    Promise.resolve(handlePRReview(repo, pull_request, req.body)).catch((err: Error) => {
-      console.error('❌ Unhandled error in handlePRReview:', err);
+    Promise.resolve(handlePRReview(repo, pull_request as GitHubPullRequest, req.body as Record<string, unknown>)).catch((err: Error) => {
+      logger.error('❌ Unhandled error in handlePRReview:', err);
     }),
   ]).catch(() => {
     // Ignore errors - already logged above
@@ -210,7 +212,7 @@ async function handlePRReviewEvent(
  * Handle issue events
  */
 async function handleIssueEvent(
-  req: Request<{}, {}, GitHubWebhookPayload>,
+  req: Request<Record<string, string>, unknown, GitHubWebhookPayload>,
   res: Response
 ): Promise<void> {
   const { action, issue, repository, label } = req.body;
@@ -218,7 +220,7 @@ async function handleIssueEvent(
   const issueNum = issue?.number;
 
   if (!repository || !issue || !issueNum) {
-    console.log(`⚠️ Event ignored: missing repository (${!!repository}) or issue (${!!issue})`);
+    logger.info(`⚠️ Event ignored: missing repository (${!!repository}) or issue (${!!issue})`);
     res.status(200).json({
       status: 'ignored',
       message: 'Event ignored (missing repository/issue data)',
@@ -226,11 +228,11 @@ async function handleIssueEvent(
     return;
   }
 
-  console.log(`✅ Processing event for ${repo}#${issueNum}`);
+  logger.info(`✅ Processing event for ${repo}#${issueNum}`);
 
   // Handle issue opened
   if (action === 'opened') {
-    console.log(`ℹ️ Issue opened ${repo}#${issueNum} - waiting for readiness label (ready/agent:ready/ready:agent).`);
+    logger.info(`ℹ️ Issue opened ${repo}#${issueNum} - waiting for readiness label (ready/agent:ready/ready:agent).`);
     res.status(200).json({
       status: 'ok',
       message: 'Issue opened; waiting for readiness label.',
@@ -241,13 +243,13 @@ async function handleIssueEvent(
   // Handle issue labeled
   if (action === 'labeled') {
     const labelName = label?.name?.toLowerCase() || '';
-    console.log(`🏷️ Issue labeled: ${labelName}`);
+    logger.info(`🏷️ Issue labeled: ${labelName}`);
 
     const triggerLabels = ['ready', 'agent:ready', 'ready:agent'];
     const isTrigger = triggerLabels.some((lbl) => labelName === lbl);
 
     if (!isTrigger) {
-      console.log(`ℹ️ Label ${labelName} is not a trigger label; skipping.`);
+      logger.info(`ℹ️ Label ${labelName} is not a trigger label; skipping.`);
       res.status(200).json({
         status: 'ignored',
         message: 'Label not a trigger.',
@@ -272,16 +274,16 @@ async function handleIssueEvent(
             `🤖 **Agent Workflow Started**\n\nWorkflow ID: \`${workflowId}\`\nLabel: \`${labelName}\``
           );
         } catch (commentError: any) {
-          console.warn('⚠️ Could not post start comment:', commentError);
+          logger.warn('⚠️ Could not post start comment:', commentError);
         }
       })
       .catch(async (err: Error) => {
-        console.error('❌ Unhandled error starting workflow (labeled):', err);
+        logger.error('❌ Unhandled error starting workflow (labeled):', err);
         try {
           const { githubService } = await import('../../services/github.js');
           await githubService.postErrorComment(repo!, issueNum, err);
         } catch (commentError: any) {
-          console.error('❌ Failed to post error comment:', commentError);
+          logger.error('❌ Failed to post error comment:', commentError);
         }
       });
 
@@ -299,7 +301,7 @@ async function handleIssueEvent(
  * Handle issue comment events
  */
 async function handleIssueCommentEvent(
-  req: Request<{}, {}, GitHubWebhookPayload>,
+  req: Request<Record<string, string>, unknown, GitHubWebhookPayload>,
   res: Response
 ): Promise<void> {
   const { action, issue, comment, repository } = req.body;
@@ -307,7 +309,7 @@ async function handleIssueCommentEvent(
   const issueNum = issue?.number;
 
   if (!repo || !issueNum || !comment) {
-    console.warn('⚠️ Issue comment event missing required data');
+    logger.warn('⚠️ Issue comment event missing required data');
     res.status(400).json({
       error: 'Missing required data',
       message: 'Repository, issue, or comment data is missing',
@@ -315,7 +317,7 @@ async function handleIssueCommentEvent(
     return;
   }
 
-  console.log(`📨 Received issue_comment event: ${action} for ${repo}#${issueNum}`);
+  logger.info(`📨 Received issue_comment event: ${action} for ${repo}#${issueNum}`);
   
   // Respond immediately
   res.status(202).json({
@@ -325,12 +327,12 @@ async function handleIssueCommentEvent(
 
   // Process asynchronously
   Promise.all([
-    Promise.resolve(handleMentionCommandFromIssueComment({ repo, issue, comment })).catch((err: Error) => {
-      console.error('❌ Unhandled error in mention-command handler (issue_comment):', err);
+    Promise.resolve(handleMentionCommandFromIssueComment({ repo, issue: issue as GitHubIssue, comment: comment as GitHubComment })).catch((err: Error) => {
+      logger.error('❌ Unhandled error in mention-command handler (issue_comment):', err);
     }),
-    Promise.resolve(handleIssueComment(repo, issueNum, comment)).catch((err: Error) => {
-      console.error('❌ Unhandled error in handleIssueComment:', err);
-      console.error('Error stack:', (err as any).stack);
+    Promise.resolve(handleIssueComment(repo, issueNum, comment as GitHubComment)).catch((err: Error) => {
+      logger.error('❌ Unhandled error in handleIssueComment:', err);
+      logger.error('Error stack:', (err as any).stack);
     }),
   ]).catch(() => {
     // Ignore errors - already logged above
@@ -345,13 +347,13 @@ router.post(
   '/',
   webhookRateLimit,
   verifyWebhookSignature,
-  async (req: Request<{}, {}, GitHubWebhookPayload>, res: Response, next: NextFunction) => {
+  async (req: Request<Record<string, string>, unknown, GitHubWebhookPayload>, res: Response, next: NextFunction) => {
     try {
       const eventHeader = req.headers['x-github-event'] || req.headers['X-GitHub-Event'];
       const event = Array.isArray(eventHeader) ? eventHeader[0] : eventHeader;
 
       if (!event) {
-        console.warn('⚠️ Webhook request missing X-GitHub-Event header');
+        logger.warn('⚠️ Webhook request missing X-GitHub-Event header');
         res.status(400).json({
           error: 'Missing event type',
           message: 'X-GitHub-Event header is required',
@@ -359,7 +361,7 @@ router.post(
         return;
       }
 
-      console.log(`📥 Received webhook event: ${event}`);
+      logger.info(`📥 Received webhook event: ${event}`);
 
       // Handle ping event
       if (event === 'ping' || event.toLowerCase() === 'ping') {
@@ -392,13 +394,13 @@ router.post(
       }
 
       // Unknown event type
-      console.log(`⚠️ Unknown event type: ${event}`);
+      logger.info(`⚠️ Unknown event type: ${event}`);
       res.status(200).json({
         status: 'ignored',
         message: `Event type '${event}' not handled`,
       });
     } catch (error: any) {
-      console.error('❌ Error handling webhook:', error);
+      logger.error('❌ Error handling webhook:', error);
       
       // Don't call next() if response already sent
       if (!res.headersSent) {

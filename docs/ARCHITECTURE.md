@@ -1,5 +1,4 @@
 # Architecture Documentation / توثيق البنية المعمارية
-# OpenCode GitHub Bridge
 
 ## System Architecture / بنية النظام
 
@@ -7,361 +6,290 @@
 
 ```
 ┌─────────────────────────────────────────────────────────┐
-│                    GitHub Projects                      │
-│              (Source of Truth)                         │
-└─────────────────────────────────────────────────────────┘
-                        ↕ Sync
+│                    GitHub                                │
+│    ┌────────────┐  ┌────────────┐  ┌──────────────┐   │
+│    │  Webhooks  │  │  Projects  │  │  Issues/PRs  │   │
+│    └─────┬──────┘  └─────┬──────┘  └──────┬───────┘   │
+└──────────┼───────────────┼─────────────────┼───────────┘
+           │               │                 │
+           ▼               ▼                 ▼
 ┌─────────────────────────────────────────────────────────┐
-│              OpenCode GitHub Bridge                     │
-│  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐│
-│  │   CLI Layer  │  │  Webhook API  │  │  Temporal    ││
-│  └──────────────┘  └──────────────┘  └──────────────┘│
-│         ↓                ↓                  ↓          │
-│  ┌──────────────────────────────────────────────────┐  │
-│  │           Services Layer                        │  │
-│  │  Project | Task | Agent | Sync | Knowledge     │  │
-│  └──────────────────────────────────────────────────┘  │
-│         ↓                ↓                  ↓          │
-│  ┌──────────────────────────────────────────────────┐  │
-│  │        Repository Layer                         │  │
-│  │  Project | Agent | Task | Session | KB         │  │
-│  └──────────────────────────────────────────────────┘  │
-│                        ↓                                │
-│  ┌──────────────────────────────────────────────────┐  │
-│  │         Database Layer (SQLite)                  │  │
-│  │  Per-project databases in .opencode/            │  │
-│  └──────────────────────────────────────────────────┘  │
+│              OpenCode GitHub Bridge                      │
+│                                                          │
+│  ┌──────────┐  ┌──────────────┐  ┌──────────────────┐  │
+│  │   CLI    │  │  Webhook API │  │  Temporal Workers │  │
+│  │  Layer   │  │  (Express)   │  │  (Workflows)     │  │
+│  └────┬─────┘  └──────┬───────┘  └────────┬─────────┘  │
+│       │               │                    │             │
+│       ▼               ▼                    ▼             │
+│  ┌──────────────────────────────────────────────────┐   │
+│  │         DI Container (src/container.ts)           │   │
+│  │  Wires all services as lazy singletons            │   │
+│  └──────────────────────┬───────────────────────────┘   │
+│                         │                                │
+│  ┌──────────────────────▼───────────────────────────┐   │
+│  │             Services Layer                        │   │
+│  │  GitHub · Task · Agent · Sync · PR Review ·       │   │
+│  │  Knowledge Base · Error Tracking · Session · …    │   │
+│  └──────────────────────┬───────────────────────────┘   │
+│                         │                                │
+│  ┌──────────────────────▼───────────────────────────┐   │
+│  │           Repository Layer                        │   │
+│  │  BaseRepository · Specifications · UnitOfWork     │   │
+│  │  Project · Agent · Task · Session · KB · Todo     │   │
+│  └──────────────────────┬───────────────────────────┘   │
+│                         │                                │
+│  ┌──────────────────────▼───────────────────────────┐   │
+│  │          Database Layer (SQLite)                   │   │
+│  │  Per-project databases in .opencode/              │   │
+│  └──────────────────────────────────────────────────┘   │
 └─────────────────────────────────────────────────────────┘
-                        ↓
+                         │
+                         ▼
 ┌─────────────────────────────────────────────────────────┐
-│              Agent System                               │
-│  ┌──────────┐  ┌──────────┐  ┌──────────┐            │
-│  │ Backend │  │ Frontend │  │   QA     │  ...        │
-│  │  Agent  │  │  Agent   │  │  Agent   │            │
-│  └──────────┘  └──────────┘  └──────────┘            │
-│       ↕              ↕              ↕                 │
-│  ┌──────────────────────────────────────┐            │
-│  │      Knowledge Base                  │            │
-│  │  (Shared Context)                    │            │
-│  └──────────────────────────────────────┘            │
+│              Agent System (Cursor CLI)                   │
+│  Backend · Frontend · QA · DevOps · Orchestrator        │
+│  ↕ Knowledge Base (shared context)                      │
 └─────────────────────────────────────────────────────────┘
 ```
 
 ---
 
-## Component Details / تفاصيل المكونات
+## Directory Structure / هيكل المجلدات
 
-### 1. CLI Layer / طبقة CLI
-
-**Purpose:** Command-line interface for system management
-
-**Components:**
-- Commander.js for command parsing
-- Inquirer for interactive prompts
-- Output formatters
-- Input validators
-
-**Commands:**
-- Project management
-- Task management
-- Agent management
-- Sync operations
-- Workflow management
-- Knowledge Base operations
-- System management
-
-### 2. Services Layer / طبقة الخدمات
-
-**Purpose:** Business logic and orchestration
-
-**Services:**
-- `ProjectService` - Project CRUD and management
-- `TaskService` - Task lifecycle management
-- `AgentService` - Agent matching and management
-- `KnowledgeBaseService` - Knowledge sharing
-- `SyncService` - GitHub synchronization
-- `CodebaseAnalysisService` - Codebase analysis
-- `AgentSetupService` - Agent configuration
-- `CursorAgentService` - Cursor CLI wrapper
-
-### 3. Repository Layer / طبقة المستودع
-
-**Purpose:** Data access abstraction
-
-**Repositories:**
-- `ProjectRepository` - Project data access
-- `AgentRepository` - Agent data access
-- `TaskRepository` - Task data access
-- `SessionRepository` - Session data access
-- `KnowledgeBaseRepository` - Knowledge Base access
-
-**Pattern:** Repository Pattern
-- Abstracts database operations
-- Type-safe queries
-- Transaction support
-
-### 4. Database Layer / طبقة قاعدة البيانات
-
-**Purpose:** Data persistence
-
-**Technology:** SQLite (better-sqlite3)
-
-**Structure:**
-- One database per project
-- Located in `.opencode/database.db`
-- Migrations for schema changes
-- WAL mode for concurrency
-
-### 5. Temporal Layer / طبقة Temporal
-
-**Purpose:** Workflow orchestration
-
-**Components:**
-- **Activities** - Side effects and I/O
-- **Workflows** - Orchestration logic
-- **Workers** - Execute workflows and activities
-
-**Workflows:**
-- Task Lifecycle - State management
-- GitHub Sync - Synchronization
-- Agent Coordination - Multi-agent work
-- Dependency Resolution - Dependency handling
-
-### 6. Agent System / نظام الوكلاء
-
-**Purpose:** AI agent management
-
-**Components:**
-- Agent configurations (stored in DB)
-- Agent matching algorithm
-- Cursor CLI integration
-- Knowledge sharing
-
-**Agent Types:**
-- Orchestrator
-- Backend
-- Frontend
-- QA
-- DevOps
-- Generic
+```
+src/
+├── config/                     # Configuration & validation
+│   ├── index.ts                #   Centralized env-var config object
+│   └── validate.ts             #   Startup config validation (fail-fast)
+├── container.ts                # DI container — wires all services
+├── server.ts                   # Unified Express server (API + Webhooks + UI)
+├── webhook.ts                  # Entry-point script
+├── index.ts                    # Public API re-exports
+│
+├── server/                     # Server factory
+│   └── server.factory.ts       #   createServer(), error handling, rate limiting
+│
+├── webhook/                    # Webhook processing (modular)
+│   ├── index.ts                #   Barrel exports
+│   ├── webhook.types.ts        #   GitHubIssue, GitHubComment, etc.
+│   ├── handlers/
+│   │   ├── mention-command.handler.ts   # Command dispatcher
+│   │   ├── pull-request.handler.ts      # PR events
+│   │   ├── workflow.handler.ts          # Workflow triggers
+│   │   ├── commands/                    # Individual /plan, /review, etc.
+│   │   │   ├── types.ts
+│   │   │   ├── plan.command.ts
+│   │   │   ├── review.command.ts
+│   │   │   └── …
+│   │   └── index.ts
+│   └── utils/
+│       ├── webhook.helpers.ts
+│       └── activity-wrappers.ts
+│
+├── api/                        # REST API layer
+│   ├── routes/                 #   Express route modules
+│   ├── middleware/              #   Auth, error handler
+│   └── schemas/                #   Zod validation schemas
+│
+├── services/                   # Business logic (singletons)
+│   ├── github.ts               #   GitHub CLI interactions
+│   ├── github-cli.service.ts   #   gh CLI wrapper
+│   ├── session-manager.ts      #   Session storage
+│   ├── task.service.ts         #   Task lifecycle
+│   ├── pr-reviewer.ts          #   PR review
+│   ├── error-tracking.service.ts
+│   ├── interfaces/             #   Service contracts (IGitHubService, etc.)
+│   └── …
+│
+├── database/                   # Data access
+│   ├── db.ts                   #   Database manager
+│   ├── migration-manager.ts    #   Schema migrations
+│   ├── migrations/             #   SQL migration files
+│   └── repositories/
+│       ├── base/               #   BaseRepository, types, UnitOfWork
+│       ├── interfaces/         #   IRepository, ITaskRepository, etc.
+│       ├── specifications/     #   ISpecification, TodoSpecifications
+│       └── *.repository.ts     #   Concrete repositories
+│
+├── temporal/                   # Workflow orchestration
+│   ├── activities/             #   Side-effect functions
+│   └── workflows/              #   Deterministic orchestration
+│
+├── cli/                        # CLI commands
+│   ├── commands/               #   Commander.js command modules
+│   └── utils/                  #   Output formatting, prompts
+│
+├── middleware/                 # Express middleware
+│   ├── auth.middleware.ts
+│   └── security.middleware.ts
+│
+├── utils/                      # Shared utilities
+│   ├── errors.ts               #   toErrorMessage(), execErrorDetails()
+│   ├── logger.ts               #   Winston structured logger
+│   ├── shell.ts                #   execCommand(), escapeShell()
+│   └── …
+│
+└── types/                      # Shared TypeScript types
+```
 
 ---
 
-## Data Flow / تدفق البيانات
+## Key Design Decisions / قرارات التصميم الرئيسية
 
-### Task Creation Flow
+### 1. Dependency Injection Container
 
-```
-GitHub Project Item Created
-    ↓
-Sync Service (detects new item)
-    ↓
-Task Repository (creates task)
-    ↓
-Task Service (validates and processes)
-    ↓
-Orchestrator (analyzes and assigns)
-    ↓
-Agent Service (matches agent)
-    ↓
-Agent Coordination Workflow
-    ↓
-Agent Activity (spawns Cursor CLI)
-    ↓
-Agent works in snapshot workspace
-    ↓
-Results stored in Knowledge Base
-    ↓
-Task state updated
-    ↓
-Sync Service (updates GitHub)
+**File:** `src/container.ts`
+
+All services are wired through a central `ServiceContainer` that exposes
+lazy-loaded singletons. Any module that needs a service imports it from the
+container rather than reaching for global singletons directly.
+
+```typescript
+import { container } from './container.js';
+
+// Use any service via the container
+const pr = await container.github.getExistingPR(repo, issueNum);
 ```
 
-### Agent Coordination Flow
+**Benefits:**
+- Single place to see all runtime dependencies
+- Easy to mock in tests (`vi.mock('../container.js', …)`)
+- No hidden coupling between modules
 
-```
-Task Ready
-    ↓
-Agent Matching
-    ↓
-Workspace Snapshot Created
-    ↓
-Knowledge Base Context Retrieved
-    ↓
-Agent Prompt Built
-    ↓
-Agent Spawned (Cursor CLI)
-    ↓
-Agent Executes
-    ↓
-Results Collected
-    ↓
-Knowledge Base Updated
-    ↓
-Task State Updated
-    ↓
-GitHub Synced
-```
+### 2. Modular Webhook Handlers
+
+**Before (monolithic):** A single 800-line `webhook-server.ts` handled all
+GitHub events, parsed commands, and dispatched work.
+
+**After (modular):** `src/webhook/` directory with:
+- **Type-safe payloads** — `GitHubIssue`, `GitHubComment`, `GitHubPullRequest`
+  replace raw `any` objects
+- **Command dispatcher** — `mention-command.handler.ts` parses `/plan`,
+  `/review`, etc. and delegates to focused command files
+- **Handler per event** — `pull-request.handler.ts`, `workflow.handler.ts`
+
+### 3. Structured Logging
+
+**Before:** `console.log/error/warn` scattered throughout.
+
+**After:** Winston logger (`src/utils/logger.ts`) used everywhere in runtime
+code. `console.*` is preserved only in CLI commands (for user-facing output)
+and the top-level `webhook.ts` entry-point error handler.
+
+### 4. Config Validation
+
+**File:** `src/config/validate.ts`
+
+`assertConfigValid()` is called on server startup before binding the port.
+It checks for:
+- Valid port numbers
+- Required secrets (`TOKEN`, `GITHUB_WEBHOOK_SECRET`)
+- Workspace path existence
+
+Operators see clear error messages instead of cryptic runtime failures.
+
+### 5. Shared Error Utilities
+
+**File:** `src/utils/errors.ts`
+
+Provides `toErrorMessage(err: unknown)`, `toError(val: unknown)`, and
+`execErrorDetails(err: unknown)` — enabling catch blocks to use `unknown`
+instead of `any` while keeping error extraction concise.
+
+### 6. Server Factory
+
+**File:** `src/server/server.factory.ts`
+
+`createServer()` builds an Express app with consistent middleware:
+- CORS, body parsing, request logging
+- Security headers
+- Health check (`/health`)
+- Rate limiting (configurable)
+- Error handling (404, 500 with dev/prod messages)
+
+Both the unified server and any future standalone API servers share this
+factory, ensuring consistent behavior.
 
 ---
 
 ## Design Patterns / أنماط التصميم
 
-### 1. Repository Pattern
+| Pattern | Where | Why |
+|---------|-------|-----|
+| **Repository** | `src/database/repositories/` | Separates data access from business logic |
+| **Specification** | `specifications/ISpecification.ts` | Composable query predicates |
+| **Service Layer** | `src/services/` | Encapsulates business rules |
+| **DI Container** | `src/container.ts` | Loose coupling, testability |
+| **Factory** | `src/server/server.factory.ts` | Consistent server creation |
+| **Workflow** (Temporal) | `src/temporal/workflows/` | Reliable, retryable orchestration |
+| **Command** | `src/webhook/handlers/commands/` | Isolated command logic |
 
-**Why:** Separates data access from business logic
+---
 
-**Implementation:**
-- Repository classes for each entity
-- Type-safe database operations
-- Easy to test and mock
+## Data Flow / تدفق البيانات
 
-### 2. Service Layer Pattern
+### Webhook → Agent → PR
 
-**Why:** Encapsulates business logic
-
-**Implementation:**
-- Services use repositories
-- Services handle business rules
-- Services coordinate between components
-
-### 3. Dependency Injection
-
-**Why:** Loose coupling, testability
-
-**Implementation:**
-- Services receive dependencies
-- Repositories receive database manager
-- Easy to mock for testing
-
-### 4. Workflow Pattern (Temporal)
-
-**Why:** Reliable orchestration
-
-**Implementation:**
-- Workflows are deterministic
-- Activities handle side effects
-- Automatic retries and error handling
+```
+GitHub sends webhook
+    ↓
+Express route (webhook.routes.ts)
+    ↓
+Webhook handler (mention-command.handler.ts)
+    ↓
+Command dispatcher → /plan, /review, /implement, etc.
+    ↓
+Temporal workflow started
+    ↓
+Activity spawns agent (Cursor CLI)
+    ↓
+Agent works in isolated workspace snapshot
+    ↓
+Results → Knowledge Base
+    ↓
+Draft PR created / updated
+    ↓
+Comment posted back to GitHub issue
+```
 
 ---
 
 ## Security Architecture / بنية الأمان
 
-### Isolation Layers
-
-1. **Workspace Isolation**
-   - Each task gets own snapshot
-   - Agents can't modify original repo
-   - Snapshots in separate directory
-
-2. **Project Isolation**
-   - Separate databases per project
-   - No cross-project data access
-   - Independent configurations
-
-3. **Agent Isolation**
-   - Agents work in isolated workspaces
-   - Limited file access
-   - Process isolation
-
-### Security Measures
-
-- ✅ Input validation (Zod schemas)
-- ✅ SQL injection prevention (prepared statements)
-- ✅ Path traversal prevention (path validation)
-- ✅ Workspace isolation (snapshots)
-- ✅ Error message sanitization
-
----
-
-## Scalability / قابلية التوسع
-
-### Current Limitations
-
-- Single server deployment
-- SQLite (file-based)
-- Single Temporal namespace (can be per-project)
-
-### Future Scalability
-
-1. **Database**
-   - Migrate to PostgreSQL for multi-server
-   - Connection pooling
-   - Read replicas
-
-2. **Temporal**
-   - Multiple workers
-   - Distributed execution
-   - Namespace per project
-
-3. **Agents**
-   - Agent pool
-   - Load balancing
-   - Horizontal scaling
-
----
-
-## Performance Considerations / اعتبارات الأداء
-
-### Optimization Strategies
-
-1. **Database**
-   - Indexes on frequently queried columns
-   - WAL mode for concurrency
-   - Prepared statements
-
-2. **Temporal**
-   - Activity timeouts
-   - Workflow timeouts
-   - Efficient activity design
-
-3. **File Operations**
-   - rsync for efficient copying
-   - Incremental snapshots (future)
-   - Cleanup old snapshots
-
----
-
-## Error Handling / معالجة الأخطاء
-
-### Error Strategy
-
-1. **Custom Error Classes**
-   - `ProjectNotFoundError`
-   - `TaskValidationError`
-   - `AgentError`
-
-2. **Error Propagation**
-   - Services throw errors
-   - CLI catches and displays
-   - Temporal handles retries
-
-3. **Error Logging**
-   - Structured logging
-   - Error context
-   - Stack traces
+| Layer | Mechanism |
+|-------|-----------|
+| **Webhook verification** | HMAC SHA-256 signature validation |
+| **Workspace isolation** | Each task gets its own snapshot |
+| **Project isolation** | Separate SQLite databases |
+| **Input validation** | Zod schemas on API routes |
+| **SQL injection** | Prepared statements via BaseRepository |
+| **Config secrets** | Startup validation warns on missing secrets |
+| **Rate limiting** | Express middleware on API routes |
 
 ---
 
 ## Testing Strategy / استراتيجية الاختبار
 
-### Test Levels
+| Level | Framework | Location |
+|-------|-----------|----------|
+| **Unit tests** | Vitest | `src/**/__tests__/*.test.ts` |
+| **Integration tests** | Vitest + supertest | `src/api/__tests__/integration/` |
+| **CI** | GitHub Actions | `.github/workflows/ci.yml` |
 
-1. **Unit Tests**
-   - Services
-   - Repositories
-   - Utilities
-
-2. **Integration Tests**
-   - Service interactions
-   - Database operations
-   - Temporal workflows
-
-3. **E2E Tests**
-   - Full workflows
-   - CLI commands
-   - GitHub integration
+**CI pipeline:** TypeScript check → ESLint (errors fail) → Vitest → Build → Docker
 
 ---
 
-*For more details, see code comments and JSDoc documentation*
+## Scalability Notes / ملاحظات التوسع
+
+| Component | Current | Future Path |
+|-----------|---------|-------------|
+| **Database** | SQLite per project | PostgreSQL, connection pooling |
+| **Workers** | Single Temporal worker | Multiple workers, load balancing |
+| **Agents** | Sequential per issue | Agent pool, parallel execution |
+| **Deployment** | Single server + Docker | Kubernetes, auto-scaling |
+
+---
+
+*Last updated: February 2026 — post modular-architecture refactoring*

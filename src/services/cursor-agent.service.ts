@@ -5,6 +5,7 @@
  */
 
 import { spawn, ChildProcess } from 'child_process';
+import { logger } from '../utils/logger.js';
 import { promises as fs } from 'fs';
 import path from 'path';
 import { config } from '../config/index.js';
@@ -90,10 +91,10 @@ export class CursorAgentService {
     if (foundPath) {
       // Update agentCmd to the found path if it's different
       if (foundPath !== this.agentCmd) {
-        console.log(`ℹ️  Agent command found at alternative path: ${foundPath} (was looking for: ${this.agentCmd})`);
+        logger.info(`ℹ️  Agent command found at alternative path: ${foundPath} (was looking for: ${this.agentCmd})`);
         this.agentCmd = foundPath;
       }
-      console.log(`✅ Agent command found: ${this.agentCmd}`);
+      logger.info(`✅ Agent command found: ${this.agentCmd}`);
     } else {
       throw new Error(
         `Agent command not found. Checked paths:\n${checkedPaths.map(p => `  - ${p}`).join('\n')}\n\nPlease set AGENT_CMD environment variable to the correct path.`
@@ -117,7 +118,7 @@ export class CursorAgentService {
     // Verify workspace path exists
     try {
       await fs.access(workspacePath);
-      console.log(`✅ Workspace path verified: ${workspacePath}`);
+      logger.info(`✅ Workspace path verified: ${workspacePath}`);
     } catch (e) {
       throw new Error(`Workspace path does not exist or is not accessible: ${workspacePath}`);
     }
@@ -140,23 +141,23 @@ export class CursorAgentService {
     args.push('--model', modelToUse);
     
     if (modelToUse.toLowerCase() === 'auto') {
-      console.log(`✅ Model: auto (default, explicitly passed to agent)`);
+      logger.info(`✅ Model: auto (default, explicitly passed to agent)`);
     } else {
-      console.log(`✅ Model configured: ${modelToUse}`);
+      logger.info(`✅ Model configured: ${modelToUse}`);
     }
     
     args.push('--print', '--output-format', 'stream-json', prompt);
 
     // Enhanced logging with full command details
-    console.log(`🔧 Spawning agent: ${this.agentCmd}`);
-    console.log(`📂 Working directory: ${workspacePath}`);
-    console.log(`⚙️  Mode: ${options?.mode || 'plan'}`);
+    logger.info(`🔧 Spawning agent: ${this.agentCmd}`);
+    logger.info(`📂 Working directory: ${workspacePath}`);
+    logger.info(`⚙️  Mode: ${options?.mode || 'plan'}`);
     if (modelToUse.toLowerCase() === 'auto') {
-      console.log(`🤖 Model: auto (using agent's default)`);
+      logger.info(`🤖 Model: auto (using agent's default)`);
     } else {
-      console.log(`🤖 Model: ${modelToUse}`);
+      logger.info(`🤖 Model: ${modelToUse}`);
     }
-    console.log(`📝 Prompt length: ${prompt.length} characters`);
+    logger.info(`📝 Prompt length: ${prompt.length} characters`);
     
     // Display command args (truncate prompt in display if too long)
     const displayArgs = [...args];
@@ -165,7 +166,7 @@ export class CursorAgentService {
       const truncatedPrompt = displayArgs[promptIndex].substring(0, 200) + '...';
       displayArgs[promptIndex] = truncatedPrompt;
     }
-    console.log(`🔨 Command args: ${displayArgs.join(' ')}`);
+    logger.info(`🔨 Command args: ${displayArgs.join(' ')}`);
 
     let sessionId: string | null = null;
     let sessionIdFound = false;
@@ -202,7 +203,7 @@ export class CursorAgentService {
       },
     });
 
-    console.log(`🔐 Agent process running in: ${workspacePath}`);
+    logger.info(`🔐 Agent process running in: ${workspacePath}`);
 
     // Read stdout line by line; also accumulate raw output for regex fallback
     child.stdout?.on('data', (data: Buffer) => {
@@ -220,7 +221,7 @@ export class CursorAgentService {
           if (sid && !sessionIdFound) {
             sessionId = sid;
             sessionIdFound = true;
-            console.log(`✅ Found session_id in stream: ${sessionId}`);
+            logger.info(`✅ Found session_id in stream: ${sessionId}`);
             if (options?.onSessionId) {
               options.onSessionId(sessionId);
             }
@@ -237,7 +238,7 @@ export class CursorAgentService {
         if (match && match[1]) {
           sessionId = match[1];
           sessionIdFound = true;
-          console.log(`✅ Found session_id via regex in stream: ${sessionId}`);
+          logger.info(`✅ Found session_id via regex in stream: ${sessionId}`);
           if (options?.onSessionId) {
             options.onSessionId(sessionId);
           }
@@ -248,7 +249,7 @@ export class CursorAgentService {
     // Collect stderr
     child.stderr?.on('data', (data: Buffer) => {
       const chunk = data.toString();
-      console.log(`⚠️ Agent stderr: ${chunk.substring(0, 200)}`);
+      logger.info(`⚠️ Agent stderr: ${chunk.substring(0, 200)}`);
     });
 
     // Handle process exit
@@ -302,8 +303,8 @@ export class CursorAgentService {
         options.subagentConfigs,
         workspacePath
       );
-      console.log(`✅ Enhanced prompt with ${options.subagentConfigs.length} subagent(s)`);
-      console.log(`   Workspace path included in subagent instructions: ${workspacePath}`);
+      logger.info(`✅ Enhanced prompt with ${options.subagentConfigs.length} subagent(s)`);
+      logger.info(`   Workspace path included in subagent instructions: ${workspacePath}`);
     }
 
     // Load todos if taskId provided and enhance prompt with MCP todo instructions
@@ -311,9 +312,9 @@ export class CursorAgentService {
       try {
         // Use project workspace path for database operations, fallback to agent workspace
         const dbWorkspacePath = options.projectWorkspacePath || workspacePath;
-        console.log(`📊 [Database] Using workspace path for database operations: ${dbWorkspacePath}`);
-        console.log(`   Agent workspace: ${workspacePath}`);
-        console.log(`   Project workspace: ${options.projectWorkspacePath || 'not provided (using agent workspace)'}`);
+        logger.info(`📊 [Database] Using workspace path for database operations: ${dbWorkspacePath}`);
+        logger.info(`   Agent workspace: ${workspacePath}`);
+        logger.info(`   Project workspace: ${options.projectWorkspacePath || 'not provided (using agent workspace)'}`);
         const todos = await todoService.getTodosByTask(dbWorkspacePath, options.taskId);
         if (hasGitHubMCP) {
           // Prompt already has GitHub MCP, append TODO MCP instead of replacing
@@ -321,17 +322,17 @@ export class CursorAgentService {
           // Extract just the MCP instructions part (skip the empty base prompt)
           const todoMCPPart = todoInstructions.replace(/^## MCP Todo Server Integration/, '## Additional: MCP Todo Server Integration');
           enhancedPrompt = `${enhancedPrompt}\n\n${todoMCPPart}`;
-          console.log(`ℹ️  Prompt has GitHub MCP, appending TODO MCP instructions`);
+          logger.info(`ℹ️  Prompt has GitHub MCP, appending TODO MCP instructions`);
         } else {
           enhancedPrompt = enhancePromptWithMCPTodo(enhancedPrompt, todos);
         }
       } catch (error: any) {
         // If todo loading fails, still enhance with MCP instructions (without todos)
-        console.warn(`Failed to load todos for task ${options.taskId}: ${error.message}`);
+        logger.warn(`Failed to load todos for task ${options.taskId}: ${error.message}`);
         if (!hasGitHubMCP) {
           enhancedPrompt = enhancePromptWithMCPTodo(enhancedPrompt);
         } else {
-          console.log(`ℹ️  Prompt has GitHub MCP, skipping TODO MCP enhancement`);
+          logger.info(`ℹ️  Prompt has GitHub MCP, skipping TODO MCP enhancement`);
         }
       }
     } else {
@@ -339,14 +340,14 @@ export class CursorAgentService {
       if (!hasGitHubMCP) {
         enhancedPrompt = enhancePromptWithMCPTodo(enhancedPrompt);
       } else {
-        console.log(`ℹ️  Prompt already has GitHub MCP instructions, preserving them`);
+        logger.info(`ℹ️  Prompt already has GitHub MCP instructions, preserving them`);
       }
     }
 
     // Verify workspace path exists
     try {
       await fs.access(workspacePath);
-      console.log(`✅ Workspace path verified: ${workspacePath}`);
+      logger.info(`✅ Workspace path verified: ${workspacePath}`);
     } catch (e) {
       throw new Error(`Workspace path does not exist or is not accessible: ${workspacePath}`);
     }
@@ -369,24 +370,24 @@ export class CursorAgentService {
     args.push('--model', modelToUse);
     
     if (modelToUse.toLowerCase() === 'auto') {
-      console.log(`✅ Model: auto (default, explicitly passed to agent)`);
+      logger.info(`✅ Model: auto (default, explicitly passed to agent)`);
     } else {
-      console.log(`✅ Model configured: ${modelToUse}`);
+      logger.info(`✅ Model configured: ${modelToUse}`);
     }
     
     // FIX: Use enhancedPrompt instead of prompt to ensure agent receives all instructions
     args.push('--print', '--output-format', 'stream-json', enhancedPrompt);
 
     // Enhanced logging with full command details
-    console.log(`🔧 Spawning agent: ${this.agentCmd}`);
-    console.log(`📂 Working directory: ${workspacePath}`);
-    console.log(`⚙️  Mode: ${options?.mode || 'plan'}`);
+    logger.info(`🔧 Spawning agent: ${this.agentCmd}`);
+    logger.info(`📂 Working directory: ${workspacePath}`);
+    logger.info(`⚙️  Mode: ${options?.mode || 'plan'}`);
     if (modelToUse.toLowerCase() === 'auto') {
-      console.log(`🤖 Model: auto (using agent's default)`);
+      logger.info(`🤖 Model: auto (using agent's default)`);
     } else {
-      console.log(`🤖 Model: ${modelToUse}`);
+      logger.info(`🤖 Model: ${modelToUse}`);
     }
-    console.log(`📝 Prompt length: ${enhancedPrompt.length} characters`);
+    logger.info(`📝 Prompt length: ${enhancedPrompt.length} characters`);
     
     // Display command args (truncate prompt in display if too long)
     const displayArgs = [...args];
@@ -395,16 +396,16 @@ export class CursorAgentService {
       const truncatedPrompt = displayArgs[promptIndex].substring(0, 200) + '...';
       displayArgs[promptIndex] = truncatedPrompt;
     }
-    console.log(`🔨 Command args: ${displayArgs.join(' ')}`);
+    logger.info(`🔨 Command args: ${displayArgs.join(' ')}`);
     
     if (hasGitHubMCP) {
-      console.log(`✅ GitHub MCP instructions preserved in prompt`);
+      logger.info(`✅ GitHub MCP instructions preserved in prompt`);
     }
     if (options?.taskId) {
-      console.log(`📋 Task ID: ${options.taskId}`);
+      logger.info(`📋 Task ID: ${options.taskId}`);
     }
     if (options?.subagentConfigs && options.subagentConfigs.length > 0) {
-      console.log(`👥 Subagents: ${options.subagentConfigs.length} configured`);
+      logger.info(`👥 Subagents: ${options.subagentConfigs.length} configured`);
     }
 
     let collectedText = '';
@@ -719,25 +720,25 @@ export class CursorAgentService {
               if (toolName && isValidMCPToolName(toolName)) {
                 toolCallsDetected++;
                 mcpToolCallsSet.add(toolName);
-                console.log(`🔧 [MCP Tool Call] ${toolName}`);
+                logger.info(`🔧 [MCP Tool Call] ${toolName}`);
                 
                 // Check if it's the PR review submission tool using improved matching
                 if (isReviewSubmissionTool(toolName)) {
                   prReviewToolCalled = true;
-                  console.log(`✅ Agent is calling PR review submission tool!`);
+                  logger.info(`✅ Agent is calling PR review submission tool!`);
                 }
               } else if (toolName) {
                 // Log filtered out false positives for debugging
-                console.log(`⚠️  [Filtered] Not an MCP tool: ${toolName}`);
+                logger.info(`⚠️  [Filtered] Not an MCP tool: ${toolName}`);
               } else {
                 // Log the raw event for debugging if we can't extract tool name
                 if (hasGitHubMCP) {
-                  console.log(`🔧 [MCP Tool Call] (unable to extract tool name from event)`);
-                  console.log(`   Event type: ${parsed.type}, keys: ${Object.keys(parsed).join(', ')}`);
+                  logger.info(`🔧 [MCP Tool Call] (unable to extract tool name from event)`);
+                  logger.info(`   Event type: ${parsed.type}, keys: ${Object.keys(parsed).join(', ')}`);
                   
                   // Log tool_call structure if it exists
                   if (parsed.tool_call) {
-                    console.log(`   tool_call structure: ${JSON.stringify(parsed.tool_call, null, 2)}`);
+                    logger.info(`   tool_call structure: ${JSON.stringify(parsed.tool_call, null, 2)}`);
                   }
                   
                   // Log a sample of the event structure (truncated for readability)
@@ -754,7 +755,7 @@ export class CursorAgentService {
                         hasId: !!parsed.tool_call.id,
                       } : undefined,
                     };
-                    console.log(`   Event sample: ${JSON.stringify(eventSample, null, 2)}`);
+                    logger.info(`   Event sample: ${JSON.stringify(eventSample, null, 2)}`);
                   } catch (e) {
                     // Ignore JSON stringify errors
                   }
@@ -765,7 +766,7 @@ export class CursorAgentService {
               const jsonStr = JSON.stringify(parsed);
               if (jsonStr.includes('pull_request_review') || jsonStr.includes('review_write')) {
                 prReviewToolCalled = true;
-                console.log(`✅ Agent is calling PR review MCP tool! (detected in JSON)`);
+                logger.info(`✅ Agent is calling PR review MCP tool! (detected in JSON)`);
               }
             }
 
@@ -783,10 +784,10 @@ export class CursorAgentService {
                       if (toolName && typeof toolName === 'string' && isValidMCPToolName(toolName)) {
                       toolCallsDetected++;
                       mcpToolCallsSet.add(toolName);
-                      console.log(`🔧 [MCP Tool Call in content #${toolCallsDetected}] ${toolName}`);
+                      logger.info(`🔧 [MCP Tool Call in content #${toolCallsDetected}] ${toolName}`);
                       if (isReviewSubmissionTool(toolName)) {
                         prReviewToolCalled = true;
-                        console.log(`✅ Agent is calling PR review submission tool!`);
+                        logger.info(`✅ Agent is calling PR review submission tool!`);
                       }
                     }
                   }
@@ -799,7 +800,7 @@ export class CursorAgentService {
             // Capture session_id from stream (same as spawnAgent)
             if (parsed.session_id && !streamSessionId) {
               streamSessionId = parsed.session_id;
-              console.log(`✅ Found session_id in stream: ${streamSessionId}`);
+              logger.info(`✅ Found session_id in stream: ${streamSessionId}`);
             }
 
             // Check for errors
@@ -823,7 +824,7 @@ export class CursorAgentService {
 
       child.stderr?.on('data', (data: Buffer) => {
         const chunk = data.toString();
-        console.log(`⚠️ Agent stderr: ${chunk.substring(0, 200)}`);
+        logger.info(`⚠️ Agent stderr: ${chunk.substring(0, 200)}`);
       });
 
       const toResult = (text: string): ResolveT =>
@@ -845,25 +846,25 @@ export class CursorAgentService {
         // Log MCP tool call summary if GitHub MCP was expected
         if (hasGitHubMCP) {
           const uniqueToolNames = Array.from(mcpToolCallsSet);
-          console.log(`📊 MCP Tool Call Summary:`);
-          console.log(`   Total tool calls detected: ${toolCallsDetected}`);
-          console.log(`   Unique MCP tools called: ${uniqueToolNames.length > 0 ? uniqueToolNames.join(', ') : 'none'}`);
+          logger.info(`📊 MCP Tool Call Summary:`);
+          logger.info(`   Total tool calls detected: ${toolCallsDetected}`);
+          logger.info(`   Unique MCP tools called: ${uniqueToolNames.length > 0 ? uniqueToolNames.join(', ') : 'none'}`);
           if (prReviewToolCalled) {
-            console.log(`   ✅ PR review tool was called`);
+            logger.info(`   ✅ PR review tool was called`);
           } else {
-            console.warn(`   ⚠️  Agent did NOT call pull_request_review_write MCP tool!`);
-            console.warn(`   ⚠️  This means the review was not submitted via MCP.`);
+            logger.warn(`   ⚠️  Agent did NOT call pull_request_review_write MCP tool!`);
+            logger.warn(`   ⚠️  This means the review was not submitted via MCP.`);
             if (uniqueToolNames.length > 0) {
-              console.log(`   ℹ️  Tools that were called: ${uniqueToolNames.join(', ')}`);
-              console.warn(`   ⚠️  Agent called MCP tools but not the review submission tool`);
-              console.warn(`   Expected: pull_request_review_write or similar`);
+              logger.info(`   ℹ️  Tools that were called: ${uniqueToolNames.join(', ')}`);
+              logger.warn(`   ⚠️  Agent called MCP tools but not the review submission tool`);
+              logger.warn(`   Expected: pull_request_review_write or similar`);
             } else {
-              console.warn(`   ⚠️  No MCP tool calls detected at all`);
-              console.warn(`   Possible causes:`);
-              console.warn(`   1. MCP server not available to agent`);
-              console.warn(`   2. Agent tool-calling disabled`);
-              console.warn(`   3. Agent running in restricted environment`);
-              console.warn(`   4. Tool names don't match available tools`);
+              logger.warn(`   ⚠️  No MCP tool calls detected at all`);
+              logger.warn(`   Possible causes:`);
+              logger.warn(`   1. MCP server not available to agent`);
+              logger.warn(`   2. Agent tool-calling disabled`);
+              logger.warn(`   3. Agent running in restricted environment`);
+              logger.warn(`   4. Tool names don't match available tools`);
             }
           }
         }

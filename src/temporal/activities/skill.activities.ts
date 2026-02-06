@@ -3,6 +3,7 @@
  * Activities for skill discovery and application
  */
 
+import { logger } from '../../utils/logger.js';
 import { skillService } from '../../services/skill.service.js';
 import { Task } from '../../database/repositories/task.repository.js';
 
@@ -31,7 +32,7 @@ export async function discoverSkillsActivity(
 ): Promise<any[]> {
   const { workspacePath } = input;
   const skills = await skillService.discoverSkills(workspacePath);
-  console.log(`✅ Discovered ${skills.length} skill(s) in ${workspacePath}`);
+  logger.info(`✅ Discovered ${skills.length} skill(s) in ${workspacePath}`);
   return skills;
 }
 
@@ -56,7 +57,7 @@ export async function matchSkillsToTaskActivity(
   // Filter to top matches (score >= 5)
   const topMatches = matches.filter((m) => m.score >= 5);
 
-  console.log(`✅ Matched ${topMatches.length} skill(s) to task ${task.id}`);
+  logger.info(`✅ Matched ${topMatches.length} skill(s) to task ${task.id}`);
 
   return {
     matchedSkills: topMatches,
@@ -103,7 +104,7 @@ export async function applySkillsToPromptActivity(
     'You can use these skills to guide your work. Follow the instructions and use the commands/scripts as needed.'
   );
 
-  console.log(`✅ Applied ${topSkills.length} skill(s) to prompt for task ${task.id}`);
+  logger.info(`✅ Applied ${topSkills.length} skill(s) to prompt for task ${task.id}`);
 
   return skillSections.join('\n');
 }

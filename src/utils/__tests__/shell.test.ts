@@ -114,7 +114,7 @@ describe('Shell Utilities', () => {
     it('should handle mixed quotes', () => {
       const input = `"hello" and 'world'`;
       const result = escapeShell(input);
-      expect(result).toBe(`'"hello" and '\"'\"'world'\"'\"''`);
+      expect(result).toBe(`'"hello" and '"'"'world'"'"''`);
     });
 
     it('should produce POSIX-safe output', () => {

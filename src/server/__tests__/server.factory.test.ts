@@ -1,0 +1,200 @@
+/**
+ * Unit Tests for Server Factory
+ *
+ * Verifies Express app creation, middleware pipeline, and configuration.
+ */
+
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import request from 'supertest';
+
+// Mock security middleware
+vi.mock('../../middleware/security.middleware.js', () => ({
+  securityHeaders: vi.fn((_req: any, _res: any, next: any) => next()),
+  apiRateLimit: vi.fn((_req: any, _res: any, next: any) => next()),
+  configureCORS: vi.fn(() => (_req: any, _res: any, next: any) => next()),
+  sanitizeInput: vi.fn((_req: any, _res: any, next: any) => next()),
+}));
+
+// Mock logger
+vi.mock('../../utils/logger.js', () => ({
+  logger: {
+    http: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
+    info: vi.fn(),
+    debug: vi.fn(),
+  },
+}));
+
+import { createServer, applyErrorHandling, applyHealthCheck, applyRateLimiting } from '../server.factory.js';
+import { configureCORS } from '../../middleware/security.middleware.js';
+
+describe('Server Factory', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  describe('createServer', () => {
+    it('should create an Express app', () => {
+      const app = createServer();
+      expect(app).toBeDefined();
+      expect(typeof app.listen).toBe('function');
+      expect(typeof app.use).toBe('function');
+    });
+
+    it('should configure CORS with default origins', () => {
+      delete process.env.ALLOWED_ORIGINS;
+      createServer();
+      expect(configureCORS).toHaveBeenCalledWith(
+        expect.arrayContaining(['http://localhost:5173', 'http://localhost:3000', 'http://localhost:8081'])
+      );
+    });
+
+    it('should configure CORS from ALLOWED_ORIGINS env var', () => {
+      process.env.ALLOWED_ORIGINS = 'https://prod.example.com,https://staging.example.com';
+      createServer();
+      expect(configureCORS).toHaveBeenCalledWith(['https://prod.example.com', 'https://staging.example.com']);
+      delete process.env.ALLOWED_ORIGINS;
+    });
+
+    it('should configure CORS with custom origins', () => {
+      createServer({ allowedOrigins: ['https://custom.example.com'] });
+      expect(configureCORS).toHaveBeenCalledWith(['https://custom.example.com']);
+    });
+
+    it('should parse JSON body', async () => {
+      const app = createServer();
+      app.post('/test', (req, res) => {
+        res.json({ received: req.body });
+      });
+
+      const response = await request(app)
+        .post('/test')
+        .send({ hello: 'world' })
+        .set('Content-Type', 'application/json');
+
+      expect(response.status).toBe(200);
+      expect(response.body.received).toEqual({ hello: 'world' });
+    });
+
+    it('should parse URL-encoded body', async () => {
+      const app = createServer();
+      app.post('/test', (req, res) => {
+        res.json({ received: req.body });
+      });
+
+      const response = await request(app)
+        .post('/test')
+        .send('name=test&value=123')
+        .set('Content-Type', 'application/x-www-form-urlencoded');
+
+      expect(response.status).toBe(200);
+      expect(response.body.received).toEqual({ name: 'test', value: '123' });
+    });
+  });
+
+  describe('applyHealthCheck', () => {
+    it('should respond with 200 and status ok', async () => {
+      const app = createServer();
+      applyHealthCheck(app);
+
+      const response = await request(app).get('/health');
+      expect(response.status).toBe(200);
+      expect(response.body.status).toBe('ok');
+      expect(response.body.timestamp).toBeDefined();
+    });
+
+    it('should include extra fields', async () => {
+      const app = createServer();
+      applyHealthCheck(app, { version: '1.0.0', service: 'test' });
+
+      const response = await request(app).get('/health');
+      expect(response.status).toBe(200);
+      expect(response.body.version).toBe('1.0.0');
+      expect(response.body.service).toBe('test');
+    });
+  });
+
+  describe('applyErrorHandling', () => {
+    it('should return 404 for unknown routes', async () => {
+      const app = createServer();
+      applyErrorHandling(app);
+
+      const response = await request(app).get('/nonexistent');
+      expect(response.status).toBe(404);
+      expect(response.body.error).toBe('Not found');
+      expect(response.body.path).toBe('/nonexistent');
+    });
+
+    it('should return 500 for server errors', async () => {
+      const app = createServer();
+      app.get('/fail', () => {
+        throw new Error('test error');
+      });
+      applyErrorHandling(app);
+
+      const response = await request(app).get('/fail');
+      expect(response.status).toBe(500);
+      expect(response.body.error).toBe('Internal server error');
+    });
+
+    it('should include error message in development mode', async () => {
+      const prevEnv = process.env.NODE_ENV;
+      process.env.NODE_ENV = 'development';
+
+      const app = createServer();
+      app.get('/fail', () => {
+        throw new Error('detailed error');
+      });
+      applyErrorHandling(app);
+
+      const response = await request(app).get('/fail');
+      expect(response.status).toBe(500);
+      expect(response.body.message).toBe('detailed error');
+
+      process.env.NODE_ENV = prevEnv;
+    });
+
+    it('should not include error message in production mode', async () => {
+      const prevEnv = process.env.NODE_ENV;
+      process.env.NODE_ENV = 'production';
+
+      const app = createServer();
+      app.get('/fail', () => {
+        throw new Error('secret error');
+      });
+      applyErrorHandling(app);
+
+      const response = await request(app).get('/fail');
+      expect(response.status).toBe(500);
+      expect(response.body.message).toBeUndefined();
+
+      process.env.NODE_ENV = prevEnv;
+    });
+  });
+
+  describe('applyRateLimiting', () => {
+    it('should apply rate limiting to API routes', async () => {
+      const { apiRateLimit } = await import('../../middleware/security.middleware.js');
+      const app = createServer();
+      applyRateLimiting(app);
+      app.get('/api/test', (_req, res) => res.json({ ok: true }));
+      applyErrorHandling(app);
+
+      await request(app).get('/api/test');
+      expect(apiRateLimit).toHaveBeenCalled();
+    });
+
+    it('should skip rate limiting for health endpoint', async () => {
+      const { apiRateLimit } = await import('../../middleware/security.middleware.js');
+      (apiRateLimit as any).mockClear();
+
+      const app = createServer();
+      applyRateLimiting(app);
+      applyHealthCheck(app);
+
+      await request(app).get('/health');
+      expect(apiRateLimit).not.toHaveBeenCalled();
+    });
+  });
+});

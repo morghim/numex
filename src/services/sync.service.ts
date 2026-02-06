@@ -4,6 +4,7 @@
  */
 
 import path from 'path';
+import { logger } from '../utils/logger.js';
 import { createProjectDatabase } from '../database/db.js';
 import { ProjectRepository } from '../database/repositories/project.repository.js';
 import { TaskRepository, CreateTaskInput } from '../database/repositories/task.repository.js';
@@ -73,19 +74,19 @@ export class SyncService {
       // Fetch items from GitHub (need project number, not ID)
       // Get project number from project ID
       const ghProjects = await githubCLI.listProjects('morghim');
-      console.log('DEBUG: Found projects:', ghProjects.length);
+      logger.info('DEBUG: Found projects:', ghProjects.length);
       const ghProject = ghProjects.find((p: any) => p.id === project.githubProjectId);
       
       if (!ghProject) {
-        console.error('DEBUG: Project ID not found:', project.githubProjectId);
-        console.error('DEBUG: Available project IDs:', ghProjects.map((p: any) => p.id));
+        logger.error('DEBUG: Project ID not found:', project.githubProjectId);
+        logger.error('DEBUG: Available project IDs:', ghProjects.map((p: any) => p.id));
         throw new Error(`GitHub Project not found. Looking for: ${project.githubProjectId}`);
       }
 
-      console.log('DEBUG: Found project, number:', ghProject.number);
+      logger.info('DEBUG: Found project, number:', ghProject.number);
       const projectNumber = ghProject.number;
       const items = await githubCLI.listProjectItems(projectNumber.toString(), 'morghim');
-      console.log('DEBUG: Found items:', items.length);
+      logger.info('DEBUG: Found items:', items.length);
       result.itemsProcessed = items.length;
 
       // Process each item
@@ -115,9 +116,9 @@ export class SyncService {
       const project = projects.find((p) => p.workspacePath === resolvedPath);
       const errorMessage = error instanceof Error ? error.message : (error ? String(error) : 'Unknown error');
       
-      console.error('Sync error:', errorMessage);
+      logger.error('Sync error:', errorMessage);
       if (error instanceof Error && error.stack) {
-        console.error('Stack:', error.stack);
+        logger.error('Stack:', error.stack);
       }
       
       if (project) {
@@ -236,7 +237,7 @@ export class SyncService {
       // This is a simplified version - full implementation would need field ID mapping
 
       // TODO: Implement field ID mapping and actual update
-      console.log(`Would update GitHub item ${task.githubItemId} with state: ${task.state}`);
+      logger.info(`Would update GitHub item ${task.githubItemId} with state: ${task.state}`);
     } finally {
       dbManager.close();
     }

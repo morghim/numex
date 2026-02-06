@@ -80,9 +80,9 @@ export function mapWorkspacePath(workspacePath: string): string {
 function extractRepoName(workspacePath: string): string | null {
   // Try to extract repo name from common path patterns
   const patterns = [
-    /([^\/]+)\/?$/,  // Last segment
-    /([^\/]+)\/workspaces\/([^\/]+)/,  // workspaces/repo-name
-    /([^\/]+)-development-platform/,  // repo-development-platform
+    /([^/]+)\/?$/,  // Last segment
+    /([^/]+)\/workspaces\/([^/]+)/,  // workspaces/repo-name
+    /([^/]+)-development-platform/,  // repo-development-platform
   ];
   
   for (const pattern of patterns) {

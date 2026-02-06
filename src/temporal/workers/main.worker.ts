@@ -3,6 +3,7 @@
  * Main worker that runs workflows and activities
  */
 
+import { logger } from '../../utils/logger.js';
 import { NativeConnection, Worker } from '@temporalio/worker';
 import { getTemporalConfig } from '../../config/temporal.config.js';
 import { fileURLToPath } from 'node:url';
@@ -49,10 +50,10 @@ import { todoLoopWorkflow } from '../workflows/todo-loop.workflow.js';
 async function run() {
   const config = getTemporalConfig();
 
-  console.log('🚀 Starting Temporal Worker');
-  console.log(`   Address: ${config.address}`);
-  console.log(`   Namespace: ${config.namespace}`);
-  console.log(`   Task Queue: ${config.taskQueue}`);
+  logger.info('🚀 Starting Temporal Worker');
+  logger.info(`   Address: ${config.address}`);
+  logger.info(`   Namespace: ${config.namespace}`);
+  logger.info(`   Task Queue: ${config.taskQueue}`);
 
   // Connect to Temporal
   const connection = await NativeConnection.connect({
@@ -186,49 +187,49 @@ async function run() {
     },
   });
 
-  console.log('✅ Worker created');
-  console.log('📋 Registered activities:');
-  console.log('   - GitHub activities');
-  console.log('   - Agent activities');
-  console.log('   - Agent Workspace activities');
-  console.log('   - Knowledge Base activities');
-  console.log('   - Validation activities');
-  console.log('   - File activities');
-  console.log('   - Session activities');
-  console.log('   - Task activities');
-  console.log('   - Scheduler activities');
-  console.log('   - Error tracking activities');
-  console.log('   - Todo activities');
-  console.log('   - Todo verification activities');
-  console.log('   - MCP todo sync activities');
-  console.log('   - Advanced todo activities');
-  console.log('   - Subagent activities');
-  console.log('   - Skill activities');
-  console.log('   - Task intelligence activities');
-  console.log('📋 Registered workflows:');
-  console.log('   - taskLifecycleWorkflow');
-  console.log('   - githubSyncWorkflow');
-  console.log('   - githubSyncOnceWorkflow');
-  console.log('   - agentCoordinationWorkflow');
-  console.log('   - dependencyResolutionWorkflow');
-  console.log('   - taskSchedulerWorkflow');
-  console.log('   - scheduledTaskSchedulerWorkflow');
-  console.log('   - issueOpenedWorkflow');
-  console.log('   - prCheckoutBuildWorkflow');
-  console.log('   - prReviewWorkflow');
-  console.log('   - lintWorkflow');
-  console.log('   - subagentOrchestrationWorkflow');
-  console.log('   - planningWorkflow');
-  console.log('   - buildAndFixWorkflow');
-  console.log('   - todoLoopWorkflow');
-  console.log('');
-  console.log('⏳ Waiting for work...');
+  logger.info('✅ Worker created');
+  logger.info('📋 Registered activities:');
+  logger.info('   - GitHub activities');
+  logger.info('   - Agent activities');
+  logger.info('   - Agent Workspace activities');
+  logger.info('   - Knowledge Base activities');
+  logger.info('   - Validation activities');
+  logger.info('   - File activities');
+  logger.info('   - Session activities');
+  logger.info('   - Task activities');
+  logger.info('   - Scheduler activities');
+  logger.info('   - Error tracking activities');
+  logger.info('   - Todo activities');
+  logger.info('   - Todo verification activities');
+  logger.info('   - MCP todo sync activities');
+  logger.info('   - Advanced todo activities');
+  logger.info('   - Subagent activities');
+  logger.info('   - Skill activities');
+  logger.info('   - Task intelligence activities');
+  logger.info('📋 Registered workflows:');
+  logger.info('   - taskLifecycleWorkflow');
+  logger.info('   - githubSyncWorkflow');
+  logger.info('   - githubSyncOnceWorkflow');
+  logger.info('   - agentCoordinationWorkflow');
+  logger.info('   - dependencyResolutionWorkflow');
+  logger.info('   - taskSchedulerWorkflow');
+  logger.info('   - scheduledTaskSchedulerWorkflow');
+  logger.info('   - issueOpenedWorkflow');
+  logger.info('   - prCheckoutBuildWorkflow');
+  logger.info('   - prReviewWorkflow');
+  logger.info('   - lintWorkflow');
+  logger.info('   - subagentOrchestrationWorkflow');
+  logger.info('   - planningWorkflow');
+  logger.info('   - buildAndFixWorkflow');
+  logger.info('   - todoLoopWorkflow');
+  logger.info('');
+  logger.info('⏳ Waiting for work...');
 
   // Run worker
   await worker.run();
 }
 
 run().catch((err) => {
-  console.error('❌ Worker failed:', err);
+  logger.error('❌ Worker failed:', err);
   process.exit(1);
 });

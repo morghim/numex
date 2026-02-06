@@ -3,6 +3,7 @@
  * Temporal activities for file operations
  */
 
+import { logger } from '../../utils/logger.js';
 import { promises as fs } from 'fs';
 import path from 'path';
 import { execCommand } from '../../utils/shell.js';
@@ -71,7 +72,7 @@ async function linkSharedDirs(sourcePath: string, destinationPath: string): Prom
       await fs.symlink(source, destination, 'dir');
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : String(error);
-      console.warn(`Failed to link ${dir}: ${message}`);
+      logger.warn(`Failed to link ${dir}: ${message}`);
     }
   }
 
@@ -96,7 +97,7 @@ async function linkSharedDirs(sourcePath: string, destinationPath: string): Prom
         await fs.symlink(source, destination, linkType);
       } catch (error: unknown) {
         const message = error instanceof Error ? error.message : String(error);
-        console.warn(`Failed to link .opencode/${entry.name}: ${message}`);
+        logger.warn(`Failed to link .opencode/${entry.name}: ${message}`);
       }
     }
   } catch {
@@ -143,14 +144,14 @@ async function isSafeToDelete(targetPath: string, baseRepoPath?: string): Promis
 
   // 1. Never delete root-level or very short paths
   if (resolved === '/' || resolved.split(path.sep).filter(Boolean).length < 2) {
-    console.error(`🛡️ SAFETY: Refusing to delete root-level path: ${resolved}`);
+    logger.error(`🛡️ SAFETY: Refusing to delete root-level path: ${resolved}`);
     return false;
   }
 
   // 2. Never delete the configured workspace path
   const configWorkspace = path.resolve(config.workspacePath);
   if (resolved === configWorkspace) {
-    console.error(`🛡️ SAFETY: Refusing to delete config workspace: ${resolved}`);
+    logger.error(`🛡️ SAFETY: Refusing to delete config workspace: ${resolved}`);
     return false;
   }
 
@@ -158,7 +159,7 @@ async function isSafeToDelete(targetPath: string, baseRepoPath?: string): Promis
   if (baseRepoPath) {
     const resolvedBase = path.resolve(baseRepoPath);
     if (resolved === resolvedBase) {
-      console.error(`🛡️ SAFETY: Refusing to delete base repo path: ${resolved}`);
+      logger.error(`🛡️ SAFETY: Refusing to delete base repo path: ${resolved}`);
       return false;
     }
   }
@@ -166,7 +167,7 @@ async function isSafeToDelete(targetPath: string, baseRepoPath?: string): Promis
   // 4. Never delete the workspaces root directory itself
   const workspacesRoot = path.resolve(config.workspacesDir);
   if (resolved === workspacesRoot) {
-    console.error(`🛡️ SAFETY: Refusing to delete workspaces root: ${resolved}`);
+    logger.error(`🛡️ SAFETY: Refusing to delete workspaces root: ${resolved}`);
     return false;
   }
 
@@ -177,7 +178,7 @@ async function isSafeToDelete(targetPath: string, baseRepoPath?: string): Promis
     const gitPath = path.join(resolved, '.git');
     const gitStat = await fs.stat(gitPath);
     if (gitStat.isDirectory()) {
-      console.error(`🛡️ SAFETY: Refusing to delete real git repo (has .git directory): ${resolved}`);
+      logger.error(`🛡️ SAFETY: Refusing to delete real git repo (has .git directory): ${resolved}`);
       return false;
     }
   } catch {
@@ -204,10 +205,10 @@ async function isSafeToDelete(targetPath: string, baseRepoPath?: string): Promis
   );
 
   if (!isInsideAllowedDir) {
-    console.error(
+    logger.error(
       `🛡️ SAFETY: Refusing to delete path outside known snapshot/agent-workspace directories: ${resolved}`
     );
-    console.error(`   Allowed prefixes: ${allowedPrefixes.join(', ')}`);
+    logger.error(`   Allowed prefixes: ${allowedPrefixes.join(', ')}`);
     return false;
   }
 
@@ -229,7 +230,7 @@ export async function cleanupWorkspaceSnapshotActivity(
 
     // Safety check: refuse to delete project workspaces
     if (!(await isSafeToDelete(snapshotPath, repoPath))) {
-      console.error(`🛡️ BLOCKED: cleanupWorkspaceSnapshotActivity refusing to delete: ${snapshotPath}`);
+      logger.error(`🛡️ BLOCKED: cleanupWorkspaceSnapshotActivity refusing to delete: ${snapshotPath}`);
       return;
     }
 
@@ -245,7 +246,7 @@ export async function cleanupWorkspaceSnapshotActivity(
     }
   } catch (error: any) {
     // Don't throw - cleanup failures shouldn't break the flow
-    console.warn(`Failed to cleanup snapshot ${snapshotPath}: ${error.message}`);
+    logger.warn(`Failed to cleanup snapshot ${snapshotPath}: ${error.message}`);
   }
 }
 
@@ -261,7 +262,7 @@ async function unlinkSymlinksBeforeDelete(dirPath: string): Promise<void> {
       const stat = await fs.lstat(target);
       if (stat.isSymbolicLink()) {
         await fs.unlink(target); // removes the symlink itself, NOT the target
-        console.log(`🔗 Unlinked symlink before delete: ${target}`);
+        logger.info(`🔗 Unlinked symlink before delete: ${target}`);
       }
     } catch {
       // Doesn't exist or can't access — skip
@@ -283,11 +284,11 @@ export async function resolveSnapshotWorkspaceForIssueActivity(
   sessionId: string | null;
   cleanupWorkspace: boolean;
 }> {
-  console.log(`🔨 [Activity] Resolving snapshot workspace for issue`);
-  console.log(`   Repo: ${repo}`);
-  console.log(`   Issue #: ${issueNum}`);
+  logger.info(`🔨 [Activity] Resolving snapshot workspace for issue`);
+  logger.info(`   Repo: ${repo}`);
+  logger.info(`   Issue #: ${issueNum}`);
   if (workspacePathOverride) {
-    console.log(`   Workspace path (URL): ${workspacePathOverride}`);
+    logger.info(`   Workspace path (URL): ${workspacePathOverride}`);
   }
   
   try {
@@ -296,7 +297,7 @@ export async function resolveSnapshotWorkspaceForIssueActivity(
     
     const sessionInfo = await sessionManager.getSessionInfo(repo, issueNum);
     if (sessionInfo?.snapshotWorkspacePath) {
-      console.log(`✅ [Activity] Using existing session workspace: ${sessionInfo.snapshotWorkspacePath}`);
+      logger.info(`✅ [Activity] Using existing session workspace: ${sessionInfo.snapshotWorkspacePath}`);
       return { 
         workspacePath: sessionInfo.snapshotWorkspacePath, 
         sessionId: sessionInfo.sessionId, 
@@ -307,9 +308,9 @@ export async function resolveSnapshotWorkspaceForIssueActivity(
     const snapshotService = workspacePathOverride
       ? new WorkspaceSnapshotService(undefined, workspacePathOverride)
       : workspaceSnapshot;
-    console.log(`📸 [Activity] Creating new temp snapshot workspace`);
+    logger.info(`📸 [Activity] Creating new temp snapshot workspace`);
     const tempSnapshotPath = await snapshotService.createTempSnapshot(repo, issueNum);
-    console.log(`✅ [Activity] Temp snapshot created: ${tempSnapshotPath}`);
+    logger.info(`✅ [Activity] Temp snapshot created: ${tempSnapshotPath}`);
     
     return { 
       workspacePath: tempSnapshotPath, 
@@ -318,10 +319,10 @@ export async function resolveSnapshotWorkspaceForIssueActivity(
     };
   } catch (error: unknown) {
     const errorMessage = error instanceof Error ? error.message : String(error);
-    console.error(`❌ [Activity] Failed to resolve snapshot workspace`);
-    console.error(`   Repo: ${repo}`);
-    console.error(`   Issue #: ${issueNum}`);
-    console.error(`   Error: ${errorMessage}`);
+    logger.error(`❌ [Activity] Failed to resolve snapshot workspace`);
+    logger.error(`   Repo: ${repo}`);
+    logger.error(`   Issue #: ${issueNum}`);
+    logger.error(`   Error: ${errorMessage}`);
     throw new Error(`Failed to resolve snapshot workspace: ${errorMessage}`);
   }
 }
@@ -335,13 +336,13 @@ export async function findExistingIssueWorktreeActivity(
   workspacePath: string,
   issueNum: number
 ): Promise<string | null> {
-  console.log(`🔍 [Activity] Looking for existing worktree for issue #${issueNum}`);
+  logger.info(`🔍 [Activity] Looking for existing worktree for issue #${issueNum}`);
   const actualWorkspacePath = mapWorkspacePath(workspacePath);
-  console.log(`   Base repo: ${actualWorkspacePath}`);
+  logger.info(`   Base repo: ${actualWorkspacePath}`);
 
   try {
     const worktrees = await listWorktrees(actualWorkspacePath);
-    console.log(`   Found ${worktrees.length} worktrees total`);
+    logger.info(`   Found ${worktrees.length} worktrees total`);
 
     // Branch refs look like "refs/heads/issue-297-1770331063312"
     // The `branch` field from listWorktrees contains the HEAD SHA, but the porcelain
@@ -361,7 +362,7 @@ export async function findExistingIssueWorktreeActivity(
         );
         const branch = stdout.trim();
         if (branch.startsWith(issuePattern)) {
-          console.log(`   ✅ Found worktree on branch ${branch}: ${wt.path}`);
+          logger.info(`   ✅ Found worktree on branch ${branch}: ${wt.path}`);
           // Prefer the most recent one (later timestamp in name)
           if (!bestMatch || wt.path > bestMatch.path) {
             bestMatch = { path: wt.path, branch };
@@ -379,19 +380,19 @@ export async function findExistingIssueWorktreeActivity(
         await fs.access(bestMatch.path);
         const files = await fs.readdir(bestMatch.path);
         if (files.length > 0) {
-          console.log(`✅ [Activity] Using existing issue worktree: ${bestMatch.path} (branch: ${bestMatch.branch})`);
+          logger.info(`✅ [Activity] Using existing issue worktree: ${bestMatch.path} (branch: ${bestMatch.branch})`);
           return bestMatch.path;
         }
       } catch {
-        console.log(`⚠️ [Activity] Worktree found but not accessible: ${bestMatch.path}`);
+        logger.info(`⚠️ [Activity] Worktree found but not accessible: ${bestMatch.path}`);
       }
     }
 
-    console.log(`ℹ️ [Activity] No existing worktree found for issue #${issueNum}`);
+    logger.info(`ℹ️ [Activity] No existing worktree found for issue #${issueNum}`);
     return null;
   } catch (error: unknown) {
     const errorMessage = error instanceof Error ? error.message : String(error);
-    console.warn(`⚠️ [Activity] Error searching for issue worktree: ${errorMessage}`);
+    logger.warn(`⚠️ [Activity] Error searching for issue worktree: ${errorMessage}`);
     return null; // Non-fatal — caller will fall back to creating a new snapshot
   }
 }

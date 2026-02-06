@@ -100,7 +100,7 @@ describe('Full System Integration Tests', () => {
 
   describe('Webhook to Agent Workflow', () => {
     it('should handle issue labeled event and trigger agent', async () => {
-      const { startAgentWorkflowForIssue } = await import('../../../webhook-server.js');
+      const { startAgentWorkflowForIssue } = await import('../../../webhook/index.js');
       vi.mocked(startAgentWorkflowForIssue).mockResolvedValue('workflow-id-123');
 
       const payload = JSON.stringify({

@@ -30,7 +30,7 @@ export interface Todo {
   orderIndex: number;
   assignedAgent: string | null;
   workspacePath: string | null;
-  metadata: Record<string, any> | null;
+  metadata: Record<string, unknown> | null;
   createdAt: Date;
   updatedAt: Date;
   completedAt: Date | null;
@@ -58,7 +58,7 @@ export interface CreateTodoInput {
   orderIndex?: number;
   assignedAgent?: string | null;
   workspacePath?: string | null;
-  metadata?: Record<string, any> | null;
+  metadata?: Record<string, unknown> | null;
 }
 
 /**
@@ -72,7 +72,7 @@ export interface UpdateTodoInput {
   orderIndex?: number;
   assignedAgent?: string | null;
   workspacePath?: string | null;
-  metadata?: Record<string, any> | null;
+  metadata?: Record<string, unknown> | null;
 }
 
 /**

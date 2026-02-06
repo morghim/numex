@@ -3,6 +3,7 @@
  * Temporal activities for running build and test checks
  */
 
+import { logger } from '../../utils/logger.js';
 import { execCommand } from '../../utils/shell.js';
 
 /**
@@ -14,10 +15,10 @@ export async function runBuildChecksActivity(input: {
   mode: 'check' | 'tests-default' | 'tests-full';
   timeoutMs: number;
 }): Promise<{ ok: boolean; steps: Array<{ label: string; ok: boolean; stdout: string; stderr: string }> }> {
-  console.log(`🔨 [Activity] Running build checks`);
-  console.log(`   Workspace: ${input.workspacePath}`);
-  console.log(`   Mode: ${input.mode}`);
-  console.log(`   Timeout: ${input.timeoutMs}ms`);
+  logger.info(`🔨 [Activity] Running build checks`);
+  logger.info(`   Workspace: ${input.workspacePath}`);
+  logger.info(`   Mode: ${input.mode}`);
+  logger.info(`   Timeout: ${input.timeoutMs}ms`);
   
   const steps: Array<{ label: string; ok: boolean; stdout: string; stderr: string }> = [];
   const commands: Array<{ label: string; cmd: string }> = [];
@@ -30,14 +31,14 @@ export async function runBuildChecksActivity(input: {
 
   for (const c of commands) {
     try {
-      console.log(`   Running: ${c.label}`);
+      logger.info(`   Running: ${c.label}`);
       const res = await runWithTimeout(
         execCommand(c.cmd, { cwd: input.workspacePath }),
         input.timeoutMs,
         c.label
       );
       steps.push({ label: c.label, ok: true, stdout: res.stdout || '', stderr: res.stderr || '' });
-      console.log(`   ✅ ${c.label} completed`);
+      logger.info(`   ✅ ${c.label} completed`);
     } catch (e: any) {
       const stdout = typeof e?.stdout === 'string' ? e.stdout : '';
       const stderr = typeof e?.stderr === 'string' ? e.stderr : '';
@@ -47,13 +48,13 @@ export async function runBuildChecksActivity(input: {
         stdout, 
         stderr: stderr || (e instanceof Error ? e.message : String(e)) 
       });
-      console.error(`   ❌ ${c.label} failed: ${stderr || (e instanceof Error ? e.message : String(e))}`);
-      console.log(`✅ [Activity] Build checks completed with failures`);
+      logger.error(`   ❌ ${c.label} failed: ${stderr || (e instanceof Error ? e.message : String(e))}`);
+      logger.info(`✅ [Activity] Build checks completed with failures`);
       return { ok: false, steps };
     }
   }
 
-  console.log(`✅ [Activity] Build checks completed successfully`);
+  logger.info(`✅ [Activity] Build checks completed successfully`);
   return { ok: true, steps };
 }
 
@@ -73,8 +74,8 @@ export async function runLintActivity(input: {
   workspacePath: string;
   timeoutMs: number;
 }): Promise<{ ok: boolean; stdout: string; stderr: string }> {
-  console.log(`🔍 [Activity] Running lint`);
-  console.log(`   Workspace: ${input.workspacePath}`);
+  logger.info(`🔍 [Activity] Running lint`);
+  logger.info(`   Workspace: ${input.workspacePath}`);
   const timeoutMs = input.timeoutMs;
   const eslintFallbackCmd = 'npx eslint@8 . --ext .ts,.tsx,.js,.jsx --max-warnings 0';
 
@@ -85,7 +86,7 @@ export async function runLintActivity(input: {
       timeoutMs,
       'yarn lint'
     );
-    console.log(`   ✅ yarn lint completed`);
+    logger.info(`   ✅ yarn lint completed`);
     return { ok: true, stdout: res.stdout || '', stderr: res.stderr || '' };
   } catch (e: unknown) {
     const stderr = typeof (e as any)?.stderr === 'string' ? (e as any).stderr : (e instanceof Error ? e.message : String(e));
@@ -99,7 +100,7 @@ export async function runLintActivity(input: {
           timeoutMs,
           'npm run lint'
         );
-        console.log(`   ✅ npm run lint completed`);
+        logger.info(`   ✅ npm run lint completed`);
         return { ok: true, stdout: res.stdout || '', stderr: res.stderr || '' };
       } catch (npmErr: unknown) {
         const npmStderr = typeof (npmErr as any)?.stderr === 'string' ? (npmErr as any).stderr : (npmErr instanceof Error ? npmErr.message : String(npmErr));
@@ -111,23 +112,23 @@ export async function runLintActivity(input: {
               timeoutMs,
               'eslint'
             );
-            console.log(`   ✅ eslint (fallback) completed`);
+            logger.info(`   ✅ eslint (fallback) completed`);
             return { ok: true, stdout: fallback.stdout || '', stderr: fallback.stderr || '' };
           } catch (eslintErr: unknown) {
             const fbStdout = typeof (eslintErr as any)?.stdout === 'string' ? (eslintErr as any).stdout : '';
             const fbStderr = typeof (eslintErr as any)?.stderr === 'string' ? (eslintErr as any).stderr : (eslintErr instanceof Error ? eslintErr.message : String(eslintErr));
-            console.error(`   ❌ eslint fallback failed`);
+            logger.error(`   ❌ eslint fallback failed`);
             return { ok: false, stdout: fbStdout, stderr: fbStderr };
           }
         }
         const npmStdout = typeof (npmErr as any)?.stdout === 'string' ? (npmErr as any).stdout : '';
-        console.error(`   ❌ npm run lint failed: ${npmStderr}`);
+        logger.error(`   ❌ npm run lint failed: ${npmStderr}`);
         return { ok: false, stdout: npmStdout, stderr: npmStderr };
       }
     }
 
     const stdout = typeof (e as any)?.stdout === 'string' ? (e as any).stdout : '';
-    console.error(`   ❌ yarn lint failed: ${stderr}`);
+    logger.error(`   ❌ yarn lint failed: ${stderr}`);
     return { ok: false, stdout, stderr };
   }
 }
@@ -150,9 +151,9 @@ export async function runTargetedBuildCheckActivity(input: {
   stderr: string;
   skipped: boolean;
 }> {
-  console.log(`🎯 [Activity] Running targeted build check`);
-  console.log(`   Workspace: ${input.workspacePath}`);
-  console.log(`   Timeout: ${input.timeoutMs}ms`);
+  logger.info(`🎯 [Activity] Running targeted build check`);
+  logger.info(`   Workspace: ${input.workspacePath}`);
+  logger.info(`   Timeout: ${input.timeoutMs}ms`);
 
   // Step 1: Discover changed files from multiple sources
   const allFiles = new Set<string>();
@@ -198,17 +199,17 @@ export async function runTargetedBuildCheckActivity(input: {
   }
 
   const changedFiles = Array.from(allFiles).sort();
-  console.log(`   Changed files: ${changedFiles.length}`);
+  logger.info(`   Changed files: ${changedFiles.length}`);
   if (changedFiles.length > 0) {
-    console.log(`   Files: ${changedFiles.slice(0, 10).join(', ')}${changedFiles.length > 10 ? ` ... and ${changedFiles.length - 10} more` : ''}`);
+    logger.info(`   Files: ${changedFiles.slice(0, 10).join(', ')}${changedFiles.length > 10 ? ` ... and ${changedFiles.length - 10} more` : ''}`);
   }
 
   // Step 2: Filter to TypeScript files only
   const tsFiles = changedFiles.filter(f => /\.(ts|tsx)$/.test(f) && !f.endsWith('.d.ts'));
-  console.log(`   TypeScript files to check: ${tsFiles.length}`);
+  logger.info(`   TypeScript files to check: ${tsFiles.length}`);
 
   if (tsFiles.length === 0) {
-    console.log(`   ⏭️ No TypeScript files changed, skipping build check`);
+    logger.info(`   ⏭️ No TypeScript files changed, skipping build check`);
     return {
       ok: true,
       changedFiles,
@@ -223,7 +224,7 @@ export async function runTargetedBuildCheckActivity(input: {
   // We pass files as arguments to tsc for targeted checking
   const fileArgs = tsFiles.join(' ');
   const tscCmd = `npx tsc --noEmit ${fileArgs}`;
-  console.log(`   Running: tsc --noEmit on ${tsFiles.length} file(s)`);
+  logger.info(`   Running: tsc --noEmit on ${tsFiles.length} file(s)`);
 
   try {
     const res = await runWithTimeout(
@@ -231,7 +232,7 @@ export async function runTargetedBuildCheckActivity(input: {
       input.timeoutMs,
       'tsc --noEmit (targeted)'
     );
-    console.log(`   ✅ Targeted build check passed`);
+    logger.info(`   ✅ Targeted build check passed`);
     return {
       ok: true,
       changedFiles,
@@ -243,8 +244,8 @@ export async function runTargetedBuildCheckActivity(input: {
   } catch (e: any) {
     const stdout = typeof e?.stdout === 'string' ? e.stdout : '';
     const stderr = typeof e?.stderr === 'string' ? e.stderr : (e instanceof Error ? e.message : String(e));
-    console.error(`   ❌ Targeted build check failed`);
-    console.error(`   Checked files: ${tsFiles.join(', ')}`);
+    logger.error(`   ❌ Targeted build check failed`);
+    logger.error(`   Checked files: ${tsFiles.join(', ')}`);
     return {
       ok: false,
       changedFiles,
@@ -279,9 +280,9 @@ export async function runSmartBuildCheckActivity(input: {
   const { workspacePath, timeoutMs } = input;
   const steps: Array<{ label: string; ok: boolean; stdout: string; stderr: string }> = [];
 
-  console.log(`🧠 [Activity] Running smart build check`);
-  console.log(`   Workspace: ${workspacePath}`);
-  console.log(`   Timeout: ${timeoutMs}ms`);
+  logger.info(`🧠 [Activity] Running smart build check`);
+  logger.info(`   Workspace: ${workspacePath}`);
+  logger.info(`   Timeout: ${timeoutMs}ms`);
 
   // --- Step 1: Read root package.json ---
   let rootPkg: any = null;
@@ -291,7 +292,7 @@ export async function runSmartBuildCheckActivity(input: {
     const raw = await fs.readFile(join(workspacePath, 'package.json'), 'utf-8');
     rootPkg = JSON.parse(raw);
   } catch (e: any) {
-    console.warn(`⚠️  Could not read root package.json: ${e.message}`);
+    logger.warn(`⚠️  Could not read root package.json: ${e.message}`);
   }
 
   // --- Step 2: Detect monorepo ---
@@ -305,23 +306,23 @@ export async function runSmartBuildCheckActivity(input: {
     }
   }
   const isMonorepo = workspaceGlobs.length > 0;
-  console.log(`   Monorepo detected: ${isMonorepo}${isMonorepo ? ` (${workspaceGlobs.join(', ')})` : ''}`);
+  logger.info(`   Monorepo detected: ${isMonorepo}${isMonorepo ? ` (${workspaceGlobs.join(', ')})` : ''}`);
 
   if (!isMonorepo) {
     // Single project — run build normally
-    console.log(`   Single project — running full build`);
+    logger.info(`   Single project — running full build`);
     return runFullBuildFallback(workspacePath, timeoutMs, [], [], false);
   }
 
   // --- Step 3: Get changed files ---
   const changedFiles = await discoverChangedFiles(workspacePath);
-  console.log(`   Changed files: ${changedFiles.length}`);
+  logger.info(`   Changed files: ${changedFiles.length}`);
   if (changedFiles.length === 0) {
-    console.log(`   ⏭️  No changed files detected, skipping build`);
+    logger.info(`   ⏭️  No changed files detected, skipping build`);
     return { ok: true, steps: [], affectedWorkspaces: [], changedFiles: [], isMonorepo: true };
   }
   if (changedFiles.length > 0) {
-    console.log(`   Files: ${changedFiles.slice(0, 10).join(', ')}${changedFiles.length > 10 ? ` ... +${changedFiles.length - 10} more` : ''}`);
+    logger.info(`   Files: ${changedFiles.slice(0, 10).join(', ')}${changedFiles.length > 10 ? ` ... +${changedFiles.length - 10} more` : ''}`);
   }
 
   // --- Step 4: Resolve workspace directories from globs ---
@@ -348,7 +349,7 @@ export async function runSmartBuildCheckActivity(input: {
       workspaceDirs.push(glob);
     }
   }
-  console.log(`   Workspace directories: ${workspaceDirs.length} (${workspaceDirs.slice(0, 5).join(', ')}${workspaceDirs.length > 5 ? ' ...' : ''})`);
+  logger.info(`   Workspace directories: ${workspaceDirs.length} (${workspaceDirs.slice(0, 5).join(', ')}${workspaceDirs.length > 5 ? ' ...' : ''})`);
 
   // --- Step 5: Map changed files → affected workspace dirs ---
   const affectedDirs = new Set<string>();
@@ -371,12 +372,12 @@ export async function runSmartBuildCheckActivity(input: {
 
   // If root config files changed (package.json, tsconfig, etc.), fall back to full build
   if (rootFilesChanged && affectedDirs.size === 0) {
-    console.log(`   Root files changed with no workspace changes — running full build`);
+    logger.info(`   Root files changed with no workspace changes — running full build`);
     return runFullBuildFallback(workspacePath, timeoutMs, changedFiles, [], true);
   }
 
-  console.log(`   Affected workspace dirs: ${Array.from(affectedDirs).join(', ')}`);
-  console.log(`   Root files also changed: ${rootFilesChanged}`);
+  logger.info(`   Affected workspace dirs: ${Array.from(affectedDirs).join(', ')}`);
+  logger.info(`   Root files also changed: ${rootFilesChanged}`);
 
   // --- Step 6: Read each affected workspace's package.json to get name ---
   type WorkspaceInfo = { dir: string; name: string; dependencies: string[] };
@@ -413,7 +414,7 @@ export async function runSmartBuildCheckActivity(input: {
     for (const depName of info.dependencies) {
       if (affectedNames.has(depName)) {
         dependentsToAdd.push(info);
-        console.log(`   📦 ${name} depends on ${depName} — adding to build`);
+        logger.info(`   📦 ${name} depends on ${depName} — adding to build`);
         break;
       }
     }
@@ -424,7 +425,7 @@ export async function runSmartBuildCheckActivity(input: {
   }
 
   if (affectedWorkspaces.length === 0) {
-    console.log(`   No affected workspaces resolved — running full build`);
+    logger.info(`   No affected workspaces resolved — running full build`);
     return runFullBuildFallback(workspacePath, timeoutMs, changedFiles, [], true);
   }
 
@@ -441,7 +442,7 @@ export async function runSmartBuildCheckActivity(input: {
       // Default to yarn (yarn.lock or no lock file)
     }
   }
-  console.log(`   Package manager: ${pmCmd}`);
+  logger.info(`   Package manager: ${pmCmd}`);
 
   // --- Step 9: Build order — shared/lib packages first, then services ---
   // Simple heuristic: workspaces whose name is a dependency of others go first
@@ -454,7 +455,7 @@ export async function runSmartBuildCheckActivity(input: {
   });
 
   const workspaceNames = buildOrder.map(w => w.name);
-  console.log(`   Build order: ${workspaceNames.join(' → ')}`);
+  logger.info(`   Build order: ${workspaceNames.join(' → ')}`);
 
   // --- Step 10: Run build for each affected workspace ---
   let allOk = true;
@@ -473,7 +474,7 @@ export async function runSmartBuildCheckActivity(input: {
     }
 
     const label = `build ${ws.name}`;
-    console.log(`   🔨 Running: ${cmd}`);
+    logger.info(`   🔨 Running: ${cmd}`);
     try {
       const res = await runWithTimeout(
         execCommand(cmd, { cwd: workspacePath }),
@@ -481,19 +482,19 @@ export async function runSmartBuildCheckActivity(input: {
         label
       );
       steps.push({ label, ok: true, stdout: res.stdout || '', stderr: res.stderr || '' });
-      console.log(`   ✅ ${label} passed`);
+      logger.info(`   ✅ ${label} passed`);
     } catch (e: any) {
       allOk = false;
       const stdout = typeof e?.stdout === 'string' ? e.stdout : '';
       const stderr = typeof e?.stderr === 'string' ? e.stderr : (e instanceof Error ? e.message : String(e));
       steps.push({ label, ok: false, stdout, stderr });
-      console.error(`   ❌ ${label} failed`);
+      logger.error(`   ❌ ${label} failed`);
       // Stop on first failure — agent needs to fix this workspace first
       break;
     }
   }
 
-  console.log(`${allOk ? '✅' : '❌'} [Activity] Smart build check ${allOk ? 'passed' : 'failed'} (${workspaceNames.length} workspace(s))`);
+  logger.info(`${allOk ? '✅' : '❌'} [Activity] Smart build check ${allOk ? 'passed' : 'failed'} (${workspaceNames.length} workspace(s))`);
   return { ok: allOk, steps, affectedWorkspaces: workspaceNames, changedFiles, isMonorepo: true };
 }
 
@@ -551,7 +552,7 @@ async function runFullBuildFallback(
     }
   }
 
-  console.log(`   Running full build: ${buildCmd}`);
+  logger.info(`   Running full build: ${buildCmd}`);
   try {
     const res = await runWithTimeout(
       execCommand(buildCmd, { cwd: workspacePath }),
@@ -559,13 +560,13 @@ async function runFullBuildFallback(
       buildCmd
     );
     steps.push({ label: buildCmd, ok: true, stdout: res.stdout || '', stderr: res.stderr || '' });
-    console.log(`   ✅ Full build passed`);
+    logger.info(`   ✅ Full build passed`);
     return { ok: true, steps, affectedWorkspaces, changedFiles, isMonorepo };
   } catch (e: any) {
     const stdout = typeof e?.stdout === 'string' ? e.stdout : '';
     const stderr = typeof e?.stderr === 'string' ? e.stderr : (e instanceof Error ? e.message : String(e));
     steps.push({ label: buildCmd, ok: false, stdout, stderr });
-    console.error(`   ❌ Full build failed`);
+    logger.error(`   ❌ Full build failed`);
     return { ok: false, steps, affectedWorkspaces, changedFiles, isMonorepo };
   }
 }

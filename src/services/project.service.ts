@@ -4,6 +4,7 @@
  */
 
 import path from 'path';
+import { logger } from '../utils/logger.js';
 import { type Dirent, promises as fs } from 'fs';
 import { config } from '../config/index.js';
 import { createProjectDatabase, DatabaseManager } from '../database/db.js';
@@ -183,7 +184,7 @@ export class ProjectService {
     
     // Log for debugging
     if (projects.length > 0 && !project) {
-      console.debug(`Project not found in ${resolvedPath}. Available projects:`, 
+      logger.debug(`Project not found in ${resolvedPath}. Available projects:`, 
         projects.map(p => ({ id: p.id, name: p.name, workspacePath: p.workspacePath }))
       );
     }

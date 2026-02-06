@@ -11,6 +11,7 @@ import { promises as fs } from 'fs';
 import type { SessionMapping, SessionInfo } from '../types/index.js';
 import { getIssueKey } from '../utils/paths.js';
 import { config } from '../config/index.js';
+import { logger } from '../utils/logger.js';
 
 export class SessionManager {
   private sessionsFile: string;
@@ -31,7 +32,7 @@ export class SessionManager {
         // File doesn't exist, return empty mapping
         return {};
       }
-      console.error('❌ Error loading sessions:', e);
+      logger.error('Error loading sessions', { error: e });
       return {};
     }
   }
@@ -43,7 +44,7 @@ export class SessionManager {
     try {
       await fs.writeFile(this.sessionsFile, JSON.stringify(sessions, null, 2), 'utf-8');
     } catch (e) {
-      console.error('❌ Error saving sessions:', e);
+      logger.error('Error saving sessions', { error: e });
       throw e;
     }
   }
@@ -57,7 +58,7 @@ export class SessionManager {
       const key = getIssueKey(repo, issueNum);
       return sessions[key]?.sessionId || null;
     } catch (e) {
-      console.error('❌ Error getting session ID:', e);
+      logger.error('Error getting session ID', { error: e });
       return null;
     }
   }
@@ -81,7 +82,7 @@ export class SessionManager {
         lastUpdated: session.lastUpdated,
       };
     } catch (e) {
-      console.error('❌ Error getting session info:', e);
+      logger.error('Error getting session info', { error: e });
       return null;
     }
   }
@@ -110,9 +111,9 @@ export class SessionManager {
       };
 
       await this.saveSessions(sessions);
-      console.log(`✅ Saved session ${sessionId} for ${key}`);
+      logger.info(`Saved session ${sessionId} for ${key}`);
     } catch (e) {
-      console.error('❌ Error saving session ID:', e);
+      logger.error('Error saving session ID', { error: e });
       throw e;
     }
   }
@@ -126,16 +127,15 @@ export class SessionManager {
       // Ensure the file exists by writing an empty sessions object if file doesn't exist
       try {
         await fs.access(this.sessionsFile);
-        console.log(`✅ Sessions file exists: ${this.sessionsFile}`);
+        logger.debug(`Sessions file exists: ${this.sessionsFile}`);
       } catch {
         // File doesn't exist, create it with empty sessions
         await this.saveSessions({});
-        console.log(`📝 Created new sessions file: ${this.sessionsFile}`);
+        logger.info(`Created new sessions file: ${this.sessionsFile}`);
       }
-      console.log(`✅ Sessions file initialized: ${this.sessionsFile}`);
-      console.log(`📊 Current sessions: ${Object.keys(sessions).length}`);
+      logger.info(`Sessions file initialized: ${this.sessionsFile}`, { sessionCount: Object.keys(sessions).length });
     } catch (e) {
-      console.error('❌ Error initializing sessions file:', e);
+      logger.error('Error initializing sessions file', { error: e });
     }
   }
 }

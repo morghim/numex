@@ -3,6 +3,7 @@
  * Run enhanced PR review, verify submission, submit fallback review, mark command done.
  */
 
+import { logger } from '../../utils/logger.js';
 import { execCommand } from '../../utils/shell.js';
 import { githubService } from '../../services/github.js';
 import { commandRunService } from '../../services/command-run.service.js';
@@ -52,10 +53,10 @@ export async function runPRReviewWithAgentActivity(
   prNumber: number,
   snapshotPath: string
 ): Promise<{ review: PRReviewResultSerializable; agentStartTime: number }> {
-  console.log(`🔨 [Activity] Running PR review with agent`);
-  console.log(`   Repo: ${repo}`);
-  console.log(`   PR #: ${prNumber}`);
-  console.log(`   Snapshot: ${snapshotPath}`);
+  logger.info(`🔨 [Activity] Running PR review with agent`);
+  logger.info(`   Repo: ${repo}`);
+  logger.info(`   PR #: ${prNumber}`);
+  logger.info(`   Snapshot: ${snapshotPath}`);
 
   const agentStartTime = Date.now();
   const { enhancedPRReviewer } = await import('../../services/pr-reviewer-enhanced.js');
@@ -104,7 +105,7 @@ export async function verifyPRReviewSubmissionActivity(
   reviewId: number | null;
   reviewEvent: string | null;
 }> {
-  console.log(`🔨 [Activity] Verifying PR review submission`);
+  logger.info(`🔨 [Activity] Verifying PR review submission`);
   try {
     // Wait for GitHub API eventual consistency before checking for the review.
     // Configurable via PR_REVIEW_VERIFY_DELAY_MS (default 3s).
@@ -177,7 +178,7 @@ export async function verifyPRReviewSubmissionActivity(
     return { submitted: false, reviewUrl: null, reviewId: null, reviewEvent: null };
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e);
-    console.warn(`⚠️ Could not verify review submission: ${msg}`);
+    logger.warn(`⚠️ Could not verify review submission: ${msg}`);
     return { submitted: false, reviewUrl: null, reviewId: null, reviewEvent: null };
   }
 }
@@ -193,13 +194,13 @@ export async function submitPRReviewActivity(
   event: 'APPROVE' | 'REQUEST_CHANGES' | 'COMMENT',
   inlineComments: Array<{ path: string; line: number; body: string; side?: 'RIGHT' | 'LEFT' }>
 ): Promise<{ url: string | null; id: number | null }> {
-  console.log(`🔨 [Activity] Submitting PR review`);
+  logger.info(`🔨 [Activity] Submitting PR review`);
   try {
     const result = await githubService.submitPRReview(repo, prNumber, body, event, inlineComments);
     return { url: result.url, id: result.id };
   } catch (error: unknown) {
     const errorMessage = error instanceof Error ? error.message : String(error);
-    console.error(`❌ [Activity] Failed to submit PR review: ${errorMessage}`);
+    logger.error(`❌ [Activity] Failed to submit PR review: ${errorMessage}`);
     // Return null values so the workflow can try the fallback (e.g. retry without inline comments)
     return { url: null, id: null };
   }

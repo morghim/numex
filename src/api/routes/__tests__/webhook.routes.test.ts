@@ -7,10 +7,10 @@ import request from 'supertest';
 import express from 'express';
 import webhookRoutes from '../webhook.routes.js';
 import crypto from 'crypto';
-import { startAgentWorkflowForIssue, handleIssueComment, handlePullRequest } from '../../../webhook-server.js';
+import { startAgentWorkflowForIssue, handleIssueComment, handlePullRequest } from '../../../webhook/index.js';
 
 // Mock webhook handlers
-vi.mock('../../../webhook-server', () => ({
+vi.mock('../../../webhook/index', () => ({
   startAgentWorkflowForIssue: vi.fn(),
   handleIssueComment: vi.fn(),
   handlePullRequest: vi.fn(),

@@ -4,6 +4,7 @@
  */
 
 import { execSync } from 'child_process';
+import { logger } from '../utils/logger.js';
 
 export interface GitHubProject {
   id: string;
@@ -59,9 +60,9 @@ export class GitHubCLIService {
       
       // Log more details for debugging
       if (process.env.DEBUG_GITHUB_CLI) {
-        console.error(`GitHub CLI command failed: gh ${command}`);
-        console.error(`STDERR: ${stderr}`);
-        console.error(`STDOUT: ${stdout}`);
+        logger.error(`GitHub CLI command failed: gh ${command}`);
+        logger.error(`STDERR: ${stderr}`);
+        logger.error(`STDOUT: ${stdout}`);
       }
       
       throw new Error(`GitHub CLI error: ${errorMessage}`);
@@ -85,9 +86,9 @@ export class GitHubCLIService {
       
       // Log more details for debugging
       if (process.env.DEBUG_GITHUB_CLI) {
-        console.error(`GitHub CLI command failed: gh ${command}`);
-        console.error(`STDERR: ${stderr}`);
-        console.error(`STDOUT: ${stdout}`);
+        logger.error(`GitHub CLI command failed: gh ${command}`);
+        logger.error(`STDERR: ${stderr}`);
+        logger.error(`STDOUT: ${stdout}`);
       }
       
       throw new Error(`GitHub CLI error: ${errorMessage}`);
@@ -178,7 +179,7 @@ export class GitHubCLIService {
         }
       } catch (graphqlError: any) {
         // Fallback: try to find project in list by ID
-        console.log(`GraphQL query failed, trying fallback method: ${graphqlError.message}`);
+        logger.info(`GraphQL query failed, trying fallback method: ${graphqlError.message}`);
       }
       
       // Fallback: Search in projects list
@@ -279,7 +280,7 @@ export class GitHubCLIService {
         // Check if issue is already in project
         const errorMsg = addError.message?.toLowerCase() || '';
         if (errorMsg.includes('already') || errorMsg.includes('duplicate')) {
-          console.log(`ℹ️  Issue already in project, finding existing item...`);
+          logger.info(`ℹ️  Issue already in project, finding existing item...`);
         } else {
           throw addError;
         }

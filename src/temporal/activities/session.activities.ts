@@ -3,6 +3,7 @@
  * Temporal activities for get-or-create session and connect session to issue
  */
 
+import { logger } from '../../utils/logger.js';
 import { randomUUID } from 'crypto';
 import { sessionManager } from '../../services/session-manager.js';
 
@@ -20,11 +21,11 @@ export async function getOrCreateSessionIdActivity(
   repo: string,
   issueNum: number
 ): Promise<GetOrCreateSessionIdResult> {
-  console.log(`🔑 [Activity] Get or create session for ${repo}#${issueNum}`);
+  logger.info(`🔑 [Activity] Get or create session for ${repo}#${issueNum}`);
   try {
     const existing = await sessionManager.getSessionInfo(repo, issueNum);
     if (existing) {
-      console.log(`✅ [Activity] Using existing session: ${existing.sessionId}`);
+      logger.info(`✅ [Activity] Using existing session: ${existing.sessionId}`);
       return {
         sessionId: existing.sessionId,
         isNew: false,
@@ -32,14 +33,14 @@ export async function getOrCreateSessionIdActivity(
       };
     }
     const sessionId = randomUUID();
-    console.log(`✅ [Activity] Created new session: ${sessionId}`);
+    logger.info(`✅ [Activity] Created new session: ${sessionId}`);
     return {
       sessionId,
       isNew: true,
     };
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e);
-    console.error(`❌ [Activity] getOrCreateSessionId failed: ${msg}`);
+    logger.error(`❌ [Activity] getOrCreateSessionId failed: ${msg}`);
     throw new Error(`getOrCreateSessionId failed: ${msg}`);
   }
 }
@@ -53,13 +54,13 @@ export async function connectSessionToIssueActivity(
   sessionId: string,
   snapshotWorkspacePath?: string
 ): Promise<void> {
-  console.log(`🔗 [Activity] Connecting session ${sessionId} to ${repo}#${issueNum}`);
+  logger.info(`🔗 [Activity] Connecting session ${sessionId} to ${repo}#${issueNum}`);
   try {
     await sessionManager.saveSession(repo, issueNum, sessionId, snapshotWorkspacePath);
-    console.log(`✅ [Activity] Session connected to issue`);
+    logger.info(`✅ [Activity] Session connected to issue`);
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e);
-    console.error(`❌ [Activity] connectSessionToIssue failed: ${msg}`);
+    logger.error(`❌ [Activity] connectSessionToIssue failed: ${msg}`);
     throw new Error(`connectSessionToIssue failed: ${msg}`);
   }
 }

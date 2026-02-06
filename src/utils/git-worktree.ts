@@ -3,6 +3,7 @@
  * Handles creating and managing git worktrees for concurrent workspace operations
  */
 
+import { logger } from './logger.js';
 import { execCommand, escapeShell } from './shell.js';
 import { promises as fs } from 'fs';
 import path from 'path';
@@ -75,19 +76,19 @@ async function configureSafeDirectory(workspacePath: string): Promise<void> {
     // Resolve to absolute path to ensure consistency
     const absolutePath = path.resolve(workspacePath);
     
-    console.log(`🔒 Configuring git safe.directory for: ${absolutePath}`);
+    logger.info(`🔒 Configuring git safe.directory for: ${absolutePath}`);
     await execCommand(
       `git config --global --add safe.directory ${escapeShell(absolutePath)}`
     );
-    console.log(`✅ Safe directory configured`);
+    logger.info(`✅ Safe directory configured`);
   } catch (error: unknown) {
     const errorMessage = error instanceof Error ? error.message : String(error);
     // If directory is already in safe.directory list, that's fine - continue
     if (errorMessage.includes('already exists') || errorMessage.includes('duplicate')) {
-      console.log(`ℹ️  Safe directory already configured`);
+      logger.info(`ℹ️  Safe directory already configured`);
     } else {
       // Log warning but don't fail - safe.directory is not critical for all operations
-      console.warn(`⚠️  Failed to configure safe.directory: ${errorMessage}`);
+      logger.warn(`⚠️  Failed to configure safe.directory: ${errorMessage}`);
     }
   }
 }
@@ -111,7 +112,7 @@ export async function createWorktree(
     
     // Check if worktree already exists
     if (await worktreeExists(worktreePath)) {
-      console.log(`📸 Worktree already exists: ${worktreePath}`);
+      logger.info(`📸 Worktree already exists: ${worktreePath}`);
       return;
     }
 
@@ -127,8 +128,8 @@ export async function createWorktree(
 
     // If directory exists but is not a valid worktree, clean it up
     if (directoryExists) {
-      console.log(`⚠️  Directory exists but is not a valid worktree: ${worktreePath}`);
-      console.log(`🧹 Cleaning up stale directory...`);
+      logger.info(`⚠️  Directory exists but is not a valid worktree: ${worktreePath}`);
+      logger.info(`🧹 Cleaning up stale directory...`);
       
       // Try to remove from git worktree list first (if registered)
       try {
@@ -136,17 +137,17 @@ export async function createWorktree(
           `git -C ${escapeShell(baseRepoPath)} worktree remove --force ${escapeShell(worktreePath)}`,
           { cwd: baseRepoPath }
         );
-        console.log(`✅ Removed from git worktree list`);
+        logger.info(`✅ Removed from git worktree list`);
       } catch (error) {
         // Not registered in git, that's okay - just remove the directory
         const errorMessage = error instanceof Error ? error.message : String(error);
-        console.log(`ℹ️  Not registered in git worktree list: ${errorMessage}`);
+        logger.info(`ℹ️  Not registered in git worktree list: ${errorMessage}`);
       }
       
       // Remove the directory
       try {
         await fs.rm(worktreePath, { recursive: true, force: true });
-        console.log(`✅ Stale directory cleaned up`);
+        logger.info(`✅ Stale directory cleaned up`);
         
         // Verify the directory is actually gone
         try {
@@ -162,7 +163,7 @@ export async function createWorktree(
         }
       } catch (cleanupError) {
         const errorMessage = cleanupError instanceof Error ? cleanupError.message : String(cleanupError);
-        console.error(`❌ Failed to cleanup stale directory: ${errorMessage}`);
+        logger.error(`❌ Failed to cleanup stale directory: ${errorMessage}`);
         throw new Error(`Failed to cleanup stale directory at ${worktreePath}: ${errorMessage}`);
       }
     }
@@ -175,7 +176,7 @@ export async function createWorktree(
     await configureSafeDirectory(baseRepoPath);
 
     // Fetch latest from origin to ensure we have the base branch
-    console.log(`📥 Fetching latest from origin...`);
+    logger.info(`📥 Fetching latest from origin...`);
     await execCommand(`git -C ${escapeShell(baseRepoPath)} fetch origin`, { cwd: baseRepoPath });
 
     // Determine base branch (default to 'main' or 'master' or current branch)
@@ -213,13 +214,13 @@ export async function createWorktree(
     // Create worktree with branch (with prune-and-retry on stale "missing but already registered" entry)
     const runWorktreeAdd = async (): Promise<void> => {
       if (branchExists) {
-        console.log(`📸 Creating worktree at ${worktreePath} for existing branch ${branchName}...`);
+        logger.info(`📸 Creating worktree at ${worktreePath} for existing branch ${branchName}...`);
         await execCommand(
           `git -C ${escapeShell(baseRepoPath)} worktree add ${escapeShell(worktreePath)} ${escapeShell(branchName)}`,
           { cwd: baseRepoPath }
         );
       } else {
-        console.log(`📸 Creating worktree at ${worktreePath} with new branch ${branchName} from ${actualBaseBranch}...`);
+        logger.info(`📸 Creating worktree at ${worktreePath} with new branch ${branchName} from ${actualBaseBranch}...`);
         let baseRef = actualBaseBranch;
         try {
           await execCommand(
@@ -241,7 +242,7 @@ export async function createWorktree(
     } catch (addError: unknown) {
       const addErrorMessage = addError instanceof Error ? addError.message : String(addError);
       if (addErrorMessage.includes('missing but already registered') || addErrorMessage.includes('already registered worktree')) {
-        console.warn(`⚠️  Stale worktree entry for ${worktreePath}, pruning and retrying...`);
+        logger.warn(`⚠️  Stale worktree entry for ${worktreePath}, pruning and retrying...`);
         await execCommand(`git -C ${escapeShell(baseRepoPath)} worktree prune`, { cwd: baseRepoPath });
         await runWorktreeAdd();
       } else {
@@ -249,10 +250,10 @@ export async function createWorktree(
       }
     }
 
-    console.log(`✅ Worktree created: ${worktreePath} (branch: ${branchName})`);
+    logger.info(`✅ Worktree created: ${worktreePath} (branch: ${branchName})`);
   } catch (error: unknown) {
     const errorMessage = error instanceof Error ? error.message : String(error);
-    console.error(`❌ Error creating worktree: ${errorMessage}`);
+    logger.error(`❌ Error creating worktree: ${errorMessage}`);
     throw new Error(`Failed to create worktree at ${worktreePath}: ${errorMessage}`);
   }
 }
@@ -267,13 +268,13 @@ async function isSafeWorktreeRemoval(worktreePath: string, baseRepoPath: string)
 
   // Never delete the base repo itself
   if (resolved === resolvedBase) {
-    console.error(`🛡️ SAFETY: Refusing to remove base repo as worktree: ${resolved}`);
+    logger.error(`🛡️ SAFETY: Refusing to remove base repo as worktree: ${resolved}`);
     return false;
   }
 
   // Never delete root-level or very short paths
   if (resolved === '/' || resolved.split(path.sep).filter(Boolean).length < 2) {
-    console.error(`🛡️ SAFETY: Refusing to remove root-level path: ${resolved}`);
+    logger.error(`🛡️ SAFETY: Refusing to remove root-level path: ${resolved}`);
     return false;
   }
 
@@ -283,7 +284,7 @@ async function isSafeWorktreeRemoval(worktreePath: string, baseRepoPath: string)
     const gitPath = path.join(resolved, '.git');
     const gitStat = await fs.stat(gitPath);
     if (gitStat.isDirectory()) {
-      console.error(`🛡️ SAFETY: Refusing to remove real git repo (has .git directory): ${resolved}`);
+      logger.error(`🛡️ SAFETY: Refusing to remove real git repo (has .git directory): ${resolved}`);
       return false;
     }
   } catch {
@@ -305,7 +306,7 @@ async function unlinkSymlinksInDir(dirPath: string): Promise<void> {
       const stat = await fs.lstat(target);
       if (stat.isSymbolicLink()) {
         await fs.unlink(target);
-        console.log(`🔗 Unlinked symlink before removal: ${target}`);
+        logger.info(`🔗 Unlinked symlink before removal: ${target}`);
       }
     } catch {
       // Doesn't exist — skip
@@ -322,17 +323,17 @@ export async function removeWorktree(baseRepoPath: string, worktreePath: string)
   try {
     // Safety check: refuse to delete project workspaces
     if (!(await isSafeWorktreeRemoval(worktreePath, baseRepoPath))) {
-      console.error(`🛡️ BLOCKED: removeWorktree refusing to delete: ${worktreePath}`);
+      logger.error(`🛡️ BLOCKED: removeWorktree refusing to delete: ${worktreePath}`);
       return;
     }
 
     // Check if worktree exists
     if (!(await worktreeExists(worktreePath))) {
-      console.log(`ℹ️  Worktree does not exist: ${worktreePath}`);
+      logger.info(`ℹ️  Worktree does not exist: ${worktreePath}`);
       return;
     }
 
-    console.log(`🧹 Removing worktree: ${worktreePath}`);
+    logger.info(`🧹 Removing worktree: ${worktreePath}`);
 
     // Unlink symlinks before any deletion to protect shared directories
     await unlinkSymlinksInDir(worktreePath);
@@ -343,14 +344,14 @@ export async function removeWorktree(baseRepoPath: string, worktreePath: string)
         `git -C ${escapeShell(baseRepoPath)} worktree remove ${escapeShell(worktreePath)}`,
         { cwd: baseRepoPath }
       );
-      console.log(`✅ Worktree removed: ${worktreePath}`);
+      logger.info(`✅ Worktree removed: ${worktreePath}`);
     } catch (error: unknown) {
       const errorMessage = error instanceof Error ? error.message : String(error);
       const isExpectedDirty = /contains modified or untracked|use --force/i.test(errorMessage);
       if (isExpectedDirty) {
-        console.log(`ℹ️  Snapshot worktree had local changes, removing with --force (expected for cleanup)`);
+        logger.info(`ℹ️  Snapshot worktree had local changes, removing with --force (expected for cleanup)`);
       } else {
-        console.warn(`⚠️  git worktree remove failed: ${errorMessage}, trying force remove...`);
+        logger.warn(`⚠️  git worktree remove failed: ${errorMessage}, trying force remove...`);
       }
 
       // Try force remove
@@ -359,14 +360,14 @@ export async function removeWorktree(baseRepoPath: string, worktreePath: string)
           `git -C ${escapeShell(baseRepoPath)} worktree remove --force ${escapeShell(worktreePath)}`,
           { cwd: baseRepoPath }
         );
-        console.log(`✅ Worktree force removed: ${worktreePath}`);
+        logger.info(`✅ Worktree force removed: ${worktreePath}`);
       } catch (forceError: unknown) {
         const forceErrorMessage = forceError instanceof Error ? forceError.message : String(forceError);
-        console.warn(`⚠️  Force remove also failed: ${forceErrorMessage}, falling back to manual deletion...`);
+        logger.warn(`⚠️  Force remove also failed: ${forceErrorMessage}, falling back to manual deletion...`);
         
         // Fallback: manual deletion (symlinks already unlinked above)
         await fs.rm(worktreePath, { recursive: true, force: true });
-        console.log(`✅ Worktree directory manually deleted: ${worktreePath}`);
+        logger.info(`✅ Worktree directory manually deleted: ${worktreePath}`);
       }
     }
 
@@ -378,7 +379,7 @@ export async function removeWorktree(baseRepoPath: string, worktreePath: string)
     }
   } catch (error: unknown) {
     const errorMessage = error instanceof Error ? error.message : String(error);
-    console.error(`❌ Error removing worktree: ${errorMessage}`);
+    logger.error(`❌ Error removing worktree: ${errorMessage}`);
     // Don't throw - cleanup failures shouldn't break the flow
   }
 }
@@ -403,7 +404,7 @@ export async function createWorktreeOnRemoteBranch(
     
     // Check if worktree already exists
     if (await worktreeExists(worktreePath)) {
-      console.log(`📸 Worktree already exists: ${worktreePath}`);
+      logger.info(`📸 Worktree already exists: ${worktreePath}`);
       return;
     }
 
@@ -415,7 +416,7 @@ export async function createWorktreeOnRemoteBranch(
     await configureSafeDirectory(baseRepoPath);
 
     // Fetch the remote branch first
-    console.log(`📥 Fetching remote branch: ${remoteBranch}...`);
+    logger.info(`📥 Fetching remote branch: ${remoteBranch}...`);
     const remoteParts = remoteBranch.split('/');
     const remoteName = remoteParts[0] || 'origin';
     const branchName = remoteParts.slice(1).join('/');
@@ -432,7 +433,7 @@ export async function createWorktreeOnRemoteBranch(
       if (errorMessage.includes('insufficient permission') || 
           errorMessage.includes('permission denied') ||
           errorMessage.includes('failed to write object')) {
-        console.warn(`⚠️  Permission error during fetch, attempting to fix permissions...`);
+        logger.warn(`⚠️  Permission error during fetch, attempting to fix permissions...`);
         
         try {
           // Try to fix permissions on .git/objects
@@ -440,7 +441,7 @@ export async function createWorktreeOnRemoteBranch(
           const objectsDir = path.join(gitDir, 'objects');
           
           await execCommand(`chmod -R u+w ${escapeShell(objectsDir)}`, { cwd: baseRepoPath });
-          console.log(`✅ Fixed permissions, retrying fetch...`);
+          logger.info(`✅ Fixed permissions, retrying fetch...`);
           
           // Retry the fetch
           await execCommand(
@@ -452,7 +453,7 @@ export async function createWorktreeOnRemoteBranch(
           try {
             const objectsDir = path.join(baseRepoPath, '.git', 'objects');
             await execCommand(`chmod -R 777 ${escapeShell(objectsDir)}`, { cwd: baseRepoPath });
-            console.log(`✅ Fixed permissions (777), retrying fetch...`);
+            logger.info(`✅ Fixed permissions (777), retrying fetch...`);
             
             // Retry the fetch
             await execCommand(
@@ -461,7 +462,7 @@ export async function createWorktreeOnRemoteBranch(
             );
           } catch (retryError) {
             // If retry also fails, throw the original error
-            console.error(`❌ Failed to fix permissions and retry: ${retryError instanceof Error ? retryError.message : String(retryError)}`);
+            logger.error(`❌ Failed to fix permissions and retry: ${retryError instanceof Error ? retryError.message : String(retryError)}`);
             throw fetchError;
           }
         }
@@ -482,7 +483,7 @@ export async function createWorktreeOnRemoteBranch(
         { cwd: baseRepoPath }
       );
       branchExists = true;
-      console.log(`ℹ️  Local branch ${actualLocalBranchName} already exists`);
+      logger.info(`ℹ️  Local branch ${actualLocalBranchName} already exists`);
     } catch {
       // Branch doesn't exist, will create it
       branchExists = false;
@@ -492,27 +493,27 @@ export async function createWorktreeOnRemoteBranch(
     try {
       if (branchExists) {
         // Branch exists, just add worktree pointing to it (without -b)
-        console.log(`📸 Creating worktree at ${worktreePath} for existing branch ${actualLocalBranchName}...`);
+        logger.info(`📸 Creating worktree at ${worktreePath} for existing branch ${actualLocalBranchName}...`);
         await execCommand(
           `git -C ${escapeShell(baseRepoPath)} worktree add ${escapeShell(worktreePath)} ${escapeShell(actualLocalBranchName)}`,
           { cwd: baseRepoPath }
         );
-        console.log(`✅ Worktree created for existing branch ${actualLocalBranchName}`);
+        logger.info(`✅ Worktree created for existing branch ${actualLocalBranchName}`);
       } else {
         // Create new branch and worktree
-        console.log(`📸 Creating worktree at ${worktreePath} on remote branch ${remoteBranch} with new branch ${actualLocalBranchName}...`);
+        logger.info(`📸 Creating worktree at ${worktreePath} on remote branch ${remoteBranch} with new branch ${actualLocalBranchName}...`);
         await execCommand(
           `git -C ${escapeShell(baseRepoPath)} worktree add -b ${escapeShell(actualLocalBranchName)} ${escapeShell(worktreePath)} ${escapeShell(remoteBranch)}`,
           { cwd: baseRepoPath }
         );
-        console.log(`✅ Worktree created directly on ${remoteBranch}`);
+        logger.info(`✅ Worktree created directly on ${remoteBranch}`);
       }
     } catch (error: unknown) {
       const errorMessage = error instanceof Error ? error.message : String(error);
       
       // If path is missing but already registered (stale worktree entry), prune and retry
       if (errorMessage.includes('missing but already registered') || errorMessage.includes('already registered worktree')) {
-        console.warn(`⚠️  Stale worktree entry for ${worktreePath}, pruning and retrying...`);
+        logger.warn(`⚠️  Stale worktree entry for ${worktreePath}, pruning and retrying...`);
         await execCommand(`git -C ${escapeShell(baseRepoPath)} worktree prune`, { cwd: baseRepoPath });
         try {
           if (branchExists) {
@@ -526,28 +527,28 @@ export async function createWorktreeOnRemoteBranch(
               { cwd: baseRepoPath }
             );
           }
-          console.log(`✅ Worktree created after prune`);
+          logger.info(`✅ Worktree created after prune`);
           return;
         } catch (retryError: unknown) {
           const retryErrorMessage = retryError instanceof Error ? retryError.message : String(retryError);
-          console.error(`❌ Failed to create worktree after prune: ${retryErrorMessage}`);
+          logger.error(`❌ Failed to create worktree after prune: ${retryErrorMessage}`);
           throw retryError;
         }
       }
       
       // If branch already exists error (race condition), try without -b
       if (errorMessage.includes('already exists') && !branchExists) {
-        console.warn(`⚠️  Branch ${actualLocalBranchName} already exists (race condition), trying to use existing branch...`);
+        logger.warn(`⚠️  Branch ${actualLocalBranchName} already exists (race condition), trying to use existing branch...`);
         try {
           await execCommand(
             `git -C ${escapeShell(baseRepoPath)} worktree add ${escapeShell(worktreePath)} ${escapeShell(actualLocalBranchName)}`,
             { cwd: baseRepoPath }
           );
-          console.log(`✅ Worktree created using existing branch ${actualLocalBranchName}`);
+          logger.info(`✅ Worktree created using existing branch ${actualLocalBranchName}`);
           return;
         } catch (retryError: unknown) {
           const retryErrorMessage = retryError instanceof Error ? retryError.message : String(retryError);
-          console.error(`❌ Failed to use existing branch: ${retryErrorMessage}`);
+          logger.error(`❌ Failed to use existing branch: ${retryErrorMessage}`);
           throw retryError;
         }
       }
@@ -558,7 +559,7 @@ export async function createWorktreeOnRemoteBranch(
         errorMessage.includes('branch.*is already checked out') ||
         errorMessage.includes('is already checked out')
       ) {
-        console.warn(`⚠️  Branch ${actualLocalBranchName} is already checked out in another worktree`);
+        logger.warn(`⚠️  Branch ${actualLocalBranchName} is already checked out in another worktree`);
         throw new Error(`BRANCH_ALREADY_CHECKED_OUT: ${errorMessage}`);
       }
       
@@ -567,7 +568,7 @@ export async function createWorktreeOnRemoteBranch(
     }
   } catch (error: unknown) {
     const errorMessage = error instanceof Error ? error.message : String(error);
-    console.error(`❌ Error creating worktree on remote branch: ${errorMessage}`);
+    logger.error(`❌ Error creating worktree on remote branch: ${errorMessage}`);
     throw error;
   }
 }
@@ -603,7 +604,7 @@ export async function listWorktrees(baseRepoPath: string): Promise<Array<{ path:
     
     return worktrees;
   } catch (error: unknown) {
-    console.warn(`⚠️  Error listing worktrees: ${error instanceof Error ? error.message : String(error)}`);
+    logger.warn(`⚠️  Error listing worktrees: ${error instanceof Error ? error.message : String(error)}`);
     return [];
   }
 }

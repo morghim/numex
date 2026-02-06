@@ -4,6 +4,7 @@
  */
 
 import { createProjectDatabase } from '../database/db.js';
+import { logger } from '../utils/logger.js';
 import { MetricsRepository } from '../database/repositories/metrics.repository.js';
 
 export interface AgentMetrics {
@@ -88,7 +89,7 @@ export class MetricsService {
         totalDuration: duration,
       });
 
-      console.log(`✅ Recorded metrics for agent ${agentId}, task ${taskId}`);
+      logger.info(`✅ Recorded metrics for agent ${agentId}, task ${taskId}`);
     } finally {
       dbManager.close();
     }
@@ -144,7 +145,7 @@ export class MetricsService {
     try {
       const metricsRepo = new MetricsRepository(dbManager);
       await metricsRepo.recordCostMetrics(cost);
-      console.log(`✅ Recorded cost metrics: ${cost.cost} ${cost.currency}`);
+      logger.info(`✅ Recorded cost metrics: ${cost.cost} ${cost.currency}`);
     } finally {
       dbManager.close();
     }

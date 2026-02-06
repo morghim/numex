@@ -34,7 +34,7 @@ export interface Task {
   startedAt: Date | null;
   completedAt: Date | null;
   errorMessage: string | null;
-  metadata: Record<string, any> | null;
+  metadata: Record<string, unknown> | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -54,7 +54,7 @@ export interface CreateTaskInput {
   workflowId?: string | null;
   workflowRunId?: string | null;
   assignedAgent?: string | null;
-  metadata?: Record<string, any> | null;
+  metadata?: Record<string, unknown> | null;
 }
 
 /**
@@ -70,7 +70,7 @@ export interface UpdateTaskInput {
   startedAt?: Date | null;
   completedAt?: Date | null;
   errorMessage?: string | null;
-  metadata?: Record<string, any> | null;
+  metadata?: Record<string, unknown> | null;
 }
 
 /**

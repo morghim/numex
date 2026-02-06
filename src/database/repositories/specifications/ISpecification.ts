@@ -8,7 +8,7 @@
  */
 export interface SqlQuery {
   query: string;
-  params: any[];
+  params: unknown[];
 }
 
 /**
@@ -141,7 +141,7 @@ export class NotSpecification<T> extends BaseSpecification<T> {
 export class FieldEqualsSpecification<T> extends BaseSpecification<T> {
   constructor(
     private field: string,
-    private value: any,
+    private value: unknown,
     private dbField?: string
   ) {
     super();
@@ -156,7 +156,7 @@ export class FieldEqualsSpecification<T> extends BaseSpecification<T> {
   }
 
   isSatisfiedBy(entity: T): boolean {
-    return (entity as any)[this.field] === this.value;
+    return (entity as Record<string, unknown>)[this.field] === this.value;
   }
 
   private camelToSnakeCase(str: string): string {
@@ -170,7 +170,7 @@ export class FieldEqualsSpecification<T> extends BaseSpecification<T> {
 export class FieldInSpecification<T> extends BaseSpecification<T> {
   constructor(
     private field: string,
-    private values: any[],
+    private values: unknown[],
     private dbField?: string
   ) {
     super();
@@ -186,7 +186,7 @@ export class FieldInSpecification<T> extends BaseSpecification<T> {
   }
 
   isSatisfiedBy(entity: T): boolean {
-    return this.values.includes((entity as any)[this.field]);
+    return this.values.includes((entity as Record<string, unknown>)[this.field]);
   }
 
   private camelToSnakeCase(str: string): string {
@@ -201,7 +201,7 @@ export class ComparisonSpecification<T> extends BaseSpecification<T> {
   constructor(
     private field: string,
     private operator: '>' | '<' | '>=' | '<=' | '!=' | 'LIKE',
-    private value: any,
+    private value: unknown,
     private dbField?: string
   ) {
     super();
@@ -216,22 +216,25 @@ export class ComparisonSpecification<T> extends BaseSpecification<T> {
   }
 
   isSatisfiedBy(entity: T): boolean {
-    const entityValue = (entity as any)[this.field];
+    const entityValue = (entity as Record<string, unknown>)[this.field];
+    const ev = entityValue as number;
+    const sv = this.value as number;
 
     switch (this.operator) {
       case '>':
-        return entityValue > this.value;
+        return ev > sv;
       case '<':
-        return entityValue < this.value;
+        return ev < sv;
       case '>=':
-        return entityValue >= this.value;
+        return ev >= sv;
       case '<=':
-        return entityValue <= this.value;
+        return ev <= sv;
       case '!=':
         return entityValue !== this.value;
-      case 'LIKE':
-        const pattern = this.value.replace(/%/g, '.*');
-        return new RegExp(pattern, 'i').test(entityValue);
+      case 'LIKE': {
+        const pattern = String(this.value).replace(/%/g, '.*');
+        return new RegExp(pattern, 'i').test(String(entityValue));
+      }
       default:
         return false;
     }

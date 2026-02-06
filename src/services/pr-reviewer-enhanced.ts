@@ -4,6 +4,7 @@
  */
 
 import { cursorAgentService } from './cursor-agent.service.js';
+import { logger } from '../utils/logger.js';
 import { enhancePromptWithGitHubMCP } from '../utils/prompt-github-mcp.js';
 import { PRReviewResult, PRReviewComment, BugReport } from './pr-reviewer.js';
 
@@ -43,10 +44,10 @@ export class EnhancedPRReviewerService {
     workspacePath: string
   ): Promise<EnhancedPRReviewResult> {
     try {
-      console.log(`🔍 Starting comprehensive review of PR #${prNumber} using agent with GitHub MCP...`);
+      logger.info(`🔍 Starting comprehensive review of PR #${prNumber} using agent with GitHub MCP...`);
 
       // Pre-flight check: Verify MCP tools are available
-      console.log(`🔍 Checking MCP tool availability...`);
+      logger.info(`🔍 Checking MCP tool availability...`);
       try {
         const { verifyGitHubMCPTools } = await import('./mcp-verification.service.js');
         const mcpCheck = await verifyGitHubMCPTools(workspacePath);
@@ -56,17 +57,17 @@ export class EnhancedPRReviewerService {
             `Missing: ${mcpCheck.missingTools.join(', ')}. ` +
             (mcpCheck.error ? `Error: ${mcpCheck.error}` : '');
           
-          console.error(`❌ ${errorMsg}`);
+          logger.error(`❌ ${errorMsg}`);
           throw new Error(errorMsg);
         }
         
-        console.log(`✅ All required MCP tools are available`);
-        console.log(`   Available tools: ${mcpCheck.availableTools.join(', ')}`);
+        logger.info(`✅ All required MCP tools are available`);
+        logger.info(`   Available tools: ${mcpCheck.availableTools.join(', ')}`);
       } catch (mcpError: any) {
         // If verification fails, log warning but continue (fallback will handle it)
-        console.warn(`⚠️  MCP tool verification failed: ${mcpError.message}`);
-        console.warn(`⚠️  Continuing with review, but agent may not be able to submit via MCP`);
-        console.warn(`⚠️  Fallback mechanism will be used if agent cannot submit`);
+        logger.warn(`⚠️  MCP tool verification failed: ${mcpError.message}`);
+        logger.warn(`⚠️  Continuing with review, but agent may not be able to submit via MCP`);
+        logger.warn(`⚠️  Fallback mechanism will be used if agent cannot submit`);
       }
 
       // Check todo coverage
@@ -74,9 +75,9 @@ export class EnhancedPRReviewerService {
       try {
         const { todoCoverageService } = await import('./todo-coverage.service.js');
         todoCoverage = await todoCoverageService.checkTodoCoverage(repo, prNumber, workspacePath);
-        console.log(`📋 Todo coverage: ${todoCoverage.coveredTodos}/${todoCoverage.totalTodos} todos covered`);
+        logger.info(`📋 Todo coverage: ${todoCoverage.coveredTodos}/${todoCoverage.totalTodos} todos covered`);
       } catch (e: any) {
-        console.warn(`⚠️ Could not check todo coverage: ${e.message}`);
+        logger.warn(`⚠️ Could not check todo coverage: ${e.message}`);
         // Continue without todo coverage
       }
 
@@ -95,9 +96,9 @@ export class EnhancedPRReviewerService {
       if (reviewToken) {
         customEnv.GITHUB_TOKEN = reviewToken;
         customEnv.GH_TOKEN = reviewToken; // Also set GH_TOKEN for GitHub CLI
-        console.log(`🔐 Using separate review token for PR review (token length: ${reviewToken.length})`);
+        logger.info(`🔐 Using separate review token for PR review (token length: ${reviewToken.length})`);
       } else {
-        console.log(`ℹ️  No review token configured, using main token`);
+        logger.info(`ℹ️  No review token configured, using main token`);
       }
 
       // Use agent to perform review (with longer timeout for comprehensive review)
@@ -114,11 +115,11 @@ export class EnhancedPRReviewerService {
       const reviewResponseText = typeof reviewResponse === 'string' ? reviewResponse : reviewResponse.text || JSON.stringify(reviewResponse);
       const reviewResult = this.parseReviewResponse(reviewResponseText, repo, prNumber, todoCoverage);
 
-      console.log(`✅ Review completed. Found ${reviewResult.bugsFound.length} bugs, ${reviewResult.securityIssues.length} security issues`);
+      logger.info(`✅ Review completed. Found ${reviewResult.bugsFound.length} bugs, ${reviewResult.securityIssues.length} security issues`);
 
       return reviewResult;
     } catch (e: any) {
-      console.error('❌ Error in enhanced PR review:', e);
+      logger.error('❌ Error in enhanced PR review:', e);
       throw e;
     }
   }
@@ -329,8 +330,8 @@ export class EnhancedPRReviewerService {
       }
     } catch {
       // Fallback: use agent text as review body (e.g. natural language or when review was submitted via MCP)
-      console.log('ℹ️  Using agent response as review (no JSON block found; MCP or natural-language response is fine)');
-      console.log(`ℹ️  Agent response length: ${response.length} chars`);
+      logger.info('ℹ️  Using agent response as review (no JSON block found; MCP or natural-language response is fine)');
+      logger.info(`ℹ️  Agent response length: ${response.length} chars`);
       reviewData = {
         summary: response.substring(0, 500),
         reviewBody: response,

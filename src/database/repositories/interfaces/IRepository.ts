@@ -110,7 +110,7 @@ export interface IRepository<T extends IEntity<TId>, TId = string> {
    * @param params - Query parameters
    * @returns Query results
    */
-  raw<R = any>(query: string, params?: any[]): Promise<R[]>;
+  raw<R = Record<string, unknown>>(query: string, params?: unknown[]): Promise<R[]>;
 }
 
 /**
