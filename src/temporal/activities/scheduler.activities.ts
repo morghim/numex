@@ -1,6 +1,12 @@
 /**
  * Scheduler Activities
- * Activities for task scheduling and workflow management
+ * Activities for task scheduling and workflow management. Reused by multiple workflows
+ * (no duplicate agent-start logic):
+ * - task-scheduler.workflow.ts: polls READY tasks and starts agent coordination per task
+ * - backlog-processor.workflow.ts: when agentAutomationEnabled, prepares task then starts
+ *   agent coordination via this same activity (same path as task scheduler).
+ *
+ * Exports: startAgentCoordinationWorkflowActivity, getRunningWorkflowsActivity.
  */
 
 import { createTemporalClient } from '../client.js';
@@ -13,7 +19,8 @@ export interface StartWorkflowInput {
 }
 
 /**
- * Start agent coordination workflow for a task
+ * Start agent coordination workflow for a task. Single implementation reused by
+ * task-scheduler workflow and backlog-processor workflow (prepare → this activity).
  */
 export async function startAgentCoordinationWorkflowActivity(
   input: StartWorkflowInput
