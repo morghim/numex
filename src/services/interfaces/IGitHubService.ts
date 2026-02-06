@@ -34,7 +34,7 @@ export interface IGitHubService {
     repo: string,
     prNumber: number,
     body: string,
-    comments: any[]
+    comments: Array<{ path: string; body: string; line?: number; side?: string }>
   ): Promise<{ url: string }>;
 
   /** Heuristic: should a PR be auto-created based on response and comment? */

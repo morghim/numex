@@ -53,29 +53,30 @@ export class TodoRepository
   /**
    * Map database row to Todo entity
    */
-  protected mapRowToEntity(row: TodoRow): Todo {
+  protected mapRowToEntity(row: Record<string, unknown>): Todo {
+    const r = row as unknown as TodoRow;
     return {
-      id: row.id,
-      taskId: row.task_id,
-      projectId: row.project_id,
-      title: row.title,
-      description: row.description,
-      status: row.status as TodoStatus,
-      priority: row.priority as TodoPriority,
-      orderIndex: row.order_index,
-      assignedAgent: row.assigned_agent,
-      workspacePath: row.workspace_path,
-      metadata: row.metadata ? JSON.parse(row.metadata) : null,
-      createdAt: new Date(row.created_at),
-      updatedAt: new Date(row.updated_at),
-      completedAt: row.completed_at ? new Date(row.completed_at) : null,
+      id: r.id,
+      taskId: r.task_id,
+      projectId: r.project_id,
+      title: r.title,
+      description: r.description,
+      status: r.status as TodoStatus,
+      priority: r.priority as TodoPriority,
+      orderIndex: r.order_index,
+      assignedAgent: r.assigned_agent,
+      workspacePath: r.workspace_path,
+      metadata: r.metadata ? JSON.parse(r.metadata) : null,
+      createdAt: new Date(r.created_at),
+      updatedAt: new Date(r.updated_at),
+      completedAt: r.completed_at ? new Date(r.completed_at) : null,
     };
   }
 
   /**
    * Map Todo entity to database row
    */
-  protected mapEntityToRow(entity: Partial<Todo>): Partial<TodoRow> {
+  protected mapEntityToRow(entity: Partial<Todo>): Record<string, unknown> {
     const row: Partial<TodoRow> = {};
 
     if (entity.id) row.id = entity.id;
@@ -177,7 +178,7 @@ export class TodoRepository
   async findBySpecification(spec: ISpecification<Todo>): Promise<Todo[]> {
     const { query, params } = spec.toSql();
     const sql = `SELECT * FROM ${this.tableName} WHERE ${query}`;
-    const rows = await this.raw<TodoRow>(sql, params);
+    const rows = await this.raw(sql, params);
     return rows.map((row) => this.mapRowToEntity(row));
   }
 
@@ -369,7 +370,7 @@ export class TodoRepository
        INNER JOIN todo_dependencies td ON t.id = td.depends_on_id
        WHERE td.todo_id = ?`
     );
-    const rows = stmt.all(todoId) as TodoRow[];
+    const rows = stmt.all(todoId) as Record<string, unknown>[];
 
     return rows.map((row) => this.mapRowToEntity(row));
   }
@@ -380,7 +381,7 @@ export class TodoRepository
        INNER JOIN todo_dependencies td ON t.id = td.todo_id
        WHERE td.depends_on_id = ?`
     );
-    const rows = stmt.all(todoId) as TodoRow[];
+    const rows = stmt.all(todoId) as Record<string, unknown>[];
 
     return rows.map((row) => this.mapRowToEntity(row));
   }

@@ -11,7 +11,7 @@ export interface QueryOptions {
   offset?: number;
   orderBy?: string;
   orderDirection?: 'ASC' | 'DESC';
-  filters?: Record<string, any>;
+  filters?: Record<string, unknown>;
 }
 
 /**
@@ -61,7 +61,7 @@ export type AsyncResult<T, E = Error> = Promise<Result<T, E>>;
 export interface ValidationError {
   field: string;
   message: string;
-  value?: any;
+  value?: unknown;
 }
 
 /**
@@ -71,7 +71,7 @@ export class RepositoryError extends Error {
   constructor(
     message: string,
     public readonly code: string,
-    public readonly details?: any
+    public readonly details?: Record<string, unknown>
   ) {
     super(message);
     this.name = 'RepositoryError';
@@ -79,7 +79,7 @@ export class RepositoryError extends Error {
 }
 
 export class NotFoundError extends RepositoryError {
-  constructor(entity: string, id: any) {
+  constructor(entity: string, id: unknown) {
     super(`${entity} with ID ${id} not found`, 'NOT_FOUND', { entity, id });
     this.name = 'NotFoundError';
   }
@@ -93,7 +93,7 @@ export class ValidationRepositoryError extends RepositoryError {
 }
 
 export class DuplicateError extends RepositoryError {
-  constructor(entity: string, field: string, value: any) {
+  constructor(entity: string, field: string, value: unknown) {
     super(
       `${entity} with ${field} '${value}' already exists`,
       'DUPLICATE',

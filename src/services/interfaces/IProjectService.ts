@@ -5,8 +5,8 @@
 
 export interface IProjectService {
   /** Get project by workspace path */
-  getProjectByWorkspace(workspacePath: string): Promise<any | null>;
+  getProjectByWorkspace(workspacePath: string): Promise<{ project: { id: string; name: string; [key: string]: unknown } } | null>;
 
   /** Get project by GitHub repo (owner/name) */
-  getProjectByGithubRepo(repo: string): Promise<any | null>;
+  getProjectByGithubRepo(repo: string): Promise<{ project: { id: string; name: string; [key: string]: unknown } } | null>;
 }

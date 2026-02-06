@@ -31,13 +31,13 @@ export abstract class BaseRepository<T extends IEntity<TId>, TId = string>
    * Map database row to entity
    * Must be implemented by concrete repositories
    */
-  protected abstract mapRowToEntity(row: any): T;
+  protected abstract mapRowToEntity(row: Record<string, unknown>): T;
 
   /**
    * Map entity to database row
    * Must be implemented by concrete repositories
    */
-  protected abstract mapEntityToRow(entity: Partial<T>): any;
+  protected abstract mapEntityToRow(entity: Partial<T>): Record<string, unknown>;
 
   /**
    * Validate entity data
@@ -72,9 +72,9 @@ export abstract class BaseRepository<T extends IEntity<TId>, TId = string>
    */
   protected buildWhereClause(
     criteria: Partial<T>
-  ): { clause: string; params: any[] } {
+  ): { clause: string; params: unknown[] } {
     const conditions: string[] = [];
-    const params: any[] = [];
+    const params: unknown[] = [];
 
     Object.entries(criteria).forEach(([key, value]) => {
       if (value !== undefined && value !== null) {
@@ -141,7 +141,7 @@ export abstract class BaseRepository<T extends IEntity<TId>, TId = string>
     const stmt = this.db.prepare(
       `SELECT * FROM ${this.tableName} WHERE id = ?`
     );
-    const row = stmt.get(id);
+    const row = stmt.get(id) as Record<string, unknown> | undefined;
 
     return row ? this.mapRowToEntity(row) : null;
   }
@@ -152,7 +152,7 @@ export abstract class BaseRepository<T extends IEntity<TId>, TId = string>
 
     const query = `SELECT * FROM ${this.tableName} ${orderBy} ${pagination}`;
     const stmt = this.db.prepare(query);
-    const rows = stmt.all();
+    const rows = stmt.all() as Record<string, unknown>[];
 
     return rows.map((row) => this.mapRowToEntity(row));
   }
@@ -185,7 +185,7 @@ export abstract class BaseRepository<T extends IEntity<TId>, TId = string>
     const query = `SELECT * FROM ${this.tableName} ${clause} LIMIT 1`;
 
     const stmt = this.db.prepare(query);
-    const row = stmt.get(...params);
+    const row = stmt.get(...params) as Record<string, unknown> | undefined;
 
     return row ? this.mapRowToEntity(row) : null;
   }
@@ -195,7 +195,7 @@ export abstract class BaseRepository<T extends IEntity<TId>, TId = string>
     const query = `SELECT * FROM ${this.tableName} ${clause}`;
 
     const stmt = this.db.prepare(query);
-    const rows = stmt.all(...params);
+    const rows = stmt.all(...params) as Record<string, unknown>[];
 
     return rows.map((row) => this.mapRowToEntity(row));
   }
@@ -208,14 +208,15 @@ export abstract class BaseRepository<T extends IEntity<TId>, TId = string>
     }
 
     // Generate ID if not provided
+    const mutable = data as Record<string, unknown>;
     if (!data.id) {
-      (data as any).id = this.generateId();
+      mutable.id = this.generateId();
     }
 
     // Add timestamps
     const now = new Date();
-    (data as any).createdAt = now;
-    (data as any).updatedAt = now;
+    mutable.createdAt = now;
+    mutable.updatedAt = now;
 
     // Map to database row
     const row = this.mapEntityToRow(data);
@@ -249,7 +250,7 @@ export abstract class BaseRepository<T extends IEntity<TId>, TId = string>
     const insertMany = this.db.transaction((items: Partial<T>[]) => {
       for (const item of items) {
         const entity = this.create(item);
-        created.push(entity as any);
+        created.push(entity as unknown as T);
       }
     });
 
@@ -266,7 +267,7 @@ export abstract class BaseRepository<T extends IEntity<TId>, TId = string>
     }
 
     // Update timestamp
-    (data as any).updatedAt = new Date();
+    (data as Record<string, unknown>).updatedAt = new Date();
 
     // Map to database row
     const row = this.mapEntityToRow(data);
@@ -293,7 +294,7 @@ export abstract class BaseRepository<T extends IEntity<TId>, TId = string>
     const { clause, params } = this.buildWhereClause(criteria);
 
     // Update timestamp
-    (data as any).updatedAt = new Date();
+    (data as Record<string, unknown>).updatedAt = new Date();
 
     // Map to database row
     const row = this.mapEntityToRow(data);
@@ -337,7 +338,7 @@ export abstract class BaseRepository<T extends IEntity<TId>, TId = string>
 
   async count(criteria?: Partial<T>): Promise<number> {
     let query = `SELECT COUNT(*) as count FROM ${this.tableName}`;
-    let params: any[] = [];
+    let params: unknown[] = [];
 
     if (criteria) {
       const { clause, params: whereParams } = this.buildWhereClause(criteria);
@@ -351,7 +352,7 @@ export abstract class BaseRepository<T extends IEntity<TId>, TId = string>
     return result.count;
   }
 
-  async raw<R = any>(query: string, params: any[] = []): Promise<R[]> {
+  async raw<R = Record<string, unknown>>(query: string, params: unknown[] = []): Promise<R[]> {
     const stmt = this.db.prepare(query);
     return stmt.all(...params) as R[];
   }
