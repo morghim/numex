@@ -7,7 +7,8 @@
  *   the backlog workflow for each item: prepares a task (project/task resolution),
  *   then starts the existing agent coordination workflow (same path as task scheduler).
  * - Triggers: POST /api/backlog/process (body: projectId, owner; optional agentAutomationEnabled),
- *   CLI `backlog-processor start` (env BACKLOG_AGENT_AUTOMATION_ENABLED or --agent-automation).
+ *   CLI `backlog-processor start` or `backlog-processor run` (env BACKLOG_AGENT_AUTOMATION_ENABLED or --agent-automation),
+ *   scripts: scripts/start-backlog-processor.ts, scripts/auto-backlog-processor.ts (env BACKLOG_AGENT_AUTOMATION_ENABLED).
  */
 
 import { Router, Request, Response } from 'express';

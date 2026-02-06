@@ -29,6 +29,7 @@ async function startAutoProcessor() {
       // Start the backlog processor workflow
       const workflowId = `backlog-processor-${Date.now()}`;
       
+      const agentAutomationEnabled = process.env.BACKLOG_AGENT_AUTOMATION_ENABLED === 'true';
       const handle = await client.workflow.start(processBacklogWorkflow, {
         taskQueue: process.env.TEMPORAL_TASK_QUEUE || 'opencode-tasks',
         workflowId,
@@ -37,6 +38,7 @@ async function startAutoProcessor() {
           owner: OWNER,
           maxItems: 50,
           autoAssign: true,
+          agentAutomationEnabled,
         }],
       });
 

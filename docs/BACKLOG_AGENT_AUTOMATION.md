@@ -18,8 +18,8 @@ Agent-driven automation for manual backlog steps: backlog items are turned into 
 | Trigger | How |
 |--------|-----|
 | **API** | `POST /api/backlog/process` with body `{ projectId, owner }`. Optional: `agentAutomationEnabled: true` or set env `BACKLOG_AGENT_AUTOMATION_ENABLED=true`. |
-| **CLI** | `backlog-processor start [--project-id ID] [--owner OWNER] [--agent-automation]` or set `BACKLOG_AGENT_AUTOMATION_ENABLED=true`. |
-| **Scripts** | Any script that starts the `processBacklogWorkflow` Temporal workflow with `agentAutomationEnabled: true`. |
+| **CLI** | `backlog-processor start` or `backlog-processor run` with `[--project-id ID] [--owner OWNER] [--agent-automation]` or set `BACKLOG_AGENT_AUTOMATION_ENABLED=true`. |
+| **Scripts** | `scripts/start-backlog-processor.ts`, `scripts/auto-backlog-processor.ts` start `processBacklogWorkflow`; set `BACKLOG_AGENT_AUTOMATION_ENABLED=true` for agent automation. |
 
 ## Feature flag
 

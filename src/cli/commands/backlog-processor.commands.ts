@@ -12,7 +12,41 @@ export function registerBacklogProcessorCommands(program: Command) {
     .command('backlog-processor')
     .description('Manage automatic backlog processing');
 
-  // Start processing
+  // Start processing (start and run both trigger the same workflow)
+  const startOptions = {
+    projectId: 'PVT_kwHOBGK2Jc4BNZNC',
+    owner: 'morghim',
+    maxItems: '50',
+    autoAssign: true,
+    agentAutomation: false,
+  };
+  const runBacklogWorkflow = async (options: typeof startOptions) => {
+    console.log('🚀 Starting backlog processor...\n');
+    const client = await createTemporalClient();
+    const agentAutomationEnabled = options.agentAutomation === true || process.env.BACKLOG_AGENT_AUTOMATION_ENABLED === 'true';
+    const workflowId = `backlog-processor-${Date.now()}`;
+    const handle = await client.workflow.start(processBacklogWorkflow, {
+      taskQueue: process.env.TEMPORAL_TASK_QUEUE || 'opencode-tasks',
+      workflowId,
+      args: [{
+        projectId: options.projectId,
+        owner: options.owner,
+        maxItems: parseInt(options.maxItems, 10),
+        autoAssign: options.autoAssign !== false,
+        agentAutomationEnabled,
+      }],
+    });
+    console.log(`✅ Started workflow: ${workflowId}`);
+    console.log(`   Run ID: ${handle.firstExecutionRunId}`);
+    console.log(`\n📊 Monitor at: http://localhost:8080/workflows/${workflowId}`);
+    const result = await handle.result();
+    console.log('\n✅ Processing complete!');
+    console.log(`   Processed: ${result.processed}`);
+    console.log(`   Completed: ${result.completed}`);
+    console.log(`   Failed: ${result.failed}`);
+    await client.connection.close();
+  };
+
   backlogProcessorCmd
     .command('start')
     .description('Start processing backlog items')
@@ -23,39 +57,26 @@ export function registerBacklogProcessorCommands(program: Command) {
     .option('--agent-automation', 'Enable agent automation (prepare task + start agent workflow per item)', false)
     .action(async (options) => {
       try {
-        console.log('🚀 Starting backlog processor...\n');
-
-        const client = await createTemporalClient();
-
-        const agentAutomationEnabled = options.agentAutomation === true || process.env.BACKLOG_AGENT_AUTOMATION_ENABLED === 'true';
-        const workflowId = `backlog-processor-${Date.now()}`;
-        const handle = await client.workflow.start(processBacklogWorkflow, {
-          taskQueue: process.env.TEMPORAL_TASK_QUEUE || 'opencode-tasks',
-          workflowId,
-          args: [{
-            projectId: options.projectId,
-            owner: options.owner,
-            maxItems: parseInt(options.maxItems, 10),
-            autoAssign: options.autoAssign !== false,
-            agentAutomationEnabled,
-          }],
-        });
-
-        console.log(`✅ Started workflow: ${workflowId}`);
-        console.log(`   Run ID: ${handle.firstExecutionRunId}`);
-        console.log(`\n📊 Monitor at: http://localhost:8080/workflows/${workflowId}`);
-
-        // Wait for result
-        const result = await handle.result();
-
-        console.log('\n✅ Processing complete!');
-        console.log(`   Processed: ${result.processed}`);
-        console.log(`   Completed: ${result.completed}`);
-        console.log(`   Failed: ${result.failed}`);
-
-        await client.connection.close();
+        await runBacklogWorkflow(options);
       } catch (error: any) {
         console.error('❌ Failed to start backlog processor:', error.message);
+        process.exit(1);
+      }
+    });
+
+  backlogProcessorCmd
+    .command('run')
+    .description('Run backlog processing once (same as start; triggers processBacklogWorkflow)')
+    .option('--project-id <id>', 'GitHub Project ID', startOptions.projectId)
+    .option('--owner <owner>', 'GitHub owner', startOptions.owner)
+    .option('--max-items <number>', 'Maximum items to process', startOptions.maxItems)
+    .option('--auto-assign', 'Auto-assign to agents', startOptions.autoAssign)
+    .option('--agent-automation', 'Enable agent automation (prepare task + start agent workflow per item)', startOptions.agentAutomation)
+    .action(async (options) => {
+      try {
+        await runBacklogWorkflow(options);
+      } catch (error: any) {
+        console.error('❌ Failed to run backlog processor:', error.message);
         process.exit(1);
       }
     });
