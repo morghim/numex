@@ -1,11 +1,17 @@
 /**
  * GitHub Webhook Handlers
- * 
+ *
  * This file contains webhook handler functions that process GitHub events.
  * The Express server setup and routing have been moved to src/server.ts.
- * 
+ *
  * Handler functions exported from this file are used by:
  * - src/api/routes/webhook.routes.ts (webhook route handlers)
+ *
+ * Task/project resolution: This file resolves project (by workspace) and gets or creates
+ * a task by GitHub issue number in several places (e.g. startAgentWorkflowForIssue, /plan).
+ * For the same logical resolution in the backlog workflow (resolve project by repo, get-or-create
+ * task by issue), see prepareTaskForBacklogItemActivity in
+ * src/temporal/activities/backlog-processor.activities.ts (uses getProjectByGithubRepo(repo)).
  */
 
 import { config } from './config/index.js';
@@ -61,7 +67,10 @@ console.error = (...args: any[]) => writeLog('error', args);
 
 /**
  * Start Temporal agent coordination workflow for a GitHub issue.
- * Ensures a task exists for the issue, then starts the workflow.
+ * Ensures a task exists for the issue (project by workspace, get-or-create task by issue number),
+ * then starts the workflow. Same task/project resolution pattern as prepareTaskForBacklogItemActivity
+ * (backlog-processor.activities.ts); here we use getProjectByWorkspace(workspacePath) because
+ * workspace is known from webhook context.
  */
 export async function startAgentWorkflowForIssue(
   repo: string,
@@ -667,7 +676,7 @@ export async function handleMentionCommandFromIssueComment(payload: {
         .filter(Boolean)
         .join('\n');
 
-      // Get or create task for this issue/PR
+      // Get or create task for this issue/PR (task/project resolution; see prepareTaskForBacklogItemActivity in backlog-processor.activities.ts)
       const project = await projectService.getProjectByWorkspace(workspacePath);
       if (!project) {
         await githubService.postComment(

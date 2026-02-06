@@ -82,6 +82,10 @@ export async function syncBacklogFromGitHub(input: {
  * IMPORTANT: Activities must not call other activities (Temporal rule). This activity only
  * prepares task/project data. The workflow must call startAgentCoordinationWorkflowActivity
  * after this one; see processBacklogWorkflow when agentAutomationEnabled is true.
+ *
+ * Task/project resolution reference: same pattern (get project, get-or-create task by issue)
+ * exists in src/webhook-server.ts (startAgentWorkflowForIssue and /plan handler use
+ * getProjectByWorkspace(workspacePath); here we use getProjectByGithubRepo(repository)).
  */
 export async function prepareTaskForBacklogItemActivity(input: {
   repository: string;
