@@ -4,7 +4,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import type { WorkflowResult } from '../complex-workflow.js';
+import type { WorkflowResult } from '../dev/complex-workflow.js';
 
 // Mock dependencies before imports
 vi.mock('../../src/services/task.service.js', () => ({
@@ -104,7 +104,7 @@ describe('Complex Workflow', () => {
 
   describe('validateSecurityRequirements', () => {
     it('should validate security requirements', async () => {
-      const { validateSecurityRequirements } = await import('../complex-workflow.js');
+      const { validateSecurityRequirements } = await import('../dev/complex-workflow.js');
       
       const result = validateSecurityRequirements(mockWorkspacePath);
       
@@ -115,7 +115,7 @@ describe('Complex Workflow', () => {
     });
 
     it('should return valid when no issues found', async () => {
-      const { validateSecurityRequirements } = await import('../complex-workflow.js');
+      const { validateSecurityRequirements } = await import('../dev/complex-workflow.js');
       
       const result = validateSecurityRequirements('/test/path');
       
@@ -129,7 +129,7 @@ describe('Complex Workflow', () => {
       vi.mocked(agentService.getAgentByType).mockResolvedValue(mockPlannerAgent as any);
       vi.mocked(cursorAgentService.spawnAgentAndCollectResponse).mockResolvedValue('Test plan with steps');
 
-      const { runComplexWorkflow } = await import('../complex-workflow.js');
+      const { runComplexWorkflow } = await import('../dev/complex-workflow.js');
       
       const result = await runComplexWorkflow(mockWorkspacePath, mockTaskId, {
         skipVerifier: true,
@@ -146,7 +146,7 @@ describe('Complex Workflow', () => {
     it('should handle planner agent not found', async () => {
       vi.mocked(agentService.getAgentByType).mockResolvedValue(null);
 
-      const { runComplexWorkflow } = await import('../complex-workflow.js');
+      const { runComplexWorkflow } = await import('../dev/complex-workflow.js');
       
       // Planner agent not found should return error result
       const result = await runComplexWorkflow(mockWorkspacePath, mockTaskId, {
@@ -166,7 +166,7 @@ describe('Complex Workflow', () => {
         new Error('Planner failed')
       );
 
-      const { runComplexWorkflow } = await import('../complex-workflow.js');
+      const { runComplexWorkflow } = await import('../dev/complex-workflow.js');
       
       const result = await runComplexWorkflow(mockWorkspacePath, mockTaskId, {
         skipVerifier: true,
@@ -188,7 +188,7 @@ describe('Complex Workflow', () => {
         .mockResolvedValueOnce('Test plan')
         .mockResolvedValueOnce('Implementation completed');
 
-      const { runComplexWorkflow } = await import('../complex-workflow.js');
+      const { runComplexWorkflow } = await import('../dev/complex-workflow.js');
       
       const result = await runComplexWorkflow(mockWorkspacePath, mockTaskId, {
         skipVerifier: true,
@@ -207,7 +207,7 @@ describe('Complex Workflow', () => {
         .mockResolvedValueOnce(null);
       vi.mocked(cursorAgentService.spawnAgentAndCollectResponse).mockResolvedValueOnce('Test plan');
 
-      const { runComplexWorkflow } = await import('../complex-workflow.js');
+      const { runComplexWorkflow } = await import('../dev/complex-workflow.js');
       
       // Implementer is required, so it should return error result
       const result = await runComplexWorkflow(mockWorkspacePath, mockTaskId, {
@@ -229,7 +229,7 @@ describe('Complex Workflow', () => {
         .mockResolvedValueOnce('Test plan')
         .mockRejectedValueOnce(new Error('Implementation failed'));
 
-      const { runComplexWorkflow } = await import('../complex-workflow.js');
+      const { runComplexWorkflow } = await import('../dev/complex-workflow.js');
       
       const result = await runComplexWorkflow(mockWorkspacePath, mockTaskId, {
         skipVerifier: true,
@@ -254,7 +254,7 @@ describe('Complex Workflow', () => {
         .mockResolvedValueOnce('Implementation completed')
         .mockResolvedValueOnce('Verification passed');
 
-      const { runComplexWorkflow } = await import('../complex-workflow.js');
+      const { runComplexWorkflow } = await import('../dev/complex-workflow.js');
       
       const result = await runComplexWorkflow(mockWorkspacePath, mockTaskId, {
         skipQA: true,
@@ -276,7 +276,7 @@ describe('Complex Workflow', () => {
         .mockResolvedValueOnce('Implementation completed')
         .mockResolvedValueOnce('Verification found some issues');
 
-      const { runComplexWorkflow } = await import('../complex-workflow.js');
+      const { runComplexWorkflow } = await import('../dev/complex-workflow.js');
       
       const result = await runComplexWorkflow(mockWorkspacePath, mockTaskId, {
         skipQA: true,
@@ -297,7 +297,7 @@ describe('Complex Workflow', () => {
         .mockResolvedValueOnce('Test plan')
         .mockResolvedValueOnce('Implementation completed');
 
-      const { runComplexWorkflow } = await import('../complex-workflow.js');
+      const { runComplexWorkflow } = await import('../dev/complex-workflow.js');
       
       // Verifier agent not found should be handled gracefully (like QA and Security)
       const result = await runComplexWorkflow(mockWorkspacePath, mockTaskId, {
@@ -324,7 +324,7 @@ describe('Complex Workflow', () => {
         .mockResolvedValueOnce('Verification passed')
         .mockResolvedValueOnce('All tests passed');
 
-      const { runComplexWorkflow } = await import('../complex-workflow.js');
+      const { runComplexWorkflow } = await import('../dev/complex-workflow.js');
       
       const result = await runComplexWorkflow(mockWorkspacePath, mockTaskId, {
         skipSecurity: true,
@@ -346,7 +346,7 @@ describe('Complex Workflow', () => {
         .mockResolvedValueOnce('Implementation completed')
         .mockResolvedValueOnce('Verification passed');
 
-      const { runComplexWorkflow } = await import('../complex-workflow.js');
+      const { runComplexWorkflow } = await import('../dev/complex-workflow.js');
       
       const result = await runComplexWorkflow(mockWorkspacePath, mockTaskId, {
         skipSecurity: true,
@@ -369,7 +369,7 @@ describe('Complex Workflow', () => {
         .mockResolvedValueOnce('Verification passed')
         .mockRejectedValueOnce(new Error('QA tests failed'));
 
-      const { runComplexWorkflow } = await import('../complex-workflow.js');
+      const { runComplexWorkflow } = await import('../dev/complex-workflow.js');
       
       const result = await runComplexWorkflow(mockWorkspacePath, mockTaskId, {
         skipSecurity: true,
@@ -395,7 +395,7 @@ describe('Complex Workflow', () => {
         .mockResolvedValueOnce('All tests passed')
         .mockResolvedValueOnce('Security review passed - no vulnerabilities found');
 
-      const { runComplexWorkflow } = await import('../complex-workflow.js');
+      const { runComplexWorkflow } = await import('../dev/complex-workflow.js');
       
       const result = await runComplexWorkflow(mockWorkspacePath, mockTaskId, {});
 
@@ -419,7 +419,7 @@ describe('Complex Workflow', () => {
         .mockResolvedValueOnce('All tests passed')
         .mockResolvedValueOnce('Security review found vulnerability: SQL injection risk');
 
-      const { runComplexWorkflow } = await import('../complex-workflow.js');
+      const { runComplexWorkflow } = await import('../dev/complex-workflow.js');
       
       const result = await runComplexWorkflow(mockWorkspacePath, mockTaskId, {});
 
@@ -441,7 +441,7 @@ describe('Complex Workflow', () => {
         .mockResolvedValueOnce('Verification passed')
         .mockResolvedValueOnce('All tests passed');
 
-      const { runComplexWorkflow } = await import('../complex-workflow.js');
+      const { runComplexWorkflow } = await import('../dev/complex-workflow.js');
       
       const result = await runComplexWorkflow(mockWorkspacePath, mockTaskId, {});
 
@@ -466,7 +466,7 @@ describe('Complex Workflow', () => {
         .mockResolvedValueOnce('All tests passed successfully')
         .mockResolvedValueOnce('Security review passed - no issues found');
 
-      const { runComplexWorkflow } = await import('../complex-workflow.js');
+      const { runComplexWorkflow } = await import('../dev/complex-workflow.js');
       
       const result = await runComplexWorkflow(mockWorkspacePath, mockTaskId, {});
 
@@ -482,7 +482,7 @@ describe('Complex Workflow', () => {
     it('should handle task not found', async () => {
       vi.mocked(taskService.getTask).mockResolvedValue(null);
 
-      const { runComplexWorkflow } = await import('../complex-workflow.js');
+      const { runComplexWorkflow } = await import('../dev/complex-workflow.js');
       
       // Task not found should return error result
       const result = await runComplexWorkflow(mockWorkspacePath, mockTaskId, {});
@@ -498,7 +498,7 @@ describe('Complex Workflow', () => {
       vi.mocked(cursorAgentService.spawnAgentAndCollectResponse)
         .mockResolvedValueOnce('Implementation completed');
 
-      const { runComplexWorkflow } = await import('../complex-workflow.js');
+      const { runComplexWorkflow } = await import('../dev/complex-workflow.js');
       
       const result = await runComplexWorkflow(mockWorkspacePath, mockTaskId, {
         skipPlanner: true,
@@ -520,7 +520,7 @@ describe('Complex Workflow', () => {
         .mockResolvedValueOnce('Test plan')
         .mockResolvedValueOnce('Implementation completed');
 
-      const { runComplexWorkflow } = await import('../complex-workflow.js');
+      const { runComplexWorkflow } = await import('../dev/complex-workflow.js');
       
       const result = await runComplexWorkflow(mockWorkspacePath, mockTaskId, {
         skipVerifier: true,
@@ -543,7 +543,7 @@ describe('Complex Workflow', () => {
         .mockResolvedValueOnce('Implementation completed')
         .mockResolvedValueOnce('Verification passed');
 
-      const { runComplexWorkflow } = await import('../complex-workflow.js');
+      const { runComplexWorkflow } = await import('../dev/complex-workflow.js');
       
       const result = await runComplexWorkflow(mockWorkspacePath, mockTaskId, {
         skipQA: true,
@@ -567,7 +567,7 @@ describe('Complex Workflow', () => {
         .mockResolvedValueOnce('Verification passed')
         .mockResolvedValueOnce('All tests passed');
 
-      const { runComplexWorkflow } = await import('../complex-workflow.js');
+      const { runComplexWorkflow } = await import('../dev/complex-workflow.js');
       
       const result = await runComplexWorkflow(mockWorkspacePath, mockTaskId, {
         skipSecurity: true,
@@ -581,7 +581,7 @@ describe('Complex Workflow', () => {
     it('should handle workflow errors gracefully', async () => {
       vi.mocked(taskService.getTask).mockRejectedValue(new Error('Database error'));
 
-      const { runComplexWorkflow } = await import('../complex-workflow.js');
+      const { runComplexWorkflow } = await import('../dev/complex-workflow.js');
       
       // Workflow should catch errors and return a failure result
       const result = await runComplexWorkflow(mockWorkspacePath, mockTaskId, {});
@@ -599,7 +599,7 @@ describe('Complex Workflow', () => {
         .mockResolvedValueOnce('Test plan')
         .mockResolvedValueOnce('Implementation completed');
 
-      const { runComplexWorkflow } = await import('../complex-workflow.js');
+      const { runComplexWorkflow } = await import('../dev/complex-workflow.js');
       
       await runComplexWorkflow(mockWorkspacePath, mockTaskId, {
         skipVerifier: true,
