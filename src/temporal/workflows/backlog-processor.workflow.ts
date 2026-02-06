@@ -1,6 +1,9 @@
 /**
  * Backlog Processor Workflow
- * Automatically processes backlog items from GitHub Projects.
+ * Automatically processes backlog items from GitHub Projects. Activities live in
+ * backlog-processor.activities.ts (syncBacklogFromGitHub, prepareTaskForBacklogItemActivity,
+ * processBacklogItem, updateIssueStatus); this workflow orchestrates them.
+ *
  * When agentAutomationEnabled is true: for each item the workflow calls prepareTaskForBacklogItem
  * then startAgentCoordinationWorkflowActivity (same path as task scheduler). Activities do not
  * call other activities; the workflow orchestrates both.

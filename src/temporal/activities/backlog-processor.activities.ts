@@ -1,15 +1,17 @@
 /**
  * Backlog Processor Activities
- * Activities for processing backlog items
+ * Activities for processing backlog items. Used by processBacklogWorkflow (backlog-processor.workflow.ts).
+ * - syncBacklogFromGitHub: fetch backlog items from GitHub Project
+ * - prepareTaskForBacklogItemActivity: resolve project by repo, get or create task (used when agentAutomationEnabled)
+ * - processBacklogItem: legacy per-item processing
+ * - updateIssueStatus: update GitHub issue status
  */
 
 import { githubCLI } from '../../services/github-cli.service.js';
-import { githubProjectBacklogService } from '../../services/github-project-backlog.service.js';
 import { projectService } from '../../services/project.service.js';
 import { taskService, TaskServiceCallerContext } from '../../services/task.service.js';
 import { analyzeCodebase } from '../../services/codebase-analysis.service.js';
 import { setupAgents } from '../../services/agent-setup.service.js';
-import { execCommand } from '../../utils/shell.js';
 import path from 'path';
 
 /** Result of preparing a task for a backlog item: used to start agent coordination workflow. */
