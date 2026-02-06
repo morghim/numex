@@ -85,7 +85,8 @@ export async function processBacklogWorkflow(input: BacklogProcessorInput): Prom
       });
 
       if (agentAutomationEnabled) {
-        // Agent-driven automation: workflow calls prepare then startAgentCoordinationWorkflowActivity (no activity calling activity).
+        // First workflow: backlog item → create/get task (prepare) → start existing agent coordination
+        // workflow via startAgentCoordinationWorkflowActivity (same path as task scheduler). No new agent-spawning logic.
         try {
           const prepared = await prepareTaskForBacklogItemActivity({
             repository: item.repository,
