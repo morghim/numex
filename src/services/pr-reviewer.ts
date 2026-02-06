@@ -512,7 +512,7 @@ Please implement this feature following best practices and ensure all requiremen
     const filePath = `${workspacePath}/${bug.file}`;
     const { promises: fs } = await import('fs');
     
-    let content = await fs.readFile(filePath, 'utf-8');
+    const content = await fs.readFile(filePath, 'utf-8');
     const lines = content.split('\n');
 
     // Apply fix based on bug type

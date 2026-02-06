@@ -295,12 +295,13 @@ export class KnowledgeBaseService {
       }
 
       switch (resolution) {
-        case 'keep-newer':
+        case 'keep-newer': {
           const newer = entry1.createdAt > entry2.createdAt ? entry1 : entry2;
           const older = entry1.createdAt > entry2.createdAt ? entry2 : entry1;
           kbRepo.delete(older.id);
           return [newer];
-        case 'merge':
+        }
+        case 'merge': {
           // Merge content (simplified - in production, use proper merge logic)
           const merged = kbRepo.create({
             projectId: entry1.projectId,
@@ -321,7 +322,8 @@ export class KnowledgeBaseService {
           kbRepo.delete(entry1.id);
           kbRepo.delete(entry2.id);
           return [merged];
-        case 'keep-both':
+        }
+        case 'keep-both': {
           // Mark both as versions by recreating with updated metadata
           kbRepo.delete(entry1.id);
           kbRepo.delete(entry2.id);
@@ -350,6 +352,7 @@ export class KnowledgeBaseService {
             },
           });
           return [updated1, updated2];
+        }
         default:
           throw new Error(`Unknown resolution strategy: ${resolution}`);
       }

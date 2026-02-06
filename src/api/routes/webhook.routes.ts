@@ -131,7 +131,7 @@ async function handlePingEvent(req: Request, res: Response): Promise<void> {
  * Handle pull request events
  */
 async function handlePullRequestEvent(
-  req: Request<{}, {}, GitHubWebhookPayload>,
+  req: Request<Record<string, string>, unknown, GitHubWebhookPayload>,
   res: Response
 ): Promise<void> {
   const { action, pull_request, repository } = req.body;
@@ -164,7 +164,7 @@ async function handlePullRequestEvent(
  * Handle PR review events
  */
 async function handlePRReviewEvent(
-  req: Request<{}, {}, GitHubWebhookPayload>,
+  req: Request<Record<string, string>, unknown, GitHubWebhookPayload>,
   res: Response
 ): Promise<void> {
   const { action, pull_request, repository, comment, review } = req.body;
@@ -210,7 +210,7 @@ async function handlePRReviewEvent(
  * Handle issue events
  */
 async function handleIssueEvent(
-  req: Request<{}, {}, GitHubWebhookPayload>,
+  req: Request<Record<string, string>, unknown, GitHubWebhookPayload>,
   res: Response
 ): Promise<void> {
   const { action, issue, repository, label } = req.body;
@@ -299,7 +299,7 @@ async function handleIssueEvent(
  * Handle issue comment events
  */
 async function handleIssueCommentEvent(
-  req: Request<{}, {}, GitHubWebhookPayload>,
+  req: Request<Record<string, string>, unknown, GitHubWebhookPayload>,
   res: Response
 ): Promise<void> {
   const { action, issue, comment, repository } = req.body;
@@ -345,7 +345,7 @@ router.post(
   '/',
   webhookRateLimit,
   verifyWebhookSignature,
-  async (req: Request<{}, {}, GitHubWebhookPayload>, res: Response, next: NextFunction) => {
+  async (req: Request<Record<string, string>, unknown, GitHubWebhookPayload>, res: Response, next: NextFunction) => {
     try {
       const eventHeader = req.headers['x-github-event'] || req.headers['X-GitHub-Event'];
       const event = Array.isArray(eventHeader) ? eventHeader[0] : eventHeader;

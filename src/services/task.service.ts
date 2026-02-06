@@ -77,7 +77,7 @@ export class TaskService {
     console.log('═══════════════════════════════════════════════════════════════');
     console.log(`   Full Input: ${JSON.stringify(input, null, 2)}`);
     console.log(`   Input Keys: ${Object.keys(input).join(', ')}`);
-    console.log(`   Has workspacePath in input: ${!!workspacePathFromInput ? 'YES ✅' : 'NO ❌'}`);
+    console.log(`   Has workspacePath in input: ${workspacePathFromInput ? 'YES ✅' : 'NO ❌'}`);
     console.log(`   workspacePath from input: ${workspacePathFromInput || 'NOT_IN_INPUT'}`);
     console.log(`   workspacePath parameter: ${workspacePath}`);
     console.log(`   workspacePath source: ${workspacePathSource}`);

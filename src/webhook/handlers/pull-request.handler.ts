@@ -26,7 +26,7 @@ export async function handlePullRequest(
     const issueMatch = prBody.match(/issue\s*#?(\d+)|fixes?\s*#?(\d+)|closes?\s*#?(\d+)/i);
     const issueNum = issueMatch ? parseInt(issueMatch[1] || issueMatch[2] || issueMatch[3], 10) : null;
 
-    const identifier = issueNum || pr.number;
+    const _identifier = issueNum || pr.number;
     const sessionInfo = issueNum ? await sessionManager.getSessionInfo(repo, issueNum) : null;
     const workspacePath = providedWorkspacePath || sessionInfo?.snapshotWorkspacePath || config.workspacePath;
 
@@ -79,7 +79,7 @@ export async function handlePRReview(
   repo: string,
   pr: any,
   reviewData: any,
-  providedWorkspacePath?: string
+  _providedWorkspacePath?: string
 ): Promise<void> {
   logger.info(`PR Review comment on PR #${pr.number}`, { repo });
 

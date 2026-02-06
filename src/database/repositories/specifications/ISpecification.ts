@@ -229,9 +229,10 @@ export class ComparisonSpecification<T> extends BaseSpecification<T> {
         return entityValue <= this.value;
       case '!=':
         return entityValue !== this.value;
-      case 'LIKE':
+      case 'LIKE': {
         const pattern = this.value.replace(/%/g, '.*');
         return new RegExp(pattern, 'i').test(entityValue);
+      }
       default:
         return false;
     }

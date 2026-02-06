@@ -102,6 +102,7 @@ export class MCPTodoSyncService {
             };
           }
           
+          {
           const todoWorkspacePath = task.workspacePath || resolvedPath;
           console.log('📝 [MCP Todo Sync] Creating todo', {
             taskId: operation.taskId,
@@ -139,6 +140,7 @@ export class MCPTodoSyncService {
             success: true,
             todo: newTodo,
           };
+          }
 
         case 'update':
           if (!operation.todoId) {
@@ -152,6 +154,7 @@ export class MCPTodoSyncService {
             };
           }
           
+          {
           // Get existing todo to log workspace path
           const existingTodoForUpdate = todoRepo.getById(operation.todoId);
           console.log('📝 [MCP Todo Sync] Updating todo', {
@@ -198,6 +201,7 @@ export class MCPTodoSyncService {
             success: true,
             todo: updatedTodo,
           };
+          }
 
         case 'complete':
           if (!operation.todoId) {
@@ -211,6 +215,7 @@ export class MCPTodoSyncService {
             };
           }
           
+          {
           const existingTodoForComplete = todoRepo.getById(operation.todoId);
           console.log('✅ [MCP Todo Sync] Completing todo', {
             todoId: operation.todoId,
@@ -242,6 +247,7 @@ export class MCPTodoSyncService {
             success: true,
             todo: completedTodo,
           };
+          }
 
         case 'delete':
           if (!operation.todoId) {
@@ -255,6 +261,7 @@ export class MCPTodoSyncService {
             };
           }
           
+          {
           const existingTodo = todoRepo.getById(operation.todoId);
           if (!existingTodo) {
             console.error('❌ [MCP Todo Sync] Delete failed: todo not found', {
@@ -285,6 +292,7 @@ export class MCPTodoSyncService {
             success: true,
             todo: existingTodo,
           };
+          }
 
         default:
           console.error('❌ [MCP Todo Sync] Unknown operation', {

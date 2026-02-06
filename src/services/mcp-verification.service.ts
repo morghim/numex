@@ -137,7 +137,7 @@ export async function verifyMCPToolsAvailable(
     const testPrompt = `List available MCP tools. Use the MCP server to list resources or tools.`;
     
     let availableTools: string[] = [];
-    let detectedTools: Set<string> = new Set();
+    const detectedTools: Set<string> = new Set();
     
     try {
       // Spawn agent with test prompt and capture tool calls

@@ -10,7 +10,7 @@ export function escapeShell(str: string): string {
   // variable expansion ($FOO), and other shell metacharacter evaluation.
   //
   // Example: abc'def -> 'abc'"'"'def'
-  return `'${String(str).replace(/'/g, `'\"'\"'`)}'`;
+  return `'${String(str).replace(/'/g, `'"'"'`)}'`;
 }
 
 /**

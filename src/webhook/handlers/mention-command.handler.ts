@@ -255,7 +255,7 @@ async function handlePlanCommand(ctx: CmdContext): Promise<void> {
 }
 
 async function handleContinueCommand(ctx: CmdContext): Promise<void> {
-  const { repo, issueNum, workspacePath, isPR, comment, commandKey, issue, providedWorkspacePath } = ctx;
+  const { repo, issueNum, workspacePath, isPR, comment, commandKey, issue, providedWorkspacePath: _providedWorkspacePath1 } = ctx;
   const extra = stripMentionAndCommand(comment.body || '');
 
   if (isPR) {
@@ -325,7 +325,7 @@ async function handleContinueCommand(ctx: CmdContext): Promise<void> {
 }
 
 async function handleImplementCommand(ctx: CmdContext): Promise<void> {
-  const { repo, issueNum, workspacePath, isPR, comment, commandKey, issue, providedWorkspacePath } = ctx;
+  const { repo, issueNum, workspacePath, isPR, comment, commandKey, issue, providedWorkspacePath: _providedWorkspacePath2 } = ctx;
   const extra = stripMentionAndCommand(comment.body || '');
 
   if (isPR) {
@@ -455,7 +455,7 @@ async function handleCheckTestsCommand(ctx: CmdContext & { command: string }): P
 }
 
 async function handleRefactorCommand(ctx: CmdContext): Promise<void> {
-  const { repo, issueNum, workspacePath, isPR, comment, commandKey, issue, providedWorkspacePath } = ctx;
+  const { repo, issueNum, workspacePath, isPR, comment, commandKey, issue, providedWorkspacePath: _providedWorkspacePath3 } = ctx;
   const extra = stripMentionAndCommand(comment.body || '');
 
   if (isPR) {

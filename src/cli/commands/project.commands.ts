@@ -197,7 +197,7 @@ export function registerProjectCommands(program: Command) {
 
         // Get GitHub Project ID
         let githubProjectId = options.projectId;
-        let githubRepo = options.repo || project.project.githubRepo;
+        const githubRepo = options.repo || project.project.githubRepo;
 
         if (!githubProjectId) {
           // Try to list projects and let user select
