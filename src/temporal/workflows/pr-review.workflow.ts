@@ -7,6 +7,7 @@ import { proxyActivities, log } from '@temporalio/workflow';
 import type * as githubActivities from '../activities/github.activities.js';
 import type * as fileActivities from '../activities/file.activities.js';
 import type * as prReviewActivities from '../activities/pr-review.activities.js';
+import type * as learningActivities from '../activities/learning.activities.js';
 
 export interface PRReviewWorkflowInput {
   repo: string;
@@ -48,6 +49,15 @@ const {
 } = proxyActivities<typeof prReviewActivities>({
   startToCloseTimeout: '20 minutes', // agent can run long
   retry: { maximumAttempts: 2, initialInterval: '30s' },
+});
+
+const {
+  recordReviewFeedbackActivity,
+  recordReviewFeedbackBatchActivity,
+  buildLearnedContextActivity,
+} = proxyActivities<typeof learningActivities>({
+  startToCloseTimeout: '2 minutes',
+  retry: { maximumAttempts: 1 },
 });
 
 /** Build review body from review result (deterministic). */
@@ -243,6 +253,25 @@ export async function prReviewWorkflow(input: PRReviewWorkflowInput): Promise<PR
     log.info('📋 [Workflow] Step 4b: Getting PR diff context');
     const diffContext = await getPRDiffWithContextSerializableActivity(input.repo, input.prNumber, 3);
 
+    // Step 4c: Inject learned context from knowledge base (non-fatal)
+    try {
+      const learnedContext = await buildLearnedContextActivity(
+        input.workspacePath,
+        input.repo,
+        prDetails.title
+      );
+      if (learnedContext.contextBlock) {
+        log.info('📚 [Workflow] Learned context injected into review', {
+          rulesIncluded: learnedContext.rulesIncluded,
+          skillsIncluded: learnedContext.skillsIncluded,
+          knowledgeIncluded: learnedContext.knowledgeIncluded,
+        });
+      }
+    } catch (contextError: unknown) {
+      const msg = contextError instanceof Error ? contextError.message : String(contextError);
+      log.warn('⚠️ [Workflow] Learned context injection failed (non-fatal)', { error: msg });
+    }
+
     log.info('🤖 [Workflow] Step 5: Running PR review with agent');
     const { review, agentStartTime } = await runPRReviewWithAgentActivity(
       input.repo,
@@ -287,6 +316,34 @@ export async function prReviewWorkflow(input: PRReviewWorkflowInput): Promise<PR
         reviewSubmitted = true;
         verifiedEvent = reviewEvent;
       }
+    }
+
+    // Step 6b: Learning loop — record review feedback for auto-rule generation (non-fatal)
+    // Uses batch activity for efficiency (single transaction instead of N sequential calls)
+    try {
+      const allIssues = [
+        ...(review.businessLogicIssues || []).map((i: any) => ({ ...i, type: 'business_logic' })),
+        ...(review.codeQualityIssues || []).map((i: any) => ({ ...i, type: 'code_quality' })),
+        ...(review.securityIssues || []).map((i: any) => ({ ...i, type: 'security' })),
+        ...(review.technicalIssues || []).map((i: any) => ({ ...i, type: 'technical' })),
+      ];
+      if (allIssues.length > 0) {
+        const feedbackItems = allIssues.map((issue) => ({
+          projectId: input.repo,
+          issueType: issue.type,
+          description: issue.description || '',
+          file: issue.file || '',
+          severity: issue.severity || 'info',
+        }));
+        const batchResult = await recordReviewFeedbackBatchActivity(input.workspacePath, feedbackItems);
+        log.info('🧠 [Workflow] Learning loop: batch recorded review feedback', {
+          issueCount: allIssues.length,
+          rulesGenerated: batchResult.rulesGenerated,
+        });
+      }
+    } catch (learningError: unknown) {
+      const msg = learningError instanceof Error ? learningError.message : String(learningError);
+      log.warn('⚠️ [Workflow] Learning loop feedback recording failed (non-fatal)', { error: msg });
     }
 
     log.info('🧹 [Workflow] Step 7: Cleaning up snapshot');

@@ -156,6 +156,13 @@ export async function createDraftPullRequestActivity(
     body?: string;
     baseBranch?: string;
     commitMessage?: string;
+    /** Rich context for structured PR body, commit messages, and labels */
+    issueContext?: { number: number; title: string; body?: string; url?: string };
+    agentContext?: { name: string; type: string; responseSummary?: string };
+    testResult?: { ran: boolean; buildPassed?: boolean; testsPassed?: boolean };
+    todoStatus?: { total: number; completed: number; pending: number };
+    triggerCommand?: string;
+    labels?: string[];
   }
 ): Promise<{
   number: number;
@@ -688,6 +695,340 @@ export async function getPRDiffWithContextActivity(
   }
 }
 
+// ── PR Fix Lock ─────────────────────────────────────────────────────────────
+// Simple file-based lock to prevent concurrent /fix-pr on the same PR.
+
+const PR_FIX_LOCKS_DIR = '/tmp/numrh-pr-fix-locks';
+
+/**
+ * Acquire a lock for a PR fix operation.
+ * Returns { acquired: true } if lock was acquired, { acquired: false } if another fix is running.
+ */
+export async function acquirePRFixLockActivity(
+  repo: string,
+  prNumber: number
+): Promise<{ acquired: boolean }> {
+  const { promises: fs } = await import('fs');
+  const { join } = await import('path');
+
+  try {
+    await fs.mkdir(PR_FIX_LOCKS_DIR, { recursive: true });
+
+    const lockKey = `${repo.replace(/\//g, '_')}_pr${prNumber}`;
+    const lockFile = join(PR_FIX_LOCKS_DIR, `${lockKey}.lock`);
+
+    // Check if lock file exists and is recent (within 30 min — stale lock protection)
+    try {
+      const stat = await fs.stat(lockFile);
+      const ageMs = Date.now() - stat.mtimeMs;
+      const STALE_THRESHOLD_MS = 30 * 60 * 1000; // 30 minutes
+
+      if (ageMs < STALE_THRESHOLD_MS) {
+        logger.warn(`🔒 [Activity] PR fix lock already held for ${repo}#${prNumber} (age: ${Math.round(ageMs / 1000)}s)`);
+        return { acquired: false };
+      } else {
+        logger.info(`🔒 [Activity] Stale lock found for ${repo}#${prNumber} (age: ${Math.round(ageMs / 1000)}s), overriding`);
+        // Fall through to acquire
+      }
+    } catch {
+      // Lock file doesn't exist — we can acquire
+    }
+
+    // Write lock file
+    await fs.writeFile(lockFile, JSON.stringify({
+      repo,
+      prNumber,
+      acquiredAt: new Date().toISOString(),
+      pid: process.pid,
+    }), 'utf-8');
+
+    logger.info(`🔒 [Activity] PR fix lock acquired for ${repo}#${prNumber}`);
+    return { acquired: true };
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : String(error);
+    logger.warn(`⚠️ [Activity] Lock acquisition error (non-fatal): ${msg}`);
+    // On error, allow proceeding (best-effort lock)
+    return { acquired: true };
+  }
+}
+
+/**
+ * Release a PR fix lock.
+ */
+export async function releasePRFixLockActivity(
+  repo: string,
+  prNumber: number
+): Promise<void> {
+  const { promises: fs } = await import('fs');
+  const { join } = await import('path');
+
+  try {
+    const lockKey = `${repo.replace(/\//g, '_')}_pr${prNumber}`;
+    const lockFile = join(PR_FIX_LOCKS_DIR, `${lockKey}.lock`);
+    await fs.unlink(lockFile);
+    logger.info(`🔓 [Activity] PR fix lock released for ${repo}#${prNumber}`);
+  } catch {
+    // Lock file already gone — fine
+  }
+}
+
+/**
+ * Prepare PR branch in-place (no worktree creation).
+ *
+ * Strategy:
+ *   1. Get the PR branch name from GitHub.
+ *   2. Fetch latest from origin (on the root repo).
+ *   3. Look for an existing worktree that already has the PR branch checked out.
+ *      - If found → use that worktree path, reset it to origin.
+ *   4. If no worktree found → fall back to the root repo (checkout + reset).
+ *   5. Always `git reset --hard origin/<branch>` + `git clean -fd` so the
+ *      workspace is a clean copy of the remote branch.
+ *
+ * Used by /fix-pr to avoid worktree conflicts.
+ */
+export async function preparePRBranchInPlaceActivity(
+  repo: string,
+  prNumber: number,
+  workspacePath: string
+): Promise<{ workspacePath: string; branchName: string }> {
+  logger.info(`🔨 [Activity] Preparing PR branch in-place`);
+  logger.info(`   Repo: ${repo}`);
+  logger.info(`   PR #: ${prNumber}`);
+  logger.info(`   Workspace: ${workspacePath}`);
+
+  try {
+    const { execCommand, escapeShell } = await import('../../utils/shell.js');
+    const { promises: fs } = await import('fs');
+    const rootRepoPath = mapWorkspacePath(workspacePath);
+
+    // 1. Get PR branch name
+    const { stdout: prInfoJson } = await execCommand(
+      `gh pr view ${prNumber} --repo ${repo} --json headRefName`
+    );
+    const prInfo = JSON.parse(prInfoJson);
+    const branchName = prInfo.headRefName;
+    logger.info(`📋 PR branch: ${branchName}`);
+
+    // 2. Fetch latest from origin (on root repo so all worktrees see it)
+    logger.info(`📥 Fetching latest from origin...`);
+    await execCommand(
+      `cd ${escapeShell(rootRepoPath)} && git fetch origin ${escapeShell(branchName)}`
+    );
+
+    // 3. Find an existing worktree that has the PR branch checked out
+    let targetPath: string | null = null;
+
+    try {
+      const { stdout: worktreeListRaw } = await execCommand(
+        `cd ${escapeShell(rootRepoPath)} && git worktree list --porcelain`
+      );
+
+      // Parse porcelain output to get worktree paths
+      const worktreePaths: string[] = [];
+      for (const line of worktreeListRaw.split('\n')) {
+        if (line.startsWith('worktree ')) {
+          worktreePaths.push(line.substring(9).trim());
+        }
+      }
+
+      logger.info(`🔍 Scanning ${worktreePaths.length} worktrees for branch ${branchName}`);
+
+      for (const wtPath of worktreePaths) {
+        // Skip the root repo itself — we only want actual worktrees
+        if (wtPath === rootRepoPath) continue;
+
+        try {
+          // Verify worktree is accessible
+          await fs.access(wtPath);
+          const files = await fs.readdir(wtPath);
+          if (files.length === 0) continue;
+
+          // Get the branch checked out in this worktree
+          const { stdout: wtBranchRaw } = await execCommand(
+            `git -C ${escapeShell(wtPath)} rev-parse --abbrev-ref HEAD`
+          );
+          const wtBranch = wtBranchRaw.trim();
+
+          if (wtBranch === branchName) {
+            logger.info(`✅ Found existing worktree with PR branch: ${wtPath}`);
+            targetPath = wtPath;
+            break;
+          }
+        } catch {
+          // Worktree not accessible or broken — skip
+          continue;
+        }
+      }
+    } catch (listErr) {
+      logger.warn(`⚠️ Could not list worktrees: ${listErr instanceof Error ? listErr.message : String(listErr)}`);
+    }
+
+    // 4. If no worktree found, fall back to root repo
+    if (!targetPath) {
+      logger.info(`ℹ️ No worktree found for branch ${branchName}, using root repo: ${rootRepoPath}`);
+      targetPath = rootRepoPath;
+
+      // Need to checkout the branch in root repo
+      const { stdout: currentBranchRaw } = await execCommand(
+        `cd ${escapeShell(targetPath)} && git rev-parse --abbrev-ref HEAD`
+      );
+      const currentBranch = currentBranchRaw.trim();
+
+      if (currentBranch !== branchName) {
+        logger.info(`🔀 Switching root repo from ${currentBranch} to ${branchName}`);
+
+        // Check if branch exists locally
+        let branchExistsLocally = false;
+        try {
+          await execCommand(
+            `cd ${escapeShell(targetPath)} && git show-ref --verify --quiet refs/heads/${escapeShell(branchName)}`
+          );
+          branchExistsLocally = true;
+        } catch {
+          branchExistsLocally = false;
+        }
+
+        if (branchExistsLocally) {
+          await execCommand(
+            `cd ${escapeShell(targetPath)} && git checkout -f ${escapeShell(branchName)}`
+          );
+          logger.info(`✅ Checked out existing local branch: ${branchName}`);
+        } else {
+          await execCommand(
+            `cd ${escapeShell(targetPath)} && git checkout -b ${escapeShell(branchName)} origin/${escapeShell(branchName)}`
+          );
+          logger.info(`✅ Created and checked out new branch: ${branchName}`);
+        }
+      } else {
+        logger.info(`✅ Root repo already on branch ${branchName}`);
+      }
+    }
+
+    // 5. Hard reset to origin (discard any local commits/changes)
+    logger.info(`📥 Resetting ${branchName} to match origin in ${targetPath}...`);
+    await execCommand(
+      `cd ${escapeShell(targetPath)} && git reset --hard origin/${escapeShell(branchName)}`
+    );
+
+    // 6. Clean untracked files
+    await execCommand(
+      `cd ${escapeShell(targetPath)} && git clean -fd`
+    );
+    logger.info(`✅ Branch ${branchName} is clean and matches origin`);
+
+    logger.info(`✅ [Activity] PR branch ${branchName} ready at ${targetPath}`);
+    return { workspacePath: targetPath, branchName };
+  } catch (error: unknown) {
+    const errorMessage = error instanceof Error ? error.message : String(error);
+    logger.error(`❌ [Activity] Failed to prepare PR branch in-place`);
+    logger.error(`   Error: ${errorMessage}`);
+    throw new Error(`Failed to prepare PR branch in-place: ${errorMessage}`);
+  }
+}
+
+/**
+ * Commit and push changes with conflict handling
+ * Pulls --rebase before push, retries on conflict.
+ * Used by /fix-pr for in-place workspace.
+ */
+export async function commitAndPushFixChangesActivity(
+  workspacePath: string,
+  commitMessage: string,
+  branchName: string
+): Promise<{ committed: boolean; pushed: boolean; commitMessage?: string; branch?: string }> {
+  const actualWorkspacePath = mapWorkspacePath(workspacePath);
+  const { execCommand, escapeShell } = await import('../../utils/shell.js');
+  const { githubService } = await import('../../services/github.js');
+
+  try {
+    logger.info('💾 [Activity] Committing and pushing fix changes (with conflict handling)', {
+      workspacePath: actualWorkspacePath,
+      branchName,
+    });
+
+    // Check if there are uncommitted changes
+    const hasChanges = await githubService.hasUncommittedChanges(actualWorkspacePath);
+    if (!hasChanges) {
+      logger.info('ℹ️  [Activity] No uncommitted changes to commit');
+      return { committed: false, pushed: false };
+    }
+
+    // Ensure git user config is set
+    await (githubService as any).ensureGitUserConfig();
+
+    // Stage all changes
+    logger.info('📋 [Activity] Staging all changes...');
+    await execCommand(`cd ${escapeShell(actualWorkspacePath)} && git add -A`);
+
+    // Check if there are changes after staging
+    const statusAfterStage = await execCommand(`cd ${escapeShell(actualWorkspacePath)} && git status --porcelain`);
+    if (!statusAfterStage.stdout.trim()) {
+      logger.info('ℹ️  [Activity] No changes to commit after staging');
+      return { committed: false, pushed: false };
+    }
+
+    // Commit
+    logger.info(`💾 [Activity] Committing changes: ${commitMessage}`);
+    await execCommand(`cd ${escapeShell(actualWorkspacePath)} && git commit -m ${escapeShell(commitMessage)}`);
+
+    // Pull --rebase before push to handle any remote changes
+    logger.info(`📥 [Activity] Pulling --rebase before push on ${branchName}...`);
+    try {
+      await execCommand(
+        `cd ${escapeShell(actualWorkspacePath)} && git pull --rebase origin ${escapeShell(branchName)}`
+      );
+    } catch (rebaseErr: unknown) {
+      const msg = rebaseErr instanceof Error ? rebaseErr.message : String(rebaseErr);
+      logger.warn(`⚠️ [Activity] Rebase failed, aborting rebase and trying merge: ${msg}`);
+      try {
+        await execCommand(`cd ${escapeShell(actualWorkspacePath)} && git rebase --abort`);
+      } catch {
+        // No rebase in progress — fine
+      }
+      // Try simple pull merge
+      try {
+        await execCommand(
+          `cd ${escapeShell(actualWorkspacePath)} && git pull origin ${escapeShell(branchName)}`
+        );
+      } catch {
+        logger.warn(`⚠️ [Activity] Merge pull also failed, will try push anyway`);
+      }
+    }
+
+    // Push with retry
+    logger.info(`📤 [Activity] Pushing changes to branch: ${branchName}`);
+    try {
+      await execCommand(`cd ${escapeShell(actualWorkspacePath)} && git push origin ${escapeShell(branchName)}`);
+      logger.info('✅ [Activity] Successfully committed and pushed fix changes');
+      return { committed: true, pushed: true, commitMessage, branch: branchName };
+    } catch (pushErr: unknown) {
+      const msg = pushErr instanceof Error ? pushErr.message : String(pushErr);
+      logger.warn(`⚠️ [Activity] Push failed, retrying with pull --rebase: ${msg}`);
+
+      // Retry: pull --rebase + push
+      try {
+        await execCommand(
+          `cd ${escapeShell(actualWorkspacePath)} && git pull --rebase origin ${escapeShell(branchName)}`
+        );
+        await execCommand(`cd ${escapeShell(actualWorkspacePath)} && git push origin ${escapeShell(branchName)}`);
+        logger.info('✅ [Activity] Successfully pushed on retry');
+        return { committed: true, pushed: true, commitMessage, branch: branchName };
+      } catch (retryErr: unknown) {
+        const retryMsg = retryErr instanceof Error ? retryErr.message : String(retryErr);
+        logger.warn(`⚠️ [Activity] Push retry also failed: ${retryMsg}`);
+        return { committed: true, pushed: false, commitMessage, branch: branchName };
+      }
+    }
+  } catch (error: any) {
+    const errorMessage = error instanceof Error ? error.message : String(error);
+    logger.error('❌ [Activity] Failed to commit and push fix changes', {
+      workspacePath: actualWorkspacePath,
+      error: errorMessage,
+    });
+    throw new Error(`Failed to commit and push fix changes: ${errorMessage}`);
+  }
+}
+
 /**
  * Commit and push changes for a completed todo
  */
@@ -740,10 +1081,12 @@ export async function commitAndPushTodoChangesActivity(
       return { committed: false, pushed: false };
     }
 
-    // Create commit message
-    const issueRef = githubIssueNumber ? ` (issue #${githubIssueNumber})` : '';
-    const taskRef = taskId ? ` [task: ${taskId}]` : '';
-    const commitMessage = `feat: ${todoTitle}${issueRef}${taskRef}`;
+    // Create commit message using smart builder
+    const { buildSmartCommitMessage } = await import('../../utils/pr-commit-builder.js');
+    const commitMessage = buildSmartCommitMessage({
+      taskTitle: todoTitle,
+      issue: githubIssueNumber ? { number: githubIssueNumber, title: todoTitle } : undefined,
+    });
 
     logger.info(`💾 [Activity] Committing changes: ${commitMessage}`);
     await execCommand(`cd ${escapeShell(actualWorkspacePath)} && git commit -m ${escapeShell(commitMessage)}`);

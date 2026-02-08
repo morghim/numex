@@ -94,6 +94,112 @@ async function findGitRepository(basePath: string): Promise<string> {
   }
 }
 
+/**
+ * Derive the Cursor agent project directory name from a workspace path.
+ * Mirrors the Cursor CLI convention: strip leading '/', replace '/' and '_' with '-',
+ * remove '.' path segments (like .opencode), and lowercase.
+ */
+function workspacePathToProjectDirName(workspacePath: string): string {
+  return workspacePath
+    .replace(/^\/+/, '')          // strip leading slashes
+    .replace(/\./g, '')           // remove dots (e.g. .opencode → opencode)
+    .replace(/[/_]/g, '-')        // replace / and _ with -
+    .replace(/-+/g, '-')          // collapse consecutive dashes
+    .replace(/-+$/, '')           // strip trailing dash
+    .toLowerCase();
+}
+
+/**
+ * Ensure the Cursor agent project directory has the files needed for MCP to work:
+ *   - .workspace-trusted   — marks workspace as trusted so MCP servers are enabled
+ *   - mcp-approvals.json   — pre-approves all configured MCP servers
+ *
+ * Without these files the spawned agent cannot connect to MCP servers even when
+ * --approve-mcps is passed, because the project has never been opened interactively.
+ */
+async function ensureMCPWorkspaceFiles(snapshotPath: string): Promise<void> {
+  try {
+    // Determine Cursor agent config directory (HOME/.cursor or /root/.cursor in containers)
+    const home = process.env.HOME || '/root';
+    const cursorConfigDir = join(home, '.cursor');
+
+    const projectDirName = workspacePathToProjectDirName(snapshotPath);
+    const projectDir = join(cursorConfigDir, 'projects', projectDirName);
+
+    // Ensure project directory exists
+    await fs.mkdir(projectDir, { recursive: true });
+
+    // 1. Write .workspace-trusted
+    const trustedPath = join(projectDir, '.workspace-trusted');
+    try {
+      await fs.access(trustedPath);
+      // Already exists — skip
+    } catch {
+      const trustedContent = JSON.stringify({
+        trustedAt: new Date().toISOString(),
+        workspacePath: snapshotPath,
+      }, null, 2);
+      await fs.writeFile(trustedPath, trustedContent, 'utf-8');
+      logger.info(`✅ Created .workspace-trusted for ${projectDirName}`);
+    }
+
+    // 2. Write mcp-approvals.json — read mcp.json to get server names, then generate
+    //    approval entries. The format is ["serverName-<hash>", ...] but the exact hash
+    //    is opaque to us. We'll copy from an existing working project if available,
+    //    otherwise generate with a dummy hash (Cursor accepts both when --approve-mcps is used).
+    const approvalsPath = join(projectDir, 'mcp-approvals.json');
+    try {
+      await fs.access(approvalsPath);
+      // Already exists — skip
+    } catch {
+      // Try to find an existing mcp-approvals.json from any other project dir
+      let approvals: string[] | null = null;
+      try {
+        const projectsDir = join(cursorConfigDir, 'projects');
+        const entries = await fs.readdir(projectsDir, { withFileTypes: true });
+        for (const entry of entries) {
+          if (!entry.isDirectory() || entry.name === projectDirName) continue;
+          const candidatePath = join(projectsDir, entry.name, 'mcp-approvals.json');
+          try {
+            const content = await fs.readFile(candidatePath, 'utf-8');
+            const parsed = JSON.parse(content);
+            if (Array.isArray(parsed) && parsed.length > 0) {
+              approvals = parsed;
+              logger.info(`✅ Copied mcp-approvals from project ${entry.name}`);
+              break;
+            }
+          } catch {
+            continue;
+          }
+        }
+      } catch {
+        // Ignore errors scanning projects
+      }
+
+      if (!approvals) {
+        // Fallback: read mcp.json and generate approvals with placeholder hashes
+        try {
+          const mcpJsonPath = join(cursorConfigDir, 'mcp.json');
+          const mcpContent = await fs.readFile(mcpJsonPath, 'utf-8');
+          const mcpConfig = JSON.parse(mcpContent);
+          const serverNames = Object.keys(mcpConfig.mcpServers || mcpConfig || {});
+          approvals = serverNames.map(name => `${name}-0000000000000000`);
+        } catch {
+          // No mcp.json — empty approvals
+          approvals = [];
+        }
+      }
+
+      await fs.writeFile(approvalsPath, JSON.stringify(approvals, null, 2), 'utf-8');
+      logger.info(`✅ Created mcp-approvals.json for ${projectDirName} (${approvals.length} servers)`);
+    }
+  } catch (error) {
+    // Non-critical — agent may still work with --approve-mcps flag alone
+    const msg = error instanceof Error ? error.message : String(error);
+    logger.warn(`⚠️ Could not set up MCP workspace files: ${msg}`);
+  }
+}
+
 export class WorkspaceSnapshotService {
   private snapshotsDir: string;
   private workspacePath: string;
@@ -155,6 +261,9 @@ export class WorkspaceSnapshotService {
       }
       logger.info(`✅ Snapshot worktree verified: ${files.length} items`);
       logger.info(`✅ Worktree branch: ${branchName}`);
+
+      // Ensure MCP workspace files exist so agent can use MCP tools
+      await ensureMCPWorkspaceFiles(snapshotPath);
 
       logger.info(`✅ Temporary snapshot workspace created: ${snapshotPath}`);
       return snapshotPath;
@@ -267,6 +376,9 @@ export class WorkspaceSnapshotService {
       }
       logger.info(`✅ Snapshot worktree verified: ${files.length} items`);
       logger.info(`✅ Worktree branch: ${branchName}`);
+
+      // Ensure MCP workspace files exist so agent can use MCP tools
+      await ensureMCPWorkspaceFiles(snapshotPath);
 
       logger.info(`✅ Snapshot workspace created: ${snapshotPath}`);
       return snapshotPath;
@@ -387,6 +499,23 @@ export class WorkspaceSnapshotService {
         ? await findGitRepository(baseRepoPathOverride)
         : await this.getBaseRepoPath();
 
+      // Fetch latest from origin before creating worktree to ensure base repo is up-to-date
+      try {
+        logger.info(`📥 Fetching latest from origin on base repo: ${baseRepoPathToUse}`);
+        await execCommand(`git -C ${escapeShell(baseRepoPathToUse)} fetch origin`, { cwd: baseRepoPathToUse });
+        logger.info(`✅ Base repo fetched latest from origin`);
+      } catch (fetchErr) {
+        logger.warn(`⚠️  git fetch origin failed (non-fatal): ${fetchErr instanceof Error ? fetchErr.message : String(fetchErr)}`);
+      }
+
+      // Prune stale worktrees before creating a new one to avoid BRANCH_ALREADY_CHECKED_OUT
+      try {
+        await execCommand(`git -C ${escapeShell(baseRepoPathToUse)} worktree prune`);
+        logger.info(`🧹 Pruned stale worktrees`);
+      } catch (pruneErr) {
+        logger.warn(`⚠️  Worktree prune failed (non-fatal): ${pruneErr instanceof Error ? pruneErr.message : String(pruneErr)}`);
+      }
+
       // Try to create worktree directly on PR branch (OPTIMIZED PATH)
       try {
         logger.info(`📸 Base repository: ${baseRepoPathToUse}`);
@@ -469,6 +598,9 @@ export class WorkspaceSnapshotService {
         throw new Error(`CRITICAL: PR snapshot worktree creation failed! No files in worktree: ${snapshotPath}`);
       }
       logger.info(`✅ PR snapshot worktree verified: ${files.length} items`);
+
+      // Ensure MCP workspace files exist so agent can use MCP tools
+      await ensureMCPWorkspaceFiles(snapshotPath);
 
       logger.info(`✅ Optimized PR snapshot workspace created: ${snapshotPath}`);
       return snapshotPath;

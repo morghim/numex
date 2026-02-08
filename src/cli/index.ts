@@ -20,6 +20,7 @@ import { registerSessionCommands } from './commands/session.commands.js';
 import { registerSkillCommands } from './commands/skill.commands.js';
 import { registerCursurCommands } from './commands/cursur.commands.js';
 import { registerMetricsCommands } from './commands/metrics.commands.js';
+import { registerLearningCommands } from './commands/learning.commands.js';
 import { formatError } from './utils/output.js';
 
 const program = new Command();
@@ -45,6 +46,7 @@ registerSessionCommands(program);
 registerSkillCommands(program);
 registerCursurCommands(program);
 registerMetricsCommands(program);
+registerLearningCommands(program);
 
 // Global error handler
 program.configureOutput({

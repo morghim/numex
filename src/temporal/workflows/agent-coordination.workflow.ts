@@ -16,6 +16,8 @@ import type * as todoActivities from '../activities/todo.activities.js';
 import type * as subagentActivities from '../activities/subagent.activities.js';
 import type * as skillActivities from '../activities/skill.activities.js';
 import type * as sessionActivities from '../activities/session.activities.js';
+import type * as learningActivities from '../activities/learning.activities.js';
+import type * as buildActivities from '../activities/build.activities.js';
 import { subagentOrchestrationWorkflow } from './subagent.workflow.js';
 import { todoLoopWorkflow, type TodoLoopWorkflowInput } from './todo-loop.workflow.js';
 
@@ -124,6 +126,22 @@ const {
 } = proxyActivities<typeof sessionActivities>({
   startToCloseTimeout: '1 minute',
   retry: { maximumAttempts: 2 },
+});
+
+const {
+  recordCompletedTaskForLearningActivity,
+  captureTaskKnowledgeActivity,
+  buildLearnedContextActivity,
+} = proxyActivities<typeof learningActivities>({
+  startToCloseTimeout: '2 minutes',
+  retry: { maximumAttempts: 1 },
+});
+
+const {
+  runBuildChecksActivity,
+} = proxyActivities<typeof buildActivities>({
+  startToCloseTimeout: '12 minutes',
+  retry: { maximumAttempts: 1 },
 });
 
 function truncateText(text: string | null | undefined, max = 220): string {
@@ -503,6 +521,33 @@ export async function agentCoordinationWorkflow(
       });
     }
 
+    // Step 6.6: Inject learned context from knowledge base and learning loop
+    log.info('📚 Step 6.6: Injecting learned context', { taskId: input.taskId });
+    try {
+      const learnedContext = await buildLearnedContextActivity(
+        input.workspacePath,
+        task.projectId || input.workspacePath,
+        task.title,
+        task.description || undefined
+      );
+      if (learnedContext.contextBlock) {
+        enhancedPrompt = `${learnedContext.contextBlock}\n${enhancedPrompt}`;
+        log.info('✅ Learned context injected', {
+          taskId: input.taskId,
+          rulesIncluded: learnedContext.rulesIncluded,
+          skillsIncluded: learnedContext.skillsIncluded,
+          knowledgeIncluded: learnedContext.knowledgeIncluded,
+        });
+      } else {
+        log.info('ℹ️  No learned context available yet', { taskId: input.taskId });
+      }
+    } catch (contextError: any) {
+      log.warn('⚠️ Learned context injection failed (non-fatal)', {
+        taskId: input.taskId,
+        error: contextError.message,
+      });
+    }
+
     // Load or create todos for this task
     log.info('📋 Step 6.5: Loading todos for task', { taskId: input.taskId });
     let todosInfo = '';
@@ -814,6 +859,76 @@ Your current working directory is already set to this path. Do not \`cd\` out of
       });
     }
 
+    // Step 10b: Learning loop — record task pattern and capture knowledge (non-fatal)
+    try {
+      log.info('🧠 Step 10b: Recording task for learning loop');
+      await recordCompletedTaskForLearningActivity(input.workspacePath, {
+        id: input.taskId,
+        title: task.title,
+        description: task.description || undefined,
+        filesToModify: task.filesToModify || undefined,
+        projectId: task.projectId || input.workspacePath,
+      });
+
+      // Capture knowledge from agent response
+      if (response) {
+        await captureTaskKnowledgeActivity(
+          input.workspacePath,
+          { id: input.taskId, title: task.title, projectId: task.projectId || input.workspacePath },
+          typeof response === 'string' ? response : String(response),
+          task.filesToModify || []
+        );
+      }
+    } catch (learningError: unknown) {
+      const msg = learningError instanceof Error ? learningError.message : String(learningError);
+      log.warn('⚠️ Learning loop recording failed (non-fatal)', { error: msg });
+    }
+
+    // Step 10c: Run build+test verification after agent completes work
+    log.info('🧪 Step 10c: Running post-agent build and test verification', { taskId: input.taskId });
+    let postAgentTestResult: { ran: boolean; buildPassed?: boolean; testsPassed?: boolean } = { ran: false };
+    try {
+      const buildCheckResult = await runBuildChecksActivity({
+        workspacePath: agentWorkspacePath,
+        mode: 'tests-full',
+        timeoutMs: 10 * 60 * 1000,
+      });
+      const buildStep = buildCheckResult.steps.find((s) => s.label === 'yarn build');
+      const testStep = buildCheckResult.steps.find((s) => s.label === 'yarn test');
+      postAgentTestResult = {
+        ran: true,
+        buildPassed: buildStep?.ok,
+        testsPassed: testStep ? testStep.ok : undefined,
+      };
+      log.info('✅ Post-agent verification completed', {
+        taskId: input.taskId,
+        buildPassed: postAgentTestResult.buildPassed,
+        testsPassed: postAgentTestResult.testsPassed,
+      });
+    } catch (testError: any) {
+      log.warn('⚠️ Post-agent verification failed (non-fatal)', {
+        taskId: input.taskId,
+        error: testError.message,
+      });
+      postAgentTestResult = { ran: false };
+    }
+
+    // Prepare todo status for PR body
+    let todoStatusForPR: { total: number; completed: number; pending: number } | undefined;
+    try {
+      const allTodosForPR = await getTodosByTaskActivity(input.workspacePath, input.taskId);
+      if (allTodosForPR.length > 0) {
+        const completedCount = allTodosForPR.filter((t) => t.status === 'completed').length;
+        todoStatusForPR = {
+          total: allTodosForPR.length,
+          completed: completedCount,
+          pending: allTodosForPR.length - completedCount,
+        };
+      }
+    } catch {
+      // non-fatal
+    }
+
     // Create or update draft pull request after agent completes work.
     log.info('🔀 Step 11: Checking PR creation requirements', { 
       taskId: input.taskId,
@@ -836,7 +951,7 @@ Your current working directory is already set to this path. Do not \`cd\` out of
         const repo = await getProjectRepoActivity(input.workspacePath);
 
         if (repo) {
-          log.info('🔨 Creating draft pull request', {
+          log.info('🔨 Creating draft pull request with rich context', {
             taskId: input.taskId,
             issueNumber: task.githubIssueNumber,
             agentType: agentType,
@@ -848,12 +963,19 @@ Your current working directory is already set to this path. Do not \`cd\` out of
             task.githubIssueNumber,
             agentWorkspacePath,
             {
-              title: `[Draft] ${agentType} - ${task.title}`,
-              body: `This PR addresses issue #${task.githubIssueNumber}.\n\n**Agent:** ${agentName} (${agentType})\n**Task:** ${task.title}\n\n**Note:** This is a draft PR created automatically. Please review and mark as ready when appropriate.`,
-              commitMessage:
-                input.triggerCommand === '/continue'
-                  ? `Continue work for issue #${task.githubIssueNumber}`
-                  : `Update for issue #${task.githubIssueNumber}`,
+              triggerCommand: input.triggerCommand,
+              issueContext: {
+                number: task.githubIssueNumber,
+                title: task.title,
+                body: task.description || undefined,
+              },
+              agentContext: {
+                name: agentName,
+                type: agentType,
+                responseSummary: typeof response === 'string' ? response : undefined,
+              },
+              testResult: postAgentTestResult,
+              todoStatus: todoStatusForPR,
             }
           );
 

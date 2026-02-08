@@ -1,6 +1,7 @@
 /**
  * Agent Coordination Service
- * Manages inter-agent communication and collaboration
+ * Manages inter-agent communication and collaboration.
+ * Uses both in-memory cache and persistent knowledge base for durability.
  */
 
 import { Agent } from '../database/repositories/agent.repository.js';
@@ -11,6 +12,7 @@ export interface AgentCoordinationConfig {
   agents: Agent[];
   task: Task;
   communicationProtocol: 'shared-knowledge' | 'direct' | 'broadcast';
+  workspacePath?: string;
 }
 
 export interface SharedKnowledge {
@@ -28,6 +30,7 @@ export interface ConflictResolution {
 }
 
 export class AgentCoordinationService {
+  /** In-memory cache for fast access during a workflow run */
   private sharedKnowledge: Map<string, SharedKnowledge[]> = new Map();
   private conflicts: ConflictResolution[] = [];
 
@@ -55,12 +58,14 @@ export class AgentCoordinationService {
   }
 
   /**
-   * Share knowledge between agents
+   * Share knowledge between agents.
+   * Stores in-memory for fast access and persists to KB for durability.
    */
   shareKnowledge(
     fromAgentId: string,
     toAgentId: string | null, // null = broadcast
-    knowledge: SharedKnowledge
+    knowledge: SharedKnowledge,
+    workspacePath?: string
   ): void {
     const key = toAgentId || 'broadcast';
     if (!this.sharedKnowledge.has(key)) {
@@ -68,16 +73,97 @@ export class AgentCoordinationService {
     }
     this.sharedKnowledge.get(key)!.push(knowledge);
 
+    // Persist to knowledge base (fire-and-forget, non-blocking)
+    if (workspacePath) {
+      this.persistKnowledgeToKB(fromAgentId, toAgentId, knowledge, workspacePath).catch((err) => {
+        logger.warn(`⚠️ Failed to persist shared knowledge to KB: ${err.message}`);
+      });
+    }
+
     logger.info(`📤 Knowledge shared from ${fromAgentId} to ${toAgentId || 'all agents'}`);
   }
 
   /**
-   * Get shared knowledge for an agent
+   * Persist shared knowledge to the knowledge base for cross-restart durability.
+   */
+  private async persistKnowledgeToKB(
+    fromAgentId: string,
+    toAgentId: string | null,
+    knowledge: SharedKnowledge,
+    workspacePath: string
+  ): Promise<void> {
+    try {
+      const { knowledgeBaseService } = await import('./knowledge-base.service.js');
+      await knowledgeBaseService.addEntry(workspacePath, {
+        projectId: workspacePath,
+        agentId: fromAgentId,
+        contentType: knowledge.contentType === 'pattern' ? 'other' : knowledge.contentType as 'decision' | 'other',
+        content: {
+          type: 'agent-coordination',
+          fromAgent: fromAgentId,
+          toAgent: toAgentId || 'broadcast',
+          knowledge: knowledge.content,
+          timestamp: knowledge.timestamp.toISOString(),
+        },
+        metadata: {
+          sharedWith: toAgentId ? [toAgentId] : ['broadcast'],
+          coordinationType: knowledge.contentType,
+        },
+      });
+    } catch (error: any) {
+      logger.warn(`⚠️ KB persistence for coordination failed: ${error.message}`);
+    }
+  }
+
+  /**
+   * Get shared knowledge for an agent (from in-memory cache).
+   * If cache is empty, attempt to load from KB.
    */
   getSharedKnowledge(agentId: string): SharedKnowledge[] {
     const broadcast = this.sharedKnowledge.get('broadcast') || [];
     const direct = this.sharedKnowledge.get(agentId) || [];
     return [...broadcast, ...direct];
+  }
+
+  /**
+   * Load shared knowledge from the knowledge base for an agent.
+   * Useful after a process restart when in-memory cache is empty.
+   */
+  async loadSharedKnowledgeFromKB(
+    workspacePath: string,
+    agentId: string
+  ): Promise<SharedKnowledge[]> {
+    try {
+      const { knowledgeBaseService } = await import('./knowledge-base.service.js');
+      const entries = await knowledgeBaseService.getSharedKnowledge(workspacePath, agentId);
+      const loaded: SharedKnowledge[] = [];
+
+      for (const entry of entries) {
+        const content = entry.content as any;
+        if (content?.type === 'agent-coordination') {
+          loaded.push({
+            agentId: content.fromAgent || entry.agentId,
+            content: content.knowledge || '',
+            contentType: content.coordinationType || 'finding',
+            timestamp: new Date(content.timestamp || entry.createdAt),
+          });
+        }
+      }
+
+      // Merge into in-memory cache
+      if (loaded.length > 0) {
+        if (!this.sharedKnowledge.has(agentId)) {
+          this.sharedKnowledge.set(agentId, []);
+        }
+        this.sharedKnowledge.get(agentId)!.push(...loaded);
+        logger.info(`📥 Loaded ${loaded.length} shared knowledge entries from KB for agent ${agentId}`);
+      }
+
+      return loaded;
+    } catch (error: any) {
+      logger.warn(`⚠️ Failed to load shared knowledge from KB: ${error.message}`);
+      return [];
+    }
   }
 
   /**

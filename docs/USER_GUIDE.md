@@ -9,14 +9,16 @@
 4. [Task Management](#task-management)
 5. [Agent Management](#agent-management)
 6. [GitHub Integration](#github-integration)
-7. [Skills System](#skills-system)
-8. [Metrics & Monitoring](#metrics--monitoring)
-9. [Temporal Workflows](#temporal-workflows)
-10. [Knowledge Base](#knowledge-base)
-11. [Configuration](#configuration)
-12. [Common Workflows](#common-workflows)
-13. [Troubleshooting](#troubleshooting)
-14. [Best Practices](#best-practices)
+7. [Webhook Commands](#webhook-commands)
+8. [Skills System](#skills-system)
+9. [Learning Loop](#learning-loop)
+10. [Metrics & Monitoring](#metrics--monitoring)
+11. [Temporal Workflows](#temporal-workflows)
+12. [Knowledge Base](#knowledge-base)
+13. [Configuration](#configuration)
+14. [Common Workflows](#common-workflows)
+15. [Troubleshooting](#troubleshooting)
+16. [Best Practices](#best-practices)
 
 ---
 
@@ -499,6 +501,61 @@ For automatic syncing when GitHub Project changes:
 
 ---
 
+## Webhook Commands / أوامر الويب هوك
+
+### Using Commands in GitHub
+
+Trigger bot commands by mentioning it in any **Issue or PR comment**:
+
+```
+@numrh-saas /command [optional extra instructions]
+```
+
+### Most Common Commands
+
+| Command | Where | What it does |
+|---------|-------|-------------|
+| `/fix` | Issues, PRs | Agent fixes the issue and creates a PR |
+| `/implement` | Issues, PRs | Agent implements from issue description |
+| `/review` | PRs only | AI code review with inline comments |
+| `/plan` | Issues, PRs | Generate implementation plan |
+| `/build-and-fix` | Issues, PRs | Build; if fails, agent fixes and re-runs |
+| `/continue` | Issues, PRs | Resume existing agent session |
+| `/check` | Issues, PRs | Run safe checks (`yarn build`) |
+| `/tests` | Issues, PRs | Run tests; add `full` for `yarn test` |
+| `/lint` | Issues, PRs | Run linting |
+| `/refactor` | Issues, PRs | Agent refactors code quality |
+| `/security` | PRs only | Security-focused review |
+| `/diff-summary` | PRs only | Summarize PR diff |
+| `/commit-push` | Issues, PRs | Commit and push with a message |
+| `/scope` | Issues, PRs | Analyze change scope |
+| `/explain` | Issues, PRs | Explain implementation |
+| `/summarize` | Issues, PRs | Summarize thread |
+| `/closeout` | Issues, PRs | Write closeout notes |
+| `/rerun` | Issues, PRs | Re-run last command |
+
+### Examples
+
+```bash
+# Start a fix for an issue
+@numrh-saas /fix
+
+# Implement with extra instructions
+@numrh-saas /implement Focus on the backend API first
+
+# Review a PR
+@numrh-saas /review
+
+# Commit changes
+@numrh-saas /commit-push fix: add input validation
+```
+
+**Idempotency**: Repeating the same command returns "Already processed". Use `/rerun` or add `force` to re-run.
+
+> For the full command reference with detailed behavior, see **[WEBHOOK_COMMANDS.md](WEBHOOK_COMMANDS.md)**.
+
+---
+
 ## Skills System / نظام المهارات
 
 ### What are Skills?
@@ -560,6 +617,65 @@ Agents automatically discover and use skills from:
 - Global skills: (if configured)
 
 Skills are referenced in agent prompts and can be invoked during task execution.
+
+---
+
+## Learning Loop / حلقة التعلم
+
+### What is the Learning Loop?
+
+The Learning Loop is an automatic improvement system. It observes how agents complete tasks and generates **auto-skills** and **auto-rules** to make future tasks faster and more accurate — without any manual intervention.
+
+### How It Works
+
+1. **Pattern detection** — When the same type of task is completed 3+ times, an auto-skill is generated
+2. **Feedback learning** — When the same review feedback appears 3+ times, an auto-rule is generated
+3. **Prompt injection** — Active skills and rules are automatically injected into agent prompts
+
+### CLI Commands
+
+```bash
+# View detected patterns
+npm run cli learning patterns --workspace ./workspaces/my-project
+
+# View auto-generated skills
+npm run cli learning skills --workspace ./workspaces/my-project
+
+# View auto-generated rules
+npm run cli learning rules --workspace ./workspaces/my-project
+
+# View learning statistics
+npm run cli learning stats --workspace ./workspaces/my-project
+
+# Change a skill's status (draft, active, disabled, archived)
+npm run cli learning skill-status <skill-id> active --workspace ./workspaces/my-project
+```
+
+### Semantic Search in Knowledge Base
+
+The Knowledge Base supports both text search and semantic (vector) search:
+
+```bash
+# Traditional text search
+npm run cli kb search "user authentication" --workspace ./workspaces/my-project
+
+# Semantic search (natural language, uses embeddings)
+npm run cli kb semantic-search "how do we handle login?" --workspace ./workspaces/my-project
+npm run cli kb semantic-search "error handling patterns" --workspace ./workspaces/my-project --limit 5
+```
+
+Semantic search uses the **fastembed** embedding model (`BGESmallEN` by default) for vector similarity. The first run downloads the model automatically.
+
+### Configuration
+
+```bash
+# In .env:
+EMBEDDING_MODEL=BGESmallEN          # Embedding model name
+LEARNING_PATTERN_THRESHOLD=3        # Patterns before auto-skill
+LEARNING_RULE_THRESHOLD=3           # Feedback before auto-rule
+```
+
+> For the complete guide with API reference, see **[LEARNING_LOOP_GUIDE.md](LEARNING_LOOP_GUIDE.md)**.
 
 ---
 
@@ -737,6 +853,13 @@ TEMPORAL_AGENT_PROCESS_TIMEOUT_MS=600000    # Process timeout (10 minutes)
 ENABLE_SUBAGENTS=true                       # Enable subagent feature
 SUBAGENT_COMPLEXITY_THRESHOLD=5              # Complexity threshold for subagents
 METRICS_ENABLED=true                         # Enable metrics collection
+```
+
+**Learning Loop**:
+```bash
+EMBEDDING_MODEL=BGESmallEN                  # Embedding model for semantic search
+LEARNING_PATTERN_THRESHOLD=3                # Task pattern threshold for auto-skills
+LEARNING_RULE_THRESHOLD=3                   # Review feedback threshold for auto-rules
 ```
 
 **Snapshot Cleanup** (Optional):
@@ -1131,6 +1254,10 @@ npm run cli kb list --workspace ./workspaces/my-project
 ## Additional Resources / موارد إضافية
 
 - **README.md**: Project overview and quick start
+- **docs/WEBHOOK_COMMANDS.md**: Full webhook command reference
+- **docs/LEARNING_LOOP_GUIDE.md**: Learning loop system guide
+- **docs/PR_REVIEW_GUIDE.md**: PR review workflow guide
+- **docs/BUILD_AND_FIX_GUIDE.md**: Build-and-fix workflow guide
 - **docs/DEVELOPER_GUIDE.md**: Developer documentation
 - **docs/ARCHITECTURE.md**: System architecture
 - **docs/API_REFERENCE.md**: API documentation
@@ -1148,5 +1275,5 @@ For issues and questions:
 
 ---
 
-*Last Updated: January 2026*
+*Last Updated: February 2026*
 *For the latest updates, check the repository*

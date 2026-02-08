@@ -65,6 +65,7 @@ export type MentionCommand =
   | '/review'
   | '/plan'
   | '/fix'
+  | '/fix-pr'
   | '/implement'
   | '/impolement'
   | '/continue'

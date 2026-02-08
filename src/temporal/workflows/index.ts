@@ -11,6 +11,7 @@ export { taskSchedulerWorkflow, scheduledTaskSchedulerWorkflow } from './task-sc
 export { issueOpenedWorkflow } from './issue-opened.workflow.js';
 export { prCheckoutBuildWorkflow } from './pr-checkout-build.workflow.js';
 export { prReviewWorkflow } from './pr-review.workflow.js';
+export { prFixWorkflow } from './pr-fix.workflow.js';
 export { lintWorkflow } from './lint.workflow.js';
 export { buildAndFixWorkflow } from './build-and-fix.workflow.js';
 export { todoLoopWorkflow } from './todo-loop.workflow.js';

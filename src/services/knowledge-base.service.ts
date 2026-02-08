@@ -5,6 +5,7 @@
 
 import { createProjectDatabase } from '../database/db.js';
 import { logger } from '../utils/logger.js';
+import { embeddingService } from './embedding.service.js';
 import {
   KnowledgeBaseRepository,
   KnowledgeBaseEntry,
@@ -40,10 +41,25 @@ export class KnowledgeBaseService {
         throw new Error('Project not found');
       }
 
-      return kbRepo.create({
+      const entry = kbRepo.create({
         ...input,
         projectId: project.id,
       });
+
+      // Auto-generate embedding for semantic search (non-blocking, non-fatal)
+      try {
+        const textToEmbed = typeof input.content === 'string'
+          ? input.content
+          : JSON.stringify(input.content);
+        const vector = await embeddingService.embed(textToEmbed);
+        if (vector) {
+          kbRepo.upsertEmbedding(entry.id, vector);
+        }
+      } catch (embedError: any) {
+        logger.warn(`⚠️ Could not generate embedding for KB entry ${entry.id}: ${embedError.message}`);
+      }
+
+      return entry;
     } finally {
       dbManager.close();
     }
@@ -122,7 +138,9 @@ export class KnowledgeBaseService {
   }
 
   /**
-   * Search entries
+   * Search entries using hybrid ranking (text + semantic).
+   * Runs both searches in parallel, combines results with weighted scoring,
+   * deduplicates, and returns sorted by combined relevance.
    */
   async searchEntries(
     workspacePath: string,
@@ -143,7 +161,107 @@ export class KnowledgeBaseService {
         return [];
       }
 
-      return kbRepo.search(project.id, query, contentType);
+      // Run text search and semantic search in parallel
+      const textSearchPromise = Promise.resolve(kbRepo.search(project.id, query, contentType));
+      const semanticSearchPromise = (async () => {
+        try {
+          const vector = await embeddingService.embed(query);
+          if (vector) {
+            return kbRepo.semanticSearch(project.id, vector, contentType, 20);
+          }
+        } catch (semanticError: any) {
+          logger.warn(`⚠️ Semantic search failed: ${semanticError.message}`);
+        }
+        return [];
+      })();
+
+      const [textResults, semanticResults] = await Promise.all([textSearchPromise, semanticSearchPromise]);
+
+      // If only one source has results, return that
+      if (textResults.length === 0 && semanticResults.length === 0) {
+        return [];
+      }
+      if (textResults.length === 0) {
+        return semanticResults;
+      }
+      if (semanticResults.length === 0) {
+        return textResults;
+      }
+
+      // Hybrid ranking: combine and score
+      const TEXT_WEIGHT = 0.6;
+      const SEMANTIC_WEIGHT = 0.4;
+      const scoreMap = new Map<string, { entry: KnowledgeBaseEntry; score: number }>();
+
+      // Score text results by position (higher rank = higher score)
+      textResults.forEach((entry, idx) => {
+        const textScore = 1 - (idx / Math.max(textResults.length, 1));
+        scoreMap.set(entry.id, {
+          entry,
+          score: TEXT_WEIGHT * textScore,
+        });
+      });
+
+      // Score semantic results by position and merge
+      semanticResults.forEach((entry, idx) => {
+        const semanticScore = 1 - (idx / Math.max(semanticResults.length, 1));
+        // Boost if semantic result also has a distance field
+        const distanceBoost = 'distance' in entry
+          ? (1 - Math.min((entry as any).distance, 1))
+          : semanticScore;
+        const weightedSemantic = SEMANTIC_WEIGHT * distanceBoost;
+
+        const existing = scoreMap.get(entry.id);
+        if (existing) {
+          // Entry found in both — combine scores
+          existing.score += weightedSemantic;
+        } else {
+          scoreMap.set(entry.id, {
+            entry,
+            score: weightedSemantic,
+          });
+        }
+      });
+
+      // Sort by combined score (descending) and return entries
+      return Array.from(scoreMap.values())
+        .sort((a, b) => b.score - a.score)
+        .map(({ entry }) => entry)
+        .slice(0, 20);
+    } finally {
+      dbManager.close();
+    }
+  }
+
+  /**
+   * Semantic search using vector similarity
+   */
+  async semanticSearch(
+    workspacePath: string,
+    query: string,
+    contentType?: string,
+    limit: number = 20
+  ): Promise<Array<KnowledgeBaseEntry & { distance: number }>> {
+    const vector = await embeddingService.embed(query);
+    if (!vector) {
+      logger.warn('⚠️ Embedding service unavailable, cannot perform semantic search');
+      return [];
+    }
+
+    const dbManager = this.getDbManager(workspacePath);
+    await dbManager.initialize();
+
+    try {
+      const kbRepo = new KnowledgeBaseRepository(dbManager);
+      const projectRepo = new (await import('../database/repositories/project.repository.js')).ProjectRepository(dbManager);
+
+      const projects = projectRepo.getAll();
+      const project = projects.find((p) => p.workspacePath === workspacePath);
+      if (!project) {
+        return [];
+      }
+
+      return kbRepo.semanticSearch(project.id, vector, contentType, limit);
     } finally {
       dbManager.close();
     }
