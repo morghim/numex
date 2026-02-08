@@ -36,7 +36,7 @@ RUN npm run build
 
 # Stage 2: Production Runtime
 # Base from cursur-cli:latest which contains all necessary tools
-FROM ghcr.io/morghim/cursor-cli:latest AS production
+FROM ghcr.io/morghim/numrh-development-platform-cursor-cli:latest AS production
 
 # Install tini (init system)
 RUN TINI_VERSION=$(curl -s https://api.github.com/repos/krallin/tini/releases/latest | grep '"tag_name"' | sed -E 's/.*"v([^"]+)".*/\1/') \
