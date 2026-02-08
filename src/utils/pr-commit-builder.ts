@@ -458,7 +458,7 @@ function extractAgentSummary(text: string, maxLen: number): string {
  */
 function truncateIssueBody(body: string, maxLen: number): string {
   if (!body) return '';
-  let cleaned = body.trim();
+  const cleaned = body.trim();
   if (cleaned.length <= maxLen) return cleaned;
 
   // Try to cut at a sentence boundary
