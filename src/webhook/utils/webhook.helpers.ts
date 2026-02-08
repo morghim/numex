@@ -18,7 +18,7 @@ export function parseMentionCommand(body: string | undefined | null): ParsedComm
 
   // Support one command per comment (first match wins)
   const m = text.match(
-    /(^|\s)(\/review|\/plan|\/fix|\/implement|\/impolement|\/continue|\/status|\/rerun|\/diff-summary|\/tests|\/check|\/refactor|\/lint|\/build-and-fix|\/security|\/scope|\/explain|\/summarize|\/closeout|\/commit-push)(\s|$)/i
+    /(^|\s)(\/review|\/plan|\/fix-pr|\/fix|\/implement|\/impolement|\/continue|\/status|\/rerun|\/diff-summary|\/tests|\/check|\/refactor|\/lint|\/build-and-fix|\/security|\/scope|\/explain|\/summarize|\/closeout|\/commit-push)(\s|$)/i
   );
   if (!m) return null;
   let cmd = m[2].toLowerCase() as MentionCommand;
@@ -37,7 +37,7 @@ export function stripMentionAndCommand(body: string): string {
   const text = (body || '').trim();
   let out = text.replace(/@numrh-saas/gi, '').trim();
   out = out.replace(
-    /(^|\s)(\/review|\/plan|\/fix|\/implement|\/impolement|\/continue|\/status|\/rerun|\/diff-summary|\/tests|\/check|\/refactor|\/lint|\/build-and-fix|\/security|\/scope|\/explain|\/summarize|\/closeout|\/commit-push)(\s|$)/i,
+    /(^|\s)(\/review|\/plan|\/fix-pr|\/fix|\/implement|\/impolement|\/continue|\/status|\/rerun|\/diff-summary|\/tests|\/check|\/refactor|\/lint|\/build-and-fix|\/security|\/scope|\/explain|\/summarize|\/closeout|\/commit-push)(\s|$)/i,
     ' '
   );
   out = out.replace(/\bforce\b/i, ' ');

@@ -10,6 +10,16 @@ import { escapeShell } from '../utils/shell.js';
 import { promises as fs } from 'fs';
 import os from 'os';
 import path from 'path';
+import {
+  buildRichPRBody,
+  buildPRTitle,
+  buildSmartCommitMessage,
+  determinePRLabels,
+  type IssueContext,
+  type AgentContext,
+  type TestResult,
+  type TodoStatus,
+} from '../utils/pr-commit-builder.js';
 
 /**
  * Build HTTPS remote URL for a GitHub repo, optionally with token for auth.
@@ -241,12 +251,40 @@ export class GitHubService {
   private async checkoutRemoteBranch(workspacePath: string, branchName: string): Promise<void> {
     // Fetch the branch and make sure we are on it locally.
     await execCommand(`cd ${escapeShell(workspacePath)} && git fetch origin ${escapeShell(branchName)}`);
+
+    // Stash any uncommitted changes before checkout to prevent
+    // "Your local changes would be overwritten by checkout" errors.
+    let stashed = false;
+    try {
+      const statusResult = await execCommand(`cd ${escapeShell(workspacePath)} && git status --porcelain`);
+      if (statusResult.stdout.trim()) {
+        logger.info(`📦 Stashing uncommitted changes before checkout to ${branchName}...`);
+        await execCommand(
+          `cd ${escapeShell(workspacePath)} && git stash push -u -m ${escapeShell(`auto-stash before checkout ${branchName}`)}`
+        );
+        stashed = true;
+      }
+    } catch (e: any) {
+      logger.warn(`⚠️ Could not stash changes: ${e.message}`);
+    }
+
     try {
       await execCommand(`cd ${escapeShell(workspacePath)} && git checkout ${escapeShell(branchName)}`);
     } catch {
       await execCommand(
         `cd ${escapeShell(workspacePath)} && git checkout -b ${escapeShell(branchName)} ${escapeShell(`origin/${branchName}`)}`
       );
+    }
+
+    // Re-apply stashed changes after checkout so they can be committed on the target branch.
+    if (stashed) {
+      try {
+        logger.info(`📦 Restoring stashed changes on branch ${branchName}...`);
+        await execCommand(`cd ${escapeShell(workspacePath)} && git stash pop`);
+      } catch (e: any) {
+        logger.warn(`⚠️ Could not pop stash (may have conflicts): ${e.message}`);
+        // Changes remain in the stash; caller can still commit what's in the working tree.
+      }
     }
 
     // Keep branch up to date to avoid non-fast-forward pushes.
@@ -483,6 +521,13 @@ export class GitHubService {
       baseBranch?: string;
       headBranch?: string;
       commitMessage?: string;
+      /** Rich context for generating structured PR body and commit messages */
+      issueContext?: IssueContext;
+      agentContext?: AgentContext;
+      testResult?: TestResult;
+      todoStatus?: TodoStatus;
+      triggerCommand?: string;
+      labels?: string[];
     } = {}
   ): Promise<PullRequestInfo | null> {
     try {
@@ -601,9 +646,22 @@ export class GitHubService {
         return null;
       }
       
-      // Commit changes
-      const commitMessage = options.commitMessage || options.title || `Fix for issue #${issueNum}`;
-      logger.info(`💾 Committing changes: ${commitMessage}`);
+      // Commit changes — use smart commit message when context is available
+      let commitMessage = options.commitMessage;
+      if (!commitMessage) {
+        if (options.issueContext) {
+          commitMessage = buildSmartCommitMessage({
+            issue: options.issueContext,
+            triggerCommand: options.triggerCommand,
+            changedFiles: changedFiles.length > 0 ? changedFiles : undefined,
+            agentSummary: options.agentContext?.responseSummary,
+            taskTitle: options.issueContext.title,
+          });
+        } else {
+          commitMessage = options.title || `Fix for issue #${issueNum}`;
+        }
+      }
+      logger.info(`💾 Committing changes: ${commitMessage.split('\n')[0]}`);
       await execCommand(`cd ${escapeShell(workspacePath)} && git commit -m ${escapeShell(commitMessage)}`);
       
       await this.ensureOriginRemote(repo, workspacePath);
@@ -618,12 +676,38 @@ export class GitHubService {
         await execCommand(`cd ${escapeShell(workspacePath)} && git push --set-upstream origin ${branchName}`);
       }
 
-      // Create PR body
-      const prBody = options.body || this.generatePRBody(issueNum, changedFiles);
+      // Create PR body — use rich template when context is available
+      let prBody = options.body;
+      if (!prBody) {
+        if (options.issueContext) {
+          prBody = buildRichPRBody({
+            repo,
+            issue: options.issueContext,
+            agent: options.agentContext,
+            changedFiles: changedFiles.length > 0 ? changedFiles : undefined,
+            testResult: options.testResult,
+            todoStatus: options.todoStatus,
+            triggerCommand: options.triggerCommand,
+          });
+        } else {
+          prBody = this.generatePRBody(issueNum, changedFiles);
+        }
+      }
       
-      // Create draft PR
+      // Create draft PR — use structured title when context is available
       const baseBranch = options.baseBranch || 'main';
-      const prTitle = options.title || `[Draft] Fix for issue #${issueNum}`;
+      let prTitle = options.title;
+      if (!prTitle) {
+        if (options.issueContext) {
+          prTitle = buildPRTitle({
+            issue: options.issueContext,
+            agentType: options.agentContext?.type,
+            triggerCommand: options.triggerCommand,
+          });
+        } else {
+          prTitle = `[Draft] Fix for issue #${issueNum}`;
+        }
+      }
       
       const cmd = `gh pr create --repo ${repo} --draft --title ${escapeShell(prTitle)} --body ${escapeShell(prBody)} --base ${baseBranch} --head ${branchName}`;
       logger.info(`🔨 Creating draft PR: ${cmd}`);
@@ -638,8 +722,28 @@ export class GitHubService {
         throw new Error('Could not extract PR number from output');
       }
 
+      // Apply labels if specified or auto-determined
+      const labels = options.labels || determinePRLabels({
+        triggerCommand: options.triggerCommand,
+        taskTitle: options.issueContext?.title || options.title,
+        changedFiles: changedFiles.length > 0 ? changedFiles : undefined,
+      });
+      if (labels.length > 0) {
+        try {
+          const labelArgs = labels.map((l) => `--add-label ${escapeShell(l)}`).join(' ');
+          await execCommand(`gh pr edit ${prNumber} --repo ${repo} ${labelArgs}`);
+          logger.info(`🏷️ Labels applied: ${labels.join(', ')}`);
+        } catch (labelErr: any) {
+          // Labels may not exist in the repo — non-fatal
+          logger.warn(`⚠️ Could not apply labels (non-fatal): ${labelErr.message}`);
+        }
+      }
+
       // Link PR to issue by commenting
-      const linkComment = `🔗 **Pull Request Created**\n\nThis PR addresses issue #${issueNum}.\n\n**PR:** ${prUrl}\n\n**Changed Files:**\n${changedFiles.map(f => `- \`${f}\``).join('\n')}`;
+      const filesSummary = changedFiles.length > 0
+        ? `\n\n**Changed Files (${changedFiles.length}):**\n${changedFiles.slice(0, 10).map(f => `- \`${f}\``).join('\n')}${changedFiles.length > 10 ? `\n- _...and ${changedFiles.length - 10} more_` : ''}`
+        : '';
+      const linkComment = `🔗 **Pull Request Created**\n\nThis PR addresses issue #${issueNum}.\n\n**PR:** ${prUrl}${filesSummary}`;
       await this.postComment(repo, issueNum, linkComment);
 
       logger.info(`✅ Created draft PR #${prNumber}: ${prUrl}`);

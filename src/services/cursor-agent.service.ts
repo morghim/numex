@@ -146,6 +146,9 @@ export class CursorAgentService {
       logger.info(`✅ Model configured: ${modelToUse}`);
     }
     
+    // Auto-approve MCP servers and force-allow commands in headless/print mode
+    // Without these flags, the agent cannot use MCP tools (e.g. GitHub MCP for PR reviews)
+    args.push('--approve-mcps', '--force');
     args.push('--print', '--output-format', 'stream-json', prompt);
 
     // Enhanced logging with full command details
@@ -375,6 +378,9 @@ export class CursorAgentService {
       logger.info(`✅ Model configured: ${modelToUse}`);
     }
     
+    // Auto-approve MCP servers and force-allow commands in headless/print mode
+    // Without these flags, the agent cannot use MCP tools (e.g. GitHub MCP for PR reviews)
+    args.push('--approve-mcps', '--force');
     // FIX: Use enhancedPrompt instead of prompt to ensure agent receives all instructions
     args.push('--print', '--output-format', 'stream-json', enhancedPrompt);
 

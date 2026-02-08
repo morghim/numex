@@ -5,6 +5,7 @@
 
 import { logger } from '../../utils/logger.js';
 import { skillService } from '../../services/skill.service.js';
+import { learningLoopService } from '../../services/learning-loop.service.js';
 import { Task } from '../../database/repositories/task.repository.js';
 
 export interface DiscoverSkillsInput {
@@ -65,15 +66,32 @@ export async function matchSkillsToTaskActivity(
 }
 
 /**
- * Apply skills to prompt
+ * Apply skills to prompt (includes both file-based skills and auto-generated skills from DB)
  */
 export async function applySkillsToPromptActivity(
   workspacePath: string,
   basePrompt: string,
   task: Task
 ): Promise<string> {
-  // Discover and match skills
+  // Discover file-based skills
   const skills = await skillService.discoverSkills(workspacePath);
+
+  // Also fetch auto-generated skills from the learning loop DB
+  try {
+    const autoSkills = await learningLoopService.getActiveAutoSkills(workspacePath);
+    for (const autoSkill of autoSkills) {
+      const parsed = skillService.parseSkillContent(autoSkill.skillContent);
+      if (parsed) {
+        skills.push(parsed);
+      }
+    }
+    if (autoSkills.length > 0) {
+      logger.info(`📚 Merged ${autoSkills.length} auto-skill(s) from learning loop`);
+    }
+  } catch (autoSkillError: any) {
+    logger.warn(`⚠️ Could not fetch auto-skills: ${autoSkillError.message}`);
+  }
+
   const matches = skillService.matchSkillsToTask(
     skills,
     task.title,

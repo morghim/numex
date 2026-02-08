@@ -83,3 +83,23 @@ export async function searchKnowledgeActivity(
     throw new Error(`Failed to search knowledge: ${error.message}`);
   }
 }
+
+/**
+ * Semantic search knowledge base (vector similarity)
+ */
+export async function semanticSearchKnowledgeActivity(
+  workspacePath: string,
+  query: string,
+  contentType?: string
+): Promise<any[]> {
+  logger.info(`🧠 [Activity] Semantic search knowledge base: "${query}"`);
+  try {
+    const actualWorkspacePath = mapWorkspacePath(workspacePath);
+    const results = await knowledgeBaseService.semanticSearch(actualWorkspacePath, query, contentType);
+    logger.info(`✅ [Activity] Semantic search found ${results.length} result(s)`);
+    return results;
+  } catch (error: any) {
+    logger.error(`❌ [Activity] Semantic search failed: ${error.message}`);
+    throw new Error(`Failed semantic knowledge search: ${error.message}`);
+  }
+}

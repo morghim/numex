@@ -128,4 +128,54 @@ export function registerKBCommands(program: Command) {
         process.exit(1);
       }
     });
+
+  // Semantic search entries
+  kbCmd
+    .command('semantic-search')
+    .description('Semantic search knowledge base (vector similarity)')
+    .argument('<query>', 'Search query (natural language)')
+    .option('--workspace <path>', 'Workspace path')
+    .option('--type <type>', 'Filter by content type')
+    .option('--limit <n>', 'Max results', '10')
+    .option('--json', 'Output as JSON')
+    .action(async (query, options) => {
+      try {
+        const workspacePath = options.workspace || (await selectProject());
+        if (!workspacePath) {
+          formatError('No project selected');
+          process.exit(1);
+        }
+
+        formatInfo('🧠 Running semantic search (first run may download embedding model)...');
+
+        const entries = await knowledgeBaseService.semanticSearch(
+          workspacePath,
+          query,
+          options.type,
+          parseInt(options.limit, 10)
+        );
+
+        if (options.json) {
+          console.log(JSON.stringify(entries, null, 2));
+          return;
+        }
+
+        formatSection(`Semantic Search Results: "${query}"`);
+        if (entries.length === 0) {
+          formatInfo('No results found (embedding service may be unavailable)');
+          return;
+        }
+
+        console.log(`Found ${entries.length} semantically similar entries:`);
+        entries.forEach((entry: any, index: number) => {
+          const distance = entry.distance !== undefined ? ` (distance: ${entry.distance.toFixed(4)})` : '';
+          console.log(`\n${index + 1}. [${entry.contentType}] ${entry.id}${distance}`);
+          console.log(`   Task: ${entry.taskId || 'N/A'}`);
+          console.log(`   Created: ${entry.createdAt.toISOString()}`);
+        });
+      } catch (error: any) {
+        formatError(error.message);
+        process.exit(1);
+      }
+    });
 }

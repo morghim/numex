@@ -5,6 +5,7 @@
 
 import { logger } from '../utils/logger.js';
 import Database from 'better-sqlite3';
+import * as sqliteVec from 'sqlite-vec';
 import { promises as fs } from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -60,6 +61,13 @@ export class DatabaseManager {
       // Create database connection
       this.db = new Database(this.dbPath);
 
+      // Load sqlite-vec extension for vector search
+      try {
+        sqliteVec.load(this.db);
+      } catch (vecError: any) {
+        logger.warn(`⚠️ Could not load sqlite-vec extension: ${vecError.message}`);
+      }
+
       // Enable WAL mode for better concurrency
       this.db.pragma('journal_mode = WAL');
 
@@ -76,9 +84,10 @@ export class DatabaseManager {
       const subagentsTable = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='subagents'").get();
       const skillsTable = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='skills'").get();
       const agentMetricsTable = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='agent_metrics'").get();
+      const autoSkillsTable = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='auto_skills'").get();
       
       if (!projectsTable || !tasksTable || !commandRunsTable || !todosTable || !todoDependenciesTable || 
-          !subagentsTable || !skillsTable || !agentMetricsTable) {
+          !subagentsTable || !skillsTable || !agentMetricsTable || !autoSkillsTable) {
         // Try to run migrations automatically
         const migrationsPaths = [
           path.join(process.cwd(), 'src', 'database', 'migrations'),
@@ -122,9 +131,10 @@ export class DatabaseManager {
         const subagentsTableAfter = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='subagents'").get();
         const skillsTableAfter = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='skills'").get();
         const agentMetricsTableAfter = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='agent_metrics'").get();
+        const autoSkillsTableAfter = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='auto_skills'").get();
         
         if (!projectsTableAfter || !tasksTableAfter || !commandRunsTableAfter || !todosTableAfter || !todoDependenciesTableAfter ||
-            !subagentsTableAfter || !skillsTableAfter || !agentMetricsTableAfter) {
+            !subagentsTableAfter || !skillsTableAfter || !agentMetricsTableAfter || !autoSkillsTableAfter) {
           const missingTables: string[] = [];
           if (!projectsTableAfter) missingTables.push('projects');
           if (!tasksTableAfter) missingTables.push('tasks');
@@ -134,6 +144,7 @@ export class DatabaseManager {
           if (!subagentsTableAfter) missingTables.push('subagents');
           if (!skillsTableAfter) missingTables.push('skills');
           if (!agentMetricsTableAfter) missingTables.push('agent_metrics');
+          if (!autoSkillsTableAfter) missingTables.push('auto_skills');
           throw new Error(`Migrations ran but required tables are still missing: ${missingTables.join(', ')}`);
         }
       }
@@ -273,7 +284,113 @@ export class DatabaseManager {
 }
 
 /**
- * Create database manager for a project
+ * Database Connection Pool
+ * Reuses existing connections per workspace path to avoid repeated
+ * initialization, migration checks, and connection churn.
+ */
+class DatabasePool {
+  private pool = new Map<string, { manager: DatabaseManager; refCount: number; lastAccess: number }>();
+  private cleanupInterval: ReturnType<typeof setInterval> | null = null;
+  private readonly MAX_IDLE_MS = 5 * 60 * 1000; // 5 minutes
+
+  constructor() {
+    // Periodically close idle connections
+    this.cleanupInterval = setInterval(() => this.cleanupIdle(), 60 * 1000);
+    // Allow process to exit even if interval is running
+    if (this.cleanupInterval.unref) {
+      this.cleanupInterval.unref();
+    }
+  }
+
+  /**
+   * Get or create a database connection for a workspace.
+   * The returned manager is already initialized.
+   */
+  async getConnection(workspacePath: string): Promise<DatabaseManager> {
+    const dbPath = path.join(workspacePath, '.opencode', 'database.db');
+    const key = dbPath;
+
+    const existing = this.pool.get(key);
+    if (existing) {
+      existing.refCount++;
+      existing.lastAccess = Date.now();
+      return existing.manager;
+    }
+
+    const manager = new DatabaseManager(dbPath);
+    await manager.initialize();
+    this.pool.set(key, { manager, refCount: 1, lastAccess: Date.now() });
+    return manager;
+  }
+
+  /**
+   * Release a connection back to the pool.
+   * The connection stays open for reuse; it is only closed when idle.
+   */
+  release(workspacePath: string): void {
+    const dbPath = path.join(workspacePath, '.opencode', 'database.db');
+    const key = dbPath;
+    const entry = this.pool.get(key);
+    if (entry) {
+      entry.refCount = Math.max(0, entry.refCount - 1);
+      entry.lastAccess = Date.now();
+    }
+  }
+
+  /**
+   * Close idle connections that have no active references.
+   */
+  private cleanupIdle(): void {
+    const now = Date.now();
+    for (const [key, entry] of this.pool.entries()) {
+      if (entry.refCount <= 0 && (now - entry.lastAccess) > this.MAX_IDLE_MS) {
+        try {
+          entry.manager.close();
+        } catch {
+          // ignore close errors
+        }
+        this.pool.delete(key);
+      }
+    }
+  }
+
+  /**
+   * Close all connections (for graceful shutdown).
+   */
+  closeAll(): void {
+    if (this.cleanupInterval) {
+      clearInterval(this.cleanupInterval);
+      this.cleanupInterval = null;
+    }
+    for (const [key, entry] of this.pool.entries()) {
+      try {
+        entry.manager.close();
+      } catch {
+        // ignore
+      }
+    }
+    this.pool.clear();
+  }
+
+  /**
+   * Get pool statistics for monitoring.
+   */
+  getStats(): { totalConnections: number; activeConnections: number } {
+    let active = 0;
+    for (const entry of this.pool.values()) {
+      if (entry.refCount > 0) active++;
+    }
+    return { totalConnections: this.pool.size, activeConnections: active };
+  }
+}
+
+/** Global database connection pool */
+export const databasePool = new DatabasePool();
+
+/**
+ * Create database manager for a project.
+ * For backward compatibility — creates a new connection each time.
+ * Prefer using databasePool.getConnection() for better performance.
  */
 export function createProjectDatabase(workspacePath: string): DatabaseManager {
   if (!workspacePath || typeof workspacePath !== 'string') {

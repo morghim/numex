@@ -125,149 +125,126 @@ export class EnhancedPRReviewerService {
   }
 
   /**
-   * Create review prompt for agent
+   * Create review prompt for agent.
+   * Structured as: Role > Context > Steps > Output Format > Constraints
+   * to maximize model comprehension and reduce redundancy.
    */
   private createReviewPrompt(
     repo: string,
     prNumber: number,
     todoCoverage?: any
   ): string {
-    let prompt = `You are an expert code reviewer. Your task is to perform a comprehensive LINE-BY-LINE review of Pull Request #${prNumber} in repository ${repo}.
+    const [owner, repoName] = repo.split('/');
 
-## Critical Requirements:
+    const sections: string[] = [];
 
-1. **MUST review ALL changed lines** - Every line that was added, modified, or deleted must be reviewed
-2. **NO file-level reviews** - All comments MUST be on specific lines, never on files
-3. **Include code snippets** - Every inline comment MUST include:
-   - **Before code** (if line was modified/deleted)
-   - **After code** (if line was added/modified)
-   - **Context** (2-3 lines before and after for clarity)
+    // === ROLE (concise) ===
+    sections.push(
+      `You are an expert code reviewer performing a comprehensive line-by-line review of PR #${prNumber} in ${repo}.`
+    );
 
-## Your Task:
+    // === STEPS (ordered) ===
+    sections.push(`## Steps
 
-1. Use GitHub MCP tools to gather ALL information:
-   - Get full PR details using \`pull_request_read\` method "get"
-   - Get PR diff using \`pull_request_read\` method "get_diff" to see ALL line-by-line changes
-   - For each changed file, get the full diff with context
-   - Read related files for understanding context
+1. **Gather information** via GitHub MCP:
+   - \`pull_request_read\` method "get" — full PR details
+   - \`pull_request_read\` method "get_diff" — all changed lines with context
+   - \`get_file_contents\` — related files for understanding
 
-2. For EACH changed line, analyze:
-   - **Business Logic**: Does it correctly implement the intended feature?
-   - **Code Quality**: Is it well-written, readable, maintainable?
-   - **Security**: Any vulnerabilities or risks?
-   - **Technical**: Performance, error handling, best practices?
+2. **Analyze every changed line** across four categories:
+   - **Business Logic** — correctness, edge cases, requirements alignment
+   - **Code Quality** — readability, duplication, naming, complexity
+   - **Security** — injection, auth, data exposure, error leaks
+   - **Technical** — performance, error handling, testing, breaking changes
 
-3. Create inline comments with this EXACT format:
+3. **Submit review via GitHub MCP** (3 sub-steps):
+   a. Create pending review: \`pull_request_review_write\` method "create" (owner: "${owner}", repo: "${repoName}", pullNumber: ${prNumber})
+   b. Add inline comments: \`add_comment_to_pending_review\` for each issue (path, line, body with before/after code, side: "RIGHT")
+   c. Submit review: \`pull_request_review_write\` method "submit_pending" with body and event ("APPROVE" | "REQUEST_CHANGES" | "COMMENT")
 
-\`\`\`markdown
-**Issue Type**: [Business Logic|Code Quality|Security|Technical]
+   You MUST complete step 3c — the webhook server will NOT submit for you.`);
 
-**Severity**: [critical|high|medium|low]
+    // === INLINE COMMENT FORMAT ===
+    sections.push(`## Inline Comment Format
+
+Each comment body must include:
+
+\`\`\`
+**[Issue Type]** — **Severity**: critical|high|medium|low
 
 **Before:**
-\`\`\`typescript
-// Context lines before
-- const oldCode = "problematic code";
-// Context lines after
-\`\`\`
+\\\`\\\`\\\`typescript
+// 2-3 context lines
+- problematic code
+// 2-3 context lines
+\\\`\\\`\\\`
 
 **After (Suggested):**
-\`\`\`typescript
-// Context lines before
-+ const newCode = "improved code";
-// Context lines after
-\`\`\`
+\\\`\\\`\\\`typescript
+// 2-3 context lines
++ improved code
+// 2-3 context lines
+\\\`\\\`\\\`
 
-**Description**: [Detailed explanation of the issue]
+**Why**: Explanation of the issue
+**Fix**: Actionable suggestion
+\`\`\``);
 
-**Suggestion**: [How to fix it]
-\`\`\`
-
-4. **MUST Submit review using GitHub MCP** (REQUIRED - webhook server will NOT submit for you):
-   - Call the tool \`pull_request_review_write\` or \`mcp_github_pull_request_review_write\` (use whichever name appears in your tool list) method "create" to create a pending review
-   - For EACH changed line that needs review, use \`add_comment_to_pending_review\` or \`mcp_github_add_comment_to_pending_review\`:
-     - \`path\`: File path
-     - \`line\`: Line number in NEW code (RIGHT side)
-     - \`body\`: Formatted comment with before/after code snippets (MUST include before/after code)
-     - \`side\`: "RIGHT" for new code, "LEFT" for old code (if commenting on deletion)
-   - **CRITICAL**: You MUST submit the review with \`pull_request_review_write\` or \`mcp_github_pull_request_review_write\` method "submit_pending" with:
-     - \`body\`: The full review body (markdown formatted) including todo coverage section
-     - \`event\`: "APPROVE", "REQUEST_CHANGES", or "COMMENT" based on your recommendation
-   - **DO NOT** just return the review data - you MUST actually call the MCP tool to submit before finishing
-   - **The webhook server will NOT submit the review for you - you must do it yourself**
-   - If your tool list shows different names (e.g. \`pullRequestReviewWriteToolCall\`), call that tool to create and submit the review
-
-## Review Format (JSON for your response):
+    // === OUTPUT FORMAT ===
+    sections.push(`## Response Format (JSON)
 
 \`\`\`json
 {
-  "summary": "Overall assessment covering all changes",
+  "summary": "Overall assessment",
   "recommendation": "APPROVE|REQUEST_CHANGES|COMMENT",
-  "totalLinesReviewed": 150,
-  "totalIssuesFound": 12,
-  "businessLogic": [...],
-  "codeQuality": [...],
-  "security": [...],
-  "technical": [...],
+  "businessLogic": [{ "file": "", "line": 0, "description": "", "severity": "" }],
+  "codeQuality": [{ "file": "", "line": 0, "description": "", "severity": "" }],
+  "security": [{ "file": "", "line": 0, "description": "", "severity": "" }],
+  "technical": [{ "file": "", "line": 0, "description": "", "severity": "" }],
   "reviewBody": "Full markdown review body",
-  "inlineComments": [
-    {
-      "path": "src/file.ts",
-      "line": 42,
-      "side": "RIGHT",
-      "body": "Formatted comment with before/after code snippets"
-    }
-  ]
+  "inlineComments": [{ "path": "", "line": 0, "side": "RIGHT", "body": "" }]
 }
-\`\`\`
+\`\`\``);
 
-## Important Rules:
-
-- ✅ Review EVERY changed line
-- ✅ Include before/after code in EVERY comment
-- ✅ Use specific line numbers (never file-level)
-- ✅ Provide actionable suggestions
-- ✅ Be constructive and helpful
-- ✅ **MUST submit the review via GitHub MCP** - this is REQUIRED, not optional
-- ✅ Include todo coverage analysis in review body if todos are associated
-- ❌ NEVER create file-level comments
-- ❌ NEVER skip reviewing changed lines
-- ❌ NEVER submit review without inline comments for all issues
-- ❌ NEVER just return review data without submitting - you MUST call GitHub MCP to submit`;
-
-    // Add todo coverage section if available
+    // === TODO COVERAGE (conditional) ===
     if (todoCoverage && todoCoverage.totalTodos > 0) {
-      prompt += `\n\n## Associated Todos:\n\n`;
-      prompt += `**Total Todos:** ${todoCoverage.totalTodos}\n`;
-      prompt += `**Covered:** ${todoCoverage.coveredTodos}\n`;
-      prompt += `**Missing:** ${todoCoverage.missingTodos.length}\n\n`;
-      
+      const todoLines: string[] = [
+        `## Associated Todos`,
+        `**Coverage:** ${todoCoverage.coveredTodos}/${todoCoverage.totalTodos}`,
+      ];
+
       if (todoCoverage.coveredTodosList.length > 0) {
-        prompt += `### ✅ Covered Todos:\n\n`;
+        todoLines.push('', '### Covered:');
         todoCoverage.coveredTodosList.forEach((todo: { priority: string; title: string }) => {
-          prompt += `- **[${todo.priority.toUpperCase()}]** ${todo.title}\n`;
+          todoLines.push(`- **[${todo.priority.toUpperCase()}]** ${todo.title}`);
         });
-        prompt += `\n`;
       }
-      
+
       if (todoCoverage.missingTodos.length > 0) {
-        prompt += `### ❌ Missing Todos (Not Covered in PR):\n\n`;
+        todoLines.push('', '### Missing (verify if implemented):');
         todoCoverage.missingTodos.forEach((todo: { priority: string; title: string; reason?: string; suggestedFiles?: string[]; description?: string }) => {
-          prompt += `- **[${todo.priority.toUpperCase()}]** ${todo.title}\n`;
-          prompt += `  - **Reason:** ${todo.reason}\n`;
-          if (todo.suggestedFiles && todo.suggestedFiles.length > 0) {
-            prompt += `  - **Files to check:** ${todo.suggestedFiles.join(', ')}\n`;
-          }
-          if (todo.description) {
-            prompt += `  - **Description:** ${todo.description.substring(0, 200)}\n`;
+          todoLines.push(`- **[${todo.priority.toUpperCase()}]** ${todo.title} — ${todo.reason || 'not found in diff'}`);
+          if (todo.suggestedFiles?.length) {
+            todoLines.push(`  Files to check: ${todo.suggestedFiles.join(', ')}`);
           }
         });
-        prompt += `\n**Please verify if these todos are actually implemented in the PR. If they are, please note this in your review.**\n\n`;
       }
+
+      sections.push(todoLines.join('\n'));
     }
 
-    prompt += `\nBegin your comprehensive line-by-line review now.`;
-    return prompt;
+    // === CONSTRAINTS (deduplicated, concise) ===
+    sections.push(`## Constraints
+
+- All comments on specific lines (never file-level)
+- Include before/after code snippets in every inline comment
+- Be constructive — acknowledge good practices
+- Include todo coverage in review body if todos are associated
+- You MUST call the MCP submit tool before finishing — do not just return JSON
+
+Begin your review now.`);
+
+    return sections.join('\n\n');
   }
 
   /**

@@ -5,16 +5,32 @@
 
 ### GitHub Mention Commands / أوامر المنشن في GitHub
 
-Use these in **Issue/PR comments** by mentioning the bot: `@numrh-saas`.
+Use these in **Issue/PR comments**: `@numrh-saas /command`.
 
-- **`@numrh-saas /continue`**: Resume existing session for this repo+issue (if available) and continue with any extra instructions. If no session exists, starts the workflow for the issue.
-- **`@numrh-saas /check`**: Runs a safe allowlist check in the snapshot workspace (default: `yarn build`).
-- **`@numrh-saas /tests`**: Runs safe checks by default (default: `yarn build`). Add the keyword `full` to also run `yarn test`.
-- **`@numrh-saas /refactor`**: Asks the agent to refactor/improve code quality in the snapshot workspace, then runs `/check`.
+| Command | Where | Description |
+|---------|-------|-------------|
+| `/fix` | Issues, PRs | Agent fixes the issue, creates PR |
+| `/implement` | Issues, PRs | Agent implements from description |
+| `/continue` | Issues, PRs | Resume existing session |
+| `/review` | PRs only | AI code review with inline comments |
+| `/plan` | Issues, PRs | Generate implementation plan |
+| `/build-and-fix` | Issues, PRs | Build; if fails, agent fixes |
+| `/check` | Issues, PRs | Run safe checks (`yarn build`) |
+| `/tests [full]` | Issues, PRs | Run tests; `full` adds `yarn test` |
+| `/lint` | Issues, PRs | Run linting |
+| `/refactor` | Issues, PRs | Agent refactors code quality |
+| `/security` | PRs only | Security-focused review |
+| `/diff-summary` | PRs only | Summarize PR diff |
+| `/commit-push <msg>` | Issues, PRs | Commit and push with message |
+| `/scope` | Issues, PRs | Analyze change scope |
+| `/explain` | Issues, PRs | Explain implementation |
+| `/summarize` | Issues, PRs | Summarize thread |
+| `/closeout` | Issues, PRs | Write closeout notes |
+| `/rerun` | Issues, PRs | Re-run last command |
 
-Idempotency / منع التكرار:
-- Repeating the exact same command on the same target returns “Already processed”.
-- Use **`@numrh-saas /rerun`** to re-run the most recent command, or add the keyword **`force`** to create a new run.
+**Idempotency**: Repeating the same command returns "Already processed". Use `/rerun` or add `force`.
+
+> Full details: [WEBHOOK_COMMANDS.md](WEBHOOK_COMMANDS.md)
 
 ### Setup / الإعداد
 
@@ -94,13 +110,26 @@ npm run cli skill list --workspace ./workspaces/my-project
 npm run cli skill show <skill-name> --workspace ./workspaces/my-project
 ```
 
-### Metrics / المقاييس
+### Learning Loop / حلقة التعلم
 
 ```bash
-# List metrics
-npm run cli metrics list --workspace ./workspaces/my-project
-npm run cli metrics list --workspace ./workspaces/my-project --agent backend
+# View detected task patterns
+npm run cli learning patterns --workspace ./workspaces/my-project
+
+# View auto-generated skills
+npm run cli learning skills --workspace ./workspaces/my-project
+
+# View auto-generated rules
+npm run cli learning rules --workspace ./workspaces/my-project
+
+# View learning statistics
+npm run cli learning stats --workspace ./workspaces/my-project
+
+# Change skill status (draft, active, disabled, archived)
+npm run cli learning skill-status <skill-id> <status> --workspace ./workspaces/my-project
 ```
+
+> Full details: [LEARNING_LOOP_GUIDE.md](LEARNING_LOOP_GUIDE.md)
 
 ### Knowledge Base / قاعدة المعرفة
 
@@ -109,8 +138,19 @@ npm run cli metrics list --workspace ./workspaces/my-project --agent backend
 npm run cli kb list --workspace ./workspaces/my-project
 npm run cli kb list --workspace ./workspaces/my-project --type api
 
-# Search knowledge
+# Text search
 npm run cli kb search "query" --workspace ./workspaces/my-project
+
+# Semantic search (vector similarity)
+npm run cli kb semantic-search "natural language query" --workspace ./workspaces/my-project
+```
+
+### Metrics / المقاييس
+
+```bash
+# List metrics
+npm run cli metrics list --workspace ./workspaces/my-project
+npm run cli metrics list --workspace ./workspaces/my-project --agent backend
 ```
 
 ### Monitoring / المراقبة
@@ -161,6 +201,7 @@ OPENCODE_SERVER_URL=http://localhost:8080
 # GitHub
 GITHUB_TOKEN=your_github_token
 GITHUB_WEBHOOK_SECRET=your_webhook_secret
+GITHUB_REVIEW_TOKEN=your_review_token    # Optional, falls back to GITHUB_TOKEN
 
 # Model
 MODEL=anthropic/claude-3-5-sonnet-20241022
@@ -176,6 +217,11 @@ METRICS_ENABLED=true
 
 # Agent
 AGENT_CMD=/home/github/.local/bin/agent
+
+# Learning Loop
+EMBEDDING_MODEL=BGESmallEN
+LEARNING_PATTERN_THRESHOLD=3
+LEARNING_RULE_THRESHOLD=3
 ```
 
 ---
@@ -205,6 +251,24 @@ AGENT_CMD=/home/github/.local/bin/agent
 - `test` - Test cases
 - `decision` - Design decisions
 - `documentation` - Docs
+- `other` - General entries
+
+---
+
+## REST API Endpoints / نقاط نهاية API
+
+### Learning Loop API
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| GET | `/api/learning/skills` | List auto-generated skills |
+| GET | `/api/learning/rules` | List auto-generated rules |
+| GET | `/api/learning/patterns` | List detected task patterns |
+| GET | `/api/learning/stats` | Learning loop statistics |
+| PATCH | `/api/learning/skills/:id/status` | Change skill status |
+| PATCH | `/api/learning/rules/:id/status` | Change rule status |
+
+All endpoints require `Authorization: Bearer <token>` header.
 
 ---
 
@@ -257,6 +321,40 @@ npm run cli task start <task-id> --workspace ./workspaces/my-project
 # Monitor in Temporal UI
 # http://localhost:8080
 ```
+
+### PR Review Workflow
+```bash
+# On a PR comment:
+@numrh-saas /review
+
+# For security-focused review:
+@numrh-saas /security
+
+# Check what the reviewer has learned:
+npm run cli learning rules --workspace ./workspaces/my-project
+```
+
+### Build-and-Fix Workflow
+```bash
+# On any Issue/PR comment:
+@numrh-saas /build-and-fix
+
+# Check build fix patterns:
+npm run cli learning patterns --workspace ./workspaces/my-project
+```
+
+---
+
+## Documentation Index / فهرس التوثيق
+
+- [USER_GUIDE.md](USER_GUIDE.md) - Complete user guide
+- [WEBHOOK_COMMANDS.md](WEBHOOK_COMMANDS.md) - All webhook commands
+- [LEARNING_LOOP_GUIDE.md](LEARNING_LOOP_GUIDE.md) - Learning loop system
+- [PR_REVIEW_GUIDE.md](PR_REVIEW_GUIDE.md) - PR review workflow
+- [BUILD_AND_FIX_GUIDE.md](BUILD_AND_FIX_GUIDE.md) - Build-and-fix workflow
+- [ARCHITECTURE.md](ARCHITECTURE.md) - System architecture
+- [DEVELOPER_GUIDE.md](DEVELOPER_GUIDE.md) - Developer guide
+- [API_REFERENCE.md](API_REFERENCE.md) - API documentation
 
 ---
 

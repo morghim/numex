@@ -30,6 +30,7 @@ import * as taskIntelligenceActivities from '../activities/task-intelligence.act
 import * as backlogProcessorActivities from '../activities/backlog-processor.activities.js';
 import * as sessionActivities from '../activities/session.activities.js';
 import * as prReviewActivities from '../activities/pr-review.activities.js';
+import * as learningActivities from '../activities/learning.activities.js';
 
 // Import workflows
 import { taskLifecycleWorkflow } from '../workflows/task-lifecycle.workflow.js';
@@ -40,12 +41,28 @@ import { taskSchedulerWorkflow, scheduledTaskSchedulerWorkflow } from '../workfl
 import { issueOpenedWorkflow } from '../workflows/issue-opened.workflow.js';
 import { prCheckoutBuildWorkflow } from '../workflows/pr-checkout-build.workflow.js';
 import { prReviewWorkflow } from '../workflows/pr-review.workflow.js';
+import { prFixWorkflow } from '../workflows/pr-fix.workflow.js';
 import { lintWorkflow } from '../workflows/lint.workflow.js';
 import { subagentOrchestrationWorkflow } from '../workflows/subagent.workflow.js';
 import { processBacklogWorkflow, continuousBacklogProcessor } from '../workflows/backlog-processor.workflow.js';
 import { planningWorkflow } from '../workflows/planning.workflow.js';
 import { buildAndFixWorkflow } from '../workflows/build-and-fix.workflow.js';
 import { todoLoopWorkflow } from '../workflows/todo-loop.workflow.js';
+
+async function prewarmEmbeddingModel(): Promise<void> {
+  try {
+    const { embeddingService } = await import('../../services/embedding.service.js');
+    logger.info('🧠 Pre-warming embedding model...');
+    const result = await embeddingService.embed('warmup');
+    if (result) {
+      logger.info('✅ Embedding model pre-warmed successfully');
+    } else {
+      logger.warn('⚠️ Embedding model not available (non-fatal)');
+    }
+  } catch (error: any) {
+    logger.warn(`⚠️ Embedding model pre-warm failed (non-fatal): ${error.message}`);
+  }
+}
 
 async function run() {
   const config = getTemporalConfig();
@@ -54,6 +71,9 @@ async function run() {
   logger.info(`   Address: ${config.address}`);
   logger.info(`   Namespace: ${config.namespace}`);
   logger.info(`   Task Queue: ${config.taskQueue}`);
+
+  // Pre-warm embedding model in background (non-blocking)
+  prewarmEmbeddingModel();
 
   // Connect to Temporal
   const connection = await NativeConnection.connect({
@@ -92,6 +112,11 @@ async function run() {
       getPRDiffWithContextActivity: githubActivities.getPRDiffWithContextActivity,
       getIssueDetailsForPromptActivity: githubActivities.getIssueDetailsForPromptActivity,
       commitAndPushTodoChangesActivity: githubActivities.commitAndPushTodoChangesActivity,
+      // PR Fix in-place activities
+      preparePRBranchInPlaceActivity: githubActivities.preparePRBranchInPlaceActivity,
+      commitAndPushFixChangesActivity: githubActivities.commitAndPushFixChangesActivity,
+      acquirePRFixLockActivity: githubActivities.acquirePRFixLockActivity,
+      releasePRFixLockActivity: githubActivities.releasePRFixLockActivity,
       // PR Review activities
       runPRReviewWithAgentActivity: prReviewActivities.runPRReviewWithAgentActivity,
       verifyPRReviewSubmissionActivity: prReviewActivities.verifyPRReviewSubmissionActivity,
@@ -99,6 +124,7 @@ async function run() {
       markCommandRunDoneActivity: prReviewActivities.markCommandRunDoneActivity,
       getPRDiffLineMapSerializableActivity: prReviewActivities.getPRDiffLineMapSerializableActivity,
       getPRDiffWithContextSerializableActivity: prReviewActivities.getPRDiffWithContextSerializableActivity,
+      getPRReviewFeedbackActivity: prReviewActivities.getPRReviewFeedbackActivity,
       // Agent activities
       spawnAgent: agentActivities.spawnAgentActivity,
       getAgentResponseActivity: agentActivities.getAgentResponseActivity,
@@ -184,6 +210,19 @@ async function run() {
       analyzeTaskActivity: taskIntelligenceActivities.analyzeTaskActivity,
       decomposeTaskActivity: taskIntelligenceActivities.decomposeTaskActivity,
       detectDependenciesActivity: taskIntelligenceActivities.detectDependenciesActivity,
+      // Learning loop activities
+      recordCompletedTaskForLearningActivity: learningActivities.recordCompletedTaskForLearningActivity,
+      recordSkillApplicationActivity: learningActivities.recordSkillApplicationActivity,
+      recordSkillOutcomeActivity: learningActivities.recordSkillOutcomeActivity,
+      recordReviewFeedbackActivity: learningActivities.recordReviewFeedbackActivity,
+      recordReviewFeedbackBatchActivity: learningActivities.recordReviewFeedbackBatchActivity,
+      recordBuildFailurePatternActivity: learningActivities.recordBuildFailurePatternActivity,
+      captureTaskKnowledgeActivity: learningActivities.captureTaskKnowledgeActivity,
+      getActiveAutoSkillsActivity: learningActivities.getActiveAutoSkillsActivity,
+      getActiveAutoRulesActivity: learningActivities.getActiveAutoRulesActivity,
+      getTaskPatternsActivity: learningActivities.getTaskPatternsActivity,
+      getPatternStatsActivity: learningActivities.getPatternStatsActivity,
+      buildLearnedContextActivity: learningActivities.buildLearnedContextActivity,
     },
   });
 
@@ -206,6 +245,7 @@ async function run() {
   logger.info('   - Subagent activities');
   logger.info('   - Skill activities');
   logger.info('   - Task intelligence activities');
+  logger.info('   - Learning loop activities');
   logger.info('📋 Registered workflows:');
   logger.info('   - taskLifecycleWorkflow');
   logger.info('   - githubSyncWorkflow');
@@ -217,6 +257,7 @@ async function run() {
   logger.info('   - issueOpenedWorkflow');
   logger.info('   - prCheckoutBuildWorkflow');
   logger.info('   - prReviewWorkflow');
+  logger.info('   - prFixWorkflow');
   logger.info('   - lintWorkflow');
   logger.info('   - subagentOrchestrationWorkflow');
   logger.info('   - planningWorkflow');

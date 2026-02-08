@@ -10,6 +10,7 @@ import type * as buildActivities from '../activities/build.activities.js';
 import type * as fileActivities from '../activities/file.activities.js';
 import type * as agentActivities from '../activities/agent.activities.js';
 import type * as sessionActivities from '../activities/session.activities.js';
+import type * as learningActivities from '../activities/learning.activities.js';
 
 export interface BuildAndFixWorkflowInput {
   repo: string;
@@ -89,6 +90,15 @@ const {
   retry: {
     maximumAttempts: 2,
   },
+});
+
+const {
+  recordBuildFailurePatternActivity,
+  captureTaskKnowledgeActivity: captureTaskKnowledgeForBuildActivity,
+  buildLearnedContextActivity,
+} = proxyActivities<typeof learningActivities>({
+  startToCloseTimeout: '2 minutes',
+  retry: { maximumAttempts: 1 },
 });
 
 function truncate(text: string, maxLen: number): string {
@@ -267,7 +277,27 @@ export async function buildAndFixWorkflow(
     const buildErrorOutput = failedStep
       ? [failedStep.stdout, failedStep.stderr].filter(Boolean).join('\n\n')
       : 'Build failed (no step output).';
-    const agentPrompt = buildFixCodeAgentPrompt(buildErrorOutput);
+    let agentPrompt = buildFixCodeAgentPrompt(buildErrorOutput);
+
+    // Inject learned context (build failure patterns, past resolutions)
+    try {
+      const learnedContext = await buildLearnedContextActivity(
+        input.workspacePath,
+        input.repo,
+        `Build fix for issue #${input.issueNum}`
+      );
+      if (learnedContext.contextBlock) {
+        agentPrompt = `${learnedContext.contextBlock}\n${agentPrompt}`;
+        log.info('📚 [Workflow] Learned context injected into build-fix prompt', {
+          rulesIncluded: learnedContext.rulesIncluded,
+          skillsIncluded: learnedContext.skillsIncluded,
+          knowledgeIncluded: learnedContext.knowledgeIncluded,
+        });
+      }
+    } catch (contextError: unknown) {
+      const msg = contextError instanceof Error ? contextError.message : String(contextError);
+      log.warn('⚠️ [Workflow] Learned context injection failed (non-fatal)', { error: msg });
+    }
 
     log.info('🤖 [Workflow] Step 3: Build failed; running agent to fix the code');
     let agentResponse: string;
@@ -338,6 +368,25 @@ export async function buildAndFixWorkflow(
       return { success: true, buildOk: false, agentRan: true };
     }
 
+    // Step 4b: Learning loop — record build failure pattern and resolution (non-fatal)
+    try {
+      await recordBuildFailurePatternActivity(
+        input.workspacePath,
+        buildErrorOutput,
+        agentResponse || 'Agent applied fix',
+        input.repo
+      );
+      await captureTaskKnowledgeForBuildActivity(
+        input.workspacePath,
+        { id: `build-fix-${input.issueNum}`, title: `Build fix for issue #${input.issueNum}`, projectId: input.repo },
+        agentResponse || '',
+        []
+      );
+    } catch (learningError: unknown) {
+      const msg = learningError instanceof Error ? learningError.message : String(learningError);
+      log.warn('⚠️ [Workflow] Learning loop recording failed (non-fatal)', { error: msg });
+    }
+
     // Step 5: Build passed after fix — commit+push or create PR depending on trigger context
     let prInfo: { number: number; url: string; title: string } | null = null;
     let existingPR: { number: number; url: string; title: string } | null = null;
@@ -349,7 +398,7 @@ export async function buildAndFixWorkflow(
       try {
         const commitResult = await commitAndPushTodoChangesActivity(
           runPath,
-          `fix: resolve build failures (PR #${input.issueNum})`,
+          `resolve build failures (PR #${input.issueNum})`,
           undefined, // no taskId
           input.issueNum
         );
@@ -380,7 +429,7 @@ export async function buildAndFixWorkflow(
         try {
           const commitResult = await commitAndPushTodoChangesActivity(
             runPath,
-            `fix: resolve build failures (issue #${input.issueNum})`,
+            `resolve build failures (issue #${input.issueNum})`,
             undefined, // no taskId
             input.issueNum
           );
@@ -408,9 +457,17 @@ export async function buildAndFixWorkflow(
             input.issueNum,
             runPath,
             {
-              title: `Fix: resolve build failures (issue #${input.issueNum})`,
-              body: `Fixes build errors for issue #${input.issueNum}.\n\n**Build-and-fix workflow:** agent applied code changes and \`yarn build\` now passes.`,
-              commitMessage: `fix: resolve build failures (issue #${input.issueNum})`,
+              triggerCommand: '/build-and-fix',
+              issueContext: {
+                number: input.issueNum,
+                title: `Resolve build failures (issue #${input.issueNum})`,
+              },
+              agentContext: {
+                name: 'Build Fix Agent',
+                type: 'build-fix',
+                responseSummary: agentResponse,
+              },
+              testResult: { ran: true, buildPassed: true },
             }
           );
           if (prInfo) {

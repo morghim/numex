@@ -9,6 +9,13 @@
 - **[QUICK_REFERENCE.md](QUICK_REFERENCE.md)** - Quick command reference
 - **[USER_GUIDE.md](USER_GUIDE.md)** - Comprehensive user guide
 
+### User Guides / أدلة المستخدم
+
+- **[WEBHOOK_COMMANDS.md](WEBHOOK_COMMANDS.md)** - Complete reference for all 18 GitHub webhook commands (`/fix`, `/review`, `/plan`, etc.)
+- **[LEARNING_LOOP_GUIDE.md](LEARNING_LOOP_GUIDE.md)** - Auto-generated skills, rules, and pattern detection system
+- **[PR_REVIEW_GUIDE.md](PR_REVIEW_GUIDE.md)** - AI-powered PR review workflow with inline comments
+- **[BUILD_AND_FIX_GUIDE.md](BUILD_AND_FIX_GUIDE.md)** - Automated build → fail → fix → rebuild workflow
+
 ### Implementation / التنفيذ
 
 - **[IMPLEMENTATION_STATUS.md](../IMPLEMENTATION_STATUS.md)** - Detailed implementation status
@@ -41,11 +48,21 @@ The following files document the original webhook-based system:
    - Then read [USER_GUIDE.md](USER_GUIDE.md)
    - Keep [QUICK_REFERENCE.md](QUICK_REFERENCE.md) handy
 
-2. **Common Tasks**
+2. **Webhook Commands (GitHub)**
+   - Full command list: [WEBHOOK_COMMANDS.md](WEBHOOK_COMMANDS.md)
+   - PR reviews: [PR_REVIEW_GUIDE.md](PR_REVIEW_GUIDE.md)
+   - Build-and-fix: [BUILD_AND_FIX_GUIDE.md](BUILD_AND_FIX_GUIDE.md)
+
+3. **Learning Loop**
+   - Overview and CLI: [LEARNING_LOOP_GUIDE.md](LEARNING_LOOP_GUIDE.md)
+   - Auto-skills, auto-rules, patterns, semantic search
+
+4. **Common Tasks**
    - Project setup: [USER_GUIDE.md](USER_GUIDE.md#project-management)
    - Task management: [USER_GUIDE.md](USER_GUIDE.md#task-management)
    - Agent management: [USER_GUIDE.md](USER_GUIDE.md#agent-management)
    - GitHub sync: [USER_GUIDE.md](USER_GUIDE.md#github-integration)
+   - Knowledge base & semantic search: [USER_GUIDE.md](USER_GUIDE.md#knowledge-base)
 
 ### For Developers / للمطورين
 
@@ -68,9 +85,14 @@ The following files document the original webhook-based system:
 - [Configuration](../README.md#configuration)
 
 ### Usage
-- [CLI Commands](../README.md#cli-commands)
+- [CLI Commands](QUICK_REFERENCE.md)
+- [Webhook Commands](WEBHOOK_COMMANDS.md)
 - [User Guide](USER_GUIDE.md)
-- [Quick Reference](QUICK_REFERENCE.md)
+
+### Features
+- [Learning Loop](LEARNING_LOOP_GUIDE.md)
+- [PR Review](PR_REVIEW_GUIDE.md)
+- [Build-and-Fix](BUILD_AND_FIX_GUIDE.md)
 
 ### Development
 - [Architecture](ARCHITECTURE.md)
@@ -83,8 +105,8 @@ The following files document the original webhook-based system:
 
 All documentation follows these standards:
 - ✅ Bilingual (English/Arabic)
-- ✅ Clear structure
-- ✅ Code examples
+- ✅ Clear structure with table of contents
+- ✅ Code examples with expected output
 - ✅ Troubleshooting sections
 - ✅ Best practices
 

@@ -11,6 +11,7 @@ import agentRoutes from './agent.routes.js';
 import workflowRoutes from './workflow.routes.js';
 import settingsRoutes from './settings.routes.js';
 import cursurRoutes from './cursur.routes.js';
+import learningRoutes from './learning.routes.js';
 
 const router = Router();
 
@@ -22,5 +23,6 @@ router.use('/workflows', workflowRoutes);
 router.use('/settings', settingsRoutes);
 router.use('/backlog', backlogRoutes);
 router.use('/cursur', cursurRoutes);
+router.use('/learning', learningRoutes);
 
 export default router;

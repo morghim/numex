@@ -17,4 +17,5 @@ export { handleBuildAndFixCommand } from './build-and-fix.command.js';
 export { handleSecurityCommand } from './security.command.js';
 export { handleAgentNLCommand } from './agent-nl.command.js';
 export { handleFixCommand } from './fix.command.js';
+export { handleFixPRCommand } from './fix-pr.command.js';
 export { handleCommitPushCommand } from './commit-push.command.js';

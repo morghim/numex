@@ -21,7 +21,7 @@ on:
 
 env:
   REGISTRY: ghcr.io
-  IMAGE_NAME: morghim/cursor-cli
+  IMAGE_NAME: ${{ github.repository }}-cursor-cli
 
 jobs:
   build-cursor-docker:
@@ -74,7 +74,6 @@ jobs:
           cache-to: type=gha,mode=max,scope=cursor-cli
           build-args: |
             CURSOR_API_KEY=${{ secrets.CURSOR_API_KEY }}
-          outputs: type=oci,dest=/tmp/cursor-cli-image.tar
 
       - name: Save image info
         if: steps.build.outputs.digest
@@ -102,14 +101,14 @@ jobs:
           echo '```' >> $GITHUB_STEP_SUMMARY
 
       - name: Test Docker image
-        if: steps.build.outputs.digest
+        if: steps.build.outputs.digest && inputs.push == true
         run: |
           echo "🧪 Testing Docker image..."
-          docker load -i /tmp/cursor-cli-image.tar
           
-          # Test that the image can be run
+          # Pull the pushed image to test it
           IMAGE_TAG=$(echo "${{ steps.meta.outputs.tags }}" | head -n 1)
           echo "Testing image: $IMAGE_TAG"
+          docker pull $IMAGE_TAG
           
           # Test basic functionality
           docker run --rm $IMAGE_TAG cursor-info || echo "⚠️  cursor-info test failed (may be expected)"
@@ -136,13 +135,11 @@ jobs:
           sarif_file: 'trivy-results-cursor-cli.sarif'
         continue-on-error: true
 
-      - name: Upload Docker image as artifact
+      - name: Log image info
         if: always() && steps.build.outputs.digest
-        uses: actions/upload-artifact@v4
-        with:
-          name: cursor-cli-docker-image
-          path: /tmp/cursor-cli-image.tar
-          retention-days: 7
+        run: |
+          echo "✅ Image pushed to registry: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ inputs.tag || 'latest' }}"
+          echo "Digest: ${{ steps.build.outputs.digest }}"
 
       - name: Image build summary
         if: always()

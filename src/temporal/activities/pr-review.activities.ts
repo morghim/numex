@@ -255,3 +255,86 @@ export async function getPRDiffWithContextSerializableActivity(
   const map = await githubActivities.getPRDiffWithContextActivity(repo, prNumber, contextLines);
   return Object.fromEntries([...map.entries()]);
 }
+
+/**
+ * Fetch the latest CHANGES_REQUESTED review body and all inline review comments
+ * for a pull request. Returns the review body (summary) and an array of inline
+ * comments with path, line, and body.
+ */
+export async function getPRReviewFeedbackActivity(
+  repo: string,
+  prNumber: number
+): Promise<{
+  reviewBody: string;
+  reviewComments: Array<{ path: string; line: number; body: string }>;
+}> {
+  logger.info(`🔨 [Activity] Fetching PR review feedback for PR #${prNumber}`);
+
+  try {
+    // 1. Find the latest actionable review (priority: CHANGES_REQUESTED > COMMENTED > any with body)
+    const reviewsResult = await execCommand(
+      `gh api repos/${repo}/pulls/${prNumber}/reviews --jq 'sort_by(.submitted_at) | reverse'`
+    );
+    const reviews = JSON.parse(reviewsResult.stdout || '[]') as Array<{
+      id: number;
+      state: string;
+      body?: string;
+      submitted_at?: string;
+    }>;
+
+    const targetReview =
+      reviews.find((r) => r.state === 'CHANGES_REQUESTED') ||
+      reviews.find((r) => r.state === 'COMMENTED' && r.body && r.body.length > 50) ||
+      reviews.find((r) => r.body && r.body.length > 50);
+    const reviewBody = targetReview?.body || '';
+    const reviewId = targetReview?.id;
+    const reviewState = targetReview?.state || 'none';
+
+    logger.info(`✅ [Activity] Found review: ${targetReview ? `ID ${reviewId} (${reviewState})` : 'none'}`);
+
+    // 2. Fetch all review comments on the PR
+    //    (GitHub returns comments from all reviews; we filter by the review ID if available)
+    const commentsResult = await execCommand(
+      `gh api repos/${repo}/pulls/${prNumber}/comments --paginate --jq '.[] | {path, line: (.line // .original_line // 0), body, pull_request_review_id}'`
+    );
+
+    const rawLines = commentsResult.stdout.trim().split('\n').filter(Boolean);
+    const allComments: Array<{ path: string; line: number; body: string; pull_request_review_id?: number }> = [];
+
+    for (const line of rawLines) {
+      try {
+        const parsed = JSON.parse(line);
+        if (parsed.path && parsed.body) {
+          allComments.push({
+            path: String(parsed.path),
+            line: Number(parsed.line) || 0,
+            body: String(parsed.body),
+            pull_request_review_id: parsed.pull_request_review_id,
+          });
+        }
+      } catch {
+        // Skip malformed lines
+      }
+    }
+
+    // Prefer comments from the specific CHANGES_REQUESTED review; fall back to all
+    let reviewComments: Array<{ path: string; line: number; body: string }>;
+    if (reviewId) {
+      const filtered = allComments.filter((c) => c.pull_request_review_id === reviewId);
+      reviewComments = filtered.length > 0 ? filtered : allComments;
+    } else {
+      reviewComments = allComments;
+    }
+
+    // Strip the pull_request_review_id from the result
+    reviewComments = reviewComments.map(({ path, line, body }) => ({ path, line, body }));
+
+    logger.info(`✅ [Activity] Fetched ${reviewComments.length} review comments`);
+
+    return { reviewBody, reviewComments };
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : String(error);
+    logger.error(`❌ [Activity] Failed to fetch PR review feedback: ${msg}`);
+    return { reviewBody: '', reviewComments: [] };
+  }
+}

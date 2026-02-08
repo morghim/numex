@@ -37,6 +37,11 @@ export const config = {
   
   // Share configuration
   share: process.env.SHARE,
+  
+  // Learning Loop configuration
+  embeddingModel: process.env.EMBEDDING_MODEL || 'BGESmallEN',
+  learningPatternThreshold: parseInt(process.env.LEARNING_PATTERN_THRESHOLD || '3', 10),
+  learningRuleThreshold: parseInt(process.env.LEARNING_RULE_THRESHOLD || '3', 10),
 } as const;
 
 /**
