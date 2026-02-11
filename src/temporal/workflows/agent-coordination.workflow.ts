@@ -7,7 +7,6 @@ import { proxyActivities, log, startChild, ParentClosePolicy } from '@temporalio
 import type { Task } from '../../database/repositories/task.repository.js';
 import type * as agentActivities from '../activities/agent.activities.js';
 import type * as taskActivities from '../activities/task.activities.js';
-import type * as fileActivities from '../activities/file.activities.js';
 import type * as agentWorkspaceActivities from '../activities/agent-workspace.activities.js';
 import type * as githubActivities from '../activities/github.activities.js';
 import type * as errorTrackingActivities from '../activities/error-tracking.activities.js';
@@ -44,12 +43,6 @@ const {
   retry: {
     maximumAttempts: 1, // No retry - fail fast
   },
-});
-
-const {
-  createWorkspaceSnapshotActivity,
-} = proxyActivities<typeof fileActivities>({
-  startToCloseTimeout: '5 minutes',
 });
 
 const {
@@ -91,7 +84,6 @@ const {
 });
 
 const {
-  createTodosFromPlanActivity,
   getPendingTodosActivity,
   checkTodosCompletionActivity,
   getTodosByTaskActivity,
@@ -149,9 +141,6 @@ function truncateText(text: string | null | undefined, max = 220): string {
   return text.length > max ? `${text.slice(0, max)}...` : text;
 }
 
-/**
- * Extract error type from error object
- */
 /**
  * Extract error type from error object
  */
@@ -327,7 +316,11 @@ export interface AgentCoordinationOutput {
 export async function agentCoordinationWorkflow(
   input: AgentCoordinationInput
 ): Promise<AgentCoordinationOutput> {
-  log.info('Starting agent coordination workflow', { taskId: input.taskId });
+  log.info('Starting agent coordination workflow', {
+    taskId: input.taskId,
+    inputWorkspacePath: input.workspacePath,
+    triggerCommand: input.triggerCommand || null,
+  });
 
   const agentActivityTimeoutMs = resolveTimeoutMs(
     input.agentActivityTimeoutMs,
@@ -337,10 +330,19 @@ export async function agentCoordinationWorkflow(
     input.agentProcessTimeoutMs,
     DEFAULT_AGENT_PROCESS_TIMEOUT_MS
   );
+  // Short-lived agent activities (matching, lookup) — fast timeout
   const {
     matchAgentToTaskActivity,
+  } = proxyActivities<typeof agentActivities>({
+    startToCloseTimeout: '2 minutes',
+    retry: {
+      maximumAttempts: 2,
+    },
+  });
+
+  // Long-lived agent activities (execution) — configurable timeout
+  const {
     getAgentResponseActivity,
-    getAgentByTypeActivity,
   } = proxyActivities<typeof agentActivities>({
     startToCloseTimeout: agentActivityTimeoutMs,
     retry: {
@@ -360,6 +362,7 @@ export async function agentCoordinationWorkflow(
   let workspaceLabel: string | undefined;
   let agentId: string | null = null;
   let taskForError: Task | null = null;
+  let agentWorkspacePathForCleanup: string | null = null; // Hoisted for error-path cleanup
 
   try {
     // Get task details
@@ -444,7 +447,7 @@ export async function agentCoordinationWorkflow(
     log.info('✅ Task state updated to IN_PROGRESS', { taskId: input.taskId });
 
     // Check if task should use subagents
-    log.info('🤖 Step 5.5: Checking if task should use subagents', { taskId: input.taskId });
+    log.info('🤖 Step 6: Checking if task should use subagents', { taskId: input.taskId });
     const complexityThreshold = input.subagentComplexityThreshold ?? 5;
     const enableSubagents = input.enableSubagents ?? false; // Default: disabled - only main agent runs
     
@@ -476,7 +479,7 @@ export async function agentCoordinationWorkflow(
     }
 
     // Build a compact, ranked context pack (prevents prompt bloat)
-    log.info('📦 Step 6: Building ranked context pack', {
+    log.info('📦 Step 7a: Building ranked context pack', {
       taskId: input.taskId,
       agentId: agentId,
       agentType: matchResult.agent?.type || 'unknown',
@@ -506,7 +509,7 @@ export async function agentCoordinationWorkflow(
     });
 
     // Apply skills to prompt
-    log.info('🎯 Step 6.5: Applying skills to prompt', { taskId: input.taskId });
+    log.info('🎯 Step 7b: Applying skills to prompt', { taskId: input.taskId });
     try {
       enhancedPrompt = await applySkillsToPromptActivity(
         input.workspacePath,
@@ -521,8 +524,8 @@ export async function agentCoordinationWorkflow(
       });
     }
 
-    // Step 6.6: Inject learned context from knowledge base and learning loop
-    log.info('📚 Step 6.6: Injecting learned context', { taskId: input.taskId });
+    // Step 7c: Inject learned context from knowledge base and learning loop
+    log.info('📚 Step 7c: Injecting learned context', { taskId: input.taskId });
     try {
       const learnedContext = await buildLearnedContextActivity(
         input.workspacePath,
@@ -549,7 +552,7 @@ export async function agentCoordinationWorkflow(
     }
 
     // Load or create todos for this task
-    log.info('📋 Step 6.5: Loading todos for task', { taskId: input.taskId });
+    log.info('📋 Step 7d: Loading todos for task', { taskId: input.taskId });
     let todosInfo = '';
     try {
       // First, check if todos already exist
@@ -599,28 +602,15 @@ export async function agentCoordinationWorkflow(
     }
     enhancedPrompt = `${enhancedPrompt}${todosInfo}\n\n=== WORKFLOW RULES ===\n${workflowGuidance.join('\n')}`;
 
-    // Get agent details - we need to get agent by ID, not by type
-    // Since we have agentId from match, we'll get the agent from the task after assignment
-    // For now, we'll get agent type from the match result or task
-    // Note: We need agent type for workspace naming, so we'll get it from the assigned task
-    const assignedTask = await getTaskActivity(input.workspacePath, input.taskId);
-    if (!assignedTask || !assignedTask.assignedAgent) {
-      return {
-        success: false,
-        sessionId: null,
-        error: 'Task not assigned to agent',
-      };
-    }
-    
-    // Get agent by ID from service (we'll need to add this or use a workaround)
-    // For now, let's get agent type from task's agent info if available
-    agentType = assignedTask.agent?.type || 'unknown';
-    agentName = assignedTask.agent?.name || 'Unknown Agent';
+    // Use agent info from match result (avoids redundant getTaskActivity call)
+    agentType = matchResult.agent?.type || 'unknown';
+    agentName = matchResult.agent?.name || 'Unknown Agent';
 
     // Create agent-specific workspace (each agent gets its own isolated workspace)
-    log.info('📁 Step 7: Getting or creating agent workspace', { 
+    log.info('📁 Step 8: Getting or creating agent workspace', { 
       taskId: input.taskId, 
-      agentId 
+      agentId,
+      inputWorkspacePath: input.workspacePath,
     });
     let agentWorkspacePath = await getAgentWorkspaceActivity(
       input.workspacePath,
@@ -628,12 +618,19 @@ export async function agentCoordinationWorkflow(
       input.taskId
     );
 
+    log.info('🔍 Step 8a: getAgentWorkspaceActivity returned', {
+      taskId: input.taskId,
+      agentWorkspacePath: agentWorkspacePath || 'null (no existing workspace)',
+      inputWorkspacePath: input.workspacePath,
+    });
+
     if (!agentWorkspacePath) {
       // Create new agent-specific workspace
       log.info('📦 Creating new agent-specific workspace', {
         agentId: agentId,
         agentType: agentType,
         taskId: input.taskId,
+        inputWorkspacePath: input.workspacePath,
       });
       
       agentWorkspacePath = await createAgentWorkspaceActivity(
@@ -644,20 +641,56 @@ export async function agentCoordinationWorkflow(
         task.sessionId || undefined
       );
       
-      log.info('✅ Agent workspace created', { 
-        workspacePath: agentWorkspacePath,
-        taskId: input.taskId 
+      log.info('✅ Step 8b: Agent workspace created', { 
+        agentWorkspacePath,
+        inputWorkspacePath: input.workspacePath,
+        taskId: input.taskId,
+        pathsMatch: agentWorkspacePath === input.workspacePath,
       });
     } else {
-      log.info('✅ Using existing agent workspace', { 
-        workspacePath: agentWorkspacePath,
-        taskId: input.taskId 
+      log.info('✅ Step 8b: Using existing agent workspace', { 
+        agentWorkspacePath,
+        inputWorkspacePath: input.workspacePath,
+        taskId: input.taskId,
+        pathsMatch: agentWorkspacePath === input.workspacePath,
       });
     }
 
+    // Safety check: agentWorkspacePath must NOT equal the project workspace
+    // Also check with path normalization to catch trailing slash differences
+    const normalizedAgentPath = agentWorkspacePath.replace(/\/+$/, '');
+    const normalizedInputPath = input.workspacePath.replace(/\/+$/, '');
+    const pathsAreEqual = normalizedAgentPath === normalizedInputPath;
+    
+    if (pathsAreEqual) {
+      log.error('❌ SAFETY: agentWorkspacePath equals project workspacePath — agent would edit the main repo!', {
+        taskId: input.taskId,
+        agentWorkspacePath,
+        projectWorkspacePath: input.workspacePath,
+        normalizedAgentPath,
+        normalizedInputPath,
+      });
+      return {
+        success: false,
+        sessionId: null,
+        error: `SAFETY: agentWorkspacePath (${agentWorkspacePath}) equals project workspacePath (${input.workspacePath}) — refusing to run agent in main repo.`,
+      };
+    }
+    
+    // Additional safety: agent workspace must not be a parent of or equal to project workspace
+    if (normalizedInputPath.startsWith(normalizedAgentPath) || normalizedAgentPath.startsWith(normalizedInputPath + '/') === false && normalizedAgentPath === normalizedInputPath) {
+      log.error('❌ SAFETY: agentWorkspacePath is suspicious (parent/child relationship with project)', {
+        taskId: input.taskId,
+        agentWorkspacePath,
+        projectWorkspacePath: input.workspacePath,
+      });
+    }
+
+    // Save for error-path cleanup (hoisted variable accessible in catch block)
+    agentWorkspacePathForCleanup = agentWorkspacePath;
+
     // Add workspace instructions to prompt — only expose the agent workspace path.
-    // The project workspace path is passed programmatically via options.projectWorkspacePath
-    // and must NOT appear in the prompt to prevent the agent from editing files in the main repo.
+    // The project workspace path must NOT appear in the prompt to prevent the agent from editing files in the main repo.
     const workspaceInstructions = `\n\n=== CRITICAL: WORKSPACE RULES ===
 
 **Your workspace: \`${agentWorkspacePath}\`**
@@ -693,16 +726,18 @@ Your current working directory is already set to this path. Do not \`cd\` out of
       await createIssueCommentActivity(githubRepo, githubIssueNumber, startComment);
     }
 
-    // Get or create session before agent chat when issue context exists (for Cursor chat resume)
+    // Get or create session before agent chat when issue context exists (for Cursor chat resume).
+    // Session is now scoped to the agent workspace path so different agent types get independent sessions.
     let resumeSessionId: string | undefined = task.sessionId || undefined;
     if (githubRepo && githubIssueNumber) {
       try {
-        const sessionInfo = await getOrCreateSessionIdActivity(githubRepo, githubIssueNumber);
+        const sessionInfo = await getOrCreateSessionIdActivity(githubRepo, githubIssueNumber, agentWorkspacePath);
         resumeSessionId = sessionInfo.sessionId;
-        log.info('✅ Session resolved before agent chat', {
+        log.info('✅ Session resolved before agent chat (workspace-scoped)', {
           taskId: input.taskId,
           sessionId: resumeSessionId,
           isNew: sessionInfo.isNew,
+          agentWorkspacePath,
         });
       } catch (sessionError: any) {
         log.warn('⚠️ Session get-or-create failed, continuing without resume', {
@@ -713,12 +748,14 @@ Your current working directory is already set to this path. Do not \`cd\` out of
     }
 
     // Execute agent in its own isolated workspace
-    log.info('🚀 Step 8: Starting agent execution', {
+    log.info('🚀 Step 9: Starting agent execution — WORKSPACE PATH CHECK', {
       taskId: input.taskId,
       agentId: agentId,
       agentName: agentName,
       agentType: agentType,
-      workspacePath: agentWorkspacePath,
+      agentWorkspacePath: agentWorkspacePath,
+      inputWorkspacePath: input.workspacePath,
+      pathsMatch: agentWorkspacePath === input.workspacePath,
       isShortTask,
       timeout: formatTimeoutMs(agentProcessTimeoutMs),
       usingSubagents: shouldUseSubagents,
@@ -742,7 +779,6 @@ Your current working directory is already set to this path. Do not \`cd\` out of
         task: task as Task,
         basePrompt: enhancedPrompt,
         complexityThreshold: input.subagentComplexityThreshold ?? 5,
-        projectWorkspacePath: input.workspacePath, // Pass project workspace for database operations
       });
 
       if (subagentResult.success) {
@@ -762,7 +798,6 @@ Your current working directory is already set to this path. Do not \`cd\` out of
           resumeSessionId,
           timeout: agentProcessTimeoutMs,
           taskId: input.taskId,
-          projectWorkspacePath: input.workspacePath,
         });
         response = typeof fallbackResult === 'string' ? fallbackResult : fallbackResult.text;
       }
@@ -772,7 +807,6 @@ Your current working directory is already set to this path. Do not \`cd\` out of
         resumeSessionId,
         timeout: agentProcessTimeoutMs,
         taskId: input.taskId,
-        projectWorkspacePath: input.workspacePath,
       });
       response = typeof agentResult === 'string' ? agentResult : agentResult.text;
     }
@@ -785,11 +819,11 @@ Your current working directory is already set to this path. Do not \`cd\` out of
       endTime: new Date().toISOString(),
     });
 
-    // Connect session to issue after agent when we have session and issue context
+    // Connect session to issue after agent when we have session and issue context (workspace-scoped)
     if (resumeSessionId && githubRepo && githubIssueNumber) {
       try {
-        await connectSessionToIssueActivity(githubRepo, githubIssueNumber, resumeSessionId, agentWorkspacePath);
-        log.info('✅ Session connected to issue after agent', { taskId: input.taskId, sessionId: resumeSessionId });
+        await connectSessionToIssueActivity(githubRepo, githubIssueNumber, resumeSessionId, agentWorkspacePath, agentWorkspacePath);
+        log.info('✅ Session connected to issue after agent (workspace-scoped)', { taskId: input.taskId, sessionId: resumeSessionId, agentWorkspacePath });
       } catch (connectError: any) {
         log.warn('⚠️ Connect session to issue failed', {
           taskId: input.taskId,
@@ -798,28 +832,22 @@ Your current working directory is already set to this path. Do not \`cd\` out of
       }
     }
 
-    // Check todo completion status
-    log.info('📋 Step 9: Checking todo completion status', { taskId: input.taskId });
+    // ── Step 10: Check todo completion (single call, reused below) ─────────
+    log.info('📋 Step 10: Checking todo completion status', { taskId: input.taskId });
     let allTodosCompleted = false;
-    let totalTodosCount = 0;
+    let allTodos: Array<{ id: string; title: string; status: string; priority: string }> = [];
     try {
-      // Get all todos to check if any exist
-      const allTodos = await getTodosByTaskActivity(input.workspacePath, input.taskId);
-      totalTodosCount = allTodos.length;
+      allTodos = await getTodosByTaskActivity(input.workspacePath, input.taskId);
       
-      if (totalTodosCount === 0) {
-        // No todos exist - consider it completed
+      if (allTodos.length === 0) {
         allTodosCompleted = true;
-        log.info('✅ No todos found for task, considering completed', {
-          taskId: input.taskId,
-        });
+        log.info('✅ No todos found for task, considering completed', { taskId: input.taskId });
       } else {
-        // Check if all existing todos are completed
         allTodosCompleted = await checkTodosCompletionActivity(input.workspacePath, input.taskId);
         log.info('✅ Todo completion check done', {
           taskId: input.taskId,
           allTodosCompleted,
-          totalTodos: totalTodosCount,
+          totalTodos: allTodos.length,
           completedCount: allTodos.filter(t => t.status === 'completed').length,
         });
       }
@@ -828,64 +856,62 @@ Your current working directory is already set to this path. Do not \`cd\` out of
         taskId: input.taskId,
         error: error.message,
       });
-      // On error, assume not completed to be safe
       allTodosCompleted = false;
     }
 
-    // Update task state based on todo completion
-    // If todos exist and are all completed, move to testing
-    // If no todos exist, also move to testing (agent completed the task)
-    log.info('🔄 Step 10: Updating task state', { 
+    // ── Step 11: Update task state ───────────────────────────────────────
+    log.info('🔄 Step 11: Updating task state', { 
       taskId: input.taskId,
       allTodosCompleted,
-      totalTodos: totalTodosCount,
+      totalTodos: allTodos.length,
     });
     
     if (allTodosCompleted) {
-      // All todos completed or no todos - move to testing
       await updateTaskStateActivity(input.workspacePath, input.taskId, 'testing');
       log.info('✅ Task state updated to TESTING', { 
         taskId: input.taskId,
-        reason: totalTodosCount === 0 ? 'No todos defined' : 'All todos completed',
-        totalTodos: totalTodosCount,
+        reason: allTodos.length === 0 ? 'No todos defined' : 'All todos completed',
+        totalTodos: allTodos.length,
       });
     } else {
-      // Todos exist but not all completed - keep in progress
-      const pendingTodos = await getPendingTodosActivity(input.workspacePath, input.taskId);
       log.info('⏳ Task has incomplete todos, keeping state as IN_PROGRESS', { 
         taskId: input.taskId,
-        pendingCount: pendingTodos.length,
-        totalTodos: totalTodosCount,
+        pendingCount: allTodos.filter(t => t.status !== 'completed').length,
+        totalTodos: allTodos.length,
       });
     }
 
-    // Step 10b: Learning loop — record task pattern and capture knowledge (non-fatal)
-    try {
-      log.info('🧠 Step 10b: Recording task for learning loop');
-      await recordCompletedTaskForLearningActivity(input.workspacePath, {
-        id: input.taskId,
-        title: task.title,
-        description: task.description || undefined,
-        filesToModify: task.filesToModify || undefined,
-        projectId: task.projectId || input.workspacePath,
-      });
+    // ── Step 12: Learning loop (only when task is fully completed) ────────
+    if (allTodosCompleted) {
+      try {
+        log.info('🧠 Step 12: Recording task for learning loop');
+        await recordCompletedTaskForLearningActivity(input.workspacePath, {
+          id: input.taskId,
+          title: task.title,
+          description: task.description || undefined,
+          filesToModify: task.filesToModify || undefined,
+          projectId: task.projectId || input.workspacePath,
+        });
 
-      // Capture knowledge from agent response
-      if (response) {
-        await captureTaskKnowledgeActivity(
-          input.workspacePath,
-          { id: input.taskId, title: task.title, projectId: task.projectId || input.workspacePath },
-          typeof response === 'string' ? response : String(response),
-          task.filesToModify || []
-        );
+        if (response) {
+          await captureTaskKnowledgeActivity(
+            input.workspacePath,
+            { id: input.taskId, title: task.title, projectId: task.projectId || input.workspacePath },
+            typeof response === 'string' ? response : String(response),
+            task.filesToModify || []
+          );
+        }
+        log.info('✅ Learning loop recorded', { taskId: input.taskId });
+      } catch (learningError: unknown) {
+        const msg = learningError instanceof Error ? learningError.message : String(learningError);
+        log.warn('⚠️ Learning loop recording failed (non-fatal)', { error: msg });
       }
-    } catch (learningError: unknown) {
-      const msg = learningError instanceof Error ? learningError.message : String(learningError);
-      log.warn('⚠️ Learning loop recording failed (non-fatal)', { error: msg });
+    } else {
+      log.info('ℹ️  Skipping learning loop: task has incomplete todos', { taskId: input.taskId });
     }
 
-    // Step 10c: Run build+test verification after agent completes work
-    log.info('🧪 Step 10c: Running post-agent build and test verification', { taskId: input.taskId });
+    // ── Step 13: Build + test verification ───────────────────────────────
+    log.info('🧪 Step 13: Running post-agent build and test verification', { taskId: input.taskId });
     let postAgentTestResult: { ran: boolean; buildPassed?: boolean; testsPassed?: boolean } = { ran: false };
     try {
       const buildCheckResult = await runBuildChecksActivity({
@@ -913,24 +939,19 @@ Your current working directory is already set to this path. Do not \`cd\` out of
       postAgentTestResult = { ran: false };
     }
 
-    // Prepare todo status for PR body
+    // Prepare todo status for PR body (reuse allTodos from Step 10)
     let todoStatusForPR: { total: number; completed: number; pending: number } | undefined;
-    try {
-      const allTodosForPR = await getTodosByTaskActivity(input.workspacePath, input.taskId);
-      if (allTodosForPR.length > 0) {
-        const completedCount = allTodosForPR.filter((t) => t.status === 'completed').length;
-        todoStatusForPR = {
-          total: allTodosForPR.length,
-          completed: completedCount,
-          pending: allTodosForPR.length - completedCount,
-        };
-      }
-    } catch {
-      // non-fatal
+    if (allTodos.length > 0) {
+      const completedCount = allTodos.filter((t) => t.status === 'completed').length;
+      todoStatusForPR = {
+        total: allTodos.length,
+        completed: completedCount,
+        pending: allTodos.length - completedCount,
+      };
     }
 
-    // Create or update draft pull request after agent completes work.
-    log.info('🔀 Step 11: Checking PR creation requirements', { 
+    // ── Step 14: PR creation ─────────────────────────────────────────────
+    log.info('🔀 Step 14: Checking PR creation requirements', { 
       taskId: input.taskId,
       isShortTask,
       hasGitHubIssue: !!task.githubIssueNumber,
@@ -947,8 +968,8 @@ Your current working directory is already set to this path. Do not \`cd\` out of
           triggerCommand: input.triggerCommand || null,
         });
         
-        // Get repo via Activity (workflow-safe)
-        const repo = await getProjectRepoActivity(input.workspacePath);
+        // Reuse githubRepo from earlier (avoid duplicate getProjectRepoActivity call)
+        const repo = githubRepo || await getProjectRepoActivity(input.workspacePath);
 
         if (repo) {
           log.info('🔨 Creating draft pull request with rich context', {
@@ -1019,6 +1040,7 @@ Your current working directory is already set to this path. Do not \`cd\` out of
       });
     }
 
+    // ── Step 15: Post completion comment ──────────────────────────────
     if (githubRepo && githubIssueNumber) {
       const completionComment = buildCompletionComment({
         agentName,
@@ -1031,59 +1053,46 @@ Your current working directory is already set to this path. Do not \`cd\` out of
       await createIssueCommentActivity(githubRepo, githubIssueNumber, completionComment);
     }
 
-    // Start todo loop workflow after PR creation (if PR was created and todos exist)
-    // This ensures we have the correct agent workspace path
-    if (prInfo) {
-      log.info('🔄 Step 12: Starting todo loop workflow after PR creation', {
+    // ── Step 16: Start todo loop workflow (when pending todos exist) ────
+    // Start regardless of PR status — orphaned todos must still be processed.
+    // Reuse allTodos from Step 10 to avoid a third getTodosByTaskActivity call.
+    const pendingTodosForLoop = allTodos.filter(t => t.status !== 'completed');
+    if (pendingTodosForLoop.length > 0) {
+      log.info('🔄 Step 16: Starting todo loop workflow for pending todos', {
         taskId: input.taskId,
-        prNumber: prInfo.number,
+        pendingCount: pendingTodosForLoop.length,
+        totalTodos: allTodos.length,
+        hasPR: !!prInfo,
         agentWorkspacePath,
         projectWorkspacePath: input.workspacePath,
       });
 
       try {
-        // Check if there are any todos for this task
-        const todos = await getTodosByTaskActivity(input.workspacePath, input.taskId);
-        
-        if (todos.length > 0) {
-          const todoLoopWorkflowId = `todo-loop-${input.taskId}-${Date.now()}`;
-          
-          log.info('📋 Starting todo loop workflow', {
-            taskId: input.taskId,
-            todoCount: todos.length,
-            workflowId: todoLoopWorkflowId,
-            agentWorkspacePath,
-            projectWorkspacePath: input.workspacePath,
-          });
+        const todoLoopWorkflowId = `todo-loop-${input.taskId}-${Date.now()}`;
 
-          // Start todo loop workflow as a child workflow (non-blocking).
-          // parentClosePolicy: ABANDON so the child keeps running after this workflow completes.
-          // Pass agent workspace so todo loop works in the same workspace instead of creating a new one.
-          await startChild(todoLoopWorkflow, {
-            workflowId: todoLoopWorkflowId,
-            parentClosePolicy: ParentClosePolicy.ABANDON,
-            args: [
-              {
-                workspacePath: input.workspacePath,
-                taskId: input.taskId,
-                agentWorkspacePath: agentWorkspacePath ?? undefined,
-                resumeSessionId: resumeSessionId ?? undefined,
-                maxIterations: 50,
-                checkIntervalMs: 5000,
-              } as TodoLoopWorkflowInput,
-            ],
-          });
+        // Start todo loop workflow as a child workflow (non-blocking).
+        // parentClosePolicy: ABANDON so the child keeps running after this workflow completes.
+        // Pass agent workspace so todo loop works in the same workspace instead of creating a new one.
+        await startChild(todoLoopWorkflow, {
+          workflowId: todoLoopWorkflowId,
+          parentClosePolicy: ParentClosePolicy.ABANDON,
+          args: [
+            {
+              workspacePath: input.workspacePath,
+              taskId: input.taskId,
+              agentWorkspacePath: agentWorkspacePath ?? undefined,
+              resumeSessionId: resumeSessionId ?? undefined,
+              maxIterations: 50,
+              checkIntervalMs: 5000,
+            } as TodoLoopWorkflowInput,
+          ],
+        });
 
-          log.info('✅ Todo loop workflow started successfully', {
-            taskId: input.taskId,
-            workflowId: todoLoopWorkflowId,
-            todoCount: todos.length,
-          });
-        } else {
-          log.info('ℹ️  Skipping todo loop workflow: No todos found', {
-            taskId: input.taskId,
-          });
-        }
+        log.info('✅ Todo loop workflow started successfully', {
+          taskId: input.taskId,
+          workflowId: todoLoopWorkflowId,
+          pendingCount: pendingTodosForLoop.length,
+        });
       } catch (todoLoopError: any) {
         // Don't fail the workflow if todo loop start fails
         log.warn('⚠️  Failed to start todo loop workflow, continuing', {
@@ -1092,9 +1101,10 @@ Your current working directory is already set to this path. Do not \`cd\` out of
         });
       }
     } else {
-      log.info('ℹ️  Skipping todo loop workflow: No PR created', {
+      log.info('ℹ️  Skipping todo loop workflow: No pending todos', {
         taskId: input.taskId,
-        reason: 'PR not created, todo loop will be started from webhook if needed',
+        totalTodos: allTodos.length,
+        reason: allTodos.length === 0 ? 'No todos defined' : 'All todos already completed',
       });
     }
 
@@ -1122,32 +1132,24 @@ Your current working directory is already set to this path. Do not \`cd\` out of
       agentType: agentType || 'Unknown',
     });
     
-    // Track the error for future prevention
+    // Track the error for future prevention (use taskForError — no re-fetch needed)
     try {
-      // Try to get task info for error context
-      let taskInfo: any = null;
-      try {
-        taskInfo = await getTaskActivity(input.workspacePath, input.taskId);
-      } catch {
-        // Ignore if we can't get task
-      }
-      
       await trackErrorActivity(input.workspacePath, {
         agentId: agentId || 'unknown',
         taskId: input.taskId,
         errorType: extractErrorType(error),
         errorMessage: error.message || String(error),
         errorContext: {
-          taskTitle: taskInfo?.title || taskForError?.title,
-          taskDescription: taskInfo?.description || taskForError?.description,
+          taskTitle: taskForError?.title,
+          taskDescription: taskForError?.description,
           files: [
-            ...((taskInfo?.filesToModify || taskForError?.filesToModify || []) as string[]),
-            ...((taskInfo?.filesToRead || taskForError?.filesToRead || []) as string[]),
+            ...((taskForError?.filesToModify || []) as string[]),
+            ...((taskForError?.filesToRead || []) as string[]),
           ],
           agentType: agentType || 'unknown',
           workflowStep: 'agent-execution',
         },
-        resolution: undefined, // Can be added later if error is resolved
+        resolution: undefined,
       });
       log.info('✅ Error tracked for future prevention', { taskId: input.taskId });
     } catch (trackError: any) {
@@ -1166,6 +1168,29 @@ Your current working directory is already set to this path. Do not \`cd\` out of
       log.warn('⚠️ Failed to update task state to BLOCKED', {
         taskId: input.taskId,
         error: updateError.message,
+      });
+    }
+
+    // Cleanup agent workspace on failure (best-effort)
+    // IMPORTANT: Use agentWorkspacePathForCleanup (the actual agent workspace), NOT input.workspacePath (project root)
+    if (agentWorkspacePathForCleanup && agentWorkspacePathForCleanup !== input.workspacePath) {
+      try {
+        await cleanupAgentWorkspaceActivity(agentWorkspacePathForCleanup);
+        log.info('✅ Agent workspace cleaned up after error', {
+          taskId: input.taskId,
+          cleanedPath: agentWorkspacePathForCleanup,
+        });
+      } catch (cleanupError: any) {
+        log.warn('⚠️ Failed to cleanup agent workspace', {
+          taskId: input.taskId,
+          error: cleanupError.message,
+        });
+      }
+    } else {
+      log.warn('⚠️ Skipping agent workspace cleanup — no valid agent workspace path available', {
+        taskId: input.taskId,
+        agentWorkspacePathForCleanup,
+        projectWorkspacePath: input.workspacePath,
       });
     }
 

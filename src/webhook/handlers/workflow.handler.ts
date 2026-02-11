@@ -85,13 +85,22 @@ export async function startAgentWorkflowForIssue(
       ? promptOverride.trim()
       : issue.body || issue.title || `Issue #${issueNum}`;
 
+  logger.info('🚀 [WorkflowHandler] Starting agentCoordinationWorkflow via Temporal', {
+    workflowId,
+    taskId: task.id,
+    workspacePath: projectWorkspacePath,
+    triggerCommand,
+    repo,
+    issueNum,
+  });
+
   await temporalClient.workflow.start(agentCoordinationWorkflow, {
     taskQueue: temporalCfg.taskQueue,
     workflowId,
     args: [
       {
         subagentComplexityThreshold: parseInt(process.env.SUBAGENT_COMPLEXITY_THRESHOLD || '5', 10),
-        enableSubagents: process.env.ENABLE_SUBAGENTS !== 'false',
+        enableSubagents: process.env.ENABLE_SUBAGENTS === 'true',
         workspacePath: projectWorkspacePath,
         taskId: task.id,
         prompt,

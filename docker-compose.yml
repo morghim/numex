@@ -3,7 +3,7 @@
 services:
   temporal:
     image: temporalio/auto-setup:latest
-    container_name: temporal
+#    container_name: temporal
     ports:
       - "7233:7233"  # gRPC
       - "8088:8088"  # UI
@@ -28,7 +28,7 @@ services:
 
   postgresql:
     image: postgres:15-alpine
-    container_name: temporal-postgresql
+ #   container_name: temporal-postgresql
     environment:
       - POSTGRES_USER=temporal
       - POSTGRES_PASSWORD=temporal
@@ -48,7 +48,7 @@ services:
 
   temporal-ui:
     image: temporalio/ui:latest
-    container_name: temporal-ui
+  #  container_name: temporal-ui
     ports:
       - "8080:8080"
     environment:
@@ -95,6 +95,8 @@ services:
       - ENABLE_SUBAGENTS=${ENABLE_SUBAGENTS:-false}
       - GITHUB_REVIEW_TOKEN=${GITHUB_REVIEW_TOKEN}
       - GITHUB_TOOLSETS="all"
+      # Snapshots directory - MUST be outside project root to prevent agent path traversal
+      - SNAPSHOTS_DIR=/app/workspace-snapshots
     volumes:
       # Use named volumes to avoid permission issues
       - worker-workspace:/workspace:rw
@@ -127,13 +129,14 @@ services:
       timeout: 10s
       retries: 3
       start_period: 40s
-
+    deploy:
+      replicas: ${WORKER_REPLICA:-2}
   # API Service - Dedicated API server for management operations
   api:
     build:
       context: .
       dockerfile: Dockerfile.api
-    container_name: opencode-api
+   # container_name: opencode-api
     restart: unless-stopped
     environment:
       # Server configuration
@@ -199,7 +202,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.frontend
-    container_name: opencode-frontend
+    #container_name: opencode-frontend
     restart: unless-stopped
     networks:
       - temporal-network
@@ -213,7 +216,7 @@ services:
   # Nginx Reverse Proxy - Routes HTTP traffic to appropriate services
   nginx:
     image: nginx:alpine
-    container_name: opencode-nginx
+    #container_name: opencode-nginx
     restart: unless-stopped
     ports:
       - "${NGINX_HTTP_PORT:-80}:80"
@@ -240,7 +243,7 @@ services:
     build:
        context: .
        dockerfile: Dockerfile
-    container_name: opencode-webhook
+    #container_name: opencode-webhook
     restart: unless-stopped
     environment:
       # Server configuration

@@ -7,12 +7,11 @@ import request from 'supertest';
 import express from 'express';
 import webhookRoutes from '../webhook.routes.js';
 import crypto from 'crypto';
-import { startAgentWorkflowForIssue, handleIssueComment, handlePullRequest } from '../../../webhook/index.js';
+import { startAgentWorkflowForIssue, handlePullRequest, handleMentionCommandFromIssueComment } from '../../../webhook/index.js';
 
 // Mock webhook handlers
 vi.mock('../../../webhook/index', () => ({
   startAgentWorkflowForIssue: vi.fn(),
-  handleIssueComment: vi.fn(),
   handlePullRequest: vi.fn(),
   handlePRReview: vi.fn(),
   handleMentionCommandFromIssueComment: vi.fn(),
@@ -176,7 +175,7 @@ describe('Webhook Routes', () => {
   });
 
   describe('POST / (issue_comment event)', () => {
-    it('should handle issue comment created', async () => {
+    it('should ignore non-command issue comments', async () => {
       const payload = JSON.stringify({
         action: 'created',
         issue: {
@@ -191,7 +190,34 @@ describe('Webhook Routes', () => {
       });
       const signature = generateSignature(payload);
 
-      vi.mocked(handleIssueComment).mockResolvedValue(undefined);
+      const response = await request(app)
+        .post('/')
+        .set('X-GitHub-Event', 'issue_comment')
+        .set('X-Hub-Signature-256', signature)
+        .set('Content-Type', 'application/json')
+        .send(payload)
+        .expect(202);
+
+      expect(response.body).toHaveProperty('status', 'accepted');
+      expect(handleMentionCommandFromIssueComment).not.toHaveBeenCalled();
+    });
+
+    it('should dispatch mention-command issue comments', async () => {
+      const payload = JSON.stringify({
+        action: 'created',
+        issue: {
+          number: 456,
+        },
+        comment: {
+          body: '@numrh-saas /fix',
+        },
+        repository: {
+          full_name: 'owner/repo',
+        },
+      });
+      const signature = generateSignature(payload);
+
+      vi.mocked(handleMentionCommandFromIssueComment).mockResolvedValue(undefined);
 
       const response = await request(app)
         .post('/')
@@ -202,7 +228,7 @@ describe('Webhook Routes', () => {
         .expect(202);
 
       expect(response.body).toHaveProperty('status', 'accepted');
-      expect(handleIssueComment).toHaveBeenCalled();
+      expect(handleMentionCommandFromIssueComment).toHaveBeenCalled();
     });
   });
 

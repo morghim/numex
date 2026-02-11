@@ -217,12 +217,14 @@ export class TodoRepository {
   }
 
   /**
-   * Get pending todos ordered by priority
+   * Get pending todos ordered by priority.
+   * Includes both 'pending' and 'in_progress' todos so that stale in_progress
+   * items (e.g. left behind by a crashed/timed-out agent) are not permanently lost.
    */
   getPendingTodos(taskId?: string): Todo[] {
     let query = `
       SELECT * FROM todos
-      WHERE status = 'pending'
+      WHERE status IN ('pending', 'in_progress')
     `;
     const params: (string | number)[] = [];
 
@@ -447,12 +449,13 @@ export class TodoRepository {
   }
 
   /**
-   * Get todos that are ready to work on (pending with all dependencies completed)
+   * Get todos that are ready to work on (pending/in_progress with all dependencies completed).
+   * Includes 'in_progress' so that stale items left behind by a crashed agent are retried.
    */
   getReadyTodos(taskId?: string): Todo[] {
     let query = `
       SELECT DISTINCT t.* FROM todos t
-      WHERE t.status = 'pending'
+      WHERE t.status IN ('pending', 'in_progress')
         AND NOT EXISTS (
           SELECT 1 FROM todo_dependencies td
           INNER JOIN todos dep ON dep.id = td.depends_on_todo_id
@@ -482,6 +485,31 @@ export class TodoRepository {
     const stmt = this.db.prepare(query);
     const rows = stmt.all(...params) as DatabaseRow[];
     return rows.map((row) => this.mapRow(row));
+  }
+
+  /**
+   * Reset stale in_progress todos back to pending.
+   * A todo is considered stale if it has been in_progress for longer than
+   * the given threshold (default 10 minutes).
+   * Returns the number of todos that were reset.
+   */
+  resetStaleTodos(taskId?: string, staleMinutes: number = 10): number {
+    let query = `
+      UPDATE todos
+      SET status = 'pending', updated_at = CURRENT_TIMESTAMP
+      WHERE status = 'in_progress'
+        AND updated_at < datetime('now', '-' || ? || ' minutes')
+    `;
+    const params: (string | number)[] = [staleMinutes];
+
+    if (taskId) {
+      query += ' AND task_id = ?';
+      params.push(taskId);
+    }
+
+    const stmt = this.db.prepare(query);
+    const result = stmt.run(...params);
+    return result.changes;
   }
 
   /**

@@ -1,57 +1,67 @@
 /**
  * /check and /tests command handler
+ * Routes through Temporal workflow for proper timeout handling, retries, and observability.
  */
 
 import { container } from '../../../container.js';
 import { logger } from '../../../utils/logger.js';
-import { stripMentionAndCommand, truncateForGitHub } from '../../utils/webhook.helpers.js';
-import { resolveSnapshotWorkspaceForIssue, runAllowlistedChecks, createPRCheckoutSnapshot } from '../../utils/activity-wrappers.js';
+import { stripMentionAndCommand } from '../../utils/webhook.helpers.js';
 import type { CmdContext } from './types.js';
 
 export async function handleCheckTestsCommand(ctx: CmdContext & { command: string }): Promise<void> {
   const { repo, issueNum, workspacePath, isPR, commandKey, comment, command } = ctx;
   const githubService = container.github;
   const commandRunService = container.commandRunService;
-  const workspaceSnapshot = container.workspaceSnapshot;
 
   const extra = stripMentionAndCommand(comment?.body || '');
   const wantsFull = /\bfull\b/i.test(extra);
   const mode = command === '/check' ? 'check' : wantsFull ? ('tests-full' as const) : ('tests-default' as const);
 
-  let runPath = workspacePath;
-  let cleanup = false;
   try {
-    if (isPR) {
-      runPath = await createPRCheckoutSnapshot(repo, issueNum, workspacePath);
-      cleanup = true;
-    } else {
-      const resolved = await resolveSnapshotWorkspaceForIssue(repo, issueNum);
-      runPath = resolved.workspacePath;
-      cleanup = resolved.cleanupWorkspace;
-    }
+    const { createTemporalClient } = await import('../../../temporal/client.js');
+    const { getTemporalConfig } = await import('../../../config/temporal.config.js');
+    const { checkTestsWorkflow } = await import('../../../temporal/workflows/check-tests.workflow.js');
 
-    const startedAt = Date.now();
-    const result = await runAllowlistedChecks({ cwd: runPath, mode, timeoutMs: 10 * 60 * 1000 });
-    const durationMs = Date.now() - startedAt;
+    const temporalClient = await createTemporalClient();
+    const temporalCfg = getTemporalConfig();
+    const workflowId = `check-tests-${repo.replace(/\//g, '-')}-${issueNum}-${Date.now()}`;
 
-    const lines = [
-      result.ok ? '✅ **Checks passed**' : '❌ **Checks failed**', '',
-      `Command: \`${command}\`${command === '/tests' ? (wantsFull ? ' (full)' : ' (default)') : ''}`,
-      `Workspace: \`${runPath.split('/').pop() || runPath}\``,
-      `Duration: ${Math.round(durationMs / 1000)}s`, '', '### Output (truncated)',
-      ...result.steps.flatMap((s) => [`#### ${s.ok ? '✅' : '❌'} ${s.label}`, '```', truncateForGitHub([s.stdout, s.stderr].filter(Boolean).join('\n\n'), 12000), '```']),
-      '', '<!-- numrh-saas:command-run -->',
-    ];
+    await temporalClient.workflow.start(checkTestsWorkflow, {
+      taskQueue: temporalCfg.taskQueue,
+      workflowId,
+      args: [{
+        repo,
+        issueNum,
+        workspacePath,
+        isPR,
+        mode,
+        command,
+      }],
+    });
 
-    await githubService.postComment(repo, issueNum, truncateForGitHub(lines.join('\n')));
-    if (result.ok) {
-      await commandRunService.markDone(workspacePath, commandKey, { url: null, json: { kind: command.slice(1), ok: true, mode, durationMs } });
-    } else {
-      await commandRunService.markFailed(workspacePath, commandKey, { message: `${command} failed`, details: { mode, durationMs } });
-    }
-  } finally {
-    if (cleanup && runPath && runPath !== workspacePath) {
-      await workspaceSnapshot.cleanup(runPath, workspacePath);
-    }
+    await githubService.postComment(
+      repo,
+      issueNum,
+      `🔨 **${command} started**\n\nWorkflow ID: \`${workflowId}\`\nMode: \`${mode}\`\n\nResults will be posted when the run finishes.\n\n<!-- numrh-saas:command-run -->`
+    );
+
+    await commandRunService.markDone(workspacePath, commandKey, {
+      url: null,
+      json: { kind: command.slice(1), workflowId, mode },
+    });
+  } catch (error: unknown) {
+    const errorMessage = error instanceof Error ? error.message : String(error);
+    logger.error(`❌ Failed to start ${command} workflow: ${errorMessage}`);
+
+    await githubService.postComment(
+      repo,
+      issueNum,
+      `❌ **Failed to start ${command}**\n\n\`\`\`\n${errorMessage}\n\`\`\`\n\n<!-- numrh-saas:command-run -->`
+    );
+
+    await commandRunService.markFailed(workspacePath, commandKey, {
+      message: `${command} workflow start failed`,
+      details: { error: errorMessage },
+    });
   }
 }

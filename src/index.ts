@@ -18,4 +18,4 @@ export { AgentProcessService as AgentService, agentProcessService as agentServic
 
 // Utils
 export { escapeShell, execCommand } from './utils/shell.js';
-export { getIssueKey, generateSnapshotName, getSnapshotPath } from './utils/paths.js';
+export { getIssueKey, getSessionKey, generateSnapshotName, getSnapshotPath } from './utils/paths.js';

@@ -477,6 +477,27 @@ export class TodoService {
   }
 
   /**
+   * Reset stale in_progress todos back to pending.
+   * Returns the number of todos that were reset.
+   */
+  async resetStaleTodos(
+    workspacePath: string,
+    taskId?: string,
+    staleMinutes: number = 10
+  ): Promise<number> {
+    const resolvedPath = path.resolve(workspacePath);
+    const dbManager = this.getDbManager(resolvedPath);
+    await dbManager.initialize();
+
+    try {
+      const todoRepo = new TodoRepository(dbManager);
+      return todoRepo.resetStaleTodos(taskId, staleMinutes);
+    } finally {
+      dbManager.close();
+    }
+  }
+
+  /**
    * Assign todo to agent
    */
   async assignTodoToAgent(

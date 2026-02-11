@@ -1,19 +1,35 @@
 # Production Docker Compose Configuration
-# Optimized for production deployment with proper resource limits and health checks
+# Optimized for production deployment with proper resource limits, health checks,
+# pinned versions, controlled migrations, monitoring, and security hardening.
+#
+# Usage:
+#   First run (initialize schema):
+#     docker compose -f docker-compose.prod.yml up temporal-migrate
+#   Start all services:
+#     docker compose -f docker-compose.prod.yml up -d
+#
+# IMPORTANT: Set strong passwords in .env file before deploying!
+#   POSTGRES_USER, POSTGRES_PASSWORD, GRAFANA_PASSWORD
 
 services:
-  # PostgreSQL Database
+  # ============================================================
+  # Infrastructure: Database
+  # ============================================================
+
+  # PostgreSQL Database - Primary persistence layer
   postgresql:
-    image: postgres:15-alpine
+    image: postgres:15.6-alpine
     container_name: opencode-postgresql
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-temporal}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-temporal}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB:-temporal}
       PGDATA: /var/lib/postgresql/data/pgdata
-    ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+    # Do NOT expose PostgreSQL externally in production
+    # Uncomment only for debugging:
+    # ports:
+    #   - "${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
       - ./scripts/setup/init-db.sh:/docker-entrypoint-initdb.d/init-db.sh:ro
@@ -34,29 +50,69 @@ services:
           cpus: '0.5'
           memory: 512M
 
-  # Temporal Server
+  # ============================================================
+  # Infrastructure: Temporal (Workflow Engine)
+  # ============================================================
+
+  # Temporal Schema Migration - Runs once to initialize/update DB schema
+  # Run manually before starting Temporal server:
+  #   docker compose -f docker-compose.prod.yml up temporal-migrate
+  temporal-migrate:
+    image: temporalio/admin-tools:1.24.2-tctl-1.18.1-cli-1.0.0
+    container_name: opencode-temporal-migrate
+    environment:
+      - DB=postgres12
+      - DB_PORT=5432
+      - POSTGRES_USER=${POSTGRES_USER:-temporal}
+      - POSTGRES_PWD=${POSTGRES_PASSWORD}
+      - POSTGRES_SEEDS=postgresql
+    networks:
+      - opencode-network
+    depends_on:
+      postgresql:
+        condition: service_healthy
+    command: >
+      bash -c "
+        echo '=== Running Temporal schema migrations ===' &&
+        temporal-sql-tool --plugin postgres12 --ep postgresql -u $${POSTGRES_USER:-temporal} -pw $${POSTGRES_PWD} -p 5432 setup-schema -v 0.0 2>/dev/null || true &&
+        temporal-sql-tool --plugin postgres12 --ep postgresql -u $${POSTGRES_USER:-temporal} -pw $${POSTGRES_PWD} -p 5432 update-schema -d /etc/temporal/schema/postgresql/v12/temporal/versioned &&
+        temporal-sql-tool --plugin postgres12 --ep postgresql -u $${POSTGRES_USER:-temporal} -pw $${POSTGRES_PWD} -p 5432 --db temporal_visibility setup-schema -v 0.0 2>/dev/null || true &&
+        temporal-sql-tool --plugin postgres12 --ep postgresql -u $${POSTGRES_USER:-temporal} -pw $${POSTGRES_PWD} -p 5432 --db temporal_visibility update-schema -d /etc/temporal/schema/postgresql/v12/visibility/versioned &&
+        echo '=== Schema migrations completed successfully ==='
+      "
+    restart: "no"
+
+  # Temporal Server - Workflow orchestration engine (pinned version)
   temporal:
-    image: temporalio/auto-setup:latest
+    image: temporalio/server:1.24.2
     container_name: opencode-temporal
     restart: unless-stopped
     environment:
       - DB=postgres12
       - DB_PORT=5432
       - POSTGRES_USER=${POSTGRES_USER:-temporal}
-      - POSTGRES_PWD=${POSTGRES_PASSWORD:-temporal}
+      - POSTGRES_PWD=${POSTGRES_PASSWORD}
       - POSTGRES_SEEDS=postgresql
+      - TEMPORAL_BROADCAST_ADDRESS=0.0.0.0
+      # Enable Elasticsearch for advanced visibility (optional)
+      # - ENABLE_ES=true
+      # - ES_SEEDS=elasticsearch
+      # - ES_VERSION=v7
     ports:
       - "${TEMPORAL_PORT:-7233}:7233"
+      # Metrics port for Prometheus scraping
       - "${TEMPORAL_METRICS_PORT:-8088}:8088"
     volumes:
       - temporal-data:/var/lib/temporal
     networks:
       - opencode-network
     depends_on:
+      temporal-migrate:
+        condition: service_completed_successfully
       postgresql:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "tctl", "--address", "localhost:7233", "cluster", "health"]
+      test: ["CMD", "temporal", "operator", "cluster", "health"]
       interval: 30s
       timeout: 10s
       retries: 5
@@ -70,9 +126,9 @@ services:
           cpus: '0.5'
           memory: 512M
 
-  # Temporal UI
+  # Temporal UI - Web interface for monitoring workflows
   temporal-ui:
-    image: temporalio/ui:latest
+    image: temporalio/ui:2.31.2
     container_name: opencode-temporal-ui
     restart: unless-stopped
     environment:
@@ -84,7 +140,7 @@ services:
       - opencode-network
     depends_on:
       temporal:
-        condition: service_started
+        condition: service_healthy
     deploy:
       resources:
         limits:
@@ -94,7 +150,76 @@ services:
           cpus: '0.25'
           memory: 256M
 
-  # Temporal Worker
+  # ============================================================
+  # Infrastructure: Monitoring
+  # ============================================================
+
+  # Prometheus - Metrics collection and alerting
+  prometheus:
+    image: prom/prometheus:v2.50.0
+    container_name: opencode-prometheus
+    restart: unless-stopped
+    volumes:
+      - ./config/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    networks:
+      - opencode-network
+    ports:
+      - "${PROMETHEUS_PORT:-9090}:9090"
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:9090/-/healthy"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 1G
+        reservations:
+          cpus: '0.25'
+          memory: 256M
+
+  # Grafana - Metrics visualization and dashboards
+  grafana:
+    image: grafana/grafana:10.3.1
+    container_name: opencode-grafana
+    restart: unless-stopped
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_PASSWORD:-admin}
+      - GF_USERS_ALLOW_SIGN_UP=false
+      - GF_SERVER_ROOT_URL=%(protocol)s://%(domain)s:%(http_port)s/grafana/
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./config/grafana/provisioning:/etc/grafana/provisioning:ro
+    networks:
+      - opencode-network
+    ports:
+      - "${GRAFANA_PORT:-3002}:3000"
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:3000/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 512M
+        reservations:
+          cpus: '0.25'
+          memory: 256M
+
+  # ============================================================
+  # Application Services
+  # ============================================================
+
+  # Temporal Worker - Processes workflow tasks
   temporal-worker:
     build:
       context: .
@@ -136,7 +261,7 @@ services:
       - opencode-network
     depends_on:
       temporal:
-        condition: service_started
+        condition: service_healthy
     deploy:
       resources:
         limits:
@@ -147,7 +272,7 @@ services:
           memory: 512M
       replicas: ${WORKER_REPLICAS:-1}
 
-  # Webhook Server + UI
+  # Webhook Server + UI - GitHub webhook handler
   webhook:
     image: opencode-github-bridge:latest
     # Alternative: build from Dockerfile (uncomment to build instead of using pre-built image)
@@ -197,7 +322,7 @@ services:
       - opencode-network
     depends_on:
       temporal:
-        condition: service_started
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8081/health"]
       interval: 30s
@@ -250,7 +375,7 @@ services:
       - opencode-network
     depends_on:
       temporal:
-        condition: service_started
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:3001/health"]
       interval: 30s
@@ -290,9 +415,13 @@ services:
           cpus: '0.25'
           memory: 256M
 
+  # ============================================================
+  # Reverse Proxy
+  # ============================================================
+
   # Nginx Reverse Proxy - Routes HTTP traffic to appropriate services
   nginx:
-    image: nginx:alpine
+    image: nginx:1.25.4-alpine
     container_name: opencode-nginx
     restart: unless-stopped
     ports:
@@ -326,10 +455,19 @@ services:
           cpus: '0.25'
           memory: 128M
 
+# ============================================================
+# Volumes
+# ============================================================
 volumes:
+  # Database
   postgres-data:
     driver: local
   temporal-data:
+    driver: local
+  # Monitoring
+  prometheus-data:
+    driver: local
+  grafana-data:
     driver: local
   # API service volumes
   api-workspace:
@@ -359,6 +497,9 @@ volumes:
   webhook-snapshots:
     driver: local
 
+# ============================================================
+# Networks
+# ============================================================
 networks:
   opencode-network:
     driver: bridge

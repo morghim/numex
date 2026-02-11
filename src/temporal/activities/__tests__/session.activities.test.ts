@@ -39,7 +39,28 @@ describe('Session Activities', () => {
         isNew: false,
         snapshotWorkspacePath: '/snapshots/workspace',
       });
-      expect(mockGetSessionInfo).toHaveBeenCalledWith('owner/repo', 42);
+      // Without agentWorkspacePath, falls back to legacy key
+      expect(mockGetSessionInfo).toHaveBeenCalledWith('owner/repo', 42, undefined);
+    });
+
+    it('returns existing session scoped to workspace', async () => {
+      const existing = {
+        sessionId: 'workspace-scoped-session',
+        repo: 'owner/repo',
+        issueNum: 42,
+        snapshotWorkspacePath: '/agent-workspaces/frontend',
+      };
+      mockGetSessionInfo.mockResolvedValue(existing);
+
+      const { getOrCreateSessionIdActivity } = await import('../session.activities.js');
+      const result = await getOrCreateSessionIdActivity('owner/repo', 42, '/agent-workspaces/frontend');
+
+      expect(result).toEqual<GetOrCreateSessionIdResult>({
+        sessionId: 'workspace-scoped-session',
+        isNew: false,
+        snapshotWorkspacePath: '/agent-workspaces/frontend',
+      });
+      expect(mockGetSessionInfo).toHaveBeenCalledWith('owner/repo', 42, '/agent-workspaces/frontend');
     });
 
     it('returns existing session without snapshotWorkspacePath when SessionManager has none', async () => {
@@ -60,7 +81,7 @@ describe('Session Activities', () => {
         isNew: false,
         snapshotWorkspacePath: undefined,
       });
-      expect(mockGetSessionInfo).toHaveBeenCalledWith('owner/repo', 7);
+      expect(mockGetSessionInfo).toHaveBeenCalledWith('owner/repo', 7, undefined);
     });
 
     it('returns new session when SessionManager has none', async () => {
@@ -75,7 +96,7 @@ describe('Session Activities', () => {
       );
       expect(result.isNew).toBe(true);
       expect(result.snapshotWorkspacePath).toBeUndefined();
-      expect(mockGetSessionInfo).toHaveBeenCalledWith('owner/repo', 1);
+      expect(mockGetSessionInfo).toHaveBeenCalledWith('owner/repo', 1, undefined);
     });
 
     it('throws when getSessionInfo fails', async () => {
@@ -89,13 +110,13 @@ describe('Session Activities', () => {
   });
 
   describe('connectSessionToIssueActivity', () => {
-    it('calls saveSession with repo, issue, sessionId', async () => {
+    it('calls saveSession with repo, issue, sessionId (no workspace scope)', async () => {
       mockSaveSession.mockResolvedValue(undefined);
 
       const { connectSessionToIssueActivity } = await import('../session.activities.js');
       await connectSessionToIssueActivity('owner/repo', 10, 'session-xyz');
 
-      expect(mockSaveSession).toHaveBeenCalledWith('owner/repo', 10, 'session-xyz', undefined);
+      expect(mockSaveSession).toHaveBeenCalledWith('owner/repo', 10, 'session-xyz', undefined, undefined);
     });
 
     it('calls saveSession with optional snapshotWorkspacePath', async () => {
@@ -113,7 +134,29 @@ describe('Session Activities', () => {
         'owner/repo',
         5,
         'session-abc',
-        '/path/to/snapshot/workspace'
+        '/path/to/snapshot/workspace',
+        undefined
+      );
+    });
+
+    it('calls saveSession with workspace-scoped key', async () => {
+      mockSaveSession.mockResolvedValue(undefined);
+
+      const { connectSessionToIssueActivity } = await import('../session.activities.js');
+      await connectSessionToIssueActivity(
+        'owner/repo',
+        5,
+        'session-abc',
+        '/agent-workspaces/frontend',
+        '/agent-workspaces/frontend'
+      );
+
+      expect(mockSaveSession).toHaveBeenCalledWith(
+        'owner/repo',
+        5,
+        'session-abc',
+        '/agent-workspaces/frontend',
+        '/agent-workspaces/frontend'
       );
     });
 

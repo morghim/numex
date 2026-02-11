@@ -33,7 +33,6 @@ export interface SubagentOrchestrationInput {
   task: Task;
   basePrompt: string;
   complexityThreshold?: number;
-  projectWorkspacePath?: string; // Project workspace path for database operations
 }
 
 export interface SubagentOrchestrationOutput {
@@ -58,7 +57,6 @@ export async function subagentOrchestrationWorkflow(
   log.info('Starting subagent orchestration workflow', {
     taskId: input.task.id,
     workspacePath: input.workspacePath,
-    projectWorkspacePath: input.projectWorkspacePath || 'not provided (using agent workspace)',
   });
 
   try {
@@ -82,7 +80,6 @@ export async function subagentOrchestrationWorkflow(
         {
           taskId: input.task.id,
           timeout: 10 * 60 * 1000,
-          projectWorkspacePath: input.projectWorkspacePath, // Pass project workspace for database operations
         }
       );
       const mainOutput = typeof mainOutputResult === 'string' ? mainOutputResult : mainOutputResult.text;
@@ -108,7 +105,6 @@ export async function subagentOrchestrationWorkflow(
       task: input.task,
       basePrompt: input.basePrompt,
       subagentConfigs: subagentConfig.subagentConfigs,
-      projectWorkspacePath: input.projectWorkspacePath, // Pass project workspace for database operations
     });
 
     // Step 3: Collect and validate subagent results

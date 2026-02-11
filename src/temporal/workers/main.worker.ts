@@ -182,6 +182,7 @@ async function run() {
       checkTodosCompletionActivity: todoActivities.checkTodosCompletionActivity,
       checkTodoDependenciesActivity: todoActivities.checkTodoDependenciesActivity,
       getTodosByTaskActivity: todoActivities.getTodosByTaskActivity,
+      resetStaleTodosActivity: todoActivities.resetStaleTodosActivity,
       // Todo verification activities
       verifyTodoCompletionActivity: todoVerificationActivities.verifyTodoCompletionActivity,
       getTodoByIdActivity: todoVerificationActivities.getTodoByIdActivity,

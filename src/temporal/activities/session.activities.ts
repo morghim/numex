@@ -1,6 +1,9 @@
 /**
  * Session Activities
- * Temporal activities for get-or-create session and connect session to issue
+ * Temporal activities for get-or-create session and connect session to issue.
+ *
+ * Sessions are now **workspace-scoped**: each agent workspace gets its own Cursor session
+ * so that conversation history from one agent type doesn't leak into another.
  */
 
 import { logger } from '../../utils/logger.js';
@@ -14,18 +17,24 @@ export interface GetOrCreateSessionIdResult {
 }
 
 /**
- * Get or create session ID for repo + issue.
- * Returns existing session from SessionManager or a new UUID.
+ * Get or create session ID for repo + issue, scoped to a specific agent workspace.
+ *
+ * @param repo - GitHub repo (owner/name)
+ * @param issueNum - Issue or PR number
+ * @param agentWorkspacePath - The agent's workspace path. When provided, the session is
+ *   scoped to this workspace so different agents don't share Cursor sessions.
  */
 export async function getOrCreateSessionIdActivity(
   repo: string,
-  issueNum: number
+  issueNum: number,
+  agentWorkspacePath?: string
 ): Promise<GetOrCreateSessionIdResult> {
-  logger.info(`🔑 [Activity] Get or create session for ${repo}#${issueNum}`);
+  const scope = agentWorkspacePath ? `${repo}#${issueNum} (workspace: ${agentWorkspacePath})` : `${repo}#${issueNum}`;
+  logger.info(`🔑 [Activity] Get or create session for ${scope}`);
   try {
-    const existing = await sessionManager.getSessionInfo(repo, issueNum);
+    const existing = await sessionManager.getSessionInfo(repo, issueNum, agentWorkspacePath);
     if (existing) {
-      logger.info(`✅ [Activity] Using existing session: ${existing.sessionId}`);
+      logger.info(`✅ [Activity] Using existing session: ${existing.sessionId} (scoped to workspace)`);
       return {
         sessionId: existing.sessionId,
         isNew: false,
@@ -33,7 +42,7 @@ export async function getOrCreateSessionIdActivity(
       };
     }
     const sessionId = randomUUID();
-    logger.info(`✅ [Activity] Created new session: ${sessionId}`);
+    logger.info(`✅ [Activity] Created new session: ${sessionId} (scoped to workspace)`);
     return {
       sessionId,
       isNew: true,
@@ -46,18 +55,23 @@ export async function getOrCreateSessionIdActivity(
 }
 
 /**
- * Connect session to issue: persist sessionId (and optional snapshot path) for repo#issue.
+ * Connect session to issue: persist sessionId (and optional snapshot path) for repo#issue,
+ * scoped to the agent workspace.
+ *
+ * @param agentWorkspacePath - The agent's workspace path used as scope key.
  */
 export async function connectSessionToIssueActivity(
   repo: string,
   issueNum: number,
   sessionId: string,
-  snapshotWorkspacePath?: string
+  snapshotWorkspacePath?: string,
+  agentWorkspacePath?: string
 ): Promise<void> {
-  logger.info(`🔗 [Activity] Connecting session ${sessionId} to ${repo}#${issueNum}`);
+  const scope = agentWorkspacePath ? `${repo}#${issueNum} (workspace: ${agentWorkspacePath})` : `${repo}#${issueNum}`;
+  logger.info(`🔗 [Activity] Connecting session ${sessionId} to ${scope}`);
   try {
-    await sessionManager.saveSession(repo, issueNum, sessionId, snapshotWorkspacePath);
-    logger.info(`✅ [Activity] Session connected to issue`);
+    await sessionManager.saveSession(repo, issueNum, sessionId, snapshotWorkspacePath, agentWorkspacePath);
+    logger.info(`✅ [Activity] Session connected to issue (workspace-scoped)`);
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e);
     logger.error(`❌ [Activity] connectSessionToIssue failed: ${msg}`);

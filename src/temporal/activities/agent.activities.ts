@@ -54,15 +54,16 @@ export async function getAgentResponseActivity(
     timeout?: number;
     mode?: 'plan' | 'ask';
     taskId?: string;
-    projectWorkspacePath?: string; // Project workspace path for database operations
   }
 ): Promise<GetAgentResponseResult> {
   const startTime = Date.now();
   logger.info('🚀 [Activity] Starting agent execution...');
-  logger.info(`   Workspace: ${workspacePath}`);
+  logger.info(`   Workspace path (received by activity): ${workspacePath}`);
+  logger.info(`   Workspace contains 'agent_': ${workspacePath.includes('agent_')}`);
   logger.info(`   Prompt length: ${prompt.length} characters`);
   logger.info(`   Timeout: ${options?.timeout ? `${options.timeout / 1000}s` : 'default'}`);
   logger.info(`   Resume session: ${options?.resumeSessionId || 'none'}`);
+  logger.info(`   Task ID: ${options?.taskId || 'none'}`);
   logger.info(`   Status: AGENT_STARTING`);
   
   try {
@@ -76,7 +77,6 @@ export async function getAgentResponseActivity(
       {
         ...options,
         taskId: options?.taskId,
-        projectWorkspacePath: options?.projectWorkspacePath, // Pass project workspace for database operations
       }
     );
     

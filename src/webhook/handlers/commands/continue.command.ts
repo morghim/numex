@@ -42,8 +42,24 @@ export async function handleContinueCommand(ctx: CmdContext): Promise<void> {
       runPath = await createPRCheckoutSnapshot(repo, prNumber, workspacePath);
       cleanup = true;
     }
+    // Safety: runPath must never be the project root
+    if (runPath === workspacePath) {
+      logger.error('❌ SAFETY: /continue PR path runPath equals project workspacePath — refusing to run agent in main repo', {
+        runPath,
+        workspacePath,
+        prNumber,
+      });
+      await githubService.postComment(repo, issueNum, `❌ **Continue failed**\n\nCould not create isolated workspace for PR #${prNumber}. Agent will not run in the main repo.\n\n<!-- numrh-saas:command-run -->`);
+      await commandRunService.markFailed(workspacePath, commandKey, { message: 'Cannot run agent in project root', details: { prNumber } });
+      return;
+    }
     try {
-      const prompt = ['Continue the previous work.', extra ? `Extra instructions from user comment:\n${extra}` : ''].filter(Boolean).join('\n');
+      const prompt = [
+        'Continue the previous work.',
+        extra ? `Extra instructions from user comment:\n${extra}` : '',
+        '',
+        `⛔ STRICT RULE: You MUST ONLY edit files inside your workspace: \`${runPath}\`. NEVER edit files outside this path. NEVER \`cd\` to a different directory.`,
+      ].filter(Boolean).join('\n');
       const responseText = await agentService.spawnAgentAndCollectResponse(prompt, runPath, { resumeSessionId, timeout: 10 * 60 * 1000 });
       const prUpdate = await githubService.updatePullRequestFromWorkspace(repo, prNumber, runPath,
         linkedIssue ? `Continue work (PR #${prNumber}, issue #${linkedIssue})` : `Continue work (PR #${prNumber})`
@@ -62,7 +78,23 @@ export async function handleContinueCommand(ctx: CmdContext): Promise<void> {
   // Issue: resume if session exists
   const sessionInfo = await sessionManager.getSessionInfo(repo, issueNum);
   if (sessionInfo?.snapshotWorkspacePath) {
-    const prompt = ['Continue the previous work.', extra ? `Extra instructions from user comment:\n${extra}` : ''].filter(Boolean).join('\n');
+    // Safety: snapshot workspace must not be the project root
+    if (sessionInfo.snapshotWorkspacePath === workspacePath) {
+      logger.error('❌ SAFETY: session snapshotWorkspacePath equals project workspacePath — refusing to run agent in main repo', {
+        snapshotWorkspacePath: sessionInfo.snapshotWorkspacePath,
+        workspacePath,
+        issueNum,
+      });
+      await githubService.postComment(repo, issueNum, `❌ **Continue failed**\n\nSession workspace equals project root. Agent will not run in the main repo.\n\n<!-- numrh-saas:command-run -->`);
+      await commandRunService.markFailed(workspacePath, commandKey, { message: 'Cannot run agent in project root', details: { issueNum } });
+      return;
+    }
+    const prompt = [
+      'Continue the previous work.',
+      extra ? `Extra instructions from user comment:\n${extra}` : '',
+      '',
+      `⛔ STRICT RULE: You MUST ONLY edit files inside your workspace: \`${sessionInfo.snapshotWorkspacePath}\`. NEVER edit files outside this path. NEVER \`cd\` to a different directory.`,
+    ].filter(Boolean).join('\n');
     const responseText = await agentService.spawnAgentAndCollectResponse(prompt, sessionInfo.snapshotWorkspacePath, {
       resumeSessionId: sessionInfo.sessionId, timeout: 10 * 60 * 1000,
     });

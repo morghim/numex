@@ -52,7 +52,8 @@ export async function createWorkspaceSnapshotActivity(
 }
 
 async function linkSharedDirs(sourcePath: string, destinationPath: string): Promise<void> {
-  const sharedDirs = ['node_modules', '.cache'];
+  // Don't symlink node_modules — install fresh per workspace to avoid build errors
+  const sharedDirs = ['.cache'];
 
   for (const dir of sharedDirs) {
     const source = path.join(sourcePath, dir);
@@ -297,12 +298,26 @@ export async function resolveSnapshotWorkspaceForIssueActivity(
     
     const sessionInfo = await sessionManager.getSessionInfo(repo, issueNum);
     if (sessionInfo?.snapshotWorkspacePath) {
-      logger.info(`✅ [Activity] Using existing session workspace: ${sessionInfo.snapshotWorkspacePath}`);
-      return { 
-        workspacePath: sessionInfo.snapshotWorkspacePath, 
-        sessionId: sessionInfo.sessionId, 
-        cleanupWorkspace: false 
-      };
+      // Safety check: the stored snapshot path must NOT be the main project repo
+      const pathMod = await import('path');
+      const resolvedSnapshot = pathMod.default.resolve(sessionInfo.snapshotWorkspacePath);
+      const resolvedProject = workspacePathOverride
+        ? pathMod.default.resolve(mapWorkspacePath(workspacePathOverride))
+        : null;
+
+      if (resolvedProject && resolvedSnapshot === resolvedProject) {
+        logger.warn(`❌ [Activity] SAFETY: Stored snapshotWorkspacePath equals project root — ignoring saved session workspace`);
+        logger.warn(`   snapshotWorkspacePath: ${sessionInfo.snapshotWorkspacePath}`);
+        logger.warn(`   projectWorkspacePath: ${resolvedProject}`);
+        // Fall through to create a new snapshot instead
+      } else {
+        logger.info(`✅ [Activity] Using existing session workspace: ${sessionInfo.snapshotWorkspacePath}`);
+        return { 
+          workspacePath: sessionInfo.snapshotWorkspacePath, 
+          sessionId: sessionInfo.sessionId, 
+          cleanupWorkspace: false 
+        };
+      }
     }
     
     const snapshotService = workspacePathOverride
@@ -375,6 +390,14 @@ export async function findExistingIssueWorktreeActivity(
     }
 
     if (bestMatch) {
+      // Safety check: the found worktree must NOT be the main project repo
+      const resolvedBestMatch = (await import('path')).default.resolve(bestMatch.path);
+      const resolvedWorkspace = (await import('path')).default.resolve(actualWorkspacePath);
+      if (resolvedBestMatch === resolvedWorkspace) {
+        logger.warn(`❌ [Activity] SAFETY: Found worktree path equals project root — ignoring: ${bestMatch.path}`);
+        return null;
+      }
+
       // Verify the worktree is still valid and accessible
       try {
         await fs.access(bestMatch.path);

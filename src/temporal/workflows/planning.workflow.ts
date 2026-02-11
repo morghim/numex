@@ -415,12 +415,14 @@ export async function planningWorkflow(
       .join('\n');
 
     // Step 5a: Get or create session when repo + issue exist (for Cursor chat / resume)
+    // Session is scoped to the planner workspace so it doesn't leak into other agent types.
     let sessionInfo: { sessionId: string; isNew: boolean; snapshotWorkspacePath?: string } | null = null;
     if (githubRepo && input.githubIssueNumber) {
-      sessionInfo = await getOrCreateSessionIdActivity(githubRepo, input.githubIssueNumber);
-      log.info('✅ Session for chat', {
+      sessionInfo = await getOrCreateSessionIdActivity(githubRepo, input.githubIssueNumber, plannerWorkspacePath);
+      log.info('✅ Session for chat (workspace-scoped)', {
         sessionId: sessionInfo.sessionId,
         isNew: sessionInfo.isNew,
+        plannerWorkspacePath,
       });
     }
 
@@ -439,7 +441,6 @@ export async function planningWorkflow(
       {
         taskId: taskId, // ← This enables MCP todo access for planner agent
         timeout: 15 * 60 * 1000, // 15 minutes
-        projectWorkspacePath: input.workspacePath, // Pass project workspace for database operations
         resumeSessionId: sessionInfo?.sessionId, // Resume Cursor chat when session exists
       }
     );
@@ -448,15 +449,17 @@ export async function planningWorkflow(
     const sessionIdFromStream = typeof planResult === 'object' && planResult.sessionId ? planResult.sessionId : undefined;
 
     // Step 5b: Connect session to issue after agent (use stream sessionId when available, else pre-created)
+    // Pass plannerWorkspacePath as both snapshot and scope key for workspace-scoped sessions.
     if (sessionInfo && githubRepo && input.githubIssueNumber) {
       const sessionIdToConnect = sessionIdFromStream ?? sessionInfo.sessionId;
       await connectSessionToIssueActivity(
         githubRepo,
         input.githubIssueNumber,
         sessionIdToConnect,
+        plannerWorkspacePath,
         plannerWorkspacePath
       );
-      log.info('✅ Session connected to issue', { sessionId: sessionIdToConnect });
+      log.info('✅ Session connected to issue (workspace-scoped)', { sessionId: sessionIdToConnect, plannerWorkspacePath });
     }
 
     log.info('✅ Planner agent completed', {

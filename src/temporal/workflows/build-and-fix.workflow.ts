@@ -201,6 +201,20 @@ export async function buildAndFixWorkflow(
       throw new Error('No workspace path resolved');
     }
 
+    // Safety check: runPath must NOT equal the project workspace (main repo)
+    if (runPath === input.workspacePath) {
+      log.error('❌ SAFETY: runPath equals project workspacePath — agent would edit the main repo!', {
+        runPath,
+        projectWorkspacePath: input.workspacePath,
+        isPR: input.isPR,
+        issueNum: input.issueNum,
+      });
+      throw new Error(
+        'SAFETY: Resolved workspace path equals the project root. ' +
+        'Refusing to run build-and-fix in the main repository.'
+      );
+    }
+
     // Step 2: Run smart build (detects monorepo, builds only affected workspaces)
     log.info('🧠 [Workflow] Step 2: Running smart build check');
     const buildStartedAt = Date.now();
@@ -252,19 +266,21 @@ export async function buildAndFixWorkflow(
       return { success: true, buildOk: true };
     }
 
-    // Step 2.5: Resolve session ID for agent (resume existing or create new)
+    // Step 2.5: Resolve session ID for agent (resume existing or create new, workspace-scoped)
     let resumeSessionId: string | undefined = input.resumeSessionId;
     if (!resumeSessionId) {
       try {
-        log.info('🔑 [Workflow] Resolving session for issue', {
+        log.info('🔑 [Workflow] Resolving session for issue (workspace-scoped)', {
           repo: input.repo,
           issueNum: input.issueNum,
+          runPath,
         });
-        const sessionInfo = await getOrCreateSessionIdActivity(input.repo, input.issueNum);
+        const sessionInfo = await getOrCreateSessionIdActivity(input.repo, input.issueNum, runPath ?? undefined);
         resumeSessionId = sessionInfo.sessionId;
-        log.info('✅ [Workflow] Session resolved', {
+        log.info('✅ [Workflow] Session resolved (workspace-scoped)', {
           sessionId: resumeSessionId,
           isNew: sessionInfo.isNew,
+          runPath,
         });
       } catch (sessionErr: unknown) {
         const sessionMsg = sessionErr instanceof Error ? sessionErr.message : String(sessionErr);
@@ -305,16 +321,15 @@ export async function buildAndFixWorkflow(
       const response = await getAgentResponseActivity(agentPrompt, runPath, {
         timeout: AGENT_TIMEOUT_MS,
         resumeSessionId,
-        projectWorkspacePath: input.workspacePath,
       });
       agentResponse = typeof response === 'string' ? response : response.text;
       log.info('✅ [Workflow] Agent completed', { responseLength: agentResponse?.length ?? 0 });
 
-      // Connect session to issue after agent completes (for future resume)
+      // Connect session to issue after agent completes (for future resume, workspace-scoped)
       if (resumeSessionId) {
         try {
-          await connectSessionToIssueActivity(input.repo, input.issueNum, resumeSessionId, runPath);
-          log.info('✅ [Workflow] Session connected to issue', { sessionId: resumeSessionId });
+          await connectSessionToIssueActivity(input.repo, input.issueNum, resumeSessionId, runPath ?? undefined, runPath ?? undefined);
+          log.info('✅ [Workflow] Session connected to issue (workspace-scoped)', { sessionId: resumeSessionId, runPath });
         } catch (connectErr: unknown) {
           const connectMsg = connectErr instanceof Error ? connectErr.message : String(connectErr);
           log.warn('⚠️ [Workflow] Failed to connect session to issue (non-fatal)', { error: connectMsg });

@@ -21,6 +21,7 @@ const {
   checkTodosCompletionActivity,
   checkTodoDependenciesActivity,
   getTodosByTaskActivity,
+  resetStaleTodosActivity,
 } = proxyActivities<typeof todoActivities>({
   startToCloseTimeout: '1 minute',
   retry: {
@@ -190,9 +191,12 @@ export async function todoLoopWorkflow(
   let parallelProcessed = 0;
   let retriedTodos = 0;
   let lastMCPCheckTime = new Date();
+  let noProgressIterations = 0; // Track consecutive iterations with no progress for deadlock detection
+  let lastCompletedSnapshot = 0; // Snapshot of completedTodos to detect progress
   
   // Track retry attempts per todo
   const todoRetryCount = new Map<string, number>();
+  const MAX_NO_PROGRESS_ITERATIONS = 5; // After this many stuck iterations, force-reset in_progress todos
 
   log.info('🔄 Starting Todo Loop Workflow', {
     workspacePath: input.workspacePath,
@@ -259,22 +263,74 @@ export async function todoLoopWorkflow(
           });
         }
       } else {
-        log.warn('⚠️ Task not assigned to agent, using project workspace for agent execution', {
+        log.error('❌ Task not assigned to agent — cannot resolve agent workspace. Refusing to run in project root.', {
           taskId: input.taskId,
           hasAssignedAgent: !!task?.assignedAgent,
         });
-        agentWorkspacePath = input.workspacePath;
+        return {
+          success: false,
+          completedTodos: 0,
+          totalTodos: 0,
+          iterations: 0,
+          error: 'Cannot resolve agent workspace: task has no assigned agent. Refusing to run in project root.',
+        };
       }
     }
   } catch (error: any) {
-    log.warn('⚠️ Failed to get agent workspace, falling back to project workspace', {
+    if (!agentWorkspacePath) {
+      log.error('❌ Failed to get agent workspace and no fallback available. Refusing to run in project root.', {
+        taskId: input.taskId,
+        error: error.message,
+      });
+      return {
+        success: false,
+        completedTodos: 0,
+        totalTodos: 0,
+        iterations: 0,
+        error: `Cannot resolve agent workspace: ${error.message}. Refusing to run in project root.`,
+      };
+    }
+    // agentWorkspacePath was already set (e.g. from parent), so we can continue
+    log.warn('⚠️ Failed to get task details, but agent workspace was provided by parent — continuing', {
       taskId: input.taskId,
+      agentWorkspacePath,
       error: error.message,
     });
-    if (!agentWorkspacePath) {
-      agentWorkspacePath = input.workspacePath;
-    }
   }
+
+  // At this point agentWorkspacePath MUST be set. If it's still null, something is very wrong.
+  if (!agentWorkspacePath) {
+    log.error('❌ CRITICAL: agentWorkspacePath is null after resolution. This should never happen.');
+    return {
+      success: false,
+      completedTodos: 0,
+      totalTodos: 0,
+      iterations: 0,
+      error: 'CRITICAL: agentWorkspacePath is null after resolution — refusing to proceed.',
+    };
+  }
+
+  // Safety check: agentWorkspacePath must NOT equal the project workspace
+  if (agentWorkspacePath === input.workspacePath) {
+    log.error('❌ SAFETY: agentWorkspacePath equals project workspacePath — agent would edit the main repo!', {
+      taskId: input.taskId,
+      agentWorkspacePath,
+      projectWorkspacePath: input.workspacePath,
+    });
+    return {
+      success: false,
+      completedTodos: 0,
+      totalTodos: 0,
+      iterations: 0,
+      error: 'SAFETY: agentWorkspacePath equals project workspacePath — refusing to run agent in main repo.',
+    };
+  }
+
+  log.info('✅ Agent workspace resolved and validated', {
+    taskId: input.taskId,
+    agentWorkspacePath,
+    projectWorkspacePath: input.workspacePath,
+  });
 
   try {
     // Early exit: Check if there are any todos at all
@@ -307,6 +363,70 @@ export async function todoLoopWorkflow(
         taskId: input.taskId,
         iteration: iterations,
       });
+
+      // Reset stale in_progress todos back to pending (prevents deadlocks from crashed agents)
+      try {
+        const { resetCount } = await resetStaleTodosActivity(
+          input.workspacePath,
+          input.taskId,
+          10 // 10 minutes threshold
+        );
+        if (resetCount > 0) {
+          log.info(`♻️ Reset ${resetCount} stale in_progress todos back to pending`, {
+            taskId: input.taskId,
+            resetCount,
+            iteration: iterations,
+          });
+        }
+      } catch (resetError: any) {
+        log.warn('⚠️ Failed to reset stale todos, continuing', {
+          taskId: input.taskId,
+          error: resetError.message,
+        });
+      }
+
+      // Deadlock detection: if no progress for MAX_NO_PROGRESS_ITERATIONS, force-reset ALL in_progress todos
+      if (iterations > 1) {
+        const allTodosCheck = await getTodosByTaskActivity(input.workspacePath, input.taskId);
+        const currentCompleted = allTodosCheck.filter(t => t.status === 'completed').length;
+        if (currentCompleted === lastCompletedSnapshot) {
+          noProgressIterations++;
+          log.warn(`⚠️ No progress detected (${noProgressIterations}/${MAX_NO_PROGRESS_ITERATIONS})`, {
+            taskId: input.taskId,
+            completedTodos: currentCompleted,
+            totalTodos: allTodosCheck.length,
+            inProgressCount: allTodosCheck.filter(t => t.status === 'in_progress').length,
+          });
+
+          if (noProgressIterations >= MAX_NO_PROGRESS_ITERATIONS) {
+            // Force-reset ALL in_progress todos regardless of staleness
+            log.warn('🔄 DEADLOCK DETECTED: Force-resetting ALL in_progress todos to pending', {
+              taskId: input.taskId,
+              noProgressIterations,
+            });
+            try {
+              const { resetCount } = await resetStaleTodosActivity(
+                input.workspacePath,
+                input.taskId,
+                0 // 0 minutes = reset ALL in_progress regardless of age
+              );
+              log.info(`♻️ Force-reset ${resetCount} in_progress todos`, {
+                taskId: input.taskId,
+                resetCount,
+              });
+              noProgressIterations = 0; // Reset counter after force-reset
+            } catch (forceResetError: any) {
+              log.warn('⚠️ Failed to force-reset in_progress todos', {
+                taskId: input.taskId,
+                error: forceResetError.message,
+              });
+            }
+          }
+        } else {
+          noProgressIterations = 0; // Progress made, reset counter
+        }
+        lastCompletedSnapshot = currentCompleted;
+      }
 
       // Check for MCP updates (todos that agents may have updated via MCP)
       try {
@@ -384,7 +504,7 @@ export async function todoLoopWorkflow(
           // Build verification — check all changed files before transitioning to TESTING
           log.info('🔨 Running build verification after all todos completed', {
             taskId: input.taskId,
-            agentWorkspacePath: agentWorkspacePath || input.workspacePath,
+            agentWorkspacePath,
           });
 
           let buildVerification: {
@@ -397,7 +517,7 @@ export async function todoLoopWorkflow(
 
           try {
             let buildResult = await runTargetedBuildCheckActivity({
-              workspacePath: agentWorkspacePath || input.workspacePath,
+              workspacePath: agentWorkspacePath,
               timeoutMs: BUILD_CHECK_TIMEOUT_MS,
             });
 
@@ -456,23 +576,13 @@ export async function todoLoopWorkflow(
                 });
 
                 // Tell agent to fix — same workspace, same session for full context
-                const buildFixWorkspace = agentWorkspacePath || input.workspacePath;
-                if (!agentWorkspacePath) {
-                  log.warn('⚠️ WORKSPACE FALLBACK (build-fix): agentWorkspacePath is null, falling back to project workspace. Agent will edit files in the MAIN REPO!', {
-                    taskId: input.taskId,
-                    fallbackPath: input.workspacePath,
-                    fixAttempt,
-                    reason: 'agentWorkspacePath not set — worktree may have failed to create',
-                  });
-                }
                 try {
                   const fixResult = await getAgentResponseActivity(
                     fixPromptText,
-                    buildFixWorkspace,
+                    agentWorkspacePath,
                     {
                       timeout: 10 * 60 * 1000,
                       taskId: input.taskId,
-                      projectWorkspacePath: input.workspacePath,
                       resumeSessionId: input.resumeSessionId,
                     }
                   );
@@ -492,7 +602,7 @@ export async function todoLoopWorkflow(
 
                 // Re-run targeted build check (re-discovers changed files)
                 buildResult = await runTargetedBuildCheckActivity({
-                  workspacePath: agentWorkspacePath || input.workspacePath,
+                  workspacePath: agentWorkspacePath,
                   timeoutMs: BUILD_CHECK_TIMEOUT_MS,
                 });
 
@@ -627,8 +737,7 @@ export async function todoLoopWorkflow(
             // Mark in_progress
             await updateTodoStatusActivity(input.workspacePath, todo.id, 'in_progress');
             
-            const todoWorkspace = agentWorkspacePath || input.workspacePath;
-            const todoPrompt = `Complete the following todo:\n\n**Todo**: ${todo.title}\n${todo.priority ? `**Priority**: ${todo.priority}` : ''}\n\nWork on this todo item. When you complete it, mark it as completed using the MCP todo server.\n\n⛔ STRICT RULE: You MUST ONLY edit files inside your workspace: \`${todoWorkspace}\`. NEVER edit files outside this path. NEVER \`cd\` to a different directory.`;
+            const todoPrompt = `Complete the following todo:\n\n**Todo**: ${todo.title}\n${todo.priority ? `**Priority**: ${todo.priority}` : ''}\n\nWork on this todo item. When you complete it, mark it as completed using the MCP todo server.\n\n⛔ STRICT RULE: You MUST ONLY edit files inside your workspace: \`${agentWorkspacePath}\`. NEVER edit files outside this path. NEVER \`cd\` to a different directory.`;
             
             // Retry logic
             let attempt = 0;
@@ -645,26 +754,14 @@ export async function todoLoopWorkflow(
               }
 
               try {
-                // Use agent workspace for agent execution (same workspace as agent coordination)
-                const effectiveWorkspace = agentWorkspacePath || input.workspacePath;
-                if (!agentWorkspacePath) {
-                  log.warn('⚠️ WORKSPACE FALLBACK: agentWorkspacePath is null, falling back to project workspace. Agent will edit files in the MAIN REPO!', {
-                    taskId: input.taskId,
-                    todoId: todo.id,
-                    todoTitle: todo.title,
-                    fallbackPath: input.workspacePath,
-                    reason: 'agentWorkspacePath not set — worktree may have failed to create',
-                  });
-                }
-                const responseResult = await getAgentResponseActivity(todoPrompt, effectiveWorkspace, {
+                const responseResult = await getAgentResponseActivity(todoPrompt, agentWorkspacePath, {
                   timeout: 10 * 60 * 1000,
                   taskId: input.taskId,
-                  projectWorkspacePath: input.workspacePath, // Pass project workspace for database operations
                   resumeSessionId: input.resumeSessionId,
                 });
                 const response = typeof responseResult === 'string' ? responseResult : responseResult.text;
 
-                // Use project workspace for database operations
+                // Use workspace for database operations
                 const verification = await verifyTodoCompletionActivity(input.workspacePath, todo.id, response);
                 
                 if (verification.isCompleted) {
@@ -678,11 +775,11 @@ export async function todoLoopWorkflow(
                       taskId: input.taskId,
                       todoId: todo.id,
                       todoTitle: todo.title,
-                      agentWorkspacePath: agentWorkspacePath || input.workspacePath,
+                      agentWorkspacePath,
                     });
                     
                     await commitAndPushTodoChangesActivity(
-                      agentWorkspacePath || input.workspacePath, // Use agent workspace for git operations
+                      agentWorkspacePath, // Use agent workspace for git operations
                       todo.title,
                       input.taskId,
                       taskGithubIssueNumber
@@ -754,15 +851,14 @@ export async function todoLoopWorkflow(
               taskId: input.taskId,
               todoId: todo.id,
               priority: todo.priority,
-              agentWorkspacePath: agentWorkspacePath || input.workspacePath,
+              agentWorkspacePath,
               projectWorkspacePath: input.workspacePath,
             });
 
             // Mark in_progress
             await updateTodoStatusActivity(input.workspacePath, todo.id, 'in_progress');
             
-            const seqTodoWorkspace = agentWorkspacePath || input.workspacePath;
-            const todoPrompt = `Complete the following todo:\n\n**Todo**: ${todo.title}\n${todo.priority ? `**Priority**: ${todo.priority}` : ''}\n\nWork on this todo item. When you complete it, mark it as completed using the MCP todo server.\n\n⛔ STRICT RULE: You MUST ONLY edit files inside your workspace: \`${seqTodoWorkspace}\`. NEVER edit files outside this path. NEVER \`cd\` to a different directory.`;
+            const todoPrompt = `Complete the following todo:\n\n**Todo**: ${todo.title}\n${todo.priority ? `**Priority**: ${todo.priority}` : ''}\n\nWork on this todo item. When you complete it, mark it as completed using the MCP todo server.\n\n⛔ STRICT RULE: You MUST ONLY edit files inside your workspace: \`${agentWorkspacePath}\`. NEVER edit files outside this path. NEVER \`cd\` to a different directory.`;
             
             // Retry logic
             let attempt = 0;
@@ -790,25 +886,13 @@ export async function todoLoopWorkflow(
                   taskId: input.taskId,
                   todoId: todo.id,
                   attempt,
-                  agentWorkspacePath: agentWorkspacePath || input.workspacePath,
+                  agentWorkspacePath,
                   projectWorkspacePath: input.workspacePath,
                 });
 
-                // Use agent workspace for agent execution (same workspace as agent coordination)
-                const effectiveWorkspace = agentWorkspacePath || input.workspacePath;
-                if (!agentWorkspacePath) {
-                  log.warn('⚠️ WORKSPACE FALLBACK: agentWorkspacePath is null, falling back to project workspace. Agent will edit files in the MAIN REPO!', {
-                    taskId: input.taskId,
-                    todoId: todo.id,
-                    todoTitle: todo.title,
-                    fallbackPath: input.workspacePath,
-                    reason: 'agentWorkspacePath not set — worktree may have failed to create',
-                  });
-                }
-                const responseResult = await getAgentResponseActivity(todoPrompt, effectiveWorkspace, {
+                const responseResult = await getAgentResponseActivity(todoPrompt, agentWorkspacePath, {
                   timeout: 10 * 60 * 1000,
                   taskId: input.taskId,
-                  projectWorkspacePath: input.workspacePath, // Pass project workspace for database operations
                   resumeSessionId: input.resumeSessionId,
                 });
                 const response = typeof responseResult === 'string' ? responseResult : responseResult.text;
@@ -840,11 +924,11 @@ export async function todoLoopWorkflow(
                       taskId: input.taskId,
                       todoId: todo.id,
                       todoTitle: todo.title,
-                      agentWorkspacePath: agentWorkspacePath || input.workspacePath,
+                      agentWorkspacePath,
                     });
                     
                     const commitResult = await commitAndPushTodoChangesActivity(
-                      agentWorkspacePath || input.workspacePath, // Use agent workspace for git operations
+                      agentWorkspacePath, // Use agent workspace for git operations
                       todo.title,
                       input.taskId,
                       taskGithubIssueNumber

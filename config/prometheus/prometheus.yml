@@ -1,0 +1,25 @@
+# Prometheus Configuration for OpenCode Production
+# Scrapes metrics from Temporal server and other services
+
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  scrape_timeout: 10s
+
+scrape_configs:
+  # Temporal Server Metrics
+  - job_name: 'temporal-server'
+    static_configs:
+      - targets: ['temporal:8088']
+        labels:
+          service: 'temporal'
+
+  # PostgreSQL Metrics (if pg_exporter is added later)
+  # - job_name: 'postgresql'
+  #   static_configs:
+  #     - targets: ['postgresql-exporter:9187']
+
+  # Nginx Metrics (if nginx-exporter is added later)
+  # - job_name: 'nginx'
+  #   static_configs:
+  #     - targets: ['nginx-exporter:9113']

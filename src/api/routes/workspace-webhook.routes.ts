@@ -13,12 +13,12 @@ import { webhookRateLimit } from '../../middleware/security.middleware.js';
 import { projectService } from '../../services/project.service.js';
 import {
   startAgentWorkflowForIssue,
-  handleIssueComment,
   handlePullRequest,
   handlePRReview,
   handleMentionCommandFromIssueComment,
 } from '../../webhook/index.js';
 import type { GitHubIssue, GitHubComment, GitHubPullRequest } from '../../webhook/index.js';
+import { parseMentionCommand } from '../../webhook/utils/webhook.helpers.js';
 import { logger } from '../../utils/logger.js';
 import path from 'path';
 
@@ -547,38 +547,37 @@ async function handleIssueCommentEvent(
   });
 
   // Process asynchronously
-  // Log workspace context before calling handler
-  logger.info('📤 [API] Calling handleMentionCommandFromIssueComment', {
+  // Mention-command only mode: ignore non-command comments.
+  const mentionCmd = parseMentionCommand((comment as GitHubComment)?.body);
+
+  if (!mentionCmd) {
+    logger.info('ℹ️ Ignoring non-command issue comment', {
+      workspace: workspaceContext?.workspaceName,
+      repo,
+      issueNum,
+    });
+    return;
+  }
+
+  logger.info('📤 [API] Calling handleMentionCommandFromIssueComment (command detected)', {
     workspace: workspaceContext?.workspaceName,
     workspacePath: workspaceContext?.workspacePath,
     repo,
     issueNum,
-    hasWorkspaceContext: !!workspaceContext,
-    hasWorkspacePath: !!workspaceContext?.workspacePath,
+    command: mentionCmd.command,
   });
 
-  Promise.all([
-    Promise.resolve(handleMentionCommandFromIssueComment({ 
-      repo, 
-      issue: issue as GitHubIssue, 
-      comment: comment as GitHubComment,
-      workspacePath: workspaceContext?.workspacePath, // Pass workspace-specific path
-    })).catch((err: Error) => {
-      logger.error('❌ Error in mention-command handler', {
-        workspace: workspaceContext?.workspaceName,
-        error: err.message,
-        stack: err.stack,
-      });
-    }),
-    Promise.resolve(handleIssueComment(repo, issueNum, comment as GitHubComment, workspaceContext?.workspacePath)).catch((err: Error) => {
-      logger.error('❌ Error in handleIssueComment', {
-        workspace: workspaceContext?.workspaceName,
-        error: err.message,
-        stack: err.stack,
-      });
-    }),
-  ]).catch(() => {
-    // Ignore errors - already logged above
+  Promise.resolve(handleMentionCommandFromIssueComment({ 
+    repo, 
+    issue: issue as GitHubIssue, 
+    comment: comment as GitHubComment,
+    workspacePath: workspaceContext?.workspacePath, // Pass workspace-specific path
+  })).catch((err: Error) => {
+    logger.error('❌ Error in mention-command handler', {
+      workspace: workspaceContext?.workspaceName,
+      error: err.message,
+      stack: err.stack,
+    });
   });
 }
 

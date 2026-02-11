@@ -10,12 +10,12 @@ import { verifyGitHubWebhook } from '../../utils/webhook-verification.js';
 import { webhookRateLimit } from '../../middleware/security.middleware.js';
 import {
   startAgentWorkflowForIssue,
-  handleIssueComment,
   handlePullRequest,
   handlePRReview,
   handleMentionCommandFromIssueComment,
 } from '../../webhook/index.js';
 import type { GitHubIssue, GitHubComment, GitHubPullRequest } from '../../webhook/index.js';
+import { parseMentionCommand } from '../../webhook/utils/webhook.helpers.js';
 
 const router = Router();
 
@@ -326,16 +326,15 @@ async function handleIssueCommentEvent(
   });
 
   // Process asynchronously
-  Promise.all([
-    Promise.resolve(handleMentionCommandFromIssueComment({ repo, issue: issue as GitHubIssue, comment: comment as GitHubComment })).catch((err: Error) => {
-      logger.error('❌ Unhandled error in mention-command handler (issue_comment):', err);
-    }),
-    Promise.resolve(handleIssueComment(repo, issueNum, comment as GitHubComment)).catch((err: Error) => {
-      logger.error('❌ Unhandled error in handleIssueComment:', err);
-      logger.error('Error stack:', (err as any).stack);
-    }),
-  ]).catch(() => {
-    // Ignore errors - already logged above
+  // Mention-command only mode: ignore non-command comments.
+  const mentionCmd = parseMentionCommand((comment as GitHubComment)?.body);
+  if (!mentionCmd) {
+    logger.info(`ℹ️ Ignoring non-command issue comment for ${repo}#${issueNum}`);
+    return;
+  }
+
+  Promise.resolve(handleMentionCommandFromIssueComment({ repo, issue: issue as GitHubIssue, comment: comment as GitHubComment })).catch((err: Error) => {
+    logger.error('❌ Unhandled error in mention-command handler (issue_comment):', err);
   });
 }
 
