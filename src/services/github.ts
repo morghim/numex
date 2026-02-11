@@ -272,7 +272,7 @@ export class GitHubService {
       await execCommand(`cd ${escapeShell(workspacePath)} && git checkout ${escapeShell(branchName)}`);
     } catch {
       await execCommand(
-        `cd ${escapeShell(workspacePath)} && git checkout -b ${escapeShell(branchName)} ${escapeShell(`origin/${branchName}`)}`
+        `cd ${escapeShell(workspacePath)} && git checkout -B ${escapeShell(branchName)} ${escapeShell(`origin/${branchName}`)}`
       );
     }
 
@@ -621,7 +621,7 @@ export class GitHubService {
       // Only create new branch if we're not already on a feature branch
       if (currentBranch === 'main' || currentBranch === 'master') {
         logger.info(`📝 Creating branch: ${branchName}`);
-        await execCommand(`cd ${escapeShell(workspacePath)} && git checkout -b ${branchName}`);
+        await execCommand(`cd ${escapeShell(workspacePath)} && git checkout -B ${branchName}`);
       } else if (currentBranch.startsWith('issue-')) {
         // Already on a feature branch, use it
         logger.info(`ℹ️ Already on feature branch: ${currentBranch}, using it for PR`);
@@ -629,7 +629,7 @@ export class GitHubService {
       } else {
         // On some other branch, create new one
         logger.info(`📝 Creating new branch: ${branchName} (was on ${currentBranch})`);
-        await execCommand(`cd ${escapeShell(workspacePath)} && git checkout -b ${branchName}`);
+        await execCommand(`cd ${escapeShell(workspacePath)} && git checkout -B ${branchName}`);
       }
       
       // Ensure git user config is set before committing

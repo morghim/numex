@@ -82,7 +82,8 @@ export type MentionCommand =
   | '/explain'
   | '/summarize'
   | '/closeout'
-  | '/commit-push';
+  | '/commit-push'
+  | '/help';
 
 export type ParsedCommand = {
   command: Exclude<MentionCommand, '/impolement'>;

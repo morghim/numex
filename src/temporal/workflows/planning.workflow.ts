@@ -79,6 +79,51 @@ const {
   retry: { maximumAttempts: 2 },
 });
 
+const GITHUB_COMMENT_SAFE_MAX = 50000;
+const PLAN_CHUNK_MAX = 47000;
+
+function splitPlanIntoChunks(text: string, maxLength = PLAN_CHUNK_MAX): string[] {
+  const source = String(text || '').trim();
+  if (!source) {
+    return ['(empty plan)'];
+  }
+
+  // Prefer paragraph boundaries to keep chunks readable.
+  const paragraphs = source.split('\n\n');
+  const chunks: string[] = [];
+  let current = '';
+
+  for (const paragraph of paragraphs) {
+    // If a single paragraph is too large, split hard by size.
+    if (paragraph.length > maxLength) {
+      if (current) {
+        chunks.push(current);
+        current = '';
+      }
+      for (let index = 0; index < paragraph.length; index += maxLength) {
+        chunks.push(paragraph.slice(index, index + maxLength));
+      }
+      continue;
+    }
+
+    const candidate = current ? `${current}\n\n${paragraph}` : paragraph;
+    if (candidate.length <= maxLength) {
+      current = candidate;
+    } else {
+      if (current) {
+        chunks.push(current);
+      }
+      current = paragraph;
+    }
+  }
+
+  if (current) {
+    chunks.push(current);
+  }
+
+  return chunks;
+}
+
 export interface PlanningWorkflowInput {
   workspacePath: string;
   taskId?: string; // If provided, use existing task
@@ -491,6 +536,8 @@ export async function planningWorkflow(
 
     // Step 9: Post plan to GitHub (if issue number provided)
     if (input.githubIssueNumber && githubRepo) {
+      const fullPlan = plan || '';
+      const planChunks = splitPlanIntoChunks(fullPlan);
       const todosList = todos
         .map((todo, idx) => {
           const priorityEmoji: Record<string, string> = {
@@ -505,16 +552,14 @@ export async function planningWorkflow(
         })
         .join('\n');
 
-      const planComment = [
+      const summaryComment = [
         '🧭 **Planning Complete**',
         '',
         `**Planner Agent:** ${plannerAgent.name}`,
         `**Task ID:** \`${taskId}\``,
         `**Todo List ID:** \`${taskId}\` (todos are shared via taskId)`,
-        '',
-        '## Plan',
-        '',
-        (plan || '').substring(0, 45000), // GitHub comment limit
+        `**Plan Length:** ${fullPlan.length} characters`,
+        `**Plan Parts:** ${planChunks.length}`,
         '',
         todos.length > 0 ? `### 📋 Todos Extracted (${todosResult.count})\n\n${todosList}` : '',
         '',
@@ -531,12 +576,31 @@ export async function planningWorkflow(
       await createIssueCommentActivity(
         githubRepo,
         input.githubIssueNumber,
-        planComment
+        summaryComment
       );
+
+      for (let index = 0; index < planChunks.length; index++) {
+        const partNumber = index + 1;
+        const partComment = [
+          `## Plan Details (${partNumber}/${planChunks.length})`,
+          '',
+          planChunks[index].slice(0, GITHUB_COMMENT_SAFE_MAX),
+          '',
+          '<!-- numrh-saas:command-run -->',
+        ].join('\n');
+
+        await createIssueCommentActivity(
+          githubRepo,
+          input.githubIssueNumber,
+          partComment
+        );
+      }
 
       log.info('✅ Plan posted to GitHub', {
         taskId,
         issueNumber: input.githubIssueNumber,
+        planLength: fullPlan.length,
+        planParts: planChunks.length,
       });
     }
 

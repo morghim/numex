@@ -7,13 +7,13 @@
 /**
  * Resolve a snapshot workspace for an issue.
  */
-export async function resolveSnapshotWorkspaceForIssue(repo: string, issueNum: number): Promise<{
+export async function resolveSnapshotWorkspaceForIssue(repo: string, issueNum: number, workspacePathOverride?: string): Promise<{
   workspacePath: string;
   sessionId: string | null;
   cleanupWorkspace: boolean;
 }> {
   const { resolveSnapshotWorkspaceForIssueActivity } = await import('../../temporal/activities/file.activities.js');
-  return resolveSnapshotWorkspaceForIssueActivity(repo, issueNum);
+  return resolveSnapshotWorkspaceForIssueActivity(repo, issueNum, workspacePathOverride);
 }
 
 /**

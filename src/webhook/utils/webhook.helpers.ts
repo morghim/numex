@@ -18,7 +18,7 @@ export function parseMentionCommand(body: string | undefined | null): ParsedComm
 
   // Support one command per comment (first match wins)
   const m = text.match(
-    /(^|\s)(\/review|\/plan|\/fix-pr|\/fix|\/implement|\/impolement|\/continue|\/status|\/rerun|\/diff-summary|\/tests|\/check|\/refactor|\/lint|\/build-and-fix|\/security|\/scope|\/explain|\/summarize|\/closeout|\/commit-push)(\s|$)/i
+    /(^|\s)(\/help|\/review|\/plan|\/fix-pr|\/fix|\/implement|\/impolement|\/continue|\/status|\/rerun|\/diff-summary|\/tests|\/check|\/refactor|\/lint|\/build-and-fix|\/security|\/scope|\/explain|\/summarize|\/closeout|\/commit-push)(\s|$)/i
   );
   if (!m) return null;
   let cmd = m[2].toLowerCase() as MentionCommand;
@@ -37,7 +37,7 @@ export function stripMentionAndCommand(body: string): string {
   const text = (body || '').trim();
   let out = text.replace(/@numrh-saas/gi, '').trim();
   out = out.replace(
-    /(^|\s)(\/review|\/plan|\/fix-pr|\/fix|\/implement|\/impolement|\/continue|\/status|\/rerun|\/diff-summary|\/tests|\/check|\/refactor|\/lint|\/build-and-fix|\/security|\/scope|\/explain|\/summarize|\/closeout|\/commit-push)(\s|$)/i,
+    /(^|\s)(\/help|\/review|\/plan|\/fix-pr|\/fix|\/implement|\/impolement|\/continue|\/status|\/rerun|\/diff-summary|\/tests|\/check|\/refactor|\/lint|\/build-and-fix|\/security|\/scope|\/explain|\/summarize|\/closeout|\/commit-push)(\s|$)/i,
     ' '
   );
   out = out.replace(/\bforce\b/i, ' ');
@@ -190,4 +190,44 @@ export function formatStatus(runs: Array<{ command: string; status: string; resu
     return `- \`${r.command}\`: **${r.status}**${when}${link}`;
   });
   return `ℹ️ **Status**\n\nRecent commands:\n${lines.join('\n')}\n\n<!-- numrh-saas:command-run -->`;
+}
+
+/**
+ * Format "help" response showing all available commands and usage.
+ */
+export function formatHelp(): string {
+  return [
+    '## 🤖 Available Commands',
+    '',
+    '| Command | Description | Works on |',
+    '|---------|-------------|----------|',
+    '| `/help` | Show this help message | Issue, PR |',
+    '| `/implement` | Implement the issue (starts agent workflow) | Issue, PR |',
+    '| `/continue` | Continue previous work (starts agent workflow) | Issue, PR |',
+    '| `/plan` | Generate an implementation plan | Issue |',
+    '| `/review` | Review the pull request code | PR |',
+    '| `/fix` | Fix issues found in the code | Issue |',
+    '| `/fix-pr` | Fix issues in the pull request | PR |',
+    '| `/check` / `/tests` | Run tests and checks | Issue, PR |',
+    '| `/lint` | Run linter checks | Issue, PR |',
+    '| `/build-and-fix` | Build and auto-fix errors | Issue, PR |',
+    '| `/refactor` | Refactor code based on instructions | Issue, PR |',
+    '| `/diff-summary` | Summarize PR diff changes | PR |',
+    '| `/security` | Run security analysis | Issue, PR |',
+    '| `/scope` | Analyze scope of changes | Issue, PR |',
+    '| `/explain` | Explain the code/issue | Issue, PR |',
+    '| `/summarize` | Summarize the issue/PR | Issue, PR |',
+    '| `/commit-push` | Commit and push workspace changes | Issue, PR |',
+    '| `/status` | Show recent command history | Issue, PR |',
+    '| `/rerun` | Re-run the last command | Issue, PR |',
+    '',
+    '### Usage',
+    '',
+    '```',
+    '@numrh-saas /command [extra instructions]',
+    '@numrh-saas /command force    # Force re-run even if already processed',
+    '```',
+    '',
+    '<!-- numrh-saas:command-run -->',
+  ].join('\n');
 }
