@@ -8,10 +8,23 @@ import request from 'supertest';
 import express from 'express';
 import webhookRoutes from '../../routes/webhook.routes.js';
 import crypto from 'crypto';
+import { config } from '../../../config/index.js';
+import * as webhookHandlers from '../../../webhook/index.js';
+
+vi.mock('../../../webhook/index.js', async () => {
+  const actual = await vi.importActual('../../../webhook/index.js');
+  return {
+    ...actual,
+    startAgentWorkflowForIssue: vi.fn(),
+    handlePullRequest: vi.fn(),
+    handlePRReview: vi.fn(),
+    handleMentionCommandFromIssueComment: vi.fn(),
+  };
+});
 
 describe('Webhook Integration Tests', () => {
   let app: express.Application;
-  const secret = 'test-webhook-secret';
+  const secret = config.githubWebhookSecret || 'test-webhook-secret';
 
   // Helper to generate valid signature
   const generateSignature = (payload: string | Buffer): string => {
@@ -23,15 +36,8 @@ describe('Webhook Integration Tests', () => {
   beforeEach(() => {
     app = express();
     // Webhook routes need raw body
-    app.use((req, res, next) => {
-      if (req.path === '/') {
-        express.raw({ type: 'application/json' })(req, res, next);
-      } else {
-        express.json()(req, res, next);
-      }
-    });
+    app.use(express.raw({ type: '*/*' }));
     app.use('/', webhookRoutes);
-    process.env.GITHUB_WEBHOOK_SECRET = secret;
     vi.clearAllMocks();
   });
 
@@ -42,9 +48,10 @@ describe('Webhook Integration Tests', () => {
 
       const response = await request(app)
         .post('/')
+        .set('Content-Type', 'application/json')
         .set('X-GitHub-Event', 'ping')
         .set('X-Hub-Signature-256', signature)
-        .send(Buffer.from(payload))
+        .send(payload)
         .expect(200);
 
       expect(response.body).toHaveProperty('status', 'ok');
@@ -56,9 +63,10 @@ describe('Webhook Integration Tests', () => {
 
       await request(app)
         .post('/')
+        .set('Content-Type', 'application/json')
         .set('X-GitHub-Event', 'ping')
         .set('X-Hub-Signature-256', invalidSignature)
-        .send(Buffer.from(payload))
+        .send(payload)
         .expect(401);
     });
   });
@@ -70,11 +78,12 @@ describe('Webhook Integration Tests', () => {
 
       const response = await request(app)
         .post('/')
+        .set('Content-Type', 'application/json')
         .set('X-GitHub-Event', 'ping')
         .set('X-Hub-Signature-256', signature)
         .set('X-GitHub-Delivery', 'delivery-123')
         .set('X-GitHub-Hook-ID', 'hook-456')
-        .send(Buffer.from(payload))
+        .send(payload)
         .expect(200);
 
       expect(response.body.status).toBe('ok');
@@ -99,17 +108,17 @@ describe('Webhook Integration Tests', () => {
 
       const response = await request(app)
         .post('/')
+        .set('Content-Type', 'application/json')
         .set('X-GitHub-Event', 'issues')
         .set('X-Hub-Signature-256', signature)
-        .send(Buffer.from(payload))
+        .send(payload)
         .expect(200);
 
       expect(response.body.status).toBe('ok');
     });
 
     it('should trigger workflow on issue labeled with ready', async () => {
-      const { startAgentWorkflowForIssue } = await import('../../../webhook/index.js');
-      vi.mocked(startAgentWorkflowForIssue).mockResolvedValue('workflow-id-123');
+      vi.mocked(webhookHandlers.startAgentWorkflowForIssue).mockResolvedValue('workflow-id-123');
 
       const payload = JSON.stringify({
         action: 'labeled',
@@ -128,20 +137,20 @@ describe('Webhook Integration Tests', () => {
 
       const response = await request(app)
         .post('/')
+        .set('Content-Type', 'application/json')
         .set('X-GitHub-Event', 'issues')
         .set('X-Hub-Signature-256', signature)
-        .send(Buffer.from(payload))
+        .send(payload)
         .expect(202);
 
       expect(response.body.status).toBe('accepted');
-      expect(startAgentWorkflowForIssue).toHaveBeenCalled();
+      expect(webhookHandlers.startAgentWorkflowForIssue).toHaveBeenCalled();
     });
   });
 
   describe('Pull Request Events', () => {
     it('should handle pull request opened', async () => {
-      const { handlePullRequest } = await import('../../../webhook/index.js');
-      vi.mocked(handlePullRequest).mockResolvedValue(undefined);
+      vi.mocked(webhookHandlers.handlePullRequest).mockResolvedValue(undefined);
 
       const payload = JSON.stringify({
         action: 'opened',
@@ -157,20 +166,20 @@ describe('Webhook Integration Tests', () => {
 
       const response = await request(app)
         .post('/')
+        .set('Content-Type', 'application/json')
         .set('X-GitHub-Event', 'pull_request')
         .set('X-Hub-Signature-256', signature)
-        .send(Buffer.from(payload))
+        .send(payload)
         .expect(202);
 
       expect(response.body.status).toBe('accepted');
-      expect(handlePullRequest).toHaveBeenCalled();
+      expect(webhookHandlers.handlePullRequest).toHaveBeenCalled();
     });
   });
 
   describe('Issue Comment Events', () => {
     it('should handle issue comment created', async () => {
-      const { handleIssueComment } = await import('../../../webhook/index.js');
-      vi.mocked(handleIssueComment).mockResolvedValue(undefined);
+      vi.mocked(webhookHandlers.handleMentionCommandFromIssueComment).mockResolvedValue(undefined);
 
       const payload = JSON.stringify({
         action: 'created',
@@ -178,7 +187,7 @@ describe('Webhook Integration Tests', () => {
           number: 123,
         },
         comment: {
-          body: 'Test comment',
+          body: '@numrh-saas /continue',
         },
         repository: {
           full_name: 'owner/repo',
@@ -188,13 +197,14 @@ describe('Webhook Integration Tests', () => {
 
       const response = await request(app)
         .post('/')
+        .set('Content-Type', 'application/json')
         .set('X-GitHub-Event', 'issue_comment')
         .set('X-Hub-Signature-256', signature)
-        .send(Buffer.from(payload))
+        .send(payload)
         .expect(202);
 
       expect(response.body.status).toBe('accepted');
-      expect(handleIssueComment).toHaveBeenCalled();
+      expect(webhookHandlers.handleMentionCommandFromIssueComment).toHaveBeenCalled();
     });
   });
 
@@ -205,8 +215,9 @@ describe('Webhook Integration Tests', () => {
 
       await request(app)
         .post('/')
+        .set('Content-Type', 'application/json')
         .set('X-Hub-Signature-256', signature)
-        .send(Buffer.from(payload))
+        .send(payload)
         .expect(400);
     });
 
@@ -216,9 +227,10 @@ describe('Webhook Integration Tests', () => {
 
       await request(app)
         .post('/')
+        .set('Content-Type', 'application/json')
         .set('X-GitHub-Event', 'ping')
         .set('X-Hub-Signature-256', signature)
-        .send(Buffer.from(invalidPayload))
+        .send(invalidPayload)
         .expect(400);
     });
   });

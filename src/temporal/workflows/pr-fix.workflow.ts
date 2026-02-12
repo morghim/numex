@@ -214,6 +214,7 @@ export async function prFixWorkflow(input: PRFixWorkflowInput): Promise<PRFixWor
     try {
       const response = await getAgentResponseActivity(fixPrompt, fixWorkspacePath, {
         timeout: AGENT_TIMEOUT_MS,
+        modelStage: 'coding',
         resumeSessionId,
       });
       agentResponse = typeof response === 'string' ? response : response.text;

@@ -32,6 +32,7 @@ import {
 describe('Knowledge Base Activities', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(workspacePathUtil.mapWorkspacePath).mockImplementation((path) => path);
   });
 
   describe('addKnowledgeEntryActivity', () => {

@@ -6,7 +6,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // Mock dependencies
-vi.mock('../../services/github-cli.service', () => ({
+vi.mock('../../../services/github-cli.service.js', () => ({
   githubCLI: {
     listProjectItems: vi.fn(),
     updateItemField: vi.fn(),
@@ -15,13 +15,13 @@ vi.mock('../../services/github-cli.service', () => ({
   },
 }));
 
-vi.mock('../../services/github', () => ({
+vi.mock('../../../services/github.js', () => ({
   githubService: {
     postComment: vi.fn(),
   },
 }));
 
-vi.mock('../../utils/workspace-path', () => ({
+vi.mock('../../../utils/workspace-path.js', () => ({
   mapWorkspacePath: vi.fn((path) => path),
 }));
 
@@ -32,8 +32,8 @@ import {
   createIssueCommentActivity,
   getIssueDetails,
 } from '../github.activities';
-import { githubCLI } from '../../services/github-cli.service';
-import { githubService } from '../../services/github';
+import { githubCLI } from '../../../services/github-cli.service.js';
+import { githubService } from '../../../services/github.js';
 
 describe('GitHub Activities', () => {
   beforeEach(() => {

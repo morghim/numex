@@ -320,25 +320,27 @@ export class TodoRepository {
   /**
    * Delete todo
    */
-  delete(id: string): void {
+  delete(id: string): boolean {
     if (!id || typeof id !== 'string') {
       throw new Error('Invalid todo ID');
     }
 
     const stmt = this.db.prepare('DELETE FROM todos WHERE id = ?');
-    stmt.run(id);
+    const result = stmt.run(id);
+    return result.changes > 0;
   }
 
   /**
    * Delete all todos for a task
    */
-  deleteByTaskId(taskId: string): void {
+  deleteByTaskId(taskId: string): number {
     if (!taskId || typeof taskId !== 'string') {
       throw new Error('Invalid task ID');
     }
 
     const stmt = this.db.prepare('DELETE FROM todos WHERE task_id = ?');
-    stmt.run(taskId);
+    const result = stmt.run(taskId);
+    return result.changes;
   }
 
   /**

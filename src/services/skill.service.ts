@@ -15,6 +15,19 @@ export interface SkillDefinition {
   scripts?: string[];
   instructions: string[];
   triggers?: string[];
+  preconditions?: string[];
+  steps?: string[];
+  validation?: string[];
+  metrics?: {
+    passRate?: number;
+    cycleTimeMs?: number;
+    regressionRate?: number;
+    [key: string]: unknown;
+  };
+  taskTypes?: string[];
+  filePatterns?: string[];
+  frameworks?: string[];
+  version?: number;
 }
 
 export interface SkillMatch {
@@ -85,6 +98,14 @@ export class SkillService {
       commands: [],
       scripts: [],
       triggers: [],
+      preconditions: [],
+      steps: [],
+      validation: [],
+      metrics: {},
+      taskTypes: [],
+      filePatterns: [],
+      frameworks: [],
+      version: 1,
     };
 
     let currentSection: string | null = null;
@@ -119,6 +140,20 @@ export class SkillService {
           currentSection = 'instructions';
         } else if (section.includes('trigger')) {
           currentSection = 'triggers';
+        } else if (section.includes('precondition')) {
+          currentSection = 'preconditions';
+        } else if (section.includes('steps')) {
+          currentSection = 'steps';
+        } else if (section.includes('validation') || section.includes('verify')) {
+          currentSection = 'validation';
+        } else if (section.includes('metrics')) {
+          currentSection = 'metrics';
+        } else if (section.includes('task type')) {
+          currentSection = 'taskTypes';
+        } else if (section.includes('file pattern')) {
+          currentSection = 'filePatterns';
+        } else if (section.includes('framework')) {
+          currentSection = 'frameworks';
         } else {
           currentSection = null;
         }
@@ -168,6 +203,25 @@ export class SkillService {
         } else if (line && !line.startsWith('#')) {
           (skill.triggers ||= []).push(line);
         }
+      } else if (
+        ['preconditions', 'steps', 'validation', 'taskTypes', 'filePatterns', 'frameworks'].includes(currentSection || '') &&
+        line &&
+        !line.startsWith('#')
+      ) {
+        const value = (line.startsWith('-') || line.startsWith('*')) ? line.substring(1).trim() : line.trim();
+        if (value) {
+          const key = currentSection as 'preconditions' | 'steps' | 'validation' | 'taskTypes' | 'filePatterns' | 'frameworks';
+          (skill[key] ||= []).push(value);
+        }
+      } else if (currentSection === 'metrics' && line && !line.startsWith('#')) {
+        const normalizedLine = line.replace(/^[-*]\s*/, '');
+        const pair = normalizedLine.match(/^([a-zA-Z0-9_-]+)\s*:\s*(.+)$/);
+        if (pair) {
+          const key = pair[1];
+          const raw = pair[2];
+          const numeric = Number(raw);
+          (skill.metrics ||= {})[key] = Number.isFinite(numeric) ? numeric : raw;
+        }
       }
     }
 
@@ -195,10 +249,18 @@ export class SkillService {
   matchSkillsToTask(
     skills: SkillDefinition[],
     taskTitle: string,
-    taskDescription?: string
+    taskDescription?: string,
+    options?: {
+      taskType?: string;
+      files?: string[];
+      framework?: string;
+    }
   ): SkillMatch[] {
     const matches: SkillMatch[] = [];
     const searchText = `${taskTitle} ${taskDescription || ''}`.toLowerCase();
+    const fileList = options?.files || [];
+    const taskType = options?.taskType?.toLowerCase();
+    const framework = options?.framework?.toLowerCase();
 
     for (const skill of skills) {
       let score = 0;
@@ -228,6 +290,27 @@ export class SkillService {
           if (searchText.includes(trigger.toLowerCase())) {
             score += 5;
             reasons.push(`Trigger match: ${trigger}`);
+          }
+        }
+      }
+
+      if (taskType && skill.taskTypes?.some((t) => t.toLowerCase() === taskType)) {
+        score += 8;
+        reasons.push(`Task type target: ${taskType}`);
+      }
+
+      if (framework && skill.frameworks?.some((f) => f.toLowerCase() === framework)) {
+        score += 8;
+        reasons.push(`Framework target: ${framework}`);
+      }
+
+      if (skill.filePatterns && fileList.length > 0) {
+        for (const pattern of skill.filePatterns) {
+          const normalizedPattern = pattern.replace(/\*\*/g, '').replace(/\*/g, '');
+          if (fileList.some((file) => file.includes(normalizedPattern))) {
+            score += 6;
+            reasons.push(`File pattern target: ${pattern}`);
+            break;
           }
         }
       }
@@ -278,6 +361,27 @@ export class SkillService {
       }
     }
 
+    if (skill.preconditions && skill.preconditions.length > 0) {
+      sections.push('\n### Preconditions:');
+      for (const precondition of skill.preconditions) {
+        sections.push(`- ${precondition}`);
+      }
+    }
+
+    if (skill.steps && skill.steps.length > 0) {
+      sections.push('\n### Steps:');
+      for (const step of skill.steps) {
+        sections.push(`- ${step}`);
+      }
+    }
+
+    if (skill.validation && skill.validation.length > 0) {
+      sections.push('\n### Validation:');
+      for (const check of skill.validation) {
+        sections.push(`- ${check}`);
+      }
+    }
+
     if (skill.commands && skill.commands.length > 0) {
       sections.push('\n### Commands:');
       for (const command of skill.commands) {
@@ -289,6 +393,13 @@ export class SkillService {
       sections.push('\n### Scripts:');
       for (const script of skill.scripts) {
         sections.push(`- ${script}`);
+      }
+    }
+
+    if (skill.metrics && Object.keys(skill.metrics).length > 0) {
+      sections.push('\n### Metrics:');
+      for (const [key, value] of Object.entries(skill.metrics)) {
+        sections.push(`- ${key}: ${value}`);
       }
     }
 
@@ -314,6 +425,14 @@ export class SkillService {
       commands: skillDefinition.commands || [],
       scripts: skillDefinition.scripts || [],
       triggers: skillDefinition.triggers || [],
+      preconditions: skillDefinition.preconditions || [],
+      steps: skillDefinition.steps || [],
+      validation: skillDefinition.validation || [],
+      metrics: skillDefinition.metrics || {},
+      taskTypes: skillDefinition.taskTypes || [],
+      filePatterns: skillDefinition.filePatterns || [],
+      frameworks: skillDefinition.frameworks || [],
+      version: skillDefinition.version || 1,
     });
 
     await fs.writeFile(skillFile, content, 'utf-8');
@@ -366,6 +485,68 @@ export class SkillService {
       for (const trigger of skill.triggers) {
         sections.push(`- ${trigger}`);
       }
+      sections.push('');
+    }
+
+    if (skill.preconditions && skill.preconditions.length > 0) {
+      sections.push('## Preconditions');
+      for (const precondition of skill.preconditions) {
+        sections.push(`- ${precondition}`);
+      }
+      sections.push('');
+    }
+
+    if (skill.steps && skill.steps.length > 0) {
+      sections.push('## Steps');
+      for (const step of skill.steps) {
+        sections.push(`- ${step}`);
+      }
+      sections.push('');
+    }
+
+    if (skill.validation && skill.validation.length > 0) {
+      sections.push('## Validation');
+      for (const check of skill.validation) {
+        sections.push(`- ${check}`);
+      }
+      sections.push('');
+    }
+
+    if (skill.taskTypes && skill.taskTypes.length > 0) {
+      sections.push('## Task Types');
+      for (const taskType of skill.taskTypes) {
+        sections.push(`- ${taskType}`);
+      }
+      sections.push('');
+    }
+
+    if (skill.filePatterns && skill.filePatterns.length > 0) {
+      sections.push('## File Patterns');
+      for (const pattern of skill.filePatterns) {
+        sections.push(`- ${pattern}`);
+      }
+      sections.push('');
+    }
+
+    if (skill.frameworks && skill.frameworks.length > 0) {
+      sections.push('## Frameworks');
+      for (const framework of skill.frameworks) {
+        sections.push(`- ${framework}`);
+      }
+      sections.push('');
+    }
+
+    if (skill.metrics && Object.keys(skill.metrics).length > 0) {
+      sections.push('## Metrics');
+      for (const [key, value] of Object.entries(skill.metrics)) {
+        sections.push(`- ${key}: ${value}`);
+      }
+      sections.push('');
+    }
+
+    if (typeof skill.version === 'number') {
+      sections.push('## Version');
+      sections.push(`- ${skill.version}`);
       sections.push('');
     }
 

@@ -11,14 +11,17 @@
 6. [GitHub Integration](#github-integration)
 7. [Webhook Commands](#webhook-commands)
 8. [Skills System](#skills-system)
-9. [Learning Loop](#learning-loop)
-10. [Metrics & Monitoring](#metrics--monitoring)
-11. [Temporal Workflows](#temporal-workflows)
-12. [Knowledge Base](#knowledge-base)
-13. [Configuration](#configuration)
-14. [Common Workflows](#common-workflows)
-15. [Troubleshooting](#troubleshooting)
-16. [Best Practices](#best-practices)
+9. [Blueprint v2: Unified Learning Decision Loop](#blueprint-v2-unified-learning-decision-loop)
+10. [Shared Memory & Retrieval](#shared-memory--retrieval)
+11. [Decision Policy & Model Routing](#decision-policy--model-routing)
+12. [Learning Loop](#learning-loop)
+13. [Metrics & Monitoring](#metrics--monitoring)
+14. [Temporal Workflows](#temporal-workflows)
+15. [Knowledge Base](#knowledge-base)
+16. [Configuration](#configuration)
+17. [Common Workflows](#common-workflows)
+18. [Troubleshooting](#troubleshooting)
+19. [Best Practices](#best-practices)
 
 ---
 
@@ -42,6 +45,98 @@ OpenCode GitHub Bridge is an AI-powered development platform that:
 - **Skills**: Reusable instructions and commands that agents can use
 - **Workflows**: Temporal workflows that orchestrate complex multi-step processes
 - **Knowledge Base**: Shared context and information between agents
+
+---
+
+## Blueprint v2: Unified Learning Decision Loop
+
+التحديث الجديد يحوّل النظام من تنفيذ خطّي إلى حلقة قرار تعلمية موحدة.
+This upgrade moves the platform from linear execution into a unified learning decision loop.
+
+### What changed
+
+- **Contract-first orchestration**: planning/review/decision outputs are validated with strict contracts.
+- **Experience capture**: each run stores structured execution evidence for later learning.
+- **Policy-based decisions**: orchestration now scores options by impact, risk, confidence, cost, and deadline.
+- **Confidence gates**: low confidence or high risk triggers escalation (critic/reviewer/human checkpoint).
+- **Closed-loop optimization**: KPI outcomes continuously tune rules, skills, and routing behavior.
+
+---
+
+## Shared Memory & Retrieval
+
+### Memory Layers
+
+- **Episodic Memory**: run/task/PR execution evidence (`input`, tools, diff, verification, feedback).
+- **Semantic Memory**: knowledge-base entries + embeddings for natural-language retrieval.
+- **Procedural Memory**: learned rules and reusable skills used during execution.
+
+### Memory Scopes
+
+The system stores and retrieves memory by scope:
+- `global`
+- `org`
+- `project`
+- `task`
+- `agent-session`
+
+### Hybrid Retrieval
+
+Knowledge retrieval is now hybrid:
+- Semantic similarity (embeddings)
+- Symbolic filters (scope, task, agent, content type, recency, success signals)
+- Ranked results with retrieval trace logging for observability
+
+---
+
+## Decision Policy & Model Routing
+
+### Decision Policy
+
+The orchestrator evaluates:
+- **impact**
+- **risk**
+- **confidence**
+- **cost**
+- **deadline urgency**
+
+This score determines:
+- selected agent
+- selected skills
+- whether escalation is required
+
+### Suggestion Stages
+
+The workflow generates suggestions at three stages:
+- **Pre-execution**: files/risk/strategy guidance
+- **During execution**: next-best action and verification cadence
+- **Post-execution**: quality verdict + confidence notes
+
+### Stage-Based Model Routing
+
+Routing is configured per stage:
+- `triage`
+- `planning`
+- `coding`
+- `review`
+
+Use these environment variables:
+
+```bash
+MODEL=auto
+MODEL_TRIAGE=openai/gpt-4o-mini
+MODEL_PLANNING=anthropic/claude-3-5-sonnet-20241022
+MODEL_CODING=anthropic/claude-3-5-sonnet-20241022
+MODEL_REVIEW=openai/gpt-4o
+```
+
+### Parallel Subagents + Critic Merge
+
+For suitable tasks, subagents run in parallel and a critic merge step outputs:
+- merged result
+- confidence score
+- verdict (`pass` or `needs-review`)
+- conflict summary
 
 ---
 
@@ -125,13 +220,18 @@ nano .env  # or use your preferred editor
 # Server Configuration
 PORT=8081
 OPENCODE_SERVER_URL=http://localhost:8080
+WORKSPACE_PATH=./workspaces/my-project
 
 # GitHub Configuration
 GITHUB_TOKEN=your_github_personal_access_token
 GITHUB_WEBHOOK_SECRET=your_webhook_secret
 
 # OpenCode Agent Configuration
-MODEL=anthropic/claude-3-5-sonnet-20241022
+MODEL=auto
+MODEL_TRIAGE=openai/gpt-4o-mini
+MODEL_PLANNING=anthropic/claude-3-5-sonnet-20241022
+MODEL_CODING=anthropic/claude-3-5-sonnet-20241022
+MODEL_REVIEW=openai/gpt-4o
 
 # Temporal Configuration
 TEMPORAL_AGENT_ACTIVITY_TIMEOUT_MS=600000
@@ -141,6 +241,9 @@ TEMPORAL_AGENT_PROCESS_TIMEOUT_MS=600000
 ENABLE_SUBAGENTS=true
 SUBAGENT_COMPLEXITY_THRESHOLD=5
 METRICS_ENABLED=true
+EMBEDDING_MODEL=BGESmallEN
+LEARNING_PATTERN_THRESHOLD=3
+LEARNING_RULE_THRESHOLD=3
 ```
 
 **Getting a GitHub Token**:
@@ -566,6 +669,21 @@ Skills are reusable instructions and commands that agents can use. They help age
 - Apply best practices
 - Execute common operations
 
+### Skill Definition (v2)
+
+Each skill is evaluated as:
+- **Trigger**: when to use it
+- **Preconditions**: what must be true before execution
+- **Steps**: actionable implementation sequence
+- **Validation**: checks that confirm correctness
+- **Metrics**: measurable outcomes (pass-rate, cycle-time, regressions)
+
+### Skill Lifecycle
+
+- Skills are context-matched using task type, files touched, and framework hints.
+- Skills can be promoted when outcomes improve and rolled back when performance regresses.
+- Versioned skill history enables safer experimentation in production workflows.
+
 ### Viewing Skills
 
 ```bash
@@ -632,6 +750,13 @@ The Learning Loop is an automatic improvement system. It observes how agents com
 2. **Feedback learning** — When the same review feedback appears 3+ times, an auto-rule is generated
 3. **Prompt injection** — Active skills and rules are automatically injected into agent prompts
 
+### Rules Engine Behavior (v2)
+
+- Rules include scope, confidence, priority, and TTL metadata.
+- Rule conflicts are resolved by precedence: **security > correctness > style**.
+- Rule conflict events are logged for later analysis.
+- Rule statuses now support: `draft`, `active`, `disabled`, `archived`, `expired`.
+
 ### CLI Commands
 
 ```bash
@@ -684,24 +809,49 @@ LEARNING_RULE_THRESHOLD=3           # Feedback before auto-rule
 ### Viewing Metrics
 
 ```bash
-# List all metrics
-npm run cli metrics list --workspace ./workspaces/my-project
+# KPI dashboard (learning decision loop)
+npm run cli metrics kpi --workspace ./workspaces/my-project --days 30
 
-# View metrics for specific agent
-npm run cli metrics list --workspace ./workspaces/my-project --agent backend
+# Operational dashboard
+npm run cli metrics dashboard --workspace ./workspaces/my-project
 
-# View metrics in JSON format
-npm run cli metrics list --workspace ./workspaces/my-project --json
+# Agent-specific metrics
+npm run cli metrics agent backend --workspace ./workspaces/my-project
+
+# Task-specific metrics
+npm run cli metrics task <task-id> --workspace ./workspaces/my-project
+
+# Export dashboard metrics
+npm run cli metrics export --workspace ./workspaces/my-project --format json
 ```
 
 ### Metrics Types
 
 The platform tracks:
-- **Task completion rates**: Tasks completed per agent
-- **Execution times**: Time taken for tasks
-- **Success rates**: Percentage of successful task completions
-- **Agent utilization**: How often agents are used
-- **Error rates**: Failed tasks and errors
+- **First-pass success rate**: Tasks that pass without reopen or critical regression
+- **Reopen rate**: Tasks reopened after completion/testing
+- **Suggestion acceptance rate**: How often pre/during/post suggestions are followed
+- **Rule effectiveness**: Enabled rules that reduce failures
+- **Skill ROI**: Time saved and regression reduction from skill usage
+- **Cost per successful task**: Runtime/cost normalized by successful outcomes
+- **Agent/task dashboards**: Per-agent and per-task diagnostic metrics
+
+### KPI API Endpoints
+
+Authenticated API routes:
+
+```bash
+# Get KPI dashboard
+GET /api/kpi/dashboard?workspacePath=<path>&days=30&projectId=<optional>
+
+# Persist KPI snapshot
+POST /api/kpi/snapshot
+{
+  "workspacePath": "<path>",
+  "days": 30,
+  "projectId": "<optional>"
+}
+```
 
 ### Enabling Metrics
 
@@ -835,11 +985,12 @@ GITHUB_WEBHOOK_SECRET=your_secret           # Webhook verification secret
 
 **Model Configuration**:
 ```bash
-MODEL=anthropic/claude-3-5-sonnet-20241022  # Default AI model
-# Alternatives:
-# MODEL=openai/gpt-4o
-# MODEL=openai/gpt-4o-mini
-# MODEL=anthropic/claude-3-opus-20240229
+MODEL=auto                                  # Global fallback
+MODEL_TRIAGE=openai/gpt-4o-mini             # Triage stage
+MODEL_PLANNING=anthropic/claude-3-5-sonnet-20241022
+MODEL_CODING=anthropic/claude-3-5-sonnet-20241022
+MODEL_REVIEW=openai/gpt-4o                  # Review stage
+# If MODEL_* is missing, stage routing falls back to MODEL
 ```
 
 **Temporal Configuration**:

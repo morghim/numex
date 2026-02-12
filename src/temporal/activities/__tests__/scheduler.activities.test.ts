@@ -6,11 +6,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // Mock dependencies
-vi.mock('../client', () => ({
+vi.mock('../../client.js', () => ({
   createTemporalClient: vi.fn(),
 }));
 
-vi.mock('../../config/temporal.config', () => ({
+vi.mock('../../../config/temporal.config.js', () => ({
   getTemporalConfig: vi.fn(() => ({
     taskQueue: 'test-queue',
   })),
@@ -18,10 +18,11 @@ vi.mock('../../config/temporal.config', () => ({
     agentActivityTimeoutMs: 300000,
     agentProcessTimeoutMs: 600000,
   })),
+  createTemporalConnection: vi.fn(),
 }));
 
 import { startAgentCoordinationWorkflowActivity, getRunningWorkflowsActivity } from '../scheduler.activities';
-import { createTemporalClient } from '../client';
+import { createTemporalClient } from '../../client.js';
 
 describe('Scheduler Activities', () => {
   beforeEach(() => {

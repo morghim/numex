@@ -7,9 +7,10 @@ import request from 'supertest';
 import express from 'express';
 import authRoutes from '../auth.routes.js';
 import { authService } from '../../../services/auth.service.js';
+import { errorHandler } from '../../middleware/error-handler.middleware.js';
 
 // Mock auth service
-vi.mock('../../../services/auth.service', () => ({
+vi.mock('../../../services/auth.service.js', () => ({
   authService: {
     login: vi.fn(),
     logout: vi.fn(),
@@ -19,8 +20,8 @@ vi.mock('../../../services/auth.service', () => ({
 }));
 
 // Mock authenticate middleware
-vi.mock('../../../middleware/auth.middleware', async () => {
-  const actual = await vi.importActual('../../../middleware/auth.middleware');
+vi.mock('../../../middleware/auth.middleware.js', async () => {
+  const actual = await vi.importActual('../../../middleware/auth.middleware.js');
   return {
     ...actual,
     authenticate: (req: any, res: any, next: any) => {
@@ -38,6 +39,7 @@ describe('Auth Routes', () => {
     app = express();
     app.use(express.json());
     app.use('/auth', authRoutes);
+    app.use(errorHandler);
     vi.clearAllMocks();
   });
 
@@ -68,7 +70,7 @@ describe('Auth Routes', () => {
     });
 
     it('should reject invalid credentials', async () => {
-      vi.mocked(authService.login).mockResolvedValue(null);
+      vi.mocked(authService.login).mockRejectedValue(new Error('Invalid username or password'));
 
       const response = await request(app)
         .post('/auth/login')

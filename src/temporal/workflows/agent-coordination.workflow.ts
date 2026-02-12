@@ -14,9 +14,12 @@ import type * as contextPackActivities from '../activities/context-pack.activiti
 import type * as todoActivities from '../activities/todo.activities.js';
 import type * as subagentActivities from '../activities/subagent.activities.js';
 import type * as skillActivities from '../activities/skill.activities.js';
+import type * as decisionActivities from '../activities/decision.activities.js';
 import type * as sessionActivities from '../activities/session.activities.js';
 import type * as learningActivities from '../activities/learning.activities.js';
 import type * as buildActivities from '../activities/build.activities.js';
+import type * as kpiActivities from '../activities/kpi.activities.js';
+import type * as experienceActivities from '../activities/experience.activities.js';
 import { subagentOrchestrationWorkflow } from './subagent.workflow.js';
 import { todoLoopWorkflow, type TodoLoopWorkflowInput } from './todo-loop.workflow.js';
 
@@ -104,8 +107,18 @@ const {
 });
 
 const {
+  matchSkillsToTaskActivity,
   applySkillsToPromptActivity,
 } = proxyActivities<typeof skillActivities>({
+  startToCloseTimeout: '2 minutes',
+  retry: {
+    maximumAttempts: 2,
+  },
+});
+
+const {
+  evaluateDecisionActivity,
+} = proxyActivities<typeof decisionActivities>({
   startToCloseTimeout: '2 minutes',
   retry: {
     maximumAttempts: 2,
@@ -133,6 +146,21 @@ const {
   runBuildChecksActivity,
 } = proxyActivities<typeof buildActivities>({
   startToCloseTimeout: '12 minutes',
+  retry: { maximumAttempts: 1 },
+});
+
+const {
+  recordTaskOutcomeKpiActivity,
+  recordSuggestionKpiActivity,
+} = proxyActivities<typeof kpiActivities>({
+  startToCloseTimeout: '1 minute',
+  retry: { maximumAttempts: 1 },
+});
+
+const {
+  captureExperienceActivity,
+} = proxyActivities<typeof experienceActivities>({
+  startToCloseTimeout: '2 minutes',
   retry: { maximumAttempts: 1 },
 });
 
@@ -316,6 +344,7 @@ export interface AgentCoordinationOutput {
 export async function agentCoordinationWorkflow(
   input: AgentCoordinationInput
 ): Promise<AgentCoordinationOutput> {
+  const workflowStartMs = Date.now();
   log.info('Starting agent coordination workflow', {
     taskId: input.taskId,
     inputWorkspacePath: input.workspacePath,
@@ -362,6 +391,7 @@ export async function agentCoordinationWorkflow(
   let workspaceLabel: string | undefined;
   let agentId: string | null = null;
   let taskForError: Task | null = null;
+  let retrievalEventId: string | undefined;
 
   try {
     // Get task details
@@ -435,6 +465,103 @@ export async function agentCoordinationWorkflow(
       reason: matchResult.reason,
     });
 
+    // Evaluate policy decision (agent/skills/model routing + confidence gating)
+    log.info('🧭 Step 3b: Evaluating policy decision', { taskId: input.taskId });
+    let decisionResult: Awaited<ReturnType<typeof evaluateDecisionActivity>> | null = null;
+    try {
+      let skillMatches:
+        | Awaited<ReturnType<typeof matchSkillsToTaskActivity>>['matchedSkills']
+        | undefined;
+      try {
+        const matched = await matchSkillsToTaskActivity({
+          workspacePath: input.workspacePath,
+          task: task as Task,
+        });
+        skillMatches = matched.matchedSkills;
+      } catch (skillMatchError: any) {
+        log.warn('⚠️ Skill matching for decision failed (non-fatal)', {
+          taskId: input.taskId,
+          error: skillMatchError?.message,
+        });
+      }
+
+      decisionResult = await evaluateDecisionActivity({
+        workspacePath: input.workspacePath,
+        task: task as Task,
+        candidateAgentId: agentId,
+        candidateAgentScore: matchResult.score,
+        skillMatches,
+      });
+
+      log.info('✅ Policy decision evaluated', {
+        taskId: input.taskId,
+        score: decisionResult.decision.score,
+        confidence: decisionResult.decision.confidence,
+        risk: decisionResult.decision.scoreBreakdown.risk,
+        requiresEscalation: decisionResult.decision.requiresEscalation,
+        traceId: decisionResult.decision.traceId,
+      });
+
+      try {
+        await recordSuggestionKpiActivity(input.workspacePath, {
+          taskId: input.taskId,
+          stage: 'pre',
+          suggestion: decisionResult.suggestions.preExecution.join(' '),
+          accepted: true,
+        });
+        await recordSuggestionKpiActivity(input.workspacePath, {
+          taskId: input.taskId,
+          stage: 'during',
+          suggestion: decisionResult.suggestions.duringExecution.join(' '),
+          accepted: true,
+        });
+        await recordSuggestionKpiActivity(input.workspacePath, {
+          taskId: input.taskId,
+          stage: 'post',
+          suggestion: decisionResult.suggestions.postExecution.join(' '),
+          accepted: true,
+        });
+      } catch (kpiSuggestionError: any) {
+        log.warn('⚠️ Failed to record KPI suggestion events', {
+          taskId: input.taskId,
+          error: kpiSuggestionError?.message,
+        });
+      }
+
+      try {
+        await captureExperienceActivity(input.workspacePath, {
+          stage: 'triage',
+          taskId: input.taskId,
+          agentId: decisionResult.decision.selectedAgentId || undefined,
+          input: {
+            title: task.title,
+            description: task.description,
+            filesToModify: task.filesToModify,
+            filesToRead: task.filesToRead,
+          },
+          appliedSkills: decisionResult.decision.selectedSkillIds,
+          verification: {
+            decisionScore: decisionResult.decision.score,
+            scoreBreakdown: decisionResult.decision.scoreBreakdown,
+            routing: decisionResult.decision.routing,
+            traceId: decisionResult.decision.traceId,
+          },
+          confidence: decisionResult.decision.confidence,
+          outcome: decisionResult.decision.requiresEscalation ? 'escalated' : 'partial',
+        });
+      } catch (experienceError: any) {
+        log.warn('⚠️ Failed to capture decision experience (non-fatal)', {
+          taskId: input.taskId,
+          error: experienceError?.message,
+        });
+      }
+    } catch (decisionError: any) {
+      log.warn('⚠️ Decision policy evaluation failed, continuing with baseline flow', {
+        taskId: input.taskId,
+        error: decisionError?.message,
+      });
+    }
+
     // Assign task to agent
     log.info('📌 Step 4: Assigning task to agent', { taskId: input.taskId, agentId });
     await assignTaskActivity(input.workspacePath, input.taskId, agentId);
@@ -460,11 +587,20 @@ export async function agentCoordinationWorkflow(
                                subagentConfig.subagentConfigs.length > 0 &&
                                enableSubagents;
 
-    if (shouldUseSubagents) {
+    const policySuggestsParallel = !!decisionResult &&
+      decisionResult.decision.scoreBreakdown.impact >= 0.7 &&
+      decisionResult.decision.scoreBreakdown.risk <= 0.7 &&
+      subagentConfig.subagentConfigs.length > 0 &&
+      enableSubagents;
+
+    const shouldUseSubagentsByPolicy = shouldUseSubagents || policySuggestsParallel;
+
+    if (shouldUseSubagentsByPolicy) {
       log.info('✅ Task will use subagents', {
         taskId: input.taskId,
         subagentCount: subagentConfig.subagentConfigs.length,
         subagentNames: subagentConfig.subagentConfigs.map((c) => c.name),
+        reason: shouldUseSubagents ? 'complexity-rule' : 'policy-suggested-parallelism',
       });
     } else {
       log.info('ℹ️  Task will not use subagents', {
@@ -499,6 +635,7 @@ export async function agentCoordinationWorkflow(
     });
 
     let enhancedPrompt = contextPackResult.prompt;
+    retrievalEventId = contextPackResult.pack?.retrievalEventId;
     log.info('✅ Context pack built', {
       taskId: input.taskId,
       promptLength: enhancedPrompt.length,
@@ -530,7 +667,11 @@ export async function agentCoordinationWorkflow(
         input.workspacePath,
         task.projectId || input.workspacePath,
         task.title,
-        task.description || undefined
+        task.description || undefined,
+        {
+          taskId: task.id,
+          filePaths: [...(task.filesToModify || []), ...(task.filesToRead || [])],
+        }
       );
       if (learnedContext.contextBlock) {
         enhancedPrompt = `${learnedContext.contextBlock}\n${enhancedPrompt}`;
@@ -598,6 +739,32 @@ export async function agentCoordinationWorkflow(
     ];
     if (githubIssueNumber) {
       workflowGuidance.push(`Reference issue #${githubIssueNumber} in commits and PR title/body.`);
+    }
+
+    if (decisionResult) {
+      const decision = decisionResult.decision;
+      workflowGuidance.push(
+        `Decision policy score: ${decision.score.toFixed(2)} | confidence: ${decision.confidence.toFixed(2)} | risk: ${decision.scoreBreakdown.risk.toFixed(2)}.`
+      );
+      workflowGuidance.push(
+        `Model routing: ${decision.routing.map((r) => `${r.stage}:${r.model}`).join(', ')}.`
+      );
+      if (decision.requiresEscalation) {
+        workflowGuidance.push(
+          `Escalation required (${decision.escalationReason || 'policy-gate'}): run explicit critic/reviewer checkpoint before finalizing.`
+        );
+      } else {
+        workflowGuidance.push('Autonomy allowed by policy gate: continue without mandatory human checkpoint.');
+      }
+      workflowGuidance.push(
+        `Pre-execution suggestion: ${decisionResult.suggestions.preExecution.join(' ')}`
+      );
+      workflowGuidance.push(
+        `During-execution suggestion: ${decisionResult.suggestions.duringExecution.join(' ')}`
+      );
+      workflowGuidance.push(
+        `Post-execution suggestion: ${decisionResult.suggestions.postExecution.join(' ')}`
+      );
     }
     enhancedPrompt = `${enhancedPrompt}${todosInfo}\n\n=== WORKFLOW RULES ===\n${workflowGuidance.join('\n')}`;
 
@@ -709,7 +876,7 @@ Your current working directory is already set to this path. Do not \`cd\` out of
 
     enhancedPrompt = `${enhancedPrompt}${workspaceInstructions}`;
 
-    const workspaceLabel = agentWorkspacePath.split('/').pop() || agentWorkspacePath;
+    workspaceLabel = agentWorkspacePath.split('/').pop() || agentWorkspacePath;
     if (githubRepo && githubIssueNumber) {
       const startComment = buildStartComment({
         agentName,
@@ -743,6 +910,8 @@ Your current working directory is already set to this path. Do not \`cd\` out of
       }
     }
 
+    const codingModel = decisionResult?.decision.routing.find((route) => route.stage === 'coding')?.model;
+
     // Execute agent in its own isolated workspace
     log.info('🚀 Step 9: Starting agent execution — WORKSPACE PATH CHECK', {
       taskId: input.taskId,
@@ -754,7 +923,7 @@ Your current working directory is already set to this path. Do not \`cd\` out of
       pathsMatch: agentWorkspacePath === input.workspacePath,
       isShortTask,
       timeout: formatTimeoutMs(agentProcessTimeoutMs),
-      usingSubagents: shouldUseSubagents,
+      usingSubagents: shouldUseSubagentsByPolicy,
     });
     log.info('⏳ Agent is now running...', { 
       taskId: input.taskId,
@@ -763,11 +932,12 @@ Your current working directory is already set to this path. Do not \`cd\` out of
     });
     
     let response: string;
-    if (shouldUseSubagents) {
+    if (shouldUseSubagentsByPolicy) {
       // Use subagent orchestration workflow
       log.info('🔄 Executing with subagent orchestration', {
         taskId: input.taskId,
         subagentCount: subagentConfig.subagentConfigs.length,
+        policyEscalation: decisionResult?.decision.requiresEscalation || false,
       });
       
       const subagentResult = await subagentOrchestrationWorkflow({
@@ -775,6 +945,7 @@ Your current working directory is already set to this path. Do not \`cd\` out of
         task: task as Task,
         basePrompt: enhancedPrompt,
         complexityThreshold: input.subagentComplexityThreshold ?? 5,
+        criticMergeRequired: decisionResult?.decision.requiresEscalation || false,
       });
 
       if (subagentResult.success) {
@@ -793,6 +964,8 @@ Your current working directory is already set to this path. Do not \`cd\` out of
         const fallbackResult = await getAgentResponseActivity(enhancedPrompt, agentWorkspacePath, {
           resumeSessionId,
           timeout: agentProcessTimeoutMs,
+          model: codingModel,
+          modelStage: 'coding',
           taskId: input.taskId,
         });
         response = typeof fallbackResult === 'string' ? fallbackResult : fallbackResult.text;
@@ -802,6 +975,8 @@ Your current working directory is already set to this path. Do not \`cd\` out of
       const agentResult = await getAgentResponseActivity(enhancedPrompt, agentWorkspacePath, {
         resumeSessionId,
         timeout: agentProcessTimeoutMs,
+        model: codingModel,
+        modelStage: 'coding',
         taskId: input.taskId,
       });
       response = typeof agentResult === 'string' ? agentResult : agentResult.text;
@@ -1149,6 +1324,57 @@ Your current working directory is already set to this path. Do not \`cd\` out of
       finalState: 'TESTING',
     });
 
+    try {
+      await recordTaskOutcomeKpiActivity(input.workspacePath, {
+        taskId: input.taskId,
+        taskType: agentType || 'general',
+        firstPassSuccess:
+          allTodosCompleted &&
+          postAgentTestResult.buildPassed !== false &&
+          postAgentTestResult.testsPassed !== false,
+        reopened: false,
+        successful: true,
+        runtimeMs: Date.now() - workflowStartMs,
+      });
+    } catch (kpiError: any) {
+      log.warn('⚠️ Failed to record KPI task outcome (non-fatal)', {
+        taskId: input.taskId,
+        error: kpiError?.message,
+      });
+    }
+
+    try {
+      await captureExperienceActivity(input.workspacePath, {
+        stage: 'execution',
+        taskId: input.taskId,
+        agentId: agentId || undefined,
+        sessionId: resumeSessionId,
+        input: {
+          promptLength: enhancedPrompt.length,
+          triggerCommand: input.triggerCommand || null,
+        },
+        retrievedContext: {
+          retrievalEventId: retrievalEventId || null,
+          hasContextPack: true,
+        },
+        diff: truncateText(response, 2000),
+        verification: {
+          allTodosCompleted,
+          postAgentTestResult,
+          prCreated: !!prInfo,
+          prNumber: prInfo?.number || null,
+        },
+        durationMs: Date.now() - workflowStartMs,
+        confidence: decisionResult?.decision.confidence,
+        outcome: 'success',
+      });
+    } catch (experienceError: any) {
+      log.warn('⚠️ Failed to capture execution experience (non-fatal)', {
+        taskId: input.taskId,
+        error: experienceError?.message,
+      });
+    }
+
     return {
       success: true,
       sessionId: resumeSessionId ?? task.sessionId ?? null,
@@ -1219,6 +1445,45 @@ Your current working directory is already set to this path. Do not \`cd\` out of
           error: commentError?.message,
         });
       }
+    }
+
+    try {
+      await recordTaskOutcomeKpiActivity(input.workspacePath, {
+        taskId: input.taskId,
+        taskType: agentType || 'general',
+        firstPassSuccess: false,
+        reopened: false,
+        successful: false,
+        runtimeMs: Date.now() - workflowStartMs,
+      });
+    } catch (kpiError: any) {
+      log.warn('Failed to record KPI failure outcome', {
+        taskId: input.taskId,
+        error: kpiError?.message,
+      });
+    }
+
+    try {
+      await captureExperienceActivity(input.workspacePath, {
+        stage: 'execution',
+        taskId: input.taskId,
+        agentId: agentId || undefined,
+        input: {
+          triggerCommand: input.triggerCommand || null,
+          taskTitle: taskForError?.title || null,
+        },
+        verification: {
+          failed: true,
+          errorMessage: error.message || String(error),
+        },
+        durationMs: Date.now() - workflowStartMs,
+        outcome: 'failed',
+      });
+    } catch (experienceError: any) {
+      log.warn('Failed to capture failure experience', {
+        taskId: input.taskId,
+        error: experienceError?.message,
+      });
     }
 
     return {

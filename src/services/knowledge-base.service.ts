@@ -11,6 +11,8 @@ import {
   KnowledgeBaseEntry,
   CreateKnowledgeBaseInput,
 } from '../database/repositories/knowledge-base.repository.js';
+import { retrievalRankingService, RetrievalFilters } from './retrieval-ranking.service.js';
+import { experienceService } from './experience.service.js';
 
 export class KnowledgeBaseService {
   /**
@@ -145,8 +147,21 @@ export class KnowledgeBaseService {
   async searchEntries(
     workspacePath: string,
     query: string,
-    contentType?: string
+    contentTypeOrFilters?: string | RetrievalFilters
   ): Promise<KnowledgeBaseEntry[]> {
+    const filters: RetrievalFilters = typeof contentTypeOrFilters === 'string'
+      ? { contentType: contentTypeOrFilters as KnowledgeBaseEntry['contentType'] }
+      : (contentTypeOrFilters || {});
+
+    const result = await this.searchEntriesWithTrace(workspacePath, query, filters);
+    return result.entries;
+  }
+
+  async searchEntriesWithTrace(
+    workspacePath: string,
+    query: string,
+    filters: RetrievalFilters = {}
+  ): Promise<{ entries: KnowledgeBaseEntry[]; retrievalEventId?: string }> {
     const dbManager = this.getDbManager(workspacePath);
     await dbManager.initialize();
 
@@ -158,16 +173,22 @@ export class KnowledgeBaseService {
       const projects = projectRepo.getAll();
       const project = projects.find((p) => p.workspacePath === workspacePath);
       if (!project) {
-        return [];
+        return { entries: [] };
       }
 
       // Run text search and semantic search in parallel
-      const textSearchPromise = Promise.resolve(kbRepo.search(project.id, query, contentType));
+      const textSearchPromise = Promise.resolve(
+        kbRepo.searchWithFilters(project.id, query, {
+          ...filters,
+          contentType: filters.contentType,
+          limit: 50,
+        })
+      );
       const semanticSearchPromise = (async () => {
         try {
           const vector = await embeddingService.embed(query);
           if (vector) {
-            return kbRepo.semanticSearch(project.id, vector, contentType, 20);
+            return kbRepo.semanticSearch(project.id, vector, filters.contentType, 40, filters);
           }
         } catch (semanticError: any) {
           logger.warn(`⚠️ Semantic search failed: ${semanticError.message}`);
@@ -179,55 +200,36 @@ export class KnowledgeBaseService {
 
       // If only one source has results, return that
       if (textResults.length === 0 && semanticResults.length === 0) {
-        return [];
-      }
-      if (textResults.length === 0) {
-        return semanticResults;
-      }
-      if (semanticResults.length === 0) {
-        return textResults;
+        return { entries: [] };
       }
 
-      // Hybrid ranking: combine and score
-      const TEXT_WEIGHT = 0.6;
-      const SEMANTIC_WEIGHT = 0.4;
-      const scoreMap = new Map<string, { entry: KnowledgeBaseEntry; score: number }>();
+      const rankingStart = Date.now();
+      const ranked = retrievalRankingService.rank(query, textResults, semanticResults, filters);
+      const entries = ranked.map((r) => r.entry).slice(0, 20);
+      kbRepo.markEntriesUsed(entries.map((e) => e.id));
 
-      // Score text results by position (higher rank = higher score)
-      textResults.forEach((entry, idx) => {
-        const textScore = 1 - (idx / Math.max(textResults.length, 1));
-        scoreMap.set(entry.id, {
-          entry,
-          score: TEXT_WEIGHT * textScore,
+      let retrievalEventId: string | undefined;
+      try {
+        retrievalEventId = await experienceService.logRetrievalTrace(workspacePath, {
+          queryText: query,
+          taskId: filters.taskId,
+          agentId: filters.agentId,
+          filters: filters as Record<string, unknown>,
+          resultEntryIds: entries.map((e) => e.id),
+          policyBreakdown: {
+            top: ranked.slice(0, 5).map((r) => ({
+              id: r.entry.id,
+              score: Number(r.score.toFixed(4)),
+              breakdown: r.breakdown,
+            })),
+          },
+          latencyMs: Date.now() - rankingStart,
         });
-      });
+      } catch (traceError: any) {
+        logger.warn(`⚠️ Could not write retrieval trace: ${traceError.message}`);
+      }
 
-      // Score semantic results by position and merge
-      semanticResults.forEach((entry, idx) => {
-        const semanticScore = 1 - (idx / Math.max(semanticResults.length, 1));
-        // Boost if semantic result also has a distance field
-        const distanceBoost = 'distance' in entry
-          ? (1 - Math.min((entry as any).distance, 1))
-          : semanticScore;
-        const weightedSemantic = SEMANTIC_WEIGHT * distanceBoost;
-
-        const existing = scoreMap.get(entry.id);
-        if (existing) {
-          // Entry found in both — combine scores
-          existing.score += weightedSemantic;
-        } else {
-          scoreMap.set(entry.id, {
-            entry,
-            score: weightedSemantic,
-          });
-        }
-      });
-
-      // Sort by combined score (descending) and return entries
-      return Array.from(scoreMap.values())
-        .sort((a, b) => b.score - a.score)
-        .map(({ entry }) => entry)
-        .slice(0, 20);
+      return { entries, retrievalEventId };
     } finally {
       dbManager.close();
     }
@@ -271,49 +273,21 @@ export class KnowledgeBaseService {
    * Get entries for task context (relevant knowledge for a task)
    */
   async getTaskContext(workspacePath: string, taskId: string): Promise<KnowledgeBaseEntry[]> {
-    const dbManager = this.getDbManager(workspacePath);
-    await dbManager.initialize();
+    const [taskScoped, projectScoped] = await Promise.all([
+      this.searchEntries(
+        workspacePath,
+        taskId,
+        { taskId, scopeType: 'task', successOnly: false, timeWindowDays: 90 }
+      ),
+      this.searchEntries(
+        workspacePath,
+        taskId,
+        { scopeType: 'project', successOnly: false, timeWindowDays: 30 }
+      ),
+    ]);
 
-    try {
-      const kbRepo = new KnowledgeBaseRepository(dbManager);
-      const taskRepo = new (await import('../database/repositories/task.repository.js')).TaskRepository(dbManager);
-      const projectRepo = new (await import('../database/repositories/project.repository.js')).ProjectRepository(dbManager);
-
-      // Get project to find project ID
-      const projects = projectRepo.getAll();
-      const project = projects.find((p) => p.workspacePath === workspacePath);
-      if (!project) {
-        return [];
-      }
-
-      const task = taskRepo.getById(taskId);
-      if (!task) {
-        return [];
-      }
-
-      // Get entries for this task
-      const taskEntries = kbRepo.getByTask(taskId);
-
-      // Get entries for related tasks (dependencies)
-      const relatedEntries: KnowledgeBaseEntry[] = [];
-      for (const depId of task.dependencies) {
-        const depEntries = kbRepo.getByTask(depId);
-        relatedEntries.push(...depEntries);
-      }
-
-      // Get recent entries from same project (for context)
-      const recentEntries = kbRepo.getByProject(project.id).slice(0, 10);
-
-      // Combine and deduplicate
-      const allEntries = [...taskEntries, ...relatedEntries, ...recentEntries];
-      const uniqueEntries = Array.from(
-        new Map(allEntries.map((e) => [e.id, e])).values()
-      );
-
-      return uniqueEntries;
-    } finally {
-      dbManager.close();
-    }
+    const allEntries = [...taskScoped, ...projectScoped];
+    return Array.from(new Map(allEntries.map((e) => [e.id, e])).values()).slice(0, 20);
   }
 
   /**

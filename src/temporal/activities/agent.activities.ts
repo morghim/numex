@@ -8,6 +8,7 @@ import { cursorAgentService } from '../../services/cursor-agent.service.js';
 import { agentService } from '../../services/agent.service.js';
 import { Task } from '../../database/repositories/task.repository.js';
 import { mapWorkspacePath } from '../../utils/workspace-path.js';
+import { modelRoutingService, type ModelStage } from '../../services/model-routing.service.js';
 
 /**
  * Spawn agent process
@@ -18,6 +19,8 @@ export async function spawnAgentActivity(
   options?: {
     resumeSessionId?: string;
     mode?: 'plan' | 'ask';
+    model?: string;
+    modelStage?: ModelStage;
   }
 ): Promise<{
   sessionId: string | null;
@@ -27,6 +30,7 @@ export async function spawnAgentActivity(
     const result = await cursorAgentService.spawnAgent(prompt, workspacePath, {
       resumeSessionId: options?.resumeSessionId,
       mode: options?.mode,
+      model: options?.model || (options?.modelStage ? modelRoutingService.route(options.modelStage).model : undefined),
     });
 
     return {
@@ -53,6 +57,8 @@ export async function getAgentResponseActivity(
     resumeSessionId?: string;
     timeout?: number;
     mode?: 'plan' | 'ask';
+    model?: string;
+    modelStage?: ModelStage;
     taskId?: string;
   }
 ): Promise<GetAgentResponseResult> {
@@ -63,6 +69,7 @@ export async function getAgentResponseActivity(
   logger.info(`   Prompt length: ${prompt.length} characters`);
   logger.info(`   Timeout: ${options?.timeout ? `${options.timeout / 1000}s` : 'default'}`);
   logger.info(`   Resume session: ${options?.resumeSessionId || 'none'}`);
+    logger.info(`   Model stage: ${options?.modelStage || 'n/a'}`);
   logger.info(`   Task ID: ${options?.taskId || 'none'}`);
   logger.info(`   Status: AGENT_STARTING`);
   
@@ -71,11 +78,16 @@ export async function getAgentResponseActivity(
     logger.info(`   Status: AGENT_RUNNING`);
     logger.info(`   Start time: ${new Date().toISOString()}`);
     
+    const resolvedModel =
+      options?.model ||
+      (options?.modelStage ? modelRoutingService.route(options.modelStage).model : undefined);
+
     const response = await cursorAgentService.spawnAgentAndCollectResponse(
       prompt,
       workspacePath,
       {
         ...options,
+        model: resolvedModel,
         taskId: options?.taskId,
       }
     );

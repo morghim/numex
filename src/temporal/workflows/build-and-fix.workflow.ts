@@ -320,6 +320,7 @@ export async function buildAndFixWorkflow(
     try {
       const response = await getAgentResponseActivity(agentPrompt, runPath, {
         timeout: AGENT_TIMEOUT_MS,
+        modelStage: 'coding',
         resumeSessionId,
       });
       agentResponse = typeof response === 'string' ? response : response.text;

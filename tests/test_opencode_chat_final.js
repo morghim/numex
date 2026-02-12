@@ -1,4 +1,6 @@
 #!/usr/bin/env bun
+/* global fetch, AbortController */
+
 /**
  * Final OpenCode Chat Test with correct endpoints
  */

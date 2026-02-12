@@ -169,7 +169,8 @@ describe('Subagent Activities', () => {
       );
       expect(result.mainAgentOutput).toBe(mockMainOutput);
       expect(result.subagentResults).toEqual(mockSubagentResults);
-      expect(result.mergedOutput).toBe(mockMergedOutput);
+      expect(result.mergedOutput).toContain(mockMergedOutput);
+      expect(result.mergedOutput).toContain('## Critic Merge');
     });
 
     it('should handle response object with text property', async () => {

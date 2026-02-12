@@ -84,7 +84,7 @@ export class MetricsRepository {
     const stmt = this.db.prepare(`
       SELECT * FROM task_metrics
       WHERE task_id = ?
-      ORDER BY created_at DESC
+      ORDER BY datetime(created_at) DESC, rowid DESC
       LIMIT 1
     `);
 
@@ -235,6 +235,13 @@ export class MetricsRepository {
   }
 
   /**
+   * Backward-compatible alias for legacy callers/tests.
+   */
+  recordCost(cost: CostMetrics): void {
+    this.recordCostMetrics(cost);
+  }
+
+  /**
    * Get cost metrics
    */
   getCostMetrics(
@@ -264,6 +271,27 @@ export class MetricsRepository {
 
     const stmt = this.db.prepare(query);
     const rows = stmt.all(...params) as any[];
+
+    return rows.map((row) => ({
+      date: row.date,
+      agentId: row.agent_id || undefined,
+      projectId: row.project_id || undefined,
+      cost: row.cost,
+      currency: row.currency,
+      breakdown: row.breakdown ? JSON.parse(row.breakdown) : undefined,
+    }));
+  }
+
+  /**
+   * Backward-compatible helper for date-based cost lookup.
+   */
+  async getCostByDate(date: string, agentId?: string): Promise<CostMetrics[]> {
+    const query = agentId
+      ? 'SELECT * FROM cost_metrics WHERE date = ? AND agent_id = ? ORDER BY created_at DESC'
+      : 'SELECT * FROM cost_metrics WHERE date = ? ORDER BY created_at DESC';
+    const rows = (agentId
+      ? this.db.prepare(query).all(date, agentId)
+      : this.db.prepare(query).all(date)) as any[];
 
     return rows.map((row) => ({
       date: row.date,

@@ -11,6 +11,10 @@ export interface KnowledgeBaseEntry {
   projectId: string;
   taskId: string | null;
   agentId: string;
+  scopeType?: 'global' | 'org' | 'project' | 'task' | 'agent_session';
+  scopeKey?: string | null;
+  successScore?: number;
+  lastUsedAt?: Date | null;
   contentType: 'api' | 'component' | 'test' | 'decision' | 'documentation' | 'other';
   content: Record<string, any>; // JSON
   metadata: Record<string, any> | null; // JSON
@@ -22,6 +26,9 @@ export interface CreateKnowledgeBaseInput {
   projectId: string;
   taskId?: string | null;
   agentId: string;
+  scopeType?: 'global' | 'org' | 'project' | 'task' | 'agent_session';
+  scopeKey?: string | null;
+  successScore?: number;
   contentType: 'api' | 'component' | 'test' | 'decision' | 'documentation' | 'other';
   content: Record<string, any>;
   metadata?: Record<string, any> | null;
@@ -42,8 +49,8 @@ export class KnowledgeBaseRepository {
 
     const stmt = this.db.prepare(`
       INSERT INTO knowledge_base (
-        id, project_id, task_id, agent_id, content_type, content, metadata
-      ) VALUES (?, ?, ?, ?, ?, ?, ?)
+        id, project_id, task_id, agent_id, scope_type, scope_key, success_score, content_type, content, metadata
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 
     stmt.run(
@@ -51,6 +58,9 @@ export class KnowledgeBaseRepository {
       input.projectId,
       input.taskId || null,
       input.agentId,
+      input.scopeType || 'project',
+      input.scopeKey || null,
+      typeof input.successScore === 'number' ? input.successScore : 0.5,
       input.contentType,
       JSON.stringify(input.content),
       input.metadata ? JSON.stringify(input.metadata) : null
@@ -106,11 +116,17 @@ export class KnowledgeBaseRepository {
   /**
    * Get entries by agent
    */
-  getByAgent(agentId: string): KnowledgeBaseEntry[] {
-    const stmt = this.db.prepare(
-      'SELECT * FROM knowledge_base WHERE agent_id = ? ORDER BY created_at DESC'
-    );
-    const rows = stmt.all(agentId) as any[];
+  getByAgent(agentId: string, contentType?: string): KnowledgeBaseEntry[] {
+    let query = 'SELECT * FROM knowledge_base WHERE agent_id = ?';
+    const params: any[] = [agentId];
+
+    if (contentType) {
+      query += ' AND content_type = ?';
+      params.push(contentType);
+    }
+
+    query += ' ORDER BY created_at DESC';
+    const rows = this.db.prepare(query).all(...params) as any[];
 
     return rows.map((row) => this.mapRowToEntry(row));
   }
@@ -136,6 +152,62 @@ export class KnowledgeBaseRepository {
     const stmt = this.db.prepare(sql);
     const rows = stmt.all(...params) as any[];
 
+    return rows.map((row) => this.mapRowToEntry(row));
+  }
+
+  searchWithFilters(
+    projectId: string,
+    query: string,
+    filters: {
+      scopeType?: 'global' | 'org' | 'project' | 'task' | 'agent_session';
+      scopeKey?: string;
+      contentType?: string;
+      taskId?: string;
+      agentId?: string;
+      timeWindowDays?: number;
+      successOnly?: boolean;
+      limit?: number;
+    } = {}
+  ): KnowledgeBaseEntry[] {
+    let sql = `
+      SELECT * FROM knowledge_base
+      WHERE project_id = ?
+        AND (content LIKE ? OR metadata LIKE ?)
+    `;
+    const params: any[] = [projectId, `%${query}%`, `%${query}%`];
+
+    if (filters.contentType) {
+      sql += ' AND content_type = ?';
+      params.push(filters.contentType);
+    }
+    if (filters.scopeType) {
+      sql += ' AND scope_type = ?';
+      params.push(filters.scopeType);
+    }
+    if (filters.scopeKey) {
+      sql += ' AND scope_key = ?';
+      params.push(filters.scopeKey);
+    }
+    if (filters.taskId) {
+      sql += ' AND task_id = ?';
+      params.push(filters.taskId);
+    }
+    if (filters.agentId) {
+      sql += ' AND agent_id = ?';
+      params.push(filters.agentId);
+    }
+    if (typeof filters.timeWindowDays === 'number' && filters.timeWindowDays > 0) {
+      sql += ` AND datetime(created_at) >= datetime('now', ?)`;
+      params.push(`-${Math.floor(filters.timeWindowDays)} days`);
+    }
+    if (filters.successOnly) {
+      sql += ' AND success_score >= 0.5';
+    }
+
+    sql += ' ORDER BY created_at DESC LIMIT ?';
+    params.push(filters.limit || 50);
+
+    const rows = this.db.prepare(sql).all(...params) as any[];
     return rows.map((row) => this.mapRowToEntry(row));
   }
 
@@ -166,7 +238,15 @@ export class KnowledgeBaseRepository {
     projectId: string,
     queryVector: Float32Array,
     contentType?: string,
-    limit: number = 20
+    limit: number = 20,
+    filters: {
+      scopeType?: 'global' | 'org' | 'project' | 'task' | 'agent_session';
+      scopeKey?: string;
+      taskId?: string;
+      agentId?: string;
+      timeWindowDays?: number;
+      successOnly?: boolean;
+    } = {}
   ): Array<KnowledgeBaseEntry & { distance: number }> {
     try {
       // Use a subquery for the vec0 KNN lookup because sqlite-vec requires
@@ -192,6 +272,29 @@ export class KnowledgeBaseRepository {
         sql += ' AND kb.content_type = ?';
         params.push(contentType);
       }
+      if (filters.scopeType) {
+        sql += ' AND kb.scope_type = ?';
+        params.push(filters.scopeType);
+      }
+      if (filters.scopeKey) {
+        sql += ' AND kb.scope_key = ?';
+        params.push(filters.scopeKey);
+      }
+      if (filters.taskId) {
+        sql += ' AND kb.task_id = ?';
+        params.push(filters.taskId);
+      }
+      if (filters.agentId) {
+        sql += ' AND kb.agent_id = ?';
+        params.push(filters.agentId);
+      }
+      if (typeof filters.timeWindowDays === 'number' && filters.timeWindowDays > 0) {
+        sql += ` AND datetime(kb.created_at) >= datetime('now', ?)`;
+        params.push(`-${Math.floor(filters.timeWindowDays)} days`);
+      }
+      if (filters.successOnly) {
+        sql += ' AND kb.success_score >= 0.5';
+      }
 
       sql += ` ORDER BY sub.distance LIMIT ?`;
       params.push(limit);
@@ -215,9 +318,9 @@ export class KnowledgeBaseRepository {
   /**
    * Delete entry
    */
-  delete(id: string): void {
+  delete(id: string): boolean {
     const stmt = this.db.prepare('DELETE FROM knowledge_base WHERE id = ?');
-    stmt.run(id);
+    const result = stmt.run(id);
 
     // Also delete associated embedding
     try {
@@ -225,6 +328,23 @@ export class KnowledgeBaseRepository {
     } catch {
       // Ignore if vec0 table doesn't exist
     }
+
+    return result.changes > 0;
+  }
+
+  markEntriesUsed(entryIds: string[]): void {
+    if (!entryIds.length) {
+      return;
+    }
+    const stmt = this.db.prepare(
+      `UPDATE knowledge_base SET last_used_at = datetime('now') WHERE id = ?`
+    );
+    const tx = this.db.transaction((ids: string[]) => {
+      for (const id of ids) {
+        stmt.run(id);
+      }
+    });
+    tx(entryIds);
   }
 
   /**
@@ -236,6 +356,10 @@ export class KnowledgeBaseRepository {
       projectId: row.project_id,
       taskId: row.task_id,
       agentId: row.agent_id,
+      scopeType: row.scope_type || 'project',
+      scopeKey: row.scope_key || null,
+      successScore: typeof row.success_score === 'number' ? row.success_score : undefined,
+      lastUsedAt: row.last_used_at ? new Date(row.last_used_at) : null,
       contentType: row.content_type as KnowledgeBaseEntry['contentType'],
       content: JSON.parse(row.content),
       metadata: row.metadata ? JSON.parse(row.metadata) : null,

@@ -15,6 +15,10 @@
 - **[LEARNING_LOOP_GUIDE.md](LEARNING_LOOP_GUIDE.md)** - Auto-generated skills, rules, and pattern detection system
 - **[PR_REVIEW_GUIDE.md](PR_REVIEW_GUIDE.md)** - AI-powered PR review workflow with inline comments
 - **[BUILD_AND_FIX_GUIDE.md](BUILD_AND_FIX_GUIDE.md)** - Automated build → fail → fix → rebuild workflow
+- **[USER_GUIDE.md](USER_GUIDE.md#blueprint-v2-unified-learning-decision-loop)** - Blueprint v2: unified learning decision loop overview
+- **[USER_GUIDE.md](USER_GUIDE.md#shared-memory--retrieval)** - Shared Memory v2 scopes and hybrid retrieval
+- **[USER_GUIDE.md](USER_GUIDE.md#decision-policy--model-routing)** - Decision policy, confidence gates, and stage model routing
+- **[USER_GUIDE.md](USER_GUIDE.md#metrics--monitoring)** - KPI dashboard commands and API endpoints
 
 ### Implementation / التنفيذ
 
@@ -53,9 +57,11 @@ The following files document the original webhook-based system:
    - PR reviews: [PR_REVIEW_GUIDE.md](PR_REVIEW_GUIDE.md)
    - Build-and-fix: [BUILD_AND_FIX_GUIDE.md](BUILD_AND_FIX_GUIDE.md)
 
-3. **Learning Loop**
-   - Overview and CLI: [LEARNING_LOOP_GUIDE.md](LEARNING_LOOP_GUIDE.md)
-   - Auto-skills, auto-rules, patterns, semantic search
+3. **Learning & Decision Intelligence**
+   - Blueprint v2 overview: [USER_GUIDE.md](USER_GUIDE.md#blueprint-v2-unified-learning-decision-loop)
+   - Shared memory and retrieval: [USER_GUIDE.md](USER_GUIDE.md#shared-memory--retrieval)
+   - Decision policy and model routing: [USER_GUIDE.md](USER_GUIDE.md#decision-policy--model-routing)
+   - Learning loop deep dive: [LEARNING_LOOP_GUIDE.md](LEARNING_LOOP_GUIDE.md)
 
 4. **Common Tasks**
    - Project setup: [USER_GUIDE.md](USER_GUIDE.md#project-management)
@@ -91,6 +97,10 @@ The following files document the original webhook-based system:
 
 ### Features
 - [Learning Loop](LEARNING_LOOP_GUIDE.md)
+- [Blueprint v2 (User Guide)](USER_GUIDE.md#blueprint-v2-unified-learning-decision-loop)
+- [Shared Memory & Retrieval](USER_GUIDE.md#shared-memory--retrieval)
+- [Decision Policy & Model Routing](USER_GUIDE.md#decision-policy--model-routing)
+- [KPI Dashboard](USER_GUIDE.md#metrics--monitoring)
 - [PR Review](PR_REVIEW_GUIDE.md)
 - [Build-and-Fix](BUILD_AND_FIX_GUIDE.md)
 

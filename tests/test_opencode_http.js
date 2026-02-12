@@ -1,4 +1,6 @@
 #!/usr/bin/env bun
+/* global fetch, AbortController */
+
 /**
  * Low-level HTTP test to diagnose OpenCode chat API issues
  */

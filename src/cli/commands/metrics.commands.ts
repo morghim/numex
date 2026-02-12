@@ -4,6 +4,7 @@
 
 import { Command } from 'commander';
 import { metricsService } from '../../services/metrics.service.js';
+import { kpiDashboardService } from '../../services/kpi-dashboard.service.js';
 import { formatTable, formatSuccess, formatError, formatInfo, formatSection } from '../utils/output.js';
 
 export function registerMetricsCommands(program: Command) {
@@ -87,6 +88,54 @@ export function registerMetricsCommands(program: Command) {
     });
 
   // Dashboard
+  metricsCmd
+    .command('kpi')
+    .description('Show KPI dashboard metrics (learning decision loop)')
+    .option('--workspace <path>', 'Workspace path')
+    .option('--days <number>', 'Time window in days', '30')
+    .option('--json', 'Output as JSON')
+    .action(async (options) => {
+      try {
+        const workspacePath = options.workspace || process.cwd();
+        const days = Number(options.days || 30);
+        const dashboard = await kpiDashboardService.getDashboard(
+          workspacePath,
+          Number.isFinite(days) ? days : 30
+        );
+
+        if (options.json) {
+          console.log(JSON.stringify(dashboard, null, 2));
+          return;
+        }
+
+        const totals = (dashboard.totals || {}) as Record<string, number>;
+        formatSection('KPI Dashboard');
+        console.log(`\nWindow: ${(dashboard.timeWindowDays as number) || days} day(s)`);
+        console.log(`First-pass success rate: ${(totals.firstPassSuccessRate || 0).toFixed(2)}%`);
+        console.log(`Reopen rate: ${(totals.reopenRate || 0).toFixed(2)}%`);
+        console.log(`Suggestion acceptance: ${(totals.suggestionAcceptanceRate || 0).toFixed(2)}%`);
+        console.log(`Rule effectiveness: ${(totals.ruleEffectivenessRate || 0).toFixed(2)}%`);
+        console.log(`Skill avg time saved: ${(totals.skillAvgTimeSavedPct || 0).toFixed(2)}%`);
+        console.log(`Cost per successful task: $${(totals.costPerSuccessfulTask || 0).toFixed(4)}\n`);
+
+        const byTaskType = Array.isArray(dashboard.byTaskType)
+          ? dashboard.byTaskType.map((row: any) => ({
+              Type: row.taskType,
+              Total: row.total,
+              'First-pass %': Number(row.firstPassSuccessRate || 0).toFixed(2),
+              'Reopen %': Number(row.reopenRate || 0).toFixed(2),
+            }))
+          : [];
+        if (byTaskType.length > 0) {
+          formatInfo('By task type');
+          formatTable(byTaskType, ['Type', 'Total', 'First-pass %', 'Reopen %']);
+        }
+      } catch (error: any) {
+        formatError(`Failed to get KPI dashboard: ${error.message}`);
+        process.exit(1);
+      }
+    });
+
   metricsCmd
     .command('dashboard')
     .description('Show overall metrics dashboard')

@@ -582,6 +582,7 @@ export async function todoLoopWorkflow(
                     agentWorkspacePath,
                     {
                       timeout: 10 * 60 * 1000,
+                      modelStage: 'coding',
                       taskId: input.taskId,
                       resumeSessionId: input.resumeSessionId,
                     }
@@ -640,6 +641,39 @@ export async function todoLoopWorkflow(
               error: buildError.message,
             });
             buildVerification = undefined;
+          }
+
+          // Final safety commit/push for any residual changes (e.g. build-fix edits)
+          try {
+            log.info('💾 Finalizing workspace changes before TESTING transition', {
+              taskId: input.taskId,
+              agentWorkspacePath,
+            });
+
+            const finalCommitResult = await commitAndPushTodoChangesActivity(
+              agentWorkspacePath,
+              `final agent changes for task ${input.taskId}`,
+              input.taskId,
+              taskGithubIssueNumber
+            );
+
+            if (finalCommitResult.committed) {
+              log.info('✅ Final todo-loop commit completed', {
+                taskId: input.taskId,
+                pushed: finalCommitResult.pushed,
+                commitMessage: finalCommitResult.commitMessage,
+                branch: finalCommitResult.branch,
+              });
+            } else {
+              log.info('ℹ️ No residual changes to commit before TESTING', {
+                taskId: input.taskId,
+              });
+            }
+          } catch (commitError: any) {
+            log.warn('⚠️ Final commit/push failed before TESTING (non-fatal)', {
+              taskId: input.taskId,
+              error: commitError.message,
+            });
           }
 
           // Update task state to TESTING
@@ -756,6 +790,7 @@ export async function todoLoopWorkflow(
               try {
                 const responseResult = await getAgentResponseActivity(todoPrompt, agentWorkspacePath, {
                   timeout: 10 * 60 * 1000,
+                  modelStage: 'coding',
                   taskId: input.taskId,
                   resumeSessionId: input.resumeSessionId,
                 });
@@ -892,6 +927,7 @@ export async function todoLoopWorkflow(
 
                 const responseResult = await getAgentResponseActivity(todoPrompt, agentWorkspacePath, {
                   timeout: 10 * 60 * 1000,
+                  modelStage: 'coding',
                   taskId: input.taskId,
                   resumeSessionId: input.resumeSessionId,
                 });

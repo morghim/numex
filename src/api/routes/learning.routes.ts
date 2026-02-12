@@ -119,8 +119,8 @@ router.patch(
     try {
       const id = req.params.id as string;
       const { status } = req.body;
-      if (!['draft', 'active'].includes(status)) {
-        res.status(400).json({ success: false, error: 'Invalid status. Must be: draft or active' });
+      if (!['draft', 'active', 'disabled', 'archived', 'expired'].includes(status)) {
+        res.status(400).json({ success: false, error: 'Invalid status. Must be: draft, active, disabled, archived, or expired' });
         return;
       }
       const workspacePath = (req.body.workspacePath as string) || String(config.workspacePath);

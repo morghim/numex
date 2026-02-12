@@ -12,6 +12,10 @@ import type * as agentWorkspaceActivities from '../activities/agent-workspace.ac
 import type * as githubActivities from '../activities/github.activities.js';
 import type * as contextPackActivities from '../activities/context-pack.activities.js';
 import type * as sessionActivities from '../activities/session.activities.js';
+import {
+  parsePlanningOutput,
+  planningContractToMarkdown,
+} from '../../contracts/planning.contract.js';
 
 const {
   getAgentByTypeActivity,
@@ -486,12 +490,34 @@ export async function planningWorkflow(
       {
         taskId: taskId, // ← This enables MCP todo access for planner agent
         timeout: 15 * 60 * 1000, // 15 minutes
+        modelStage: 'planning',
         resumeSessionId: sessionInfo?.sessionId, // Resume Cursor chat when session exists
       }
     );
 
     const plan = typeof planResult === 'string' ? planResult : planResult.text;
     const sessionIdFromStream = typeof planResult === 'object' && planResult.sessionId ? planResult.sessionId : undefined;
+
+    // Validate model output contract when JSON is provided.
+    // If contract parsing fails, continue with markdown-safe fallback.
+    const parsedPlanningContract = parsePlanningOutput(plan || '');
+    const normalizedPlan = parsedPlanningContract
+      ? planningContractToMarkdown(parsedPlanningContract)
+      : (plan || '').trim();
+
+    if (parsedPlanningContract) {
+      log.info('✅ Planning output contract validated');
+    } else {
+      log.warn('⚠️ Planning output did not match JSON contract; falling back to markdown parsing');
+    }
+
+    const safePlanForTodoExtraction = normalizedPlan || [
+      '## Plan',
+      'Investigate task context and define an execution path.',
+      '',
+      '## Todos',
+      '- [ ] **MEDIUM**: Define actionable implementation tasks',
+    ].join('\n');
 
     // Step 5b: Connect session to issue after agent (use stream sessionId when available, else pre-created)
     // Pass plannerWorkspacePath as both snapshot and scope key for workspace-scoped sessions.
@@ -518,7 +544,7 @@ export async function planningWorkflow(
     const todosResult = await createTodosFromPlanActivity(
       input.workspacePath,
       taskId, // ← Todos are linked to taskId
-      plan || ''
+      safePlanForTodoExtraction
     );
 
     const todos = todosResult.todos || [];
@@ -536,7 +562,7 @@ export async function planningWorkflow(
 
     // Step 9: Post plan to GitHub (if issue number provided)
     if (input.githubIssueNumber && githubRepo) {
-      const fullPlan = plan || '';
+      const fullPlan = safePlanForTodoExtraction;
       const planChunks = splitPlanIntoChunks(fullPlan);
       const todosList = todos
         .map((todo, idx) => {
@@ -611,7 +637,7 @@ export async function planningWorkflow(
     const result: PlanningWorkflowOutput = {
       success: true,
       taskId, // ← This is the "todo list ID" - todos are shared via taskId
-      plan: plan || '',
+      plan: safePlanForTodoExtraction,
       todos: fullTodos.map((todo: any) => ({
         id: todo.id,
         title: todo.title,

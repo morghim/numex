@@ -13,6 +13,7 @@ vi.mock('../../../services/skill.service', () => ({
     discoverSkills: vi.fn(),
     matchSkillsToTask: vi.fn(),
     composeSkills: vi.fn(),
+    applySkill: vi.fn((skill) => `Skill: ${skill?.name || 'unknown'}`),
   },
 }));
 
@@ -103,7 +104,12 @@ describe('Skill Activities', () => {
       expect(skillService.matchSkillsToTask).toHaveBeenCalledWith(
         mockSkills,
         mockTask.title,
-        mockTask.description
+        mockTask.description,
+        {
+          taskType: mockTask.state,
+          files: [],
+          framework: undefined,
+        }
       );
       expect(result.matchedSkills).toEqual(mockMatches);
     });
@@ -167,7 +173,12 @@ describe('Skill Activities', () => {
       expect(skillService.matchSkillsToTask).toHaveBeenCalledWith(
         [],
         taskNoDesc.title,
-        undefined
+        undefined,
+        {
+          taskType: taskNoDesc.state,
+          files: [],
+          framework: undefined,
+        }
       );
     });
   });

@@ -9,6 +9,7 @@
 import { logger } from './logger.js';
 import { learningLoopService, AutoSkill, AutoRule } from '../services/learning-loop.service.js';
 import { knowledgeBaseService } from '../services/knowledge-base.service.js';
+import { ruleEngineService } from '../services/rule-engine.service.js';
 
 export interface PromptContextOptions {
   /** Workspace path for database lookups */
@@ -19,6 +20,10 @@ export interface PromptContextOptions {
   taskTitle?: string;
   /** Task description for richer context matching */
   taskDescription?: string;
+  /** Optional task id for conflict tracking */
+  taskId?: string;
+  /** Optional file paths used for scoped rule matching */
+  filePaths?: string[];
   /** Maximum number of KB entries to include */
   maxKBEntries?: number;
   /** Maximum total context characters to inject */
@@ -81,12 +86,19 @@ export async function buildPromptContext(
   // 1. Fetch and inject active auto-rules
   if (includeRules) {
     try {
-      const rules = await learningLoopService.getActiveAutoRules(workspacePath, projectId);
+      const resolved = await ruleEngineService.resolveRules(workspacePath, projectId, {
+        taskId: options.taskId,
+        filePaths: options.filePaths,
+      });
+      const rules = resolved.selected;
       if (rules.length > 0) {
         const ruleLines = formatRules(rules);
         if (addSection(ruleLines)) {
           rulesIncluded = rules.length;
         }
+      }
+      if (resolved.dropped.length > 0) {
+        logger.info(`⚖️ Rule conflict resolution dropped ${resolved.dropped.length} conflicting rule(s)`);
       }
     } catch (error: any) {
       logger.warn(`⚠️ Could not fetch auto-rules for context: ${error.message}`);

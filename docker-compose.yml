@@ -76,6 +76,13 @@ services:
       - TEMPORAL_ADDRESS=temporal:7233
       - TEMPORAL_NAMESPACE=default
       - TEMPORAL_TASK_QUEUE=opencode-tasks
+      # Worker scaling — each replica gets a unique identity from its hostname.
+      # Temporal uses this to distinguish workers and distribute tasks evenly.
+      # Sticky queue timeout (5s) ensures fast failover to other workers.
+      - TEMPORAL_STICKY_QUEUE_TIMEOUT=${TEMPORAL_STICKY_QUEUE_TIMEOUT:-5s}
+      - TEMPORAL_WORKFLOW_THREAD_POOL_SIZE=${TEMPORAL_WORKFLOW_THREAD_POOL_SIZE:-4}
+      - TEMPORAL_MAX_CONCURRENT_ACTIVITIES=${TEMPORAL_MAX_CONCURRENT_ACTIVITIES:-10}
+      - TEMPORAL_MAX_CONCURRENT_WORKFLOW_TASKS=${TEMPORAL_MAX_CONCURRENT_WORKFLOW_TASKS:-6}
       # Workspace configuration (mapped path in Docker container)
       # This is the path inside the container where workspace is mounted
       - WORKSPACE_PATH=/workspace

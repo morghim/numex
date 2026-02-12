@@ -223,6 +223,9 @@ services:
   # ============================================================
 
   # Temporal Worker - Processes workflow tasks
+  # When scaling with replicas, each worker gets a unique identity from its
+  # container hostname. The short sticky queue timeout (5s) ensures Temporal
+  # distributes workflow and activity tasks across all worker replicas evenly.
   temporal-worker:
     build:
       context: .
@@ -235,6 +238,12 @@ services:
       - TEMPORAL_ADDRESS=temporal:7233
       - TEMPORAL_NAMESPACE=${TEMPORAL_NAMESPACE:-default}
       - TEMPORAL_TASK_QUEUE=${TEMPORAL_TASK_QUEUE:-opencode-tasks}
+      # Worker scaling — each replica gets a unique identity from its hostname.
+      # Temporal uses this to distinguish workers and distribute tasks evenly.
+      - TEMPORAL_STICKY_QUEUE_TIMEOUT=${TEMPORAL_STICKY_QUEUE_TIMEOUT:-5s}
+      - TEMPORAL_WORKFLOW_THREAD_POOL_SIZE=${TEMPORAL_WORKFLOW_THREAD_POOL_SIZE:-4}
+      - TEMPORAL_MAX_CONCURRENT_ACTIVITIES=${TEMPORAL_MAX_CONCURRENT_ACTIVITIES:-10}
+      - TEMPORAL_MAX_CONCURRENT_WORKFLOW_TASKS=${TEMPORAL_MAX_CONCURRENT_WORKFLOW_TASKS:-6}
       # Workspace configuration
       - WORKSPACE_PATH=/workspace
       - WORKSPACES_DIR=/workspaces
@@ -263,6 +272,7 @@ services:
       - EMBEDDING_MODEL=${EMBEDDING_MODEL:-BGESmallEN}
       - LEARNING_PATTERN_THRESHOLD=${LEARNING_PATTERN_THRESHOLD:-3}
       - LEARNING_RULE_THRESHOLD=${LEARNING_RULE_THRESHOLD:-3}
+      - NODE_OPTIONS=--max-old-space-size=1024
     volumes:
       - worker-workspace:/workspace:rw
       - worker-workspaces:/workspaces:rw
@@ -282,13 +292,13 @@ services:
       retries: 3
       start_period: 40s
     deploy:
-      resources:
-        limits:
-          cpus: '1.5'
-          memory: 2G
-        reservations:
-          cpus: '0.5'
-          memory: 512M
+#      resources:
+#        limits:
+#          cpus: '1.5'
+#          memory: 2G
+#        reservations:
+#          cpus: '0.5'
+#          memory: 512M
       replicas: ${WORKER_REPLICAS:-1}
 
   # Webhook Server - GitHub webhook handler (built from source)

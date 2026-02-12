@@ -31,6 +31,7 @@ import {
 describe('Task Activities', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(workspacePathUtil.mapWorkspacePath).mockImplementation((path) => path);
   });
 
   describe('updateTaskStateActivity', () => {
