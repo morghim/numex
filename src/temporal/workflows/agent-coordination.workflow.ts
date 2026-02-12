@@ -48,7 +48,6 @@ const {
 const {
   createAgentWorkspaceActivity,
   getAgentWorkspaceActivity,
-  cleanupAgentWorkspaceActivity,
 } = proxyActivities<typeof agentWorkspaceActivities>({
   startToCloseTimeout: '5 minutes',
   retry: { maximumAttempts: 1 },
@@ -58,6 +57,7 @@ const {
   createDraftPullRequestActivity,
   createIssueCommentActivity,
   getProjectRepoActivity,
+  commitAndPushTodoChangesActivity,
 } = proxyActivities<typeof githubActivities>({
   startToCloseTimeout: '5 minutes',
   retry: {
@@ -362,7 +362,6 @@ export async function agentCoordinationWorkflow(
   let workspaceLabel: string | undefined;
   let agentId: string | null = null;
   let taskForError: Task | null = null;
-  let agentWorkspacePathForCleanup: string | null = null; // Hoisted for error-path cleanup
 
   try {
     // Get task details
@@ -686,9 +685,6 @@ export async function agentCoordinationWorkflow(
       });
     }
 
-    // Save for error-path cleanup (hoisted variable accessible in catch block)
-    agentWorkspacePathForCleanup = agentWorkspacePath;
-
     // Add workspace instructions to prompt — only expose the agent workspace path.
     // The project workspace path must NOT appear in the prompt to prevent the agent from editing files in the main repo.
     const workspaceInstructions = `\n\n=== CRITICAL: WORKSPACE RULES ===
@@ -939,6 +935,42 @@ Your current working directory is already set to this path. Do not \`cd\` out of
       postAgentTestResult = { ran: false };
     }
 
+    // ── Step 13b: Final commit & push of any uncommitted agent changes ──
+    log.info('💾 Step 13b: Checking for uncommitted changes in agent workspace', {
+      taskId: input.taskId,
+      agentWorkspacePath,
+    });
+    let finalCommitResult: { committed: boolean; pushed: boolean; commitMessage?: string; branch?: string } = { committed: false, pushed: false };
+    try {
+      const issueRef = githubIssueNumber ? ` (#${githubIssueNumber})` : '';
+      const commitMsg = `chore: final agent changes for task ${input.taskId}${issueRef}`;
+
+      finalCommitResult = await commitAndPushTodoChangesActivity(
+        agentWorkspacePath,
+        commitMsg,
+        input.taskId,
+        githubIssueNumber || undefined,
+      );
+
+      if (finalCommitResult.committed) {
+        log.info('✅ Final uncommitted changes committed and pushed', {
+          taskId: input.taskId,
+          pushed: finalCommitResult.pushed,
+          commitMessage: finalCommitResult.commitMessage,
+          branch: finalCommitResult.branch,
+        });
+      } else {
+        log.info('ℹ️  No uncommitted changes found in agent workspace', {
+          taskId: input.taskId,
+        });
+      }
+    } catch (commitError: any) {
+      log.warn('⚠️ Final commit & push failed (non-fatal)', {
+        taskId: input.taskId,
+        error: commitError.message,
+      });
+    }
+
     // Prepare todo status for PR body (reuse allTodos from Step 10)
     let todoStatusForPR: { total: number; completed: number; pending: number } | undefined;
     if (allTodos.length > 0) {
@@ -1168,29 +1200,6 @@ Your current working directory is already set to this path. Do not \`cd\` out of
       log.warn('⚠️ Failed to update task state to BLOCKED', {
         taskId: input.taskId,
         error: updateError.message,
-      });
-    }
-
-    // Cleanup agent workspace on failure (best-effort)
-    // IMPORTANT: Use agentWorkspacePathForCleanup (the actual agent workspace), NOT input.workspacePath (project root)
-    if (agentWorkspacePathForCleanup && agentWorkspacePathForCleanup !== input.workspacePath) {
-      try {
-        await cleanupAgentWorkspaceActivity(agentWorkspacePathForCleanup);
-        log.info('✅ Agent workspace cleaned up after error', {
-          taskId: input.taskId,
-          cleanedPath: agentWorkspacePathForCleanup,
-        });
-      } catch (cleanupError: any) {
-        log.warn('⚠️ Failed to cleanup agent workspace', {
-          taskId: input.taskId,
-          error: cleanupError.message,
-        });
-      }
-    } else {
-      log.warn('⚠️ Skipping agent workspace cleanup — no valid agent workspace path available', {
-        taskId: input.taskId,
-        agentWorkspacePathForCleanup,
-        projectWorkspacePath: input.workspacePath,
       });
     }
 

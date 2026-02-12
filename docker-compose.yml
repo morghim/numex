@@ -168,6 +168,7 @@ services:
       # Cursor configuration
       - CURSOR_API_KEY=${CURSOR_API_KEY:-}
       - GITHUB_TOOLSETS="all"
+      - SNAPSHOTS_DIR=/app/workspace-snapshots
 
     volumes:
       # Use named volumes to avoid permission issues
@@ -176,7 +177,7 @@ services:
       - worker-workspaces:/workspaces:rw
       - api-data:/app/data:rw
       - api-logs:/app/logs:rw
-      - api-snapshots:/app/workspace-snapshots:rw
+      - worker-snapshots:/app/workspace-snapshots:rw
  #     - ${AGENT_CMD:-/home/github/.local/bin/agent}:/usr/local/bin/agent:ro
       # Mount Cursor global config from host
 #      - ~/.cursor:/root/.cursor:ro
