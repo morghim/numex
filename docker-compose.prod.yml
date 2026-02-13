@@ -245,7 +245,7 @@ services:
       - TEMPORAL_MAX_CONCURRENT_ACTIVITIES=${TEMPORAL_MAX_CONCURRENT_ACTIVITIES:-10}
       - TEMPORAL_MAX_CONCURRENT_WORKFLOW_TASKS=${TEMPORAL_MAX_CONCURRENT_WORKFLOW_TASKS:-6}
       # Workspace configuration
-      - WORKSPACE_PATH=/workspace
+      - WORKSPACE_PATH=/workspaces
       - WORKSPACES_DIR=/workspaces
       - SNAPSHOTS_DIR=/app/workspace-snapshots
       - AGENT_CMD=/usr/local/bin/agent
@@ -390,7 +390,7 @@ services:
       - TEMPORAL_NAMESPACE=${TEMPORAL_NAMESPACE:-default}
       - TEMPORAL_TASK_QUEUE=${TEMPORAL_TASK_QUEUE:-opencode-tasks}
       # Workspace configuration
-      - WORKSPACE_PATH=/workspace
+      - WORKSPACE_PATH=/workspaces
       - WORKSPACES_DIR=/workspaces
       - SESSIONS_FILE=/app/data/sessions.json
       - SNAPSHOTS_DIR=/app/workspace-snapshots

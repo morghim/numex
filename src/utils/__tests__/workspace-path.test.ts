@@ -97,6 +97,19 @@ describe('Workspace Path Utilities', () => {
         expect(result).toBe('/custom/workspace');
       });
 
+      it('should preserve explicit /workspaces path even when WORKSPACE_PATH is set', () => {
+        process.env.WORKSPACE_PATH = '/override';
+        const result = mapWorkspacePath('/workspaces/numrh-platform');
+        expect(result).toBe('/workspaces/numrh-platform');
+      });
+
+      it('should preserve explicit WORKSPACES_DIR path when WORKSPACE_PATH is set', () => {
+        process.env.WORKSPACE_PATH = '/override';
+        process.env.WORKSPACES_DIR = '/custom-workspaces';
+        const result = mapWorkspacePath('/custom-workspaces/repo-a');
+        expect(result).toBe('/custom-workspaces/repo-a');
+      });
+
       it('should override any other mapping when WORKSPACE_PATH is set', () => {
         process.env.WORKSPACE_PATH = '/override';
         const result = mapWorkspacePath('/home/github/numrh-platform');

@@ -24,15 +24,20 @@ export function mapWorkspacePath(workspacePath: string): string {
     return '';
   }
 
-  // Highest priority override: explicit workspace path from environment.
-  if (process.env.WORKSPACE_PATH) {
-    return process.env.WORKSPACE_PATH;
+  // If the path is already an explicit workspace directory path, preserve it.
+  // This prevents accidentally collapsing "/workspaces/<repo>" into a global
+  // WORKSPACE_PATH value (e.g. "/workspace" or "/workspaces").
+  const configuredWorkspacesDir = process.env.WORKSPACES_DIR?.replace(/\/+$/, '');
+  const isExplicitWorkspacePath =
+    workspacePath.startsWith('/workspaces/') ||
+    (!!configuredWorkspacesDir && workspacePath.startsWith(`${configuredWorkspacesDir}/`));
+  if (isExplicitWorkspacePath) {
+    return workspacePath;
   }
 
-  // If the path is already a container path (starts with /workspaces), return as-is
-  // This ensures we don't double-map paths that are already correct
-  if (workspacePath.startsWith('/workspaces/')) {
-    return workspacePath;
+  // Fallback override: explicit workspace path from environment.
+  if (process.env.WORKSPACE_PATH) {
+    return process.env.WORKSPACE_PATH;
   }
 
   // Only apply host->container mappings when actually running in a container
