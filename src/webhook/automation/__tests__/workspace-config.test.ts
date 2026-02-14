@@ -82,4 +82,41 @@ describe('getWorkspaceAutomationConfig', () => {
 
     expect(config.actionFailureToIssue).toBe(false);
   });
+
+  it('should return defaults when config is empty string', async () => {
+    vi.mocked(projectService.getProjectByWorkspace).mockResolvedValue({
+      project: { config: '' } as any,
+      agents: [],
+    });
+
+    const config = await getWorkspaceAutomationConfig('/workspaces/my-workspace');
+
+    expect(config.actionFailureToIssue).toBe(false);
+  });
+
+  it('should return actionFailureToIssue false when value is string "true" (strict boolean only)', async () => {
+    vi.mocked(projectService.getProjectByWorkspace).mockResolvedValue({
+      project: {
+        config: JSON.stringify({ automations: { actionFailureToIssue: 'true' } }),
+      } as any,
+      agents: [],
+    });
+
+    const config = await getWorkspaceAutomationConfig('/workspaces/my-workspace');
+
+    expect(config.actionFailureToIssue).toBe(false);
+  });
+
+  it('should return actionFailureToIssue false when value is number 1', async () => {
+    vi.mocked(projectService.getProjectByWorkspace).mockResolvedValue({
+      project: {
+        config: JSON.stringify({ automations: { actionFailureToIssue: 1 } }),
+      } as any,
+      agents: [],
+    });
+
+    const config = await getWorkspaceAutomationConfig('/workspaces/my-workspace');
+
+    expect(config.actionFailureToIssue).toBe(false);
+  });
 });

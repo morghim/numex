@@ -17,6 +17,26 @@ import { container } from '../../../container.js';
 
 const CODE_PROBLEM_INDICATORS = ['test', 'build', 'ci', 'lint', 'check'];
 
+/** Optional dedup: avoid creating multiple issues for the same run/suite (bounded in-memory cache). */
+const MAX_DEDUP_ENTRIES = 500;
+const recentCreatedKeys = new Set<string>();
+
+function dedupKey(type: 'workflow_run' | 'check_suite', repo: string, id: number): string {
+  return `${type}:${repo}:${id}`;
+}
+
+function shouldSkipDedup(key: string): boolean {
+  if (recentCreatedKeys.has(key)) return true;
+  if (recentCreatedKeys.size >= MAX_DEDUP_ENTRIES) {
+    recentCreatedKeys.clear();
+  }
+  return false;
+}
+
+function markCreated(key: string): void {
+  recentCreatedKeys.add(key);
+}
+
 function looksLikeCodeProblem(nameOrPath: string): boolean {
   const lower = (nameOrPath || '').toLowerCase();
   return CODE_PROBLEM_INDICATORS.some((ind) => lower.includes(ind));
@@ -60,6 +80,12 @@ export async function handleWorkflowRunCompleted(
   }
 
   const run = pl.workflow_run;
+  const dedupKeyRun = dedupKey('workflow_run', repo, run.id);
+  if (shouldSkipDedup(dedupKeyRun)) {
+    logger.info('Action-failure automation: skipped (duplicate run)', { repo, runId: run.id });
+    return;
+  }
+
   const title = `[CI] Fix failing workflow: ${workflowName || workflowPath || 'Unknown'}`;
   const body = [
     `**Workflow run failed**`,
@@ -76,6 +102,7 @@ export async function handleWorkflowRunCompleted(
   const githubService = container.github;
   const issueNum = await githubService.createIssue(repo, title, body);
   if (issueNum) {
+    markCreated(dedupKeyRun);
     logger.info('Action-failure automation: created issue', { repo, issueNum, workflowName });
   }
 }
@@ -112,6 +139,12 @@ export async function handleCheckSuiteCompleted(
   }
 
   const suite = pl.check_suite;
+  const dedupKeySuite = dedupKey('check_suite', repo, suite.id);
+  if (shouldSkipDedup(dedupKeySuite)) {
+    logger.info('Action-failure automation: skipped (duplicate suite)', { repo, suiteId: suite.id });
+    return;
+  }
+
   const title = `[CI] Fix failing checks: ${appName || 'Check suite'}`;
   const body = [
     `**Check suite failed**`,
@@ -128,6 +161,7 @@ export async function handleCheckSuiteCompleted(
   const githubService = container.github;
   const issueNum = await githubService.createIssue(repo, title, body);
   if (issueNum) {
+    markCreated(dedupKeySuite);
     logger.info('Action-failure automation: created issue', { repo, issueNum, appName });
   }
 }
