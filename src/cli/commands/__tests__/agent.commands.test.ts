@@ -2,7 +2,7 @@
  * Unit Tests for Agent CLI Commands
  * Includes agent ask (codebase + KB context) — Issue #86
  */
-
+// @ts-nocheck — vitest types may be unavailable when tsc runs (e.g. main tsconfig excludes dev types)
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Command } from 'commander';
 import { registerAgentCommands } from '../agent.commands.js';

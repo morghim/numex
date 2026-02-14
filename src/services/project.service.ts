@@ -3,7 +3,7 @@
  * Business logic for project management
  */
 
-import path from 'path';
+import * as path from 'path';
 import { logger } from '../utils/logger.js';
 import { type Dirent, promises as fs } from 'fs';
 import { config } from '../config/index.js';

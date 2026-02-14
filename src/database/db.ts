@@ -7,7 +7,7 @@ import { logger } from '../utils/logger.js';
 import Database from 'better-sqlite3';
 import * as sqliteVec from 'sqlite-vec';
 import { promises as fs } from 'fs';
-import path from 'path';
+import * as path from 'path';
 import { fileURLToPath } from 'url';
 
 // Get __dirname equivalent in ES modules

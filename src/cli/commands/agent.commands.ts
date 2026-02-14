@@ -4,7 +4,7 @@
 
 import { Command } from 'commander';
 import inquirer from 'inquirer';
-import path from 'path';
+import * as path from 'path';
 import { agentService } from '../../services/agent.service.js';
 import { todoService } from '../../services/todo.service.js';
 import { projectService } from '../../services/project.service.js';

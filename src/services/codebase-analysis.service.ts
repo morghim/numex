@@ -5,7 +5,7 @@
 
 import { promises as fs } from 'fs';
 import { logger } from '../utils/logger.js';
-import path from 'path';
+import * as path from 'path';
 import { glob } from 'glob';
 
 export interface CodebaseAnalysis {

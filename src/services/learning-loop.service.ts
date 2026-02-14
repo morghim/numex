@@ -11,7 +11,7 @@ import { logger } from '../utils/logger.js';
 import { skillService, SkillDefinition } from './skill.service.js';
 import { knowledgeBaseService } from './knowledge-base.service.js';
 import { config } from '../config/index.js';
-import crypto from 'crypto';
+import * as crypto from 'crypto';
 
 // ============================================================
 // Interfaces

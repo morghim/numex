@@ -1,4 +1,4 @@
-import path from 'path';
+import * as path from 'path';
 import { createProjectDatabase } from '../database/db.js';
 import { learningLoopService, AutoRule } from './learning-loop.service.js';
 
