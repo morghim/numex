@@ -21,10 +21,12 @@ Event-driven automation layer for GitHub webhooks: factory-style registry, per-w
 
 ## Code-problem heuristic
 
-Used to avoid creating issues for non-code workflows (e.g. deploy, notify). Start simple; can be refined later.
+Used to avoid creating issues for non-code workflows (e.g. deploy, notify). **Start simple;** can be refined later.
 
 - **workflow_run:** Consider “code problem” if the workflow **name** or **path** (case-insensitive) contains any of: `test`, `build`, `ci`, `lint`, `check`. Otherwise skip (no issue created).
 - **check_suite:** Consider “code problem” when the **app name** (case-insensitive) contains any of the same keywords. If app name is empty and doesn’t match, skip.
+
+**Examples (match):** `CI`, `Run Tests`, `.github/workflows/build.yml`. **Examples (no match, skip):** `Deploy to staging`, `Notify Slack`, empty app name.
 
 Defined in `src/webhook/automation/handlers/action-failure-to-issue.handler.ts` (`CODE_PROBLEM_INDICATORS`, `looksLikeCodeProblem`).
 
