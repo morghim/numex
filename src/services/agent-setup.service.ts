@@ -80,7 +80,7 @@ export async function setupAgents(
       : defaultConfig.filePatterns;
 
     // Remove duplicate patterns
-    const uniquePatterns = [...new Set(filePatterns)];
+    const uniquePatterns = Array.from(new Set(filePatterns));
 
     // Match skills to agent type
     const matchedSkills = skillService.matchSkillsToTask(

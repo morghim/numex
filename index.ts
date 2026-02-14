@@ -2,8 +2,10 @@
  * GitHub Action entry: OpenCode integration for issue comments and PR review comments.
  * Types: GitHub/GraphQL types come from src/types (single source). Only local type is PromptFiles (derived from getUserPrompt).
  */
+/// <reference path="./src/types/bun.d.ts" />
+/// <reference path="./src/types/opencode-sdk.d.ts" />
 import { $ } from "bun"
-import path from "node:path"
+import * as path from "node:path"
 import { Octokit } from "@octokit/rest"
 import { graphql } from "@octokit/graphql"
 import * as core from "@actions/core"
@@ -147,7 +149,7 @@ try {
   console.error(e)
   let msg = "Unknown error"
   if (e instanceof $.ShellError) {
-    msg = e.stderr.toString()
+    msg = (e as { stderr: { toString(): string } }).stderr.toString()
   } else if (e instanceof Error) {
     msg = e.message
   } else if (typeof e === "string") {
@@ -393,8 +395,8 @@ async function getUserPrompt() {
   // ie. <img alt="Image" src="https://github.com/user-attachments/assets/xxxx" />
   // ie. [api.json](https://github.com/user-attachments/files/21433810/api.json)
   // ie. ![Image](https://github.com/user-attachments/assets/xxxx)
-  const mdMatches = prompt.matchAll(/!?\[.*?\]\((https:\/\/github\.com\/user-attachments\/[^)]+)\)/gi)
-  const tagMatches = prompt.matchAll(/<img .*?src="(https:\/\/github\.com\/user-attachments\/[^"]+)" \/>/gi)
+  const mdMatches = Array.from(prompt.matchAll(/!?\[.*?\]\((https:\/\/github\.com\/user-attachments\/[^)]+)\)/gi))
+  const tagMatches = Array.from(prompt.matchAll(/<img .*?src="(https:\/\/github\.com\/user-attachments\/[^"]+)" \/>/gi))
   const matches = [...mdMatches, ...tagMatches].sort((a, b) => a.index - b.index)
   console.log("Images", JSON.stringify(matches, null, 2))
 
@@ -620,7 +622,6 @@ async function chat(text: string, files: PromptFiles = []) {
     },
   })
 
-  // @ts-expect-error -- SDK parts are heterogeneous; we need the last text part.
   const match = chat.data.parts.findLast((p) => p.type === "text")
   if (!match) throw new Error("Failed to parse the text response")
 

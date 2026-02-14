@@ -120,7 +120,7 @@ async function handlePullRequestEvent(
   });
 
   // Process asynchronously
-  handlePullRequest(repo, pull_request, action || 'unknown').catch((err: Error) => {
+  handlePullRequest(repo, pull_request as GitHubPullRequest, action || 'unknown').catch((err: Error) => {
     logger.error('❌ Unhandled error in handlePullRequest:', err);
   });
 }
@@ -158,7 +158,7 @@ async function handlePRReviewEvent(
   Promise.all([
     Promise.resolve(handleMentionCommandFromIssueComment({
       repo,
-      issue: { number: pull_request.number, pull_request: {} } as GitHubIssue,
+      issue: { number: (pull_request as GitHubPullRequest).number, pull_request: {} } as GitHubIssue,
       comment: reviewComment as GitHubComment,
     })).catch((err: Error) => {
       logger.error('❌ Unhandled error in mention-command handler (PR review event):', err);

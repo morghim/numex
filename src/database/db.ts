@@ -7,7 +7,7 @@ import { logger } from '../utils/logger.js';
 import Database from 'better-sqlite3';
 import * as sqliteVec from 'sqlite-vec';
 import { promises as fs } from 'fs';
-import path from 'path';
+import * as path from 'path';
 import { fileURLToPath } from 'url';
 
 // Get __dirname equivalent in ES modules
@@ -390,7 +390,7 @@ class DatabasePool {
    */
   private cleanupIdle(): void {
     const now = Date.now();
-    for (const [key, entry] of this.pool.entries()) {
+    for (const [key, entry] of Array.from(this.pool.entries())) {
       if (entry.refCount <= 0 && (now - entry.lastAccess) > this.MAX_IDLE_MS) {
         try {
           entry.manager.close();
@@ -410,7 +410,7 @@ class DatabasePool {
       clearInterval(this.cleanupInterval);
       this.cleanupInterval = null;
     }
-    for (const [key, entry] of this.pool.entries()) {
+    for (const [key, entry] of Array.from(this.pool.entries())) {
       try {
         entry.manager.close();
       } catch {
@@ -425,7 +425,7 @@ class DatabasePool {
    */
   getStats(): { totalConnections: number; activeConnections: number } {
     let active = 0;
-    for (const entry of this.pool.values()) {
+    for (const entry of Array.from(this.pool.values())) {
       if (entry.refCount > 0) active++;
     }
     return { totalConnections: this.pool.size, activeConnections: active };

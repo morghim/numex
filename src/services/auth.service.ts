@@ -3,9 +3,9 @@
  * Handles user authentication, authorization, and session management
  */
 
-import crypto from 'crypto';
+import * as crypto from 'crypto';
 import { logger } from '../utils/logger.js';
-import bcrypt from 'bcryptjs';
+import * as bcrypt from 'bcryptjs';
 import { Database } from 'better-sqlite3';
 import { createProjectDatabase } from '../database/db.js';
 import { config } from '../config/index.js';

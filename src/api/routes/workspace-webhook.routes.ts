@@ -20,7 +20,7 @@ import {
 import type { GitHubIssue, GitHubComment, GitHubPullRequest, GitHubWebhookPayload } from '../../webhook/index.js';
 import { parseMentionCommand } from '../../webhook/utils/webhook.helpers.js';
 import { logger } from '../../utils/logger.js';
-import path from 'path';
+import * as path from 'path';
 
 const router = Router({ mergeParams: true });
 
@@ -315,7 +315,7 @@ async function handlePRReviewEvent(
     workspace: workspaceContext?.workspaceName,
     workspacePath: workspaceContext?.workspacePath,
     repo,
-    prNumber: pull_request.number,
+    prNumber: (pull_request as GitHubPullRequest).number,
     hasWorkspaceContext: !!workspaceContext,
     hasWorkspacePath: !!workspaceContext?.workspacePath,
   });
@@ -323,7 +323,7 @@ async function handlePRReviewEvent(
   Promise.all([
     Promise.resolve(handleMentionCommandFromIssueComment({
       repo,
-      issue: { number: pull_request.number, pull_request: {} } as GitHubIssue,
+      issue: { number: (pull_request as GitHubPullRequest).number, pull_request: {} } as GitHubIssue,
       comment: reviewComment as GitHubComment,
       workspacePath: workspaceContext?.workspacePath, // Pass workspace-specific path
     })).catch((err: Error) => {

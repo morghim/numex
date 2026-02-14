@@ -5,7 +5,7 @@
 
 import { promises as fs } from 'fs';
 import { logger } from '../utils/logger.js';
-import path from 'path';
+import * as path from 'path';
 import { glob } from 'glob';
 
 export interface CodebaseAnalysis {
@@ -270,7 +270,7 @@ export async function analyzeCodebase(workspacePath: string): Promise<CodebaseAn
     analysis.suggestions.agents.unshift('orchestrator');
 
     // Remove duplicates
-    analysis.suggestions.agents = [...new Set(analysis.suggestions.agents)];
+    analysis.suggestions.agents = Array.from(new Set(analysis.suggestions.agents));
 
   } catch (error) {
     logger.error('Error analyzing codebase:', error);
