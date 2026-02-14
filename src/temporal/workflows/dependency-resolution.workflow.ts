@@ -5,12 +5,13 @@
 
 import { proxyActivities, log, condition } from '@temporalio/workflow';
 import type * as taskActivities from '../activities/task.activities.js';
+import { workflowOptions } from './workflow-options.js';
 
 const {
   getTaskActivity,
   updateTaskStateActivity,
 } = proxyActivities<typeof taskActivities>({
-  startToCloseTimeout: '1 minute',
+  ...workflowOptions.short1m,
 });
 
 export interface DependencyResolutionInput {

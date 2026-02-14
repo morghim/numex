@@ -6,19 +6,14 @@
 import { proxyActivities, log } from '@temporalio/workflow';
 import type * as activities from '../activities/validation.activities.js';
 import type * as taskActivities from '../activities/task.activities.js';
+import { workflowOptions } from './workflow-options.js';
 
 const { validateTaskActivity, validateStateTransitionActivity } = proxyActivities<typeof activities>({
-  startToCloseTimeout: '1 minute',
-  retry: {
-    maximumAttempts: 3,
-  },
+  ...workflowOptions.short1mRetry3,
 });
 
 const { updateTaskStateActivity } = proxyActivities<typeof taskActivities>({
-  startToCloseTimeout: '1 minute',
-  retry: {
-    maximumAttempts: 3,
-  },
+  ...workflowOptions.short1mRetry3,
 });
 
 export interface TaskStateTransitionInput {

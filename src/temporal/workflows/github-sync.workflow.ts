@@ -5,17 +5,13 @@
 
 import { proxyActivities, log, sleep } from '@temporalio/workflow';
 import type * as activities from '../activities/github.activities.js';
+import { workflowOptions } from './workflow-options.js';
 
 const {
   syncFromGitHubActivity,
   getSyncStateActivity,
 } = proxyActivities<typeof activities>({
-  startToCloseTimeout: '5 minutes',
-  retry: {
-    initialInterval: '10s',
-    maximumAttempts: 3,
-    backoffCoefficient: 2,
-  },
+  ...workflowOptions.medium5mRetry3Backoff,
 });
 
 export interface GitHubSyncInput {
