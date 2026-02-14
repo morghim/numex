@@ -118,6 +118,25 @@ describe('Agent CLI Commands', () => {
       );
     });
 
+    it('should not call buildPromptContext when --no-kb is set', async () => {
+      askMocks.getProjectByWorkspace.mockResolvedValue({
+        project: { githubRepo: 'owner/repo', name: 'Test' },
+      });
+      const program = new Command();
+      program.name('opencode-bridge');
+      registerAgentCommands(program);
+      await program.parseAsync(
+        ['opencode-bridge', 'agent', 'ask', 'Explain auth', '--workspace', '/proj', '--no-kb'],
+        { from: 'user' }
+      );
+      expect(askMocks.buildPromptContext).not.toHaveBeenCalled();
+      expect(askMocks.spawnAgentAndCollectResponse).toHaveBeenCalledWith(
+        expect.not.stringContaining('LEARNED CONTEXT'),
+        '/proj',
+        expect.any(Object)
+      );
+    });
+
     it('should include KB context when project exists and --no-kb not set', async () => {
       askMocks.getProjectByWorkspace.mockResolvedValue({
         project: { githubRepo: 'owner/repo', name: 'Test' },
