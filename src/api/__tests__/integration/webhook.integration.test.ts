@@ -208,6 +208,79 @@ describe('Webhook Integration Tests', () => {
     });
   });
 
+  describe('Event-driven automation (Issue #88)', () => {
+    it('should accept workflow_run and respond 202', async () => {
+      const payload = JSON.stringify({
+        action: 'completed',
+        workflow_run: {
+          conclusion: 'failure',
+          name: 'CI',
+          path: '.github/workflows/ci.yml',
+          run_number: 1,
+          id: 123,
+          head_branch: 'main',
+          head_sha: 'abc',
+          html_url: 'https://github.com/owner/repo/actions/runs/123',
+          url: 'https://api.github.com/owner/repo/actions/runs/123',
+        },
+        repository: { full_name: 'owner/repo' },
+      });
+      const signature = generateSignature(payload);
+
+      const response = await request(app)
+        .post('/')
+        .set('Content-Type', 'application/json')
+        .set('X-GitHub-Event', 'workflow_run')
+        .set('X-Hub-Signature-256', signature)
+        .send(payload)
+        .expect(202);
+
+      expect(response.body.status).toBe('accepted');
+    });
+
+    it('should accept check_suite and respond 202', async () => {
+      const payload = JSON.stringify({
+        action: 'completed',
+        check_suite: {
+          conclusion: 'failure',
+          id: 1,
+          head_branch: 'main',
+          head_sha: 'abc',
+          url: 'https://api.github.com/owner/repo/check-suites/1',
+          app: { name: 'GitHub Actions' },
+        },
+        repository: { full_name: 'owner/repo' },
+      });
+      const signature = generateSignature(payload);
+
+      const response = await request(app)
+        .post('/')
+        .set('Content-Type', 'application/json')
+        .set('X-GitHub-Event', 'check_suite')
+        .set('X-Hub-Signature-256', signature)
+        .send(payload)
+        .expect(202);
+
+      expect(response.body.status).toBe('accepted');
+    });
+
+    it('should return 200 ignored for unknown event type', async () => {
+      const payload = JSON.stringify({ repository: { full_name: 'owner/repo' } });
+      const signature = generateSignature(payload);
+
+      const response = await request(app)
+        .post('/')
+        .set('Content-Type', 'application/json')
+        .set('X-GitHub-Event', 'deployment_status')
+        .set('X-Hub-Signature-256', signature)
+        .send(payload)
+        .expect(200);
+
+      expect(response.body.status).toBe('ignored');
+      expect(response.body.message).toContain('not handled');
+    });
+  });
+
   describe('Error Handling', () => {
     it('should handle missing event header', async () => {
       const payload = JSON.stringify({ test: 'data' });
