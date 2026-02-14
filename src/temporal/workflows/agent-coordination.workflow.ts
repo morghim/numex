@@ -1292,6 +1292,7 @@ export async function agentCoordinationWorkflow(
       finalState: 'TESTING',
     });
 
+    // ─── Success path: KPI, experience, return ─────────────────────────────
     try {
       await recordTaskOutcomeKpiActivity(input.workspacePath, {
         taskId: input.taskId,
