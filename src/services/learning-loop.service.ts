@@ -875,6 +875,7 @@ export class LearningLoopService {
     return normalized || null;
   }
 
+  /** Rule derivation helpers (confidence, priority, conflict domain, content). */
   private deriveRuleConfidence(occurrences: number, severity: string): number {
     const severityBase: Record<string, number> = {
       critical: 0.85,
