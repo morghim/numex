@@ -1,6 +1,8 @@
 /**
  * GitHub Activities
- * Temporal activities for GitHub operations
+ * Temporal activities for GitHub operations.
+ * Sections: Project items → Comments → Sync → PR creation & lookup → Repo & project →
+ * PR checkout/diff/files → PR fix lock → Branch prep → Commit & push.
  */
 
 import { logger } from '../../utils/logger.js';
@@ -10,6 +12,7 @@ import { githubService } from '../../services/github.js';
 import { projectService } from '../../services/project.service.js';
 import { mapWorkspacePath } from '../../utils/workspace-path.js';
 
+// ─── Project items ──────────────────────────────────────────────────────────
 /**
  * Fetch project items from GitHub
  */
@@ -39,6 +42,7 @@ export async function updateProjectItemField(
   }
 }
 
+// ─── Comments ───────────────────────────────────────────────────────────────
 /**
  * Create issue comment
  */
@@ -116,6 +120,7 @@ export async function getIssueDetailsForPromptActivity(
   }
 }
 
+// ─── Sync ────────────────────────────────────────────────────────────────────
 /**
  * Sync from GitHub Projects
  */
@@ -144,6 +149,7 @@ export async function getSyncStateActivity(
   }
 }
 
+// ─── PR creation & lookup ────────────────────────────────────────────────────
 /**
  * Create draft pull request from agent workspace
  */
@@ -223,6 +229,7 @@ export async function getExistingPRForIssueActivity(
   }
 }
 
+// ─── Repo & project ──────────────────────────────────────────────────────────
 /**
  * Get GitHub repo for a workspace (used by workflows via activity)
  */
@@ -279,6 +286,7 @@ export async function getProjectByWorkspaceActivity(workspacePath: string): Prom
   }
 }
 
+// ─── PR checkout, diff, files ─────────────────────────────────────────────────
 /**
  * Create PR checkout worktree (OPTIMIZED)
  * Uses optimized PR snapshot creation that tries to create worktree directly on PR branch
@@ -700,6 +708,7 @@ export async function getPRDiffWithContextActivity(
 
 const PR_FIX_LOCKS_DIR = '/tmp/numrh-pr-fix-locks';
 
+// ─── PR fix lock ─────────────────────────────────────────────────────────────
 /**
  * Acquire a lock for a PR fix operation.
  * Returns { acquired: true } if lock was acquired, { acquired: false } if another fix is running.
@@ -772,6 +781,7 @@ export async function releasePRFixLockActivity(
   }
 }
 
+// ─── Branch prep (in-place) ──────────────────────────────────────────────────
 /**
  * Prepare PR branch in-place (no worktree creation).
  *
@@ -926,6 +936,7 @@ export async function preparePRBranchInPlaceActivity(
   }
 }
 
+// ─── Commit & push ──────────────────────────────────────────────────────────
 /**
  * Commit and push changes with conflict handling
  * Pulls --rebase before push, retries on conflict.

@@ -1,6 +1,7 @@
 /**
  * Todo Loop Workflow
- * Monitors and processes todos sequentially until all are completed
+ * Monitors and processes todos sequentially until all are completed.
+ * Sections: Activity proxies → Constants & helpers → Types → Main workflow.
  */
 
 import { proxyActivities, log, sleep } from '@temporalio/workflow';
@@ -15,6 +16,7 @@ import type * as githubActivities from '../activities/github.activities.js';
 import type * as buildActivities from '../activities/build.activities.js';
 import { workflowOptions } from './workflow-options.js';
 
+// ─── Activity proxies ───────────────────────────────────────────────────────
 const {
   getPendingTodosActivity,
   getReadyTodosActivity,
@@ -78,6 +80,7 @@ const {
   ...workflowOptions.long12mRetry1,
 });
 
+// ─── Constants & helpers ────────────────────────────────────────────────────
 const MAX_BUILD_FIX_ATTEMPTS = 3;
 const BUILD_CHECK_TIMEOUT_MS = 10 * 60 * 1000;
 
@@ -115,6 +118,80 @@ function buildFixPrompt(
   ].join('\n');
 }
 
+/** Resolve agent workspace: use input path from parent or get/create via task. */
+async function resolveTodoLoopAgentWorkspace(
+  input: TodoLoopWorkflowInput
+): Promise<{
+  agentWorkspacePath: string | null;
+  error?: string;
+  githubIssueNumber?: number;
+}> {
+  if (input.agentWorkspacePath) {
+    log.info('✅ Using agent workspace passed from parent', {
+      taskId: input.taskId,
+      agentWorkspacePath: input.agentWorkspacePath,
+    });
+    try {
+      const task = await getTaskActivity(input.workspacePath, input.taskId, 'todoLoopWorkflow');
+      return {
+        agentWorkspacePath: input.agentWorkspacePath,
+        githubIssueNumber: task?.githubIssueNumber ?? undefined,
+      };
+    } catch {
+      return { agentWorkspacePath: input.agentWorkspacePath };
+    }
+  }
+  try {
+    const task = await getTaskActivity(input.workspacePath, input.taskId, 'todoLoopWorkflow');
+    const githubIssueNumber = task?.githubIssueNumber ?? undefined;
+    const agentId = task?.assignedAgent ?? null;
+    const agentType = task?.agent?.type ?? 'unknown';
+    if (!agentId) {
+      return {
+        agentWorkspacePath: null,
+        error: 'Cannot resolve agent workspace: task has no assigned agent. Refusing to run in project root.',
+        githubIssueNumber,
+      };
+    }
+    log.info('🔍 Getting agent workspace for todo loop', {
+      taskId: input.taskId,
+      agentId,
+      agentType,
+      projectWorkspacePath: input.workspacePath,
+      githubIssueNumber,
+    });
+    let path = await getAgentWorkspaceActivity(input.workspacePath, agentId, input.taskId);
+    if (!path) {
+      log.info('📦 Creating agent workspace for todo loop', {
+        taskId: input.taskId,
+        agentId,
+        agentType,
+      });
+      path = await createAgentWorkspaceActivity(
+        input.workspacePath,
+        agentId,
+        agentType,
+        input.taskId,
+        task?.sessionId ?? undefined
+      );
+      log.info('✅ Agent workspace created for todo loop', {
+        agentWorkspacePath: path,
+        taskId: input.taskId,
+      });
+    } else {
+      log.info('✅ Using existing agent workspace for todo loop', {
+        agentWorkspacePath: path,
+        taskId: input.taskId,
+      });
+    }
+    return { agentWorkspacePath: path, githubIssueNumber };
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    return { agentWorkspacePath: null, error: msg };
+  }
+}
+
+// ─── Types ───────────────────────────────────────────────────────────────────
 export interface TodoLoopWorkflowInput {
   workspacePath: string;
   taskId: string;
@@ -148,9 +225,9 @@ export interface TodoLoopWorkflowOutput {
   };
 }
 
+// ─── Main workflow ───────────────────────────────────────────────────────────
 /**
- * Todo Loop Workflow
- * Processes todos sequentially until all are completed or max iterations reached
+ * Todo Loop Workflow: processes todos sequentially until all are completed or max iterations reached.
  */
 export async function todoLoopWorkflow(
   input: TodoLoopWorkflowInput
@@ -183,100 +260,24 @@ export async function todoLoopWorkflow(
     checkIntervalMs,
   });
 
-  // Resolve agent workspace: use passed-in path from parent, or get/create from task
-  let agentWorkspacePath: string | null = null;
-  let taskGithubIssueNumber: number | undefined = undefined;
-
-  if (input.agentWorkspacePath) {
-    agentWorkspacePath = input.agentWorkspacePath;
-    log.info('✅ Using agent workspace passed from parent', {
+  // ─── Resolve and validate agent workspace ───────────────────────────────────
+  const resolution = await resolveTodoLoopAgentWorkspace(input);
+  if (resolution.error) {
+    log.error('❌ Failed to resolve agent workspace', {
       taskId: input.taskId,
-      agentWorkspacePath,
+      error: resolution.error,
     });
+    return {
+      success: false,
+      completedTodos: 0,
+      totalTodos: 0,
+      iterations: 0,
+      error: resolution.error,
+    };
   }
+  const agentWorkspacePath = resolution.agentWorkspacePath!;
+  const taskGithubIssueNumber = resolution.githubIssueNumber;
 
-  try {
-    const task = await getTaskActivity(input.workspacePath, input.taskId, 'todoLoopWorkflow');
-    if (task) {
-      taskGithubIssueNumber = task.githubIssueNumber || undefined;
-    }
-
-    if (!agentWorkspacePath) {
-      const agentId: string | null = task?.assignedAgent ?? null;
-      const agentType: string = task?.agent?.type || 'unknown';
-      if (agentId) {
-        log.info('🔍 Getting agent workspace for todo loop', {
-          taskId: input.taskId,
-          agentId,
-          agentType,
-          projectWorkspacePath: input.workspacePath,
-          githubIssueNumber: taskGithubIssueNumber,
-        });
-        agentWorkspacePath = await getAgentWorkspaceActivity(
-          input.workspacePath,
-          agentId,
-          input.taskId
-        );
-        if (!agentWorkspacePath) {
-          log.info('📦 Creating agent workspace for todo loop', {
-            taskId: input.taskId,
-            agentId,
-            agentType,
-          });
-          agentWorkspacePath = await createAgentWorkspaceActivity(
-            input.workspacePath,
-            agentId,
-            agentType,
-            input.taskId,
-            task?.sessionId || undefined
-          );
-          log.info('✅ Agent workspace created for todo loop', {
-            agentWorkspacePath,
-            taskId: input.taskId,
-          });
-        } else {
-          log.info('✅ Using existing agent workspace for todo loop', {
-            agentWorkspacePath,
-            taskId: input.taskId,
-          });
-        }
-      } else {
-        log.error('❌ Task not assigned to agent — cannot resolve agent workspace. Refusing to run in project root.', {
-          taskId: input.taskId,
-          hasAssignedAgent: !!task?.assignedAgent,
-        });
-        return {
-          success: false,
-          completedTodos: 0,
-          totalTodos: 0,
-          iterations: 0,
-          error: 'Cannot resolve agent workspace: task has no assigned agent. Refusing to run in project root.',
-        };
-      }
-    }
-  } catch (error: any) {
-    if (!agentWorkspacePath) {
-      log.error('❌ Failed to get agent workspace and no fallback available. Refusing to run in project root.', {
-        taskId: input.taskId,
-        error: error.message,
-      });
-      return {
-        success: false,
-        completedTodos: 0,
-        totalTodos: 0,
-        iterations: 0,
-        error: `Cannot resolve agent workspace: ${error.message}. Refusing to run in project root.`,
-      };
-    }
-    // agentWorkspacePath was already set (e.g. from parent), so we can continue
-    log.warn('⚠️ Failed to get task details, but agent workspace was provided by parent — continuing', {
-      taskId: input.taskId,
-      agentWorkspacePath,
-      error: error.message,
-    });
-  }
-
-  // At this point agentWorkspacePath MUST be set. If it's still null, something is very wrong.
   if (!agentWorkspacePath) {
     log.error('❌ CRITICAL: agentWorkspacePath is null after resolution. This should never happen.');
     return {
@@ -287,8 +288,6 @@ export async function todoLoopWorkflow(
       error: 'CRITICAL: agentWorkspacePath is null after resolution — refusing to proceed.',
     };
   }
-
-  // Safety check: agentWorkspacePath must NOT equal the project workspace
   if (agentWorkspacePath === input.workspacePath) {
     log.error('❌ SAFETY: agentWorkspacePath equals project workspacePath — agent would edit the main repo!', {
       taskId: input.taskId,
@@ -303,7 +302,6 @@ export async function todoLoopWorkflow(
       error: 'SAFETY: agentWorkspacePath equals project workspacePath — refusing to run agent in main repo.',
     };
   }
-
   log.info('✅ Agent workspace resolved and validated', {
     taskId: input.taskId,
     agentWorkspacePath,
