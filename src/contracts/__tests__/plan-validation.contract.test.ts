@@ -1,7 +1,7 @@
 /**
  * Unit tests for plan-validation contract (parsePlanValidationOutput)
  */
-
+/// <reference path="../../vitest.d.ts" />
 import { describe, it, expect } from 'vitest';
 import { parsePlanValidationOutput } from '../plan-validation.contract.js';
 
@@ -57,5 +57,16 @@ describe('parsePlanValidationOutput', () => {
 
   it('returns null for text with no JSON block', () => {
     expect(parsePlanValidationOutput('No json here')).toBeNull();
+  });
+
+  it('parses valid JSON with all optional gap fields (severity, category, suggestedFix)', () => {
+    const raw = '{"gaps":[{"description":"Risk not addressed","severity":"high","category":"risk","suggestedFix":"Add risk section"}]}';
+    const result = parsePlanValidationOutput(raw);
+    expect(result).not.toBeNull();
+    expect(result!.gaps).toHaveLength(1);
+    expect(result!.gaps[0].description).toBe('Risk not addressed');
+    expect(result!.gaps[0].severity).toBe('high');
+    expect(result!.gaps[0].category).toBe('risk');
+    expect(result!.gaps[0].suggestedFix).toBe('Add risk section');
   });
 });

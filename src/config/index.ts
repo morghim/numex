@@ -30,7 +30,7 @@ export const config = {
   opencodeHost: process.env.OPENCODE_HOST || '127.0.0.1',
   opencodePort: parseInt(process.env.OPENCODE_PORT || '4096', 10),
   
-  // Plan validation (second model step in planning workflow)
+  // Plan validation (second model step in planning workflow). Set PLAN_VALIDATION_ENABLED=false to disable without code revert.
   planValidationEnabled: process.env.PLAN_VALIDATION_ENABLED !== 'false',
   // Model configuration
   // Default to 'auto' if MODEL env var is not set (agent will use its default model)

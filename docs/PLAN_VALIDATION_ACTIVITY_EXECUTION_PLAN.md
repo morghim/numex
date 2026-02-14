@@ -82,18 +82,19 @@
 ## Configuration (implemented)
 
 - **`PLAN_VALIDATION_ENABLED`** (default: `true`) – Set to `false` to disable the plan-validation step without code change. When disabled, the activity returns `{ gaps: [] }` immediately.
-- **`MODEL_PLAN_VALIDATION`** – Model used for the validation call. Falls back to `MODEL_REVIEW`, then `MODEL`. Use a cheaper/faster model here to limit cost and latency.
+- **`MODEL_PLAN_VALIDATION`** – Model used for the validation call. Falls back to `MODEL_REVIEW`, then `MODEL`. Use a cheaper/faster model here to limit cost and latency. The activity also uses a 2-minute timeout and the workflow activity proxy uses a 3-minute start-to-close timeout to bound latency.
 - **Output** – `PlanningWorkflowOutput.validationGaps` is an optional array of `{ description, severity?, category?, suggestedFix? }`. Omitted when empty. Validation is best-effort: on activity or parse failure the workflow continues with empty gaps.
 
 ---
 
 ## Rollback
 
-- **Feature-level:** Make the workflow invocation of `validatePlanActivity` conditional on a feature flag or env (e.g. `ENABLE_PLAN_VALIDATION=true`). If issues arise, set to `false` and deploy; no code revert required for a quick disable.
-- **Code-level:** Revert in this order to avoid broken references:  
-  1. Remove the validation step and `validationGaps` from `planning.workflow.ts` and restore previous `PlanningWorkflowOutput`.  
-  2. Remove `validatePlanActivity` from the worker and workflow proxy.  
-  3. Optionally remove `plan-validation.activities.ts` and the plan-validation contract/export; revert config and model-routing changes for `planValidation` if nothing else uses them.
+- **Feature-level:** Set `PLAN_VALIDATION_ENABLED=false` and deploy; no code revert required for a quick disable.
+- **Code-level (otherwise revert in this order to avoid broken references):**
+  1. **Workflow** – Remove the validation step (Step 6a) and `validationGaps` from `planning.workflow.ts`; restore previous `PlanningWorkflowOutput` and GitHub comment shape.
+  2. **Worker / activity registration** – Remove `validatePlanActivity` from `main.worker.ts` and the workflow proxy in `planning.workflow.ts` (import + proxy + any references).
+  3. **Activity + contract** – Remove `plan-validation.activities.ts`; remove plan-validation contract and its export from `contracts/index.ts`.
+  4. **Config / routing** – Revert `planValidationEnabled` and `modelRouting.planValidation` in `config/index.ts`; revert `planValidation` from `ModelStage`, `defaultRoutes`, and `routeAllStages` in `model-routing.service.ts`; revert `decision.contract.ts` stage enum if desired.
 
 ---
 

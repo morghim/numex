@@ -547,7 +547,8 @@ export async function planningWorkflow(
       planLength: plan?.length || 0,
     });
 
-    // Step 6a: Plan validation (best-effort; second model, gaps vs goal/issues)
+    // Step 6a: Plan validation (best-effort; second model, gaps vs goal/issues).
+    // CRITICAL: Validation must never fail the workflow — catch all errors and continue with empty gaps.
     let validationGaps: PlanValidationGap[] = [];
     try {
       const validationResult = await validatePlanActivity({
@@ -564,6 +565,7 @@ export async function planningWorkflow(
       log.info('✅ Plan validation completed', { gapCount: validationGaps.length });
     } catch (err: any) {
       log.warn('⚠️ Plan validation failed (continuing without gaps)', { error: err?.message ?? String(err) });
+      validationGaps = []; // ensure empty on any failure
     }
 
     // Step 7: Extract and create todos from plan

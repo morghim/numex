@@ -40,6 +40,7 @@ export interface ValidatePlanActivityOutput {
   gaps: PlanValidationGap[];
 }
 
+// Limit cost/latency: dedicated model (MODEL_PLAN_VALIDATION) + bounded timeout
 const VALIDATION_TIMEOUT_MS = 2 * 60 * 1000; // 2 minutes
 
 function buildValidationPrompt(input: ValidatePlanActivityInput): string {
