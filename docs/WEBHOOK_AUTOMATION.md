@@ -32,4 +32,11 @@ Defined in `src/webhook/automation/handlers/action-failure-to-issue.handler.ts` 
 
 ## Duplicate issues (optional dedup)
 
-To avoid creating multiple issues for the same failed run/suite, the handler supports optional dedup by run/check_suite id: we remember recent `(repo, run_id)` / `(repo, suite_id)` and skip creation if we already created an issue for that id. Implemented in-memory with a bounded cache; follow-up work could persist or tune TTL/size.
+To avoid creating multiple issues for the same failed run/suite, the handler supports **optional dedup by run/check_suite id** (follow-up): we remember recent `(repo, run_id)` / `(repo, suite_id)` and skip creation if we already created an issue for that id.
+
+- **Keys:** `workflow_run:repo:id` and `check_suite:repo:id` (e.g. `workflow_run:owner/repo:12345`).
+- **When we skip:** Before creating an issue we check whether that key is already in the cache; if so, we skip and log.
+- **When we add:** Only after a successful `createIssue` do we add the key to the cache.
+- **Cache:** In-memory, bounded (max 500 entries); when full, the cache is cleared. Follow-up work could add persistence or TTL/size tuning.
+
+Implemented in `src/webhook/automation/handlers/action-failure-to-issue.handler.ts` (`dedupKey`, `shouldSkipDedup`, `markCreated`, `recentCreatedKeys`, `MAX_DEDUP_ENTRIES`).
