@@ -15,6 +15,7 @@ import { getWorkspaceAutomationConfig } from '../workspace-config.js';
 import { projectService } from '../../../services/project.service.js';
 import { container } from '../../../container.js';
 
+/** Code-problem heuristic: workflow/app name or path (case-insensitive) contains one of these → treat as code-related. See docs/WEBHOOK_AUTOMATION.md#code-problem-heuristic. */
 const CODE_PROBLEM_INDICATORS = ['test', 'build', 'ci', 'lint', 'check'];
 
 /** Optional dedup: avoid creating multiple issues for the same run/suite (bounded in-memory cache). */
