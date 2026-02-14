@@ -1,8 +1,10 @@
 /**
  * Agent Coordination Workflow
- * Coordinates multiple agents working on related tasks
+ * Coordinates multiple agents working on related tasks.
+ * Sections: activity proxies → constants/helpers → comment builders → public API → main workflow.
  */
 
+// ─── Imports and types ─────────────────────────────────────────────────────
 import { proxyActivities, log, startChild, ParentClosePolicy } from '@temporalio/workflow';
 import type { Task } from '../../database/repositories/task.repository.js';
 import type * as agentActivities from '../activities/agent.activities.js';
@@ -22,10 +24,13 @@ import type * as kpiActivities from '../activities/kpi.activities.js';
 import type * as experienceActivities from '../activities/experience.activities.js';
 import { subagentOrchestrationWorkflow } from './subagent.workflow.js';
 import { todoLoopWorkflow, type TodoLoopWorkflowInput } from './todo-loop.workflow.js';
+import { workflowOptions } from './workflow-options.js';
 
+// ─── Activity proxies (workflow-safe; use workflowOptions for presets) ───────
 const DEFAULT_AGENT_ACTIVITY_TIMEOUT_MS = 10 * 60 * 1000;
 const DEFAULT_AGENT_PROCESS_TIMEOUT_MS = 10 * 60 * 1000;
 
+// ─── Constants and pure helpers (deterministic, no I/O) ────────────────────
 function resolveTimeoutMs(value: number | undefined, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0
     ? value
@@ -41,129 +46,77 @@ const {
   getTaskActivity,
   assignTaskActivity,
   updateTaskStateActivity,
-} = proxyActivities<typeof taskActivities>({
-  startToCloseTimeout: '1 minute',
-  retry: {
-    maximumAttempts: 1, // No retry - fail fast
-  },
-});
+} = proxyActivities<typeof taskActivities>({ ...workflowOptions.short1mNoRetry });
 
 const {
   createAgentWorkspaceActivity,
   getAgentWorkspaceActivity,
-} = proxyActivities<typeof agentWorkspaceActivities>({
-  startToCloseTimeout: '5 minutes',
-  retry: { maximumAttempts: 1 },
-});
+} = proxyActivities<typeof agentWorkspaceActivities>({ ...workflowOptions.medium5mRetry1 });
 
 const {
   createDraftPullRequestActivity,
   createIssueCommentActivity,
   getProjectRepoActivity,
   commitAndPushTodoChangesActivity,
-} = proxyActivities<typeof githubActivities>({
-  startToCloseTimeout: '5 minutes',
-  retry: {
-    maximumAttempts: 2,
-  },
-});
+} = proxyActivities<typeof githubActivities>({ ...workflowOptions.medium5mRetry2 });
 
 const {
   trackErrorActivity,
-} = proxyActivities<typeof errorTrackingActivities>({
-  startToCloseTimeout: '1 minute',
-  retry: {
-    maximumAttempts: 2,
-  },
-});
+} = proxyActivities<typeof errorTrackingActivities>({ ...workflowOptions.short1mRetry2 });
 
 const {
   buildContextPackActivity,
-} = proxyActivities<typeof contextPackActivities>({
-  startToCloseTimeout: '2 minutes',
-  retry: {
-    maximumAttempts: 2,
-  },
-});
+} = proxyActivities<typeof contextPackActivities>({ ...workflowOptions.medium2mRetry2 });
 
 const {
   getPendingTodosActivity,
   checkTodosCompletionActivity,
   getTodosByTaskActivity,
-} = proxyActivities<typeof todoActivities>({
-  startToCloseTimeout: '1 minute',
-  retry: {
-    maximumAttempts: 2,
-  },
-});
+} = proxyActivities<typeof todoActivities>({ ...workflowOptions.short1mRetry2 });
 
 const {
   createSubagentsActivity,
-} = proxyActivities<typeof subagentActivities>({
-  startToCloseTimeout: '2 minutes',
-  retry: {
-    maximumAttempts: 2,
-  },
-});
+} = proxyActivities<typeof subagentActivities>({ ...workflowOptions.medium2mRetry2 });
 
 const {
   matchSkillsToTaskActivity,
   applySkillsToPromptActivity,
-} = proxyActivities<typeof skillActivities>({
-  startToCloseTimeout: '2 minutes',
-  retry: {
-    maximumAttempts: 2,
-  },
-});
+} = proxyActivities<typeof skillActivities>({ ...workflowOptions.medium2mRetry2 });
 
 const {
   evaluateDecisionActivity,
-} = proxyActivities<typeof decisionActivities>({
-  startToCloseTimeout: '2 minutes',
-  retry: {
-    maximumAttempts: 2,
-  },
-});
+} = proxyActivities<typeof decisionActivities>({ ...workflowOptions.medium2mRetry2 });
 
 const {
   getOrCreateSessionIdActivity,
   connectSessionToIssueActivity,
-} = proxyActivities<typeof sessionActivities>({
-  startToCloseTimeout: '1 minute',
-  retry: { maximumAttempts: 2 },
-});
+} = proxyActivities<typeof sessionActivities>({ ...workflowOptions.short1mRetry2 });
 
 const {
   recordCompletedTaskForLearningActivity,
   captureTaskKnowledgeActivity,
   buildLearnedContextActivity,
-} = proxyActivities<typeof learningActivities>({
-  startToCloseTimeout: '2 minutes',
-  retry: { maximumAttempts: 1 },
-});
+} = proxyActivities<typeof learningActivities>({ ...workflowOptions.medium2mRetry1 });
 
 const {
   runBuildChecksActivity,
-} = proxyActivities<typeof buildActivities>({
-  startToCloseTimeout: '12 minutes',
-  retry: { maximumAttempts: 1 },
-});
+} = proxyActivities<typeof buildActivities>({ ...workflowOptions.long12mRetry1 });
 
 const {
   recordTaskOutcomeKpiActivity,
   recordSuggestionKpiActivity,
-} = proxyActivities<typeof kpiActivities>({
-  startToCloseTimeout: '1 minute',
-  retry: { maximumAttempts: 1 },
-});
+} = proxyActivities<typeof kpiActivities>({ ...workflowOptions.short1mNoRetry });
 
 const {
   captureExperienceActivity,
-} = proxyActivities<typeof experienceActivities>({
-  startToCloseTimeout: '2 minutes',
-  retry: { maximumAttempts: 1 },
+} = proxyActivities<typeof experienceActivities>({ ...workflowOptions.medium2mRetry1 });
+
+/** Agent match only; getAgentResponse is created inside workflow with dynamic timeout. */
+const { matchAgentToTaskActivity } = proxyActivities<typeof agentActivities>({
+  ...workflowOptions.medium2mRetry2,
 });
 
+// ─── Comment builders (deterministic strings for GitHub / prompts) ─────────
 function truncateText(text: string | null | undefined, max = 220): string {
   if (!text) return '';
   return text.length > max ? `${text.slice(0, max)}...` : text;
@@ -307,6 +260,102 @@ function buildErrorComment(options: {
     .join('\n');
 }
 
+/** Build workflow rules lines for the agent prompt (deterministic). */
+function buildWorkflowGuidanceLines(
+  isShortTask: boolean,
+  githubIssueNumber: number | null,
+  decisionResult: {
+    decision: {
+      score: number;
+      confidence: number;
+      scoreBreakdown: { risk: number };
+      routing: Array<{ stage: string; model: string }>;
+      requiresEscalation: boolean;
+      escalationReason?: string;
+    };
+    suggestions: {
+      preExecution: string[];
+      duringExecution: string[];
+      postExecution: string[];
+    };
+  } | null
+): string[] {
+  const lines: string[] = [
+    'Use conventional commits with clear scope and small, reviewable changes.',
+    isShortTask
+      ? 'This is a short task: implement the plan and commit directly without creating a PR.'
+      : 'This is a longer/complex task: create a draft PR after the first commit and continue pushing small commits linked to the issue.',
+  ];
+  if (githubIssueNumber) {
+    lines.push(`Reference issue #${githubIssueNumber} in commits and PR title/body.`);
+  }
+  if (decisionResult) {
+    const d = decisionResult.decision;
+    lines.push(
+      `Decision policy score: ${d.score.toFixed(2)} | confidence: ${d.confidence.toFixed(2)} | risk: ${d.scoreBreakdown.risk.toFixed(2)}.`
+    );
+    lines.push(`Model routing: ${d.routing.map((r) => `${r.stage}:${r.model}`).join(', ')}.`);
+    if (d.requiresEscalation) {
+      lines.push(
+        `Escalation required (${d.escalationReason || 'policy-gate'}): run explicit critic/reviewer checkpoint before finalizing.`
+      );
+    } else {
+      lines.push('Autonomy allowed by policy gate: continue without mandatory human checkpoint.');
+    }
+    const s = decisionResult.suggestions;
+    lines.push(`Pre-execution suggestion: ${s.preExecution.join(' ')}`);
+    lines.push(`During-execution suggestion: ${s.duringExecution.join(' ')}`);
+    lines.push(`Post-execution suggestion: ${s.postExecution.join(' ')}`);
+  }
+  return lines;
+}
+
+/** Build workspace rules block for the agent prompt (deterministic). */
+function buildWorkspaceInstructions(agentWorkspacePath: string): string {
+  return `\n\n=== CRITICAL: WORKSPACE RULES ===
+
+**Your workspace: \`${agentWorkspacePath}\`**
+
+⛔ STRICT RULE: You MUST ONLY read, write, create, delete, or modify files inside this workspace path.
+⛔ NEVER use \`cd\` to navigate outside this workspace.
+⛔ NEVER use absolute paths pointing outside this workspace to edit files.
+⛔ NEVER modify files in any parent directory or sibling directory of this workspace.
+⛔ If you discover a path that is outside \`${agentWorkspacePath}\`, do NOT edit files there.
+
+All your work happens here:
+- File operations (read, write, create, delete)
+- Terminal commands (git, npm, build, test, etc.)
+- Code changes and implementations
+- Running scripts and tools
+
+Your current working directory is already set to this path. Do not \`cd\` out of it.
+
+**Database/MCP operations:** The MCP todo server is pre-configured to use the correct database automatically. You do NOT need a separate path for database operations — just use the MCP tools normally.`;
+}
+
+/** Format todos for injection into the agent prompt (deterministic). */
+function formatTodosForPrompt(
+  pendingTodos: Array<{ title: string; priority: string }>
+): string {
+  if (pendingTodos.length === 0) {
+    return '\n\n=== TODOS ===\nNo todos defined yet. You can create todos using the MCP todo server as you identify work items.';
+  }
+  const priorityEmoji: Record<string, string> = {
+    critical: '🔴',
+    high: '🟠',
+    medium: '🟡',
+    low: '🟢',
+  };
+  const todosList = pendingTodos
+    .map((todo, idx) => {
+      const emoji = priorityEmoji[todo.priority] || '⚪';
+      return `${idx + 1}. ${emoji} **${todo.title}** (${todo.priority} priority)`;
+    })
+    .join('\n');
+  return `\n\n=== TODOS (${pendingTodos.length} pending) ===\n${todosList}\n\nWork on these todos. Use the MCP todo server to update their status as you progress.`;
+}
+
+// ─── Public API types ──────────────────────────────────────────────────────
 export interface AgentCoordinationInput {
   workspacePath: string;
   taskId: string;
@@ -337,9 +386,9 @@ export interface AgentCoordinationOutput {
   };
 }
 
+// ─── Main workflow ────────────────────────────────────────────────────────
 /**
- * Agent coordination workflow
- * Assigns task to agent, creates workspace, executes, and updates
+ * Agent coordination workflow: assigns task to agent, creates workspace, executes, and updates.
  */
 export async function agentCoordinationWorkflow(
   input: AgentCoordinationInput
@@ -359,24 +408,10 @@ export async function agentCoordinationWorkflow(
     input.agentProcessTimeoutMs,
     DEFAULT_AGENT_PROCESS_TIMEOUT_MS
   );
-  // Short-lived agent activities (matching, lookup) — fast timeout
-  const {
-    matchAgentToTaskActivity,
-  } = proxyActivities<typeof agentActivities>({
-    startToCloseTimeout: '2 minutes',
-    retry: {
-      maximumAttempts: 2,
-    },
-  });
-
-  // Long-lived agent activities (execution) — configurable timeout
-  const {
-    getAgentResponseActivity,
-  } = proxyActivities<typeof agentActivities>({
+  // Long-lived agent execution — configurable timeout (match is at top level with workflowOptions)
+  const { getAgentResponseActivity } = proxyActivities<typeof agentActivities>({
     startToCloseTimeout: agentActivityTimeoutMs,
-    retry: {
-      maximumAttempts: 2,
-    },
+    retry: { maximumAttempts: 2 },
   });
 
   log.info('Timeout configuration', {
@@ -394,7 +429,7 @@ export async function agentCoordinationWorkflow(
   let retrievalEventId: string | undefined;
 
   try {
-    // Get task details
+    // ─── Step 1–2: Load task, classify, preload GitHub ─────────────────────
     log.info('📋 Step 1: Getting task details', { taskId: input.taskId });
     const task = await getTaskActivity(input.workspacePath, input.taskId);
     if (!task) {
@@ -439,7 +474,7 @@ export async function agentCoordinationWorkflow(
       }
     }
 
-    // Match agent to task
+    // ─── Step 3–4: Match agent, evaluate decision, assign task ─────────────
     log.info('🤖 Step 3: Matching agent to task', { taskId: input.taskId });
     const matchResult = await matchAgentToTaskActivity(input.workspacePath, task);
     agentId = matchResult.agentId || matchResult.agent?.id || null;
@@ -572,7 +607,7 @@ export async function agentCoordinationWorkflow(
     await updateTaskStateActivity(input.workspacePath, input.taskId, 'in_progress');
     log.info('✅ Task state updated to IN_PROGRESS', { taskId: input.taskId });
 
-    // Check if task should use subagents
+    // ─── Step 5–7: Subagents check, context pack, skills, learned context, todos ─
     log.info('🤖 Step 6: Checking if task should use subagents', { taskId: input.taskId });
     const complexityThreshold = input.subagentComplexityThreshold ?? 5;
     const enableSubagents = input.enableSubagents ?? false; // Default: disabled - only main agent runs
@@ -699,30 +734,14 @@ export async function agentCoordinationWorkflow(
       const existingTodos = await getPendingTodosActivity(input.workspacePath, input.taskId);
       
       if (existingTodos.length === 0) {
-        // No todos exist, try to create from plan if we have one
-        // For now, we'll just note that todos can be created via MCP
         log.info('ℹ️  No existing todos found, agent can create via MCP', { taskId: input.taskId });
-        todosInfo = '\n\n=== TODOS ===\nNo todos defined yet. You can create todos using the MCP todo server as you identify work items.';
       } else {
-        // Todos exist, include them in prompt
-        const todosList = existingTodos
-          .map((todo, idx) => {
-            const priorityEmoji = {
-              critical: '🔴',
-              high: '🟠',
-              medium: '🟡',
-              low: '🟢',
-            }[todo.priority] || '⚪';
-            return `${idx + 1}. ${priorityEmoji} **${todo.title}** (${todo.priority} priority)`;
-          })
-          .join('\n');
-        
-        todosInfo = `\n\n=== TODOS (${existingTodos.length} pending) ===\n${todosList}\n\nWork on these todos. Use the MCP todo server to update their status as you progress.`;
-        log.info(`✅ Loaded ${existingTodos.length} existing todos`, { 
+        log.info(`✅ Loaded ${existingTodos.length} existing todos`, {
           taskId: input.taskId,
-          todoCount: existingTodos.length 
+          todoCount: existingTodos.length,
         });
       }
+      todosInfo = formatTodosForPrompt(existingTodos);
     } catch (error: any) {
       log.warn('⚠️  Failed to load todos, continuing without them', {
         taskId: input.taskId,
@@ -731,48 +750,18 @@ export async function agentCoordinationWorkflow(
       todosInfo = '\n\n=== TODOS ===\nYou can create and manage todos using the MCP todo server.';
     }
 
-    const workflowGuidance: string[] = [
-      'Use conventional commits with clear scope and small, reviewable changes.',
-      isShortTask
-        ? 'This is a short task: implement the plan and commit directly without creating a PR.'
-        : 'This is a longer/complex task: create a draft PR after the first commit and continue pushing small commits linked to the issue.',
-    ];
-    if (githubIssueNumber) {
-      workflowGuidance.push(`Reference issue #${githubIssueNumber} in commits and PR title/body.`);
-    }
-
-    if (decisionResult) {
-      const decision = decisionResult.decision;
-      workflowGuidance.push(
-        `Decision policy score: ${decision.score.toFixed(2)} | confidence: ${decision.confidence.toFixed(2)} | risk: ${decision.scoreBreakdown.risk.toFixed(2)}.`
-      );
-      workflowGuidance.push(
-        `Model routing: ${decision.routing.map((r) => `${r.stage}:${r.model}`).join(', ')}.`
-      );
-      if (decision.requiresEscalation) {
-        workflowGuidance.push(
-          `Escalation required (${decision.escalationReason || 'policy-gate'}): run explicit critic/reviewer checkpoint before finalizing.`
-        );
-      } else {
-        workflowGuidance.push('Autonomy allowed by policy gate: continue without mandatory human checkpoint.');
-      }
-      workflowGuidance.push(
-        `Pre-execution suggestion: ${decisionResult.suggestions.preExecution.join(' ')}`
-      );
-      workflowGuidance.push(
-        `During-execution suggestion: ${decisionResult.suggestions.duringExecution.join(' ')}`
-      );
-      workflowGuidance.push(
-        `Post-execution suggestion: ${decisionResult.suggestions.postExecution.join(' ')}`
-      );
-    }
+    const workflowGuidance = buildWorkflowGuidanceLines(
+      isShortTask,
+      githubIssueNumber ?? null,
+      decisionResult
+    );
     enhancedPrompt = `${enhancedPrompt}${todosInfo}\n\n=== WORKFLOW RULES ===\n${workflowGuidance.join('\n')}`;
 
     // Use agent info from match result (avoids redundant getTaskActivity call)
     agentType = matchResult.agent?.type || 'unknown';
     agentName = matchResult.agent?.name || 'Unknown Agent';
 
-    // Create agent-specific workspace (each agent gets its own isolated workspace)
+    // ─── Step 8: Get or create agent workspace, safety checks, workspace instructions ─
     log.info('📁 Step 8: Getting or creating agent workspace', { 
       taskId: input.taskId, 
       agentId,
@@ -853,28 +842,7 @@ export async function agentCoordinationWorkflow(
     }
 
     // Add workspace instructions to prompt — only expose the agent workspace path.
-    // The project workspace path must NOT appear in the prompt to prevent the agent from editing files in the main repo.
-    const workspaceInstructions = `\n\n=== CRITICAL: WORKSPACE RULES ===
-
-**Your workspace: \`${agentWorkspacePath}\`**
-
-⛔ STRICT RULE: You MUST ONLY read, write, create, delete, or modify files inside this workspace path.
-⛔ NEVER use \`cd\` to navigate outside this workspace.
-⛔ NEVER use absolute paths pointing outside this workspace to edit files.
-⛔ NEVER modify files in any parent directory or sibling directory of this workspace.
-⛔ If you discover a path that is outside \`${agentWorkspacePath}\`, do NOT edit files there.
-
-All your work happens here:
-- File operations (read, write, create, delete)
-- Terminal commands (git, npm, build, test, etc.)
-- Code changes and implementations
-- Running scripts and tools
-
-Your current working directory is already set to this path. Do not \`cd\` out of it.
-
-**Database/MCP operations:** The MCP todo server is pre-configured to use the correct database automatically. You do NOT need a separate path for database operations — just use the MCP tools normally.`;
-
-    enhancedPrompt = `${enhancedPrompt}${workspaceInstructions}`;
+    enhancedPrompt = `${enhancedPrompt}${buildWorkspaceInstructions(agentWorkspacePath)}`;
 
     workspaceLabel = agentWorkspacePath.split('/').pop() || agentWorkspacePath;
     if (githubRepo && githubIssueNumber) {
@@ -912,7 +880,7 @@ Your current working directory is already set to this path. Do not \`cd\` out of
 
     const codingModel = decisionResult?.decision.routing.find((route) => route.stage === 'coding')?.model;
 
-    // Execute agent in its own isolated workspace
+    // ─── Step 9: Execute agent (or subagent orchestration) ──────────────────
     log.info('🚀 Step 9: Starting agent execution — WORKSPACE PATH CHECK', {
       taskId: input.taskId,
       agentId: agentId,
@@ -1003,7 +971,7 @@ Your current working directory is already set to this path. Do not \`cd\` out of
       }
     }
 
-    // ── Step 10: Check todo completion (single call, reused below) ─────────
+    // ─── Step 10–16: Todo completion, state update, learning, build check, commit, PR, comment, todo loop ─
     log.info('📋 Step 10: Checking todo completion status', { taskId: input.taskId });
     let allTodosCompleted = false;
     let allTodos: Array<{ id: string; title: string; status: string; priority: string }> = [];
@@ -1382,6 +1350,7 @@ Your current working directory is already set to this path. Do not \`cd\` out of
       prInfo: prInfo || undefined,
     };
   } catch (error: any) {
+    // ─── Error path: track error, update state to blocked, comment, KPI, experience ─
     log.error('❌ Workflow failed with error', { 
       error: error.message, 
       taskId: input.taskId,
