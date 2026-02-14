@@ -85,8 +85,9 @@ export type MentionCommand =
   | '/commit-push'
   | '/help';
 
+/** Parsed command: built-in or plugin name (any string registered in command registry). */
 export type ParsedCommand = {
-  command: Exclude<MentionCommand, '/impolement'>;
+  command: string;
   force?: boolean;
   /** Internal: overridden key for /rerun */
   __commandKeyOverride?: string;

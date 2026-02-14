@@ -2,8 +2,8 @@
  * Mention Command Handler (Dispatcher)
  *
  * Handles bot mention commands (e.g., @numrh-saas /review, /plan, /fix, etc.).
- * This module parses the command and dispatches to individual command handlers
- * in the ./commands/ directory.
+ * Dispatches via the command registry (Issue #83) so built-in and plugin commands
+ * share the same pipeline (idempotency, comment replies, tracking).
  */
 
 import { container } from '../../container.js';
@@ -19,24 +19,10 @@ import {
   formatHelp,
 } from '../utils/webhook.helpers.js';
 import { buildCommandKey } from '../../services/command-run.service.js';
+import { getCommand } from '../command-registry.js';
 
-// Import all command handlers from the commands directory
-import {
-  handlePlanCommand,
-  handleContinueCommand,
-  handleImplementCommand,
-  handleReviewCommand,
-  handleDiffSummaryCommand,
-  handleCheckTestsCommand,
-  handleRefactorCommand,
-  handleLintCommand,
-  handleBuildAndFixCommand,
-  handleSecurityCommand,
-  handleAgentNLCommand,
-  handleFixCommand,
-  handleFixPRCommand,
-  handleCommitPushCommand,
-} from './commands/index.js';
+// Ensure built-in commands are registered (side effect of importing index)
+import './commands/index.js';
 
 /**
  * Handle mention commands from issue comments.
@@ -130,57 +116,26 @@ export async function handleMentionCommandFromIssueComment(payload: MentionComma
 
   await githubService.postComment(repo, issueNum, formatProcessing({ command: run.command }));
 
+  const entry = getCommand(parsed.command);
+  if (!entry) {
+    logger.warn(`Unknown command: ${parsed.command}`);
+    return;
+  }
+
+  const ctx = {
+    repo,
+    issueNum,
+    workspacePath,
+    isPR,
+    commandKey,
+    comment,
+    issue,
+    providedWorkspacePath,
+    command: parsed.command,
+  };
+
   try {
-    switch (parsed.command) {
-      case '/plan':
-        await handlePlanCommand({ repo, issueNum, workspacePath, isPR, comment, commandKey, issue });
-        return;
-      case '/continue':
-        await handleContinueCommand({ repo, issueNum, workspacePath, isPR, comment, commandKey, issue, providedWorkspacePath });
-        return;
-      case '/implement':
-        await handleImplementCommand({ repo, issueNum, workspacePath, isPR, comment, commandKey, issue, providedWorkspacePath });
-        return;
-      case '/review':
-        await handleReviewCommand({ repo, issueNum, workspacePath, isPR, commandKey });
-        return;
-      case '/diff-summary':
-        await handleDiffSummaryCommand({ repo, issueNum, workspacePath, isPR, commandKey });
-        return;
-      case '/check':
-      case '/tests':
-        await handleCheckTestsCommand({ repo, issueNum, workspacePath, isPR, commandKey, comment, command: parsed.command });
-        return;
-      case '/refactor':
-        await handleRefactorCommand({ repo, issueNum, workspacePath, isPR, comment, commandKey, issue, providedWorkspacePath });
-        return;
-      case '/lint':
-        await handleLintCommand({ repo, issueNum, workspacePath, isPR, commandKey });
-        return;
-      case '/build-and-fix':
-        await handleBuildAndFixCommand({ repo, issueNum, workspacePath, isPR, commandKey });
-        return;
-      case '/security':
-        await handleSecurityCommand({ repo, issueNum, workspacePath, isPR, commandKey });
-        return;
-      case '/scope':
-      case '/explain':
-      case '/summarize':
-      case '/closeout':
-        await handleAgentNLCommand({ repo, issueNum, workspacePath, isPR, commandKey, command: parsed.command });
-        return;
-      case '/fix':
-        await handleFixCommand({ repo, issueNum, workspacePath, isPR, commandKey, issue });
-        return;
-      case '/fix-pr':
-        await handleFixPRCommand({ repo, issueNum, workspacePath, isPR, commandKey });
-        return;
-      case '/commit-push':
-        await handleCommitPushCommand({ repo, issueNum, workspacePath, isPR, comment, commandKey });
-        return;
-      default:
-        logger.warn(`Unknown command: ${parsed.command}`);
-    }
+    await entry.handler(ctx);
   } catch (err: any) {
     const message = err instanceof Error ? err.message : String(err);
     await commandRunService.markFailed(workspacePath, commandKey, { message });

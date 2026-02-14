@@ -1,28 +1,34 @@
 /**
  * Webhook Helpers
- * Shared utility functions used across webhook handlers
+ * Shared utility functions used across webhook handlers.
+ * Parsing and help include plugin commands from the command registry (Issue #83).
  */
 
-import type { ParsedCommand, MentionCommand } from '../webhook.types.js';
+import type { ParsedCommand } from '../webhook.types.js';
+import { listCommands } from '../command-registry.js';
+
+/** Build regex source for registered command names (built-in + plugin). Escapes special chars. */
+function getCommandPattern(): string {
+  const names = listCommands().map((e) => e.name);
+  const withAlias = names.includes('/implement') ? [...names, '/impolement'] : names;
+  const escaped = withAlias.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+  return `(^|\\s)(${escaped})(\\s|$)`;
+}
 
 /**
  * Parse a mention command from a comment body.
- * Returns null if no valid command is found.
+ * Accepts any command registered in the registry (built-in or plugin). Returns null if no valid command is found.
  */
 export function parseMentionCommand(body: string | undefined | null): ParsedCommand {
   const text = (body || '').trim();
   if (!text) return null;
 
-  // Must mention the bot explicitly
   if (!text.toLowerCase().includes('@numrh-saas')) return null;
 
-  // Support one command per comment (first match wins)
-  const m = text.match(
-    /(^|\s)(\/help|\/review|\/plan|\/fix-pr|\/fix|\/implement|\/impolement|\/continue|\/status|\/rerun|\/diff-summary|\/tests|\/check|\/refactor|\/lint|\/build-and-fix|\/security|\/scope|\/explain|\/summarize|\/closeout|\/commit-push)(\s|$)/i
-  );
+  const regex = new RegExp(getCommandPattern(), 'i');
+  const m = text.match(regex);
   if (!m) return null;
-  let cmd = m[2].toLowerCase() as MentionCommand;
-  // Common typo alias
+  let cmd = m[2].toLowerCase();
   if (cmd === '/impolement') cmd = '/implement';
 
   const force = /\bforce\b/i.test(text);
@@ -31,15 +37,13 @@ export function parseMentionCommand(body: string | undefined | null): ParsedComm
 
 /**
  * Strip the bot mention, command token, and optional "force" from comment body.
- * Returns remaining text as extra instructions.
+ * Uses registered command names (built-in + plugin).
  */
 export function stripMentionAndCommand(body: string): string {
   const text = (body || '').trim();
   let out = text.replace(/@numrh-saas/gi, '').trim();
-  out = out.replace(
-    /(^|\s)(\/help|\/review|\/plan|\/fix-pr|\/fix|\/implement|\/impolement|\/continue|\/status|\/rerun|\/diff-summary|\/tests|\/check|\/refactor|\/lint|\/build-and-fix|\/security|\/scope|\/explain|\/summarize|\/closeout|\/commit-push)(\s|$)/i,
-    ' '
-  );
+  const regex = new RegExp(getCommandPattern(), 'gi');
+  out = out.replace(regex, ' ');
   out = out.replace(/\bforce\b/i, ' ');
   return out.replace(/\s+/g, ' ').trim();
 }
@@ -192,34 +196,49 @@ export function formatStatus(runs: Array<{ command: string; status: string; resu
   return `ℹ️ **Status**\n\nRecent commands:\n${lines.join('\n')}\n\n<!-- numrh-saas:command-run -->`;
 }
 
+/** Default description for built-in commands when meta is not set (Issue #83 help). */
+const BUILT_IN_HELP: Record<string, { description: string; worksOn: string }> = {
+  '/help': { description: 'Show this help message', worksOn: 'Issue, PR' },
+  '/implement': { description: 'Implement the issue (starts agent workflow)', worksOn: 'Issue, PR' },
+  '/continue': { description: 'Continue previous work (starts agent workflow)', worksOn: 'Issue, PR' },
+  '/plan': { description: 'Generate an implementation plan', worksOn: 'Issue' },
+  '/review': { description: 'Review the pull request code', worksOn: 'PR' },
+  '/fix': { description: 'Fix issues found in the code', worksOn: 'Issue' },
+  '/fix-pr': { description: 'Fix issues in the pull request', worksOn: 'PR' },
+  '/check': { description: 'Run tests and checks', worksOn: 'Issue, PR' },
+  '/tests': { description: 'Run tests and checks', worksOn: 'Issue, PR' },
+  '/lint': { description: 'Run linter checks', worksOn: 'Issue, PR' },
+  '/build-and-fix': { description: 'Build and auto-fix errors', worksOn: 'Issue, PR' },
+  '/refactor': { description: 'Refactor code based on instructions', worksOn: 'Issue, PR' },
+  '/diff-summary': { description: 'Summarize PR diff changes', worksOn: 'PR' },
+  '/security': { description: 'Run security analysis', worksOn: 'Issue, PR' },
+  '/scope': { description: 'Analyze scope of changes', worksOn: 'Issue, PR' },
+  '/explain': { description: 'Explain the code/issue', worksOn: 'Issue, PR' },
+  '/summarize': { description: 'Summarize the issue/PR', worksOn: 'Issue, PR' },
+  '/closeout': { description: 'Close out / wrap up', worksOn: 'Issue, PR' },
+  '/commit-push': { description: 'Commit and push workspace changes', worksOn: 'Issue, PR' },
+  '/status': { description: 'Show recent command history', worksOn: 'Issue, PR' },
+  '/rerun': { description: 'Re-run the last command', worksOn: 'Issue, PR' },
+};
+
 /**
- * Format "help" response showing all available commands and usage.
+ * Format "help" response from the command registry (built-in + plugin commands). Issue #83.
  */
 export function formatHelp(): string {
+  const commands = listCommands();
+  const rows = commands.map((entry) => {
+    const def = BUILT_IN_HELP[entry.name] ?? {
+      description: entry.meta?.description ?? entry.name,
+      worksOn: entry.meta?.worksOn ?? 'Issue, PR',
+    };
+    return `| \`${entry.name}\` | ${def.description} | ${def.worksOn} |`;
+  });
   return [
     '## 🤖 Available Commands',
     '',
     '| Command | Description | Works on |',
     '|---------|-------------|----------|',
-    '| `/help` | Show this help message | Issue, PR |',
-    '| `/implement` | Implement the issue (starts agent workflow) | Issue, PR |',
-    '| `/continue` | Continue previous work (starts agent workflow) | Issue, PR |',
-    '| `/plan` | Generate an implementation plan | Issue |',
-    '| `/review` | Review the pull request code | PR |',
-    '| `/fix` | Fix issues found in the code | Issue |',
-    '| `/fix-pr` | Fix issues in the pull request | PR |',
-    '| `/check` / `/tests` | Run tests and checks | Issue, PR |',
-    '| `/lint` | Run linter checks | Issue, PR |',
-    '| `/build-and-fix` | Build and auto-fix errors | Issue, PR |',
-    '| `/refactor` | Refactor code based on instructions | Issue, PR |',
-    '| `/diff-summary` | Summarize PR diff changes | PR |',
-    '| `/security` | Run security analysis | Issue, PR |',
-    '| `/scope` | Analyze scope of changes | Issue, PR |',
-    '| `/explain` | Explain the code/issue | Issue, PR |',
-    '| `/summarize` | Summarize the issue/PR | Issue, PR |',
-    '| `/commit-push` | Commit and push workspace changes | Issue, PR |',
-    '| `/status` | Show recent command history | Issue, PR |',
-    '| `/rerun` | Re-run the last command | Issue, PR |',
+    ...rows,
     '',
     '### Usage',
     '',

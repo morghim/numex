@@ -8,6 +8,7 @@ import { DatabaseManager } from '../db.js';
  
 export type CommandRunStatus = 'processing' | 'done' | 'failed';
 export type CommandTargetType = 'issue' | 'pr';
+/** Built-in command names; plugin commands are stored as string. */
 export type CommandType =
   | '/review'
   | '/plan'
@@ -28,7 +29,8 @@ export type CommandType =
   | '/explain'
   | '/summarize'
   | '/closeout'
-  | '/commit-push';
+  | '/commit-push'
+  | (string & {}); // plugin command names (Issue #83)
  
 export interface CommandRun {
   id: string;

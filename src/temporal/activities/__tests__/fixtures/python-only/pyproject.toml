@@ -1,0 +1,9 @@
+[project]
+name = "fixture-python"
+version = "0.1.0"
+description = "Minimal fixture for Issue #83 integration tests"
+requires-python = ">=3.9"
+
+[tool.poetry]
+# Minimal pyproject for detector (poetry detected via [tool.poetry] or [project] + poetry.lock)
+package-mode = false

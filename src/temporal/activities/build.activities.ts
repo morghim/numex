@@ -3,14 +3,21 @@
  * Temporal activities for running build and test checks.
  *
  * Supports:
- *  - Automatic package manager detection (yarn / pnpm / npm)
+ *  - Workspace ecosystem detection (Node, Python, Go, Rust, Makefile) via detectEcosystems
+ *  - Automatic package manager detection (yarn / pnpm / npm) for Node
  *  - package.json script introspection (skips missing scripts)
  *  - Monorepo-aware targeted build checks
  *  - Makefile fallback for non-Node projects
+ *  - Python: pip/poetry + pytest; Go: go build/test; Rust: cargo build/test
  */
 
 import { logger } from '../../utils/logger.js';
 import { execCommand } from '../../utils/shell.js';
+import {
+  detectEcosystems,
+  type EcosystemType,
+  type EcosystemInfo,
+} from '../../services/workspace-ecosystem.detector.js';
 
 // ─── Shared Helpers ──────────────────────────────────────────────────────────
 
@@ -101,6 +108,61 @@ function buildCmd(pm: string, script: string): string {
     case 'make': return `make ${script}`;
     default:     return `yarn ${script}`;
   }
+}
+
+/**
+ * Return build/test commands for Python, Go, or Rust (Issue #83).
+ * Ecosystem selection is driven by workspace detector result.
+ */
+function getCommandsForEcosystem(
+  primary: EcosystemType,
+  mode: 'check' | 'tests-default' | 'tests-full',
+  ecosystems: EcosystemInfo[]
+): Array<{ label: string; cmd: string }> {
+  const commands: Array<{ label: string; cmd: string }> = [];
+
+  if (primary === 'python') {
+    const pyInfo = ecosystems.find((e) => e.type === 'python');
+    const tool = pyInfo?.tool ?? 'pip';
+    if (tool === 'poetry') {
+      commands.push({ label: 'poetry install', cmd: 'poetry install' });
+      if (mode === 'tests-default' || mode === 'tests-full') {
+        commands.push({ label: 'poetry run pytest', cmd: 'poetry run pytest' });
+      }
+    } else if (tool === 'pipenv') {
+      commands.push({ label: 'pipenv install', cmd: 'pipenv install' });
+      if (mode === 'tests-default' || mode === 'tests-full') {
+        commands.push({ label: 'pipenv run pytest', cmd: 'pipenv run pytest' });
+      }
+    } else {
+      commands.push({
+        label: 'pip install',
+        cmd: 'pip install -r requirements.txt',
+      });
+      if (mode === 'tests-default' || mode === 'tests-full') {
+        commands.push({ label: 'pytest', cmd: 'python -m pytest' });
+      }
+    }
+    return commands;
+  }
+
+  if (primary === 'go') {
+    commands.push({ label: 'go build', cmd: 'go build ./...' });
+    if (mode === 'tests-default' || mode === 'tests-full') {
+      commands.push({ label: 'go test', cmd: 'go test ./...' });
+    }
+    return commands;
+  }
+
+  if (primary === 'rust') {
+    commands.push({ label: 'cargo build', cmd: 'cargo build' });
+    if (mode === 'tests-default' || mode === 'tests-full') {
+      commands.push({ label: 'cargo test', cmd: 'cargo test' });
+    }
+    return commands;
+  }
+
+  return commands;
 }
 
 /**
@@ -221,44 +283,46 @@ export async function runBuildChecksActivity(input: {
   logger.info(`   Mode: ${input.mode}`);
   logger.info(`   Timeout: ${input.timeoutMs}ms`);
 
-  // Safety net: ensure node_modules exists and is not a stale symlink
-  await ensureDependencies(input.workspacePath);
-
-  const project = await detectProject(input.workspacePath);
-  logger.info(`   Package manager: ${project.pm}`);
-  logger.info(`   Monorepo: ${project.isMonorepo}`);
-  logger.info(`   Available scripts: ${Object.keys(project.scripts).join(', ') || '(none)'}`);
-
   const steps: Array<{ label: string; ok: boolean; stdout: string; stderr: string }> = [];
-  const commands: Array<{ label: string; cmd: string }> = [];
+  let commands: Array<{ label: string; cmd: string }> = [];
 
-  if (project.pm === 'unknown' && !project.hasMakefile) {
-    logger.info(`   ⏭️ No package.json or Makefile found — skipping build checks`);
-    return { ok: true, steps };
-  }
+  const { primary, ecosystems } = await detectEcosystems(input.workspacePath);
+  logger.info(`   Primary ecosystem: ${primary ?? 'none'}`);
 
-  // Build command
-  if (project.pm === 'make') {
-    // For Makefile projects, try 'make build' if target exists
-    commands.push({ label: 'make build', cmd: 'make build' });
-  } else if (project.scripts.build) {
-    commands.push({ label: `${project.pm} build`, cmd: buildCmd(project.pm, 'build') });
-  } else if (project.scripts.typecheck || project.scripts['type-check']) {
-    // No build script but has typecheck
-    const script = project.scripts.typecheck ? 'typecheck' : 'type-check';
-    commands.push({ label: `${project.pm} ${script}`, cmd: buildCmd(project.pm, script) });
+  if (primary === 'python' || primary === 'go' || primary === 'rust') {
+    commands = getCommandsForEcosystem(primary, input.mode, ecosystems);
+    logger.info(`   Multi-language commands: ${commands.map((c) => c.label).join(', ')}`);
   } else {
-    logger.info(`   ⏭️ No "build" script in package.json — skipping build step`);
-  }
+    await ensureDependencies(input.workspacePath);
+    const project = await detectProject(input.workspacePath);
+    logger.info(`   Package manager: ${project.pm}`);
+    logger.info(`   Monorepo: ${project.isMonorepo}`);
+    logger.info(`   Available scripts: ${Object.keys(project.scripts).join(', ') || '(none)'}`);
 
-  // Test command (for tests-default and tests-full)
-  if (input.mode === 'tests-default' || input.mode === 'tests-full') {
+    if (project.pm === 'unknown' && !project.hasMakefile) {
+      logger.info(`   ⏭️ No package.json or Makefile found — skipping build checks`);
+      return { ok: true, steps };
+    }
+
     if (project.pm === 'make') {
-      commands.push({ label: 'make test', cmd: 'make test' });
-    } else if (project.scripts.test) {
-      commands.push({ label: `${project.pm} test`, cmd: buildCmd(project.pm, 'test') });
+      commands.push({ label: 'make build', cmd: 'make build' });
+    } else if (project.scripts.build) {
+      commands.push({ label: `${project.pm} build`, cmd: buildCmd(project.pm, 'build') });
+    } else if (project.scripts.typecheck || project.scripts['type-check']) {
+      const script = project.scripts.typecheck ? 'typecheck' : 'type-check';
+      commands.push({ label: `${project.pm} ${script}`, cmd: buildCmd(project.pm, script) });
     } else {
-      logger.info(`   ⏭️ No "test" script in package.json — skipping test step`);
+      logger.info(`   ⏭️ No "build" script in package.json — skipping build step`);
+    }
+
+    if (input.mode === 'tests-default' || input.mode === 'tests-full') {
+      if (project.pm === 'make') {
+        commands.push({ label: 'make test', cmd: 'make test' });
+      } else if (project.scripts.test) {
+        commands.push({ label: `${project.pm} test`, cmd: buildCmd(project.pm, 'test') });
+      } else {
+        logger.info(`   ⏭️ No "test" script in package.json — skipping test step`);
+      }
     }
   }
 
