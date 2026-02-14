@@ -1,4 +1,4 @@
-import path from 'path';
+import * as path from 'path';
 import { createProjectDatabase } from '../database/db.js';
 import { mapWorkspacePath } from '../utils/workspace-path.js';
 import { KpiRepository, type TaskOutcomeInput, type SuggestionEventInput, type RuleEffectivenessEventInput, type SkillRoiEventInput } from '../database/repositories/kpi.repository.js';

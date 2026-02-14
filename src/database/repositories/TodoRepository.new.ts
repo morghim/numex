@@ -3,7 +3,6 @@
  * Clean, organized repository following best practices
  */
 
-import Database from 'better-sqlite3';
 import { BaseRepository } from './base/BaseRepository.js';
 import {
   ITodoRepository,

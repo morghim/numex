@@ -307,16 +307,23 @@ Begin your review now.`);
 
       const approved = contractResult.recommendation === 'APPROVE';
 
+      const toRequired = (arr: Array<{ file?: string; line?: number; description?: string; severity?: string }>) =>
+        arr.map((issue) => ({
+          file: issue.file ?? '',
+          line: issue.line ?? 0,
+          description: issue.description ?? '',
+          severity: issue.severity ?? 'medium',
+        }));
       return {
         approved,
         comments,
         suggestions: [],
         bugsFound: allBugs,
         summary: contractResult.summary,
-        businessLogicIssues,
-        codeQualityIssues,
-        securityIssues,
-        technicalIssues,
+        businessLogicIssues: toRequired(businessLogicIssues),
+        codeQualityIssues: toRequired(codeQualityIssues),
+        securityIssues: toRequired(securityIssues),
+        technicalIssues: toRequired(technicalIssues),
         reviewBody: contractResult.reviewBody,
         inlineComments: contractResult.inlineComments.map((c) => ({
           path: c.path,

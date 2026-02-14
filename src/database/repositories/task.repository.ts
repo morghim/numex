@@ -3,8 +3,7 @@
  * Database operations for tasks
  */
 
-import Database from 'better-sqlite3';
-import { DatabaseManager } from '../db.js';
+import { DatabaseManager, type DbInstance } from '../db.js';
 
 interface DatabaseRow {
   id: string;
@@ -68,7 +67,7 @@ export interface CreateTaskInput {
 }
 
 export class TaskRepository {
-  private db: Database.Database;
+  private db: DbInstance;
 
   constructor(dbManager: DatabaseManager) {
     this.db = dbManager.getDatabase();

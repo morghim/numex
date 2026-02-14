@@ -7,7 +7,7 @@
  */
 /// <reference path="./src/types/bun.d.ts" />
 /// <reference path="./src/types/opencode-sdk.d.ts" />
-import { $ } from "bun"
+import { $ } from "bun";
 import * as path from "node:path"
 import { Octokit } from "@octokit/rest"
 import { graphql } from "@octokit/graphql"
@@ -32,7 +32,7 @@ import type {
 import { buildPromptDataForIssue, buildPromptDataForPR } from "./github-action-prompts.js"
 
 // ─── Setup & globals ───────────────────────────────────────────────────────
-const { client, server } = createOpencode()
+const { client, server } = createOpencode();
 let accessToken: string
 let octoRest: Octokit
 let octoGraph: typeof graphql
@@ -227,7 +227,7 @@ async function assertOpencodeConnected() {
     } catch {
       // Ignore until opencode becomes ready; retry loop handles waiting.
     }
-    await Bun.sleep(300)
+    await new Promise((r) => setTimeout(r, 300));
   } while (retry++ < 30)
 
   if (!connected) {
@@ -625,7 +625,8 @@ async function chat(text: string, files: PromptFiles = []) {
     },
   })
 
-  const match = chat.data.parts.findLast((p) => p.type === "text")
+  const parts = chat.data.parts
+  const match = [...parts].reverse().find((p) => p.type === "text")
   if (!match) throw new Error("Failed to parse the text response")
 
   return match.text

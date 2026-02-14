@@ -1,4 +1,4 @@
-import { Database } from 'better-sqlite3';
+import type { DbInstance } from '../db.js';
 
 export interface TaskOutcomeInput {
   projectId?: string | null;
@@ -47,7 +47,7 @@ function makeId(prefix: string): string {
 }
 
 export class KpiRepository {
-  private db: Database;
+  private db: DbInstance;
 
   constructor(dbManager: any) {
     this.db = dbManager.getDatabase();

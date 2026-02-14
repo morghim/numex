@@ -3,8 +3,7 @@
  * Database operations for agents
  */
 
-import Database from 'better-sqlite3';
-import { DatabaseManager } from '../db.js';
+import { DatabaseManager, type DbInstance } from '../db.js';
 
 export interface Agent {
   id: string;
@@ -43,7 +42,7 @@ export interface CreateAgentInput {
 }
 
 export class AgentRepository {
-  private db: Database.Database;
+  private db: DbInstance;
 
   constructor(dbManager: DatabaseManager) {
     this.db = dbManager.getDatabase();

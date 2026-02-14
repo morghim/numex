@@ -4,18 +4,19 @@
  */
 
 import { logger } from '../utils/logger.js';
-import Database from 'better-sqlite3';
+// better-sqlite3 uses export=; require + typeof avoids default-import requirement
+const Database = require('better-sqlite3') as typeof import('better-sqlite3');
 import * as sqliteVec from 'sqlite-vec';
 import { promises as fs } from 'fs';
 import * as path from 'path';
-import { fileURLToPath } from 'url';
 
-// Get __dirname equivalent in ES modules
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+export type DbInstance = InstanceType<typeof Database>;
+
+// Migrations dir: prefer project-relative path so type-check works without import.meta
+const __dirname = path.join(process.cwd(), 'src', 'database');
 
 export class DatabaseManager {
-  private db: Database.Database | null = null;
+  private db: DbInstance | null = null;
   private dbPath: string;
 
   constructor(dbPath: string) {
@@ -207,7 +208,7 @@ export class DatabaseManager {
   /**
    * Get database instance
    */
-  getDatabase(): Database.Database {
+  getDatabase(): DbInstance {
     if (!this.db) {
       throw new Error('Database not initialized. Call initialize() first.');
     }

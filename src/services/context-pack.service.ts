@@ -88,7 +88,7 @@ function normalizeWords(text: string): string[] {
 function jaccard(a: Set<string>, b: Set<string>): number {
   if (a.size === 0 && b.size === 0) return 0;
   let intersection = 0;
-  for (const x of a) if (b.has(x)) intersection++;
+  for (const x of Array.from(a)) if (b.has(x)) intersection++;
   const union = a.size + b.size - intersection;
   return union === 0 ? 0 : intersection / union;
 }
