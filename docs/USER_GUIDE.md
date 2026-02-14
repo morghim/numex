@@ -510,6 +510,27 @@ npm run cli agent disable <agent-id> --workspace ./workspaces/my-project
 npm run cli agent disable devops --workspace ./workspaces/my-project
 ```
 
+### Ask agent on workspace (codebase + KB context)
+
+Ask the agent a single question with full codebase analysis and optional knowledge-base/learned context (no backlog or issue creation). Same context as backlog smart-add; answer is streamed to stdout.
+
+```bash
+# Ask with positional argument
+npm run cli agent ask "Where is the API entry point?" --workspace ./workspaces/my-project
+
+# Or use --question
+npm run cli agent ask --workspace ./workspaces/my-project --question "How do I run tests?"
+
+# Skip knowledge-base / learned context
+npm run cli agent ask "Explain the auth flow" --workspace ./workspaces/my-project --no-kb
+
+# Alias: agent ?
+npm run cli agent ? "What does this service do?" --workspace ./workspaces/my-project
+```
+
+- **Workspace**: Defaults to selected project or current directory if no project is selected.
+- **KB context**: When the workspace has a linked project, auto-rules, auto-skills, and KB entries are injected unless `--no-kb` is set.
+
 ### Agent Configuration
 
 Agents are automatically configured during project initialization based on codebase analysis. Configuration includes:

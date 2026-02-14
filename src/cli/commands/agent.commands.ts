@@ -7,6 +7,11 @@ import inquirer from 'inquirer';
 import path from 'path';
 import { agentService } from '../../services/agent.service.js';
 import { todoService } from '../../services/todo.service.js';
+import { projectService } from '../../services/project.service.js';
+import { cursorAgentService } from '../../services/cursor-agent.service.js';
+import { analyzeCodebase } from '../../services/codebase-analysis.service.js';
+import { buildPromptContext } from '../../utils/prompt-context-builder.js';
+import { config } from '../../config/index.js';
 import { formatTable, formatSuccess, formatError, formatInfo, formatSection, formatJSON, formatWarning } from '../utils/output.js';
 import { selectProject, selectAgent } from '../utils/prompts.js';
 import { defaultAgentConfigs } from '../../config/agent-defaults.config.js';
@@ -402,6 +407,122 @@ export function registerAgentCommands(program: Command) {
         }
       } catch (error: any) {
         formatError(error.message);
+        process.exit(1);
+      }
+    });
+
+  // Ask agent on workspace (codebase + optional KB context) — Issue #86
+  agentCmd
+    .command('ask')
+    .description('Ask the agent a question with codebase and optional knowledge-base context')
+    .alias('?')
+    .argument('[question]', 'Question to ask (or use --question)')
+    .option('--workspace <path>', 'Workspace path (default: selected project or cwd)')
+    .option('--question <q>', 'Question (alternative to positional argument)')
+    .option('--no-kb', 'Do not inject knowledge-base / learned context')
+    .action(async (questionArg: string | undefined, options: { workspace?: string; question?: string; kb?: boolean }) => {
+      try {
+        const question = (options.question ?? questionArg ?? '').trim();
+        if (!question) {
+          formatError('Please provide a question (argument or --question).');
+          process.exit(1);
+        }
+
+        formatSection('🤖 Agent Ask (codebase + KB context)');
+
+        const workspacePath = options.workspace || (await selectProject()) || path.resolve(process.cwd());
+        formatInfo(`📂 Workspace: ${workspacePath}`);
+
+        // Codebase context (same pattern as backlog smart-add)
+        formatInfo('\n🔍 Analyzing codebase...');
+        let codebaseContext = '';
+        try {
+          const codebaseAnalysis = await analyzeCodebase(workspacePath);
+          const contextParts: string[] = [];
+          if (codebaseAnalysis.framework) {
+            contextParts.push(`- Framework: ${codebaseAnalysis.framework}`);
+          }
+          if (codebaseAnalysis.primaryLanguage !== 'unknown') {
+            contextParts.push(`- Primary Language: ${codebaseAnalysis.primaryLanguage}`);
+          }
+          if (codebaseAnalysis.packageManager !== 'unknown') {
+            contextParts.push(`- Package Manager: ${codebaseAnalysis.packageManager}`);
+          }
+          const keyDeps = codebaseAnalysis.dependencies.backend
+            .filter(dep => !dep.startsWith('@types/') && !dep.includes('test') && dep.length < 30)
+            .slice(0, 15);
+          if (keyDeps.length > 0) {
+            contextParts.push(`- Key Dependencies: ${keyDeps.join(', ')}`);
+          }
+          if (codebaseAnalysis.structure.length > 0) {
+            contextParts.push(`- Project Structure: ${codebaseAnalysis.structure.slice(0, 10).join(', ')}`);
+          }
+          if (codebaseAnalysis.filePatterns.backend.length > 0) {
+            contextParts.push(`- Backend Files: ${codebaseAnalysis.filePatterns.backend.length} files detected`);
+          }
+          if (codebaseAnalysis.filePatterns.frontend.length > 0) {
+            contextParts.push(`- Frontend Files: ${codebaseAnalysis.filePatterns.frontend.length} files detected`);
+          }
+          codebaseContext = contextParts.join('\n');
+          formatInfo('✅ Codebase analysis complete');
+        } catch {
+          formatInfo('⚠️  Could not analyze codebase, continuing without structure context');
+          codebaseContext = 'Codebase analysis unavailable';
+        }
+
+        // Optional KB / learned context (when project exists and --kb not disabled)
+        let learnedContextBlock = '';
+        if (options.kb !== false) {
+          const project = await projectService.getProjectByWorkspace(workspacePath);
+          if (project?.project?.githubRepo) {
+            try {
+              const { contextBlock } = await buildPromptContext({
+                workspacePath,
+                projectId: project.project.githubRepo,
+                taskTitle: question.substring(0, 200),
+                taskDescription: question,
+                maxContextChars: 4000,
+              });
+              learnedContextBlock = contextBlock;
+              if (contextBlock) {
+                formatInfo('✅ Knowledge-base / learned context included');
+              }
+            } catch {
+              formatInfo('⚠️  Could not load KB context, continuing without it');
+            }
+          }
+        } else {
+          formatInfo('ℹ️  KB context disabled (--no-kb)');
+        }
+
+        const systemPrompt = `You are a helpful AI assistant answering a question about the current workspace.
+Use the project context below to give accurate, code-aware answers. Do not create issues or backlog items—only answer the question.`;
+        const prompt = `${systemPrompt}
+
+=== PROJECT CONTEXT ===
+${codebaseContext}
+${learnedContextBlock}
+
+=== USER QUESTION ===
+${question}
+
+Answer concisely and in context of this codebase.`;
+
+        formatInfo('\n🤖 Asking agent...\n');
+        const aiResponse = await cursorAgentService.spawnAgentAndCollectResponse(
+          prompt,
+          workspacePath,
+          {
+            mode: 'ask',
+            timeout: 300000, // 5 minutes
+            model: config.model,
+          }
+        );
+        const responseText = typeof aiResponse === 'string' ? aiResponse : (aiResponse as { text?: string }).text ?? String(aiResponse);
+        console.log(responseText);
+      } catch (error: unknown) {
+        const errorMessage = error instanceof Error ? error.message : String(error);
+        formatError(errorMessage);
         process.exit(1);
       }
     });
