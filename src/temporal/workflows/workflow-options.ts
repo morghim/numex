@@ -66,6 +66,25 @@ export const workflowOptions = {
     startToCloseTimeout: '15 minutes' as const,
     retry: { maximumAttempts: 1 },
   },
+  /** 10 minutes, 3 retries with backoff (1s initial, 2x) - backlog processor */
+  long10mRetry3Backoff: {
+    startToCloseTimeout: '10 minutes' as const,
+    retry: {
+      initialInterval: '1s' as const,
+      backoffCoefficient: 2,
+      maximumAttempts: 3,
+    },
+  },
+  /** 30 minutes, 1 retry - long agent runs */
+  long30mRetry1: {
+    startToCloseTimeout: '30 minutes' as const,
+    retry: { maximumAttempts: 1 },
+  },
+  /** 2 minutes, 3 retries - task scheduler getReadyTasks */
+  medium2mRetry3: {
+    startToCloseTimeout: '2 minutes' as const,
+    retry: { maximumAttempts: 3 },
+  },
   /** 5 minutes, 3 retries with backoff - github sync */
   medium5mRetry3Backoff: {
     startToCloseTimeout: '5 minutes' as const,

@@ -13,6 +13,7 @@ import type * as todoAdvancedActivities from '../activities/todo-advanced.activi
 import type * as agentWorkspaceActivities from '../activities/agent-workspace.activities.js';
 import type * as githubActivities from '../activities/github.activities.js';
 import type * as buildActivities from '../activities/build.activities.js';
+import { workflowOptions } from './workflow-options.js';
 
 const {
   getPendingTodosActivity,
@@ -23,81 +24,58 @@ const {
   getTodosByTaskActivity,
   resetStaleTodosActivity,
 } = proxyActivities<typeof todoActivities>({
-  startToCloseTimeout: '1 minute',
-  retry: {
-    maximumAttempts: 2,
-  },
+  ...workflowOptions.short1mRetry2,
 });
 
 const {
   verifyTodoCompletionActivity,
 } = proxyActivities<typeof todoVerificationActivities>({
-  startToCloseTimeout: '1 minute',
-  retry: {
-    maximumAttempts: 2,
-  },
+  ...workflowOptions.short1mRetry2,
 });
 
 const {
   checkMCPUpdatesActivity,
 } = proxyActivities<typeof mcpTodoSyncActivities>({
-  startToCloseTimeout: '1 minute',
-  retry: {
-    maximumAttempts: 2,
-  },
+  ...workflowOptions.short1mRetry2,
 });
 
 const {
   groupIndependentTodosActivity,
   createTodoDynamicallyActivity,
 } = proxyActivities<typeof todoAdvancedActivities>({
-  startToCloseTimeout: '2 minutes',
-  retry: {
-    maximumAttempts: 2,
-  },
+  ...workflowOptions.medium2mRetry2,
 });
 
 const {
   getAgentResponseActivity,
 } = proxyActivities<typeof agentActivities>({
-  startToCloseTimeout: '30 minutes',
-  retry: {
-    maximumAttempts: 1,
-  },
+  ...workflowOptions.long30mRetry1,
 });
 
 const {
   getTaskActivity,
   updateTaskStateActivity,
 } = proxyActivities<typeof taskActivities>({
-  startToCloseTimeout: '1 minute',
-  retry: {
-    maximumAttempts: 2,
-  },
+  ...workflowOptions.short1mRetry2,
 });
 
 const {
   getAgentWorkspaceActivity,
   createAgentWorkspaceActivity,
 } = proxyActivities<typeof agentWorkspaceActivities>({
-  startToCloseTimeout: '5 minutes',
-  retry: { maximumAttempts: 1 },
+  ...workflowOptions.medium5mRetry1,
 });
 
 const {
   commitAndPushTodoChangesActivity,
 } = proxyActivities<typeof githubActivities>({
-  startToCloseTimeout: '5 minutes',
-  retry: {
-    maximumAttempts: 2,
-  },
+  ...workflowOptions.medium5mRetry2,
 });
 
 const {
   runTargetedBuildCheckActivity,
 } = proxyActivities<typeof buildActivities>({
-  startToCloseTimeout: '12 minutes',
-  retry: { maximumAttempts: 1 },
+  ...workflowOptions.long12mRetry1,
 });
 
 const MAX_BUILD_FIX_ATTEMPTS = 3;

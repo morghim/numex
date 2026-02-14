@@ -5,14 +5,10 @@
 
 import { proxyActivities, sleep, log } from '@temporalio/workflow';
 import type * as activities from '../activities/backlog-processor.activities.js';
+import { workflowOptions } from './workflow-options.js';
 
 const { processBacklogItem, syncBacklogFromGitHub, updateIssueStatus } = proxyActivities<typeof activities>({
-  startToCloseTimeout: '10 minutes',
-  retry: {
-    initialInterval: '1s',
-    backoffCoefficient: 2,
-    maximumAttempts: 3,
-  },
+  ...workflowOptions.long10mRetry3Backoff,
 });
 
 export interface BacklogItem {
