@@ -9,6 +9,8 @@ import * as shellUtil from '../../../utils/shell';
 
 // Mock dependencies
 vi.mock('fs', () => ({
+  existsSync: vi.fn(() => true),
+  mkdirSync: vi.fn(),
   promises: {
     mkdir: vi.fn(),
     access: vi.fn(),

@@ -22,9 +22,27 @@ A comprehensive AI development platform that bridges GitHub Projects with specia
 - ✅ **Automatic Codebase Analysis** - Detects project structure and sets up agents
 - ✅ **GitHub Projects Integration** - Bidirectional sync with GitHub Projects
 - ✅ **Temporal Workflows** - Robust workflow orchestration
-- ✅ **Knowledge Sharing** - Agents share context and knowledge
+- ✅ **Shared Memory v2** - Episodic + Semantic + Procedural memory with scoped retention
+- ✅ **Hybrid Retrieval Ranking** - Semantic + symbolic filtering with retrieval trace IDs
+- ✅ **Smart Rules Engine** - Dynamic rules with confidence, priority, TTL, and conflict precedence
+- ✅ **Skill System v2** - Context-aware skill matching with versioned promotion/rollback
+- ✅ **Decision Policy + Confidence Gating** - Agent/skill/model selection by impact/risk/confidence/cost/deadline
+- ✅ **Stage-Based Model Routing** - Separate routing for `triage`, `planning`, `coding`, and `review`
+- ✅ **Critic Merge for Parallel Subagents** - Final confidence verdict and conflict detection
+- ✅ **KPI Dashboard** - First-pass success, reopen rate, suggestion acceptance, rule/skill effectiveness
+- ✅ **Output Contracts** - Structured planning/review/decision contracts for safer automation
 - ✅ **CLI Management** - Full command-line interface
 - ✅ **Task Lifecycle** - Backlog → Ready → In Progress → Testing → Done
+
+---
+
+## 🧠 Blueprint v2 Highlights / أبرز تحديثات Blueprint v2
+
+- **Unified Learning Decision Loop**: Every run captures experience, learns patterns, and improves future decisions.
+- **Experience Objects**: Execution context now records prompt context, tools, diff, verification, confidence, and outcome.
+- **Suggestion Stages**: Pre-, during-, and post-execution guidance is generated and tracked.
+- **Policy-Driven Escalation**: High-risk or low-confidence work is routed to reviewer/critic checkpoints.
+- **KPI-Driven Optimization**: Use `metrics kpi` and `/api/kpi/*` endpoints to tune behavior from measurable outcomes.
 
 ---
 
@@ -82,13 +100,18 @@ nano .env  # or use your preferred editor
 # Server
 PORT=8081
 OPENCODE_SERVER_URL=http://localhost:8080
+WORKSPACE_PATH=./workspaces/my-project
 
 # GitHub (get token from: https://github.com/settings/tokens)
 GITHUB_TOKEN=your_github_personal_access_token
 GITHUB_WEBHOOK_SECRET=your_webhook_secret  # Generate with: openssl rand -hex 32
 
-# AI Model
-MODEL=anthropic/claude-3-5-sonnet-20241022
+# AI Model Routing (global fallback + stage-based overrides)
+MODEL=auto
+MODEL_TRIAGE=openai/gpt-4o-mini
+MODEL_PLANNING=anthropic/claude-3-5-sonnet-20241022
+MODEL_CODING=anthropic/claude-3-5-sonnet-20241022
+MODEL_REVIEW=openai/gpt-4o
 
 # Temporal
 TEMPORAL_AGENT_ACTIVITY_TIMEOUT_MS=600000
@@ -97,6 +120,9 @@ TEMPORAL_AGENT_PROCESS_TIMEOUT_MS=600000
 # Features
 ENABLE_SUBAGENTS=true
 METRICS_ENABLED=true
+EMBEDDING_MODEL=BGESmallEN
+LEARNING_PATTERN_THRESHOLD=3
+LEARNING_RULE_THRESHOLD=3
 ```
 
 ### 4. Verify Setup
@@ -192,6 +218,9 @@ npm run cli system status
 # View workflows
 npm run cli workflow list
 
+# View KPI dashboard
+npm run cli metrics kpi --workspace ./workspaces/my-project --days 30
+
 # Access Temporal UI
 # Open http://localhost:8080 in your browser
 ```
@@ -285,11 +314,20 @@ npm run cli skill show <skill-name> --workspace ./workspaces/my-project
 ### Metrics Commands
 
 ```bash
-# List metrics
-npm run cli metrics list --workspace ./workspaces/my-project
+# KPI dashboard (learning decision loop)
+npm run cli metrics kpi --workspace ./workspaces/my-project --days 30
 
-# View metrics for specific agent
-npm run cli metrics list --workspace ./workspaces/my-project --agent backend
+# Operational dashboard
+npm run cli metrics dashboard --workspace ./workspaces/my-project
+
+# Agent-specific metrics
+npm run cli metrics agent backend --workspace ./workspaces/my-project
+
+# Task-specific metrics
+npm run cli metrics task <task-id> --workspace ./workspaces/my-project
+
+# Export metrics
+npm run cli metrics export --workspace ./workspaces/my-project --format json
 ```
 
 ### Knowledge Base Commands
@@ -301,6 +339,7 @@ npm run cli kb list --workspace ./workspaces/my-project --type api
 
 # Search knowledge
 npm run cli kb search "query" --workspace ./workspaces/my-project
+npm run cli kb semantic-search "query" --workspace ./workspaces/my-project
 
 # Show entry details
 npm run cli kb show <entry-id> --workspace ./workspaces/my-project
@@ -392,8 +431,12 @@ GITHUB_WEBHOOK_SECRET=your_secret           # Webhook verification secret
 
 **Model Configuration:**
 ```bash
-MODEL=anthropic/claude-3-5-sonnet-20241022  # Default AI model
-# Alternatives: openai/gpt-4o, openai/gpt-4o-mini, anthropic/claude-3-opus-20240229
+MODEL=auto                                  # Global fallback model
+MODEL_TRIAGE=openai/gpt-4o-mini             # Stage model for triage
+MODEL_PLANNING=anthropic/claude-3-5-sonnet-20241022
+MODEL_CODING=anthropic/claude-3-5-sonnet-20241022
+MODEL_REVIEW=openai/gpt-4o
+# If MODEL_* is not set, routing falls back to MODEL
 ```
 
 **Temporal Configuration:**
@@ -509,6 +552,15 @@ Agents share knowledge through the Knowledge Base:
 - Component specifications
 - Test results
 - Design decisions
+
+### Unified Learning Decision Loop (Blueprint v2)
+
+Execution intelligence is now policy-driven and memory-backed:
+- **Shared memory scopes**: `global`, `org`, `project`, `task`, `agent-session`
+- **Decision policy scoring**: impact, risk, confidence, cost, deadline
+- **Confidence gates**: low confidence/high risk triggers escalation
+- **Parallel subagents + critic merge**: coordinated execution with final verdict
+- **KPI feedback loop**: outcomes feed dashboard metrics and rule/skill tuning
 
 ---
 
@@ -756,4 +808,4 @@ For issues and questions, please open an issue on GitHub.
 
 ---
 
-*Last Updated: January 2026 - Complete User Guide Available*
+*Last Updated: February 2026 - Blueprint v2 docs added (Shared Memory, Rules/Skills v2, Decision Policy, KPI Dashboard)*

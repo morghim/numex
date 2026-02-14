@@ -6,23 +6,24 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // Mock dependencies
-vi.mock('../../services/context-pack.service', () => ({
+vi.mock('../../../services/context-pack.service.js', () => ({
   contextPackService: {
     buildContextPack: vi.fn(),
   },
 }));
 
-vi.mock('../../utils/workspace-path', () => ({
+vi.mock('../../../utils/workspace-path.js', () => ({
   mapWorkspacePath: vi.fn((path) => path),
 }));
 
 import { buildContextPackActivity } from '../context-pack.activities';
-import { contextPackService } from '../../services/context-pack.service';
-import { mapWorkspacePath } from '../../utils/workspace-path';
+import { contextPackService } from '../../../services/context-pack.service.js';
+import { mapWorkspacePath } from '../../../utils/workspace-path.js';
 
 describe('Context Pack Activities', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(mapWorkspacePath).mockImplementation((path) => path);
   });
 
   describe('buildContextPackActivity', () => {

@@ -191,12 +191,12 @@ export async function prFixWorkflow(input: PRFixWorkflowInput): Promise<PRFixWor
       return { success: true, fixesPushed: false, agentRan: false };
     }
 
-    // ── Step 6: Resolve session ─────────────────────────────────────────
+    // ── Step 6: Resolve session (workspace-scoped) ────────────────────
     let resumeSessionId: string | undefined;
     try {
-      const sessionInfo = await getOrCreateSessionIdActivity(input.repo, input.prNumber);
+      const sessionInfo = await getOrCreateSessionIdActivity(input.repo, input.prNumber, fixWorkspacePath);
       resumeSessionId = sessionInfo.sessionId;
-      log.info('✅ [Workflow] Session resolved', { sessionId: resumeSessionId });
+      log.info('✅ [Workflow] Session resolved (workspace-scoped)', { sessionId: resumeSessionId, fixWorkspacePath });
     } catch {
       log.warn('⚠️ [Workflow] Session resolution failed, agent will start new session');
     }
@@ -214,16 +214,16 @@ export async function prFixWorkflow(input: PRFixWorkflowInput): Promise<PRFixWor
     try {
       const response = await getAgentResponseActivity(fixPrompt, fixWorkspacePath, {
         timeout: AGENT_TIMEOUT_MS,
+        modelStage: 'coding',
         resumeSessionId,
-        projectWorkspacePath: input.workspacePath,
       });
       agentResponse = typeof response === 'string' ? response : response.text;
       log.info('✅ [Workflow] Agent completed', { responseLength: agentResponse.length });
 
-      // Connect session
+      // Connect session (workspace-scoped)
       if (resumeSessionId) {
         try {
-          await connectSessionToIssueActivity(input.repo, input.prNumber, resumeSessionId, fixWorkspacePath);
+          await connectSessionToIssueActivity(input.repo, input.prNumber, resumeSessionId, fixWorkspacePath, fixWorkspacePath);
         } catch {
           // non-fatal
         }

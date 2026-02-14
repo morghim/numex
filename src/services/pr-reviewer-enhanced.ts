@@ -7,6 +7,8 @@ import { cursorAgentService } from './cursor-agent.service.js';
 import { logger } from '../utils/logger.js';
 import { enhancePromptWithGitHubMCP } from '../utils/prompt-github-mcp.js';
 import { PRReviewResult, PRReviewComment, BugReport } from './pr-reviewer.js';
+import { parseReviewOutput } from '../contracts/review.contract.js';
+import { modelRoutingService } from './model-routing.service.js';
 
 export interface EnhancedPRReviewResult extends PRReviewResult {
   businessLogicIssues: Array<{ file: string; line: number; description: string; severity: string }>;
@@ -107,6 +109,7 @@ export class EnhancedPRReviewerService {
         workspacePath,
         {
           timeout: 15 * 60 * 1000, // 15 minutes for comprehensive review
+          model: modelRoutingService.route('review').model,
           customEnv, // Pass custom environment with review token
         }
       );
@@ -256,6 +259,80 @@ Begin your review now.`);
     prNumber: number,
     todoCoverage?: any
   ): EnhancedPRReviewResult {
+    const contractResult = parseReviewOutput(response);
+    if (contractResult) {
+      logger.info('✅ PR review output contract validated');
+      const businessLogicIssues = contractResult.businessLogic;
+      const codeQualityIssues = contractResult.codeQuality;
+      const securityIssues = contractResult.security;
+      const technicalIssues = contractResult.technical;
+
+      const allBugs: BugReport[] = [
+        ...businessLogicIssues.map((issue) => ({
+          file: issue.file,
+          line: issue.line,
+          description: `[Business Logic] ${issue.description}`,
+          severity: issue.severity as 'low' | 'medium' | 'high' | 'critical',
+        })),
+        ...codeQualityIssues.map((issue) => ({
+          file: issue.file,
+          line: issue.line,
+          description: `[Code Quality] ${issue.description}`,
+          severity: issue.severity as 'low' | 'medium' | 'high' | 'critical',
+        })),
+        ...securityIssues.map((issue) => ({
+          file: issue.file,
+          line: issue.line,
+          description: `[Security] ${issue.description}`,
+          severity: issue.severity as 'low' | 'medium' | 'high' | 'critical',
+        })),
+        ...technicalIssues.map((issue) => ({
+          file: issue.file,
+          line: issue.line,
+          description: `[Technical] ${issue.description}`,
+          severity: issue.severity as 'low' | 'medium' | 'high' | 'critical',
+        })),
+      ];
+
+      const comments: PRReviewComment[] = allBugs.map((bug) => ({
+        path: bug.file,
+        line: bug.line,
+        body: bug.description,
+        severity: bug.severity === 'critical' || bug.severity === 'high'
+          ? 'error'
+          : bug.severity === 'medium'
+            ? 'warning'
+            : 'info',
+      }));
+
+      const approved = contractResult.recommendation === 'APPROVE';
+
+      return {
+        approved,
+        comments,
+        suggestions: [],
+        bugsFound: allBugs,
+        summary: contractResult.summary,
+        businessLogicIssues,
+        codeQualityIssues,
+        securityIssues,
+        technicalIssues,
+        reviewBody: contractResult.reviewBody,
+        inlineComments: contractResult.inlineComments.map((c) => ({
+          path: c.path,
+          line: c.line,
+          body: c.body,
+          side: c.side,
+          beforeCode: c.beforeCode,
+          afterCode: c.afterCode,
+          contextBefore: c.contextBefore,
+          contextAfter: c.contextAfter,
+        })),
+        todoCoverage: todoCoverage || undefined,
+      };
+    }
+
+    logger.warn('⚠️ PR review output failed schema validation; using resilient fallback parser');
     // Try to extract JSON from response (multiple strategies for robustness)
     let reviewData: any = {};
 

@@ -91,7 +91,7 @@ describe('TodoService', () => {
   });
 
   describe('getPendingTodos', () => {
-    it('should return only pending todos', async () => {
+    it('should return pending and in_progress todos', async () => {
       const dbManager = testDb.getDbManager()!;
       const todoRepo = new TodoRepository(dbManager);
 
@@ -102,8 +102,10 @@ describe('TodoService', () => {
       createTestTodo(dbManager, taskId, projectId, { title: 'Pending 2', status: 'pending' });
 
       const pendingTodos = await todoService.getPendingTodos(testWorkspace, taskId);
-      expect(pendingTodos).toHaveLength(2);
-      expect(pendingTodos.every((t) => t.status === 'pending')).toBe(true);
+      expect(pendingTodos).toHaveLength(3);
+      expect(
+        pendingTodos.every((t) => t.status === 'pending' || t.status === 'in_progress')
+      ).toBe(true);
     });
 
     it('should return empty array when no pending todos', async () => {

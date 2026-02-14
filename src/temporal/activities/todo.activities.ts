@@ -180,6 +180,29 @@ export async function checkTodoDependenciesActivity(
 }
 
 /**
+ * Reset stale in_progress todos back to pending.
+ * Prevents deadlocks where todos are stuck in in_progress after agent crashes.
+ */
+export async function resetStaleTodosActivity(
+  workspacePath: string,
+  taskId?: string,
+  staleMinutes: number = 10
+): Promise<{ resetCount: number }> {
+  try {
+    const actualWorkspacePath = mapWorkspacePath(workspacePath);
+    const resetCount = await todoService.resetStaleTodos(
+      actualWorkspacePath,
+      taskId,
+      staleMinutes
+    );
+
+    return { resetCount };
+  } catch (error: any) {
+    throw new Error(`Failed to reset stale todos: ${error.message}`);
+  }
+}
+
+/**
  * Get all todos for a task (any status)
  */
 export async function getTodosByTaskActivity(

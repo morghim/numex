@@ -154,11 +154,28 @@ export class SessionRepository {
   }
 
   /**
+   * Backward-compatible status-only updater.
+   */
+  updateStatus(sessionId: string, status: 'active' | 'completed' | 'paused'): boolean {
+    const updated = this.update(sessionId, { status });
+    return !!updated;
+  }
+
+  /**
+   * Backward-compatible context-only updater.
+   */
+  updateContext(sessionId: string, context: Record<string, any> | null): boolean {
+    const updated = this.update(sessionId, { context });
+    return !!updated;
+  }
+
+  /**
    * Delete session
    */
-  delete(sessionId: string): void {
+  delete(sessionId: string): boolean {
     const stmt = this.db.prepare('DELETE FROM sessions WHERE session_id = ?');
-    stmt.run(sessionId);
+    const result = stmt.run(sessionId);
+    return result.changes > 0;
   }
 
   /**

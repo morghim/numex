@@ -5,7 +5,7 @@
 
 import { logger } from '../../utils/logger.js';
 import { NativeConnection, Worker } from '@temporalio/worker';
-import { getTemporalConfig } from '../../config/temporal.config.js';
+import { getTemporalConfig, getWorkerScalingConfig } from '../../config/temporal.config.js';
 import { fileURLToPath } from 'node:url';
 
 // Import activities
@@ -26,11 +26,14 @@ import * as mcpTodoSyncActivities from '../activities/mcp-todo-sync.activities.j
 import * as todoAdvancedActivities from '../activities/todo-advanced.activities.js';
 import * as subagentActivities from '../activities/subagent.activities.js';
 import * as skillActivities from '../activities/skill.activities.js';
+import * as decisionActivities from '../activities/decision.activities.js';
 import * as taskIntelligenceActivities from '../activities/task-intelligence.activities.js';
 import * as backlogProcessorActivities from '../activities/backlog-processor.activities.js';
 import * as sessionActivities from '../activities/session.activities.js';
 import * as prReviewActivities from '../activities/pr-review.activities.js';
 import * as learningActivities from '../activities/learning.activities.js';
+import * as kpiActivities from '../activities/kpi.activities.js';
+import * as experienceActivities from '../activities/experience.activities.js';
 
 // Import workflows
 import { taskLifecycleWorkflow } from '../workflows/task-lifecycle.workflow.js';
@@ -66,11 +69,17 @@ async function prewarmEmbeddingModel(): Promise<void> {
 
 async function run() {
   const config = getTemporalConfig();
+  const scalingConfig = getWorkerScalingConfig();
 
   logger.info('🚀 Starting Temporal Worker');
   logger.info(`   Address: ${config.address}`);
   logger.info(`   Namespace: ${config.namespace}`);
   logger.info(`   Task Queue: ${config.taskQueue}`);
+  logger.info(`   Identity: ${scalingConfig.identity}`);
+  logger.info(`   Sticky Queue Timeout: ${scalingConfig.stickyQueueScheduleToStartTimeout}`);
+  logger.info(`   Workflow Thread Pool: ${scalingConfig.workflowThreadPoolSize}`);
+  logger.info(`   Max Concurrent Activities: ${scalingConfig.maxConcurrentActivityTaskExecutions}`);
+  logger.info(`   Max Concurrent Workflow Tasks: ${scalingConfig.maxConcurrentWorkflowTaskExecutions}`);
 
   // Pre-warm embedding model in background (non-blocking)
   prewarmEmbeddingModel();
@@ -89,9 +98,24 @@ async function run() {
     namespace: config.namespace,
     taskQueue: config.taskQueue,
     workflowsPath,
-    // Reduce "Workflow task not found when completing" by giving workflow tasks more time and CPU
-    workflowThreadPoolSize: 2,
-    stickyQueueScheduleToStartTimeout: '30s',
+    // Unique identity per worker instance — required for proper multi-worker scaling.
+    // Without this, Temporal cannot distinguish replicas and may route all sticky
+    // tasks to a single worker.
+    identity: scalingConfig.identity,
+    // Sticky queue timeout: controls how long Temporal waits for the cached worker
+    // before falling back to any available worker. A short value (5s) ensures
+    // activities and workflow tasks are distributed across all workers quickly.
+    // Previously 30s — caused Worker 2+ to sit idle because the workflow stayed
+    // pinned to Worker 1 for the entire execution duration.
+    stickyQueueScheduleToStartTimeout: scalingConfig.stickyQueueScheduleToStartTimeout,
+    // Number of V8 isolates for concurrent workflow task execution.
+    // Previously 2 — too low for multi-worker setups.
+    workflowThreadPoolSize: scalingConfig.workflowThreadPoolSize,
+    // Max concurrent activity task executions per worker.
+    // Prevents a single worker from monopolizing all activity slots.
+    maxConcurrentActivityTaskExecutions: scalingConfig.maxConcurrentActivityTaskExecutions,
+    // Max concurrent workflow task executions per worker.
+    maxConcurrentWorkflowTaskExecutions: scalingConfig.maxConcurrentWorkflowTaskExecutions,
     activities: {
       // GitHub activities
       fetchProjectItems: githubActivities.fetchProjectItems,
@@ -182,6 +206,7 @@ async function run() {
       checkTodosCompletionActivity: todoActivities.checkTodosCompletionActivity,
       checkTodoDependenciesActivity: todoActivities.checkTodoDependenciesActivity,
       getTodosByTaskActivity: todoActivities.getTodosByTaskActivity,
+      resetStaleTodosActivity: todoActivities.resetStaleTodosActivity,
       // Todo verification activities
       verifyTodoCompletionActivity: todoVerificationActivities.verifyTodoCompletionActivity,
       getTodoByIdActivity: todoVerificationActivities.getTodoByIdActivity,
@@ -202,6 +227,8 @@ async function run() {
       discoverSkillsActivity: skillActivities.discoverSkillsActivity,
       matchSkillsToTaskActivity: skillActivities.matchSkillsToTaskActivity,
       applySkillsToPromptActivity: skillActivities.applySkillsToPromptActivity,
+      // Decision activities
+      evaluateDecisionActivity: decisionActivities.evaluateDecisionActivity,
       // Backlog processor activities
       processBacklogItem: backlogProcessorActivities.processBacklogItem,
       syncBacklogFromGitHub: backlogProcessorActivities.syncBacklogFromGitHub,
@@ -223,10 +250,19 @@ async function run() {
       getTaskPatternsActivity: learningActivities.getTaskPatternsActivity,
       getPatternStatsActivity: learningActivities.getPatternStatsActivity,
       buildLearnedContextActivity: learningActivities.buildLearnedContextActivity,
+      // KPI activities
+      recordTaskOutcomeKpiActivity: kpiActivities.recordTaskOutcomeKpiActivity,
+      recordSuggestionKpiActivity: kpiActivities.recordSuggestionKpiActivity,
+      recordRuleEffectivenessKpiActivity: kpiActivities.recordRuleEffectivenessKpiActivity,
+      recordSkillRoiKpiActivity: kpiActivities.recordSkillRoiKpiActivity,
+      getKpiDashboardActivity: kpiActivities.getKpiDashboardActivity,
+      snapshotKpiDashboardActivity: kpiActivities.snapshotKpiDashboardActivity,
+      // Experience activities
+      captureExperienceActivity: experienceActivities.captureExperienceActivity,
     },
   });
 
-  logger.info('✅ Worker created');
+  logger.info(`✅ Worker created [${scalingConfig.identity}]`);
   logger.info('📋 Registered activities:');
   logger.info('   - GitHub activities');
   logger.info('   - Agent activities');
@@ -263,8 +299,14 @@ async function run() {
   logger.info('   - planningWorkflow');
   logger.info('   - buildAndFixWorkflow');
   logger.info('   - todoLoopWorkflow');
+  logger.info('⚙️  Scaling config:');
+  logger.info(`   - Identity: ${scalingConfig.identity}`);
+  logger.info(`   - Sticky queue timeout: ${scalingConfig.stickyQueueScheduleToStartTimeout}`);
+  logger.info(`   - Workflow thread pool: ${scalingConfig.workflowThreadPoolSize}`);
+  logger.info(`   - Max concurrent activities: ${scalingConfig.maxConcurrentActivityTaskExecutions}`);
+  logger.info(`   - Max concurrent workflow tasks: ${scalingConfig.maxConcurrentWorkflowTaskExecutions}`);
   logger.info('');
-  logger.info('⏳ Waiting for work...');
+  logger.info(`⏳ Worker [${scalingConfig.identity}] waiting for work...`);
 
   // Run worker
   await worker.run();

@@ -3,7 +3,7 @@
 services:
   temporal:
     image: temporalio/auto-setup:latest
-    container_name: temporal
+#    container_name: temporal
     ports:
       - "7233:7233"  # gRPC
       - "8088:8088"  # UI
@@ -28,7 +28,7 @@ services:
 
   postgresql:
     image: postgres:15-alpine
-    container_name: temporal-postgresql
+ #   container_name: temporal-postgresql
     environment:
       - POSTGRES_USER=temporal
       - POSTGRES_PASSWORD=temporal
@@ -48,7 +48,7 @@ services:
 
   temporal-ui:
     image: temporalio/ui:latest
-    container_name: temporal-ui
+  #  container_name: temporal-ui
     ports:
       - "8080:8080"
     environment:
@@ -76,6 +76,13 @@ services:
       - TEMPORAL_ADDRESS=temporal:7233
       - TEMPORAL_NAMESPACE=default
       - TEMPORAL_TASK_QUEUE=opencode-tasks
+      # Worker scaling — each replica gets a unique identity from its hostname.
+      # Temporal uses this to distinguish workers and distribute tasks evenly.
+      # Sticky queue timeout (5s) ensures fast failover to other workers.
+      - TEMPORAL_STICKY_QUEUE_TIMEOUT=${TEMPORAL_STICKY_QUEUE_TIMEOUT:-5s}
+      - TEMPORAL_WORKFLOW_THREAD_POOL_SIZE=${TEMPORAL_WORKFLOW_THREAD_POOL_SIZE:-4}
+      - TEMPORAL_MAX_CONCURRENT_ACTIVITIES=${TEMPORAL_MAX_CONCURRENT_ACTIVITIES:-10}
+      - TEMPORAL_MAX_CONCURRENT_WORKFLOW_TASKS=${TEMPORAL_MAX_CONCURRENT_WORKFLOW_TASKS:-6}
       # Workspace configuration (mapped path in Docker container)
       # This is the path inside the container where workspace is mounted
       - WORKSPACE_PATH=/workspace
@@ -95,6 +102,8 @@ services:
       - ENABLE_SUBAGENTS=${ENABLE_SUBAGENTS:-false}
       - GITHUB_REVIEW_TOKEN=${GITHUB_REVIEW_TOKEN}
       - GITHUB_TOOLSETS="all"
+      # Snapshots directory - MUST be outside project root to prevent agent path traversal
+      - SNAPSHOTS_DIR=/app/workspace-snapshots
     volumes:
       # Use named volumes to avoid permission issues
       - worker-workspace:/workspace:rw
@@ -127,13 +136,14 @@ services:
       timeout: 10s
       retries: 3
       start_period: 40s
-
+    deploy:
+      replicas: ${WORKER_REPLICA:-2}
   # API Service - Dedicated API server for management operations
   api:
     build:
       context: .
       dockerfile: Dockerfile.api
-    container_name: opencode-api
+   # container_name: opencode-api
     restart: unless-stopped
     environment:
       # Server configuration
@@ -165,6 +175,7 @@ services:
       # Cursor configuration
       - CURSOR_API_KEY=${CURSOR_API_KEY:-}
       - GITHUB_TOOLSETS="all"
+      - SNAPSHOTS_DIR=/app/workspace-snapshots
 
     volumes:
       # Use named volumes to avoid permission issues
@@ -173,7 +184,7 @@ services:
       - worker-workspaces:/workspaces:rw
       - api-data:/app/data:rw
       - api-logs:/app/logs:rw
-      - api-snapshots:/app/workspace-snapshots:rw
+      - worker-snapshots:/app/workspace-snapshots:rw
  #     - ${AGENT_CMD:-/home/github/.local/bin/agent}:/usr/local/bin/agent:ro
       # Mount Cursor global config from host
 #      - ~/.cursor:/root/.cursor:ro
@@ -199,7 +210,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.frontend
-    container_name: opencode-frontend
+    #container_name: opencode-frontend
     restart: unless-stopped
     networks:
       - temporal-network
@@ -213,7 +224,7 @@ services:
   # Nginx Reverse Proxy - Routes HTTP traffic to appropriate services
   nginx:
     image: nginx:alpine
-    container_name: opencode-nginx
+    #container_name: opencode-nginx
     restart: unless-stopped
     ports:
       - "${NGINX_HTTP_PORT:-80}:80"
@@ -240,7 +251,7 @@ services:
     build:
        context: .
        dockerfile: Dockerfile
-    container_name: opencode-webhook
+    #container_name: opencode-webhook
     restart: unless-stopped
     environment:
       # Server configuration

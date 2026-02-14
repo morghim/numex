@@ -1,19 +1,35 @@
 # Production Docker Compose Configuration
-# Optimized for production deployment with proper resource limits and health checks
+# Optimized for production deployment with proper resource limits, health checks,
+# pinned versions, controlled migrations, monitoring, and security hardening.
+#
+# Usage:
+#   First run (initialize schema):
+#     docker compose -f docker-compose.prod.yml up temporal-migrate
+#   Start all services:
+#     docker compose -f docker-compose.prod.yml up -d
+#
+# IMPORTANT: Set strong passwords in .env file before deploying!
+#   POSTGRES_USER, POSTGRES_PASSWORD, GRAFANA_PASSWORD
 
 services:
-  # PostgreSQL Database
+  # ============================================================
+  # Infrastructure: Database
+  # ============================================================
+
+  # PostgreSQL Database - Primary persistence layer
   postgresql:
-    image: postgres:15-alpine
+    image: postgres:15.6-alpine
     container_name: opencode-postgresql
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-temporal}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-temporal}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
       POSTGRES_DB: ${POSTGRES_DB:-temporal}
       PGDATA: /var/lib/postgresql/data/pgdata
-    ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+    # Do NOT expose PostgreSQL externally in production
+    # Uncomment only for debugging:
+    # ports:
+    #   - "${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
       - ./scripts/setup/init-db.sh:/docker-entrypoint-initdb.d/init-db.sh:ro
@@ -34,33 +50,74 @@ services:
           cpus: '0.5'
           memory: 512M
 
-  # Temporal Server
+  # ============================================================
+  # Infrastructure: Temporal (Workflow Engine)
+  # ============================================================
+
+  # Temporal Schema Migration - Runs once to initialize/update DB schema
+  # Run manually before starting Temporal server:
+  #   docker compose -f docker-compose.prod.yml up temporal-migrate
+  temporal-migrate:
+    image: temporalio/admin-tools:1.24.2-tctl-1.18.1-cli-1.0.0
+    container_name: opencode-temporal-migrate
+    environment:
+      - DB=postgres12
+      - DB_PORT=5432
+      - POSTGRES_USER=${POSTGRES_USER:-temporal}
+      - POSTGRES_PWD=${POSTGRES_PASSWORD}
+      - POSTGRES_SEEDS=postgresql
+    networks:
+      - opencode-network
+    depends_on:
+      postgresql:
+        condition: service_healthy
+    entrypoint: ["bash", "-c"]
+    command:
+      - |
+        echo '=== Running Temporal schema migrations ===' &&
+        temporal-sql-tool --plugin postgres12 --ep postgresql -u $${POSTGRES_USER:-temporal} -pw $${POSTGRES_PWD} -p 5432 setup-schema -v 0.0 2>/dev/null || true &&
+        temporal-sql-tool --plugin postgres12 --ep postgresql -u $${POSTGRES_USER:-temporal} -pw $${POSTGRES_PWD} -p 5432 update-schema -d /etc/temporal/schema/postgresql/v12/temporal/versioned &&
+        temporal-sql-tool --plugin postgres12 --ep postgresql -u $${POSTGRES_USER:-temporal} -pw $${POSTGRES_PWD} -p 5432 --db temporal_visibility setup-schema -v 0.0 2>/dev/null || true &&
+        temporal-sql-tool --plugin postgres12 --ep postgresql -u $${POSTGRES_USER:-temporal} -pw $${POSTGRES_PWD} -p 5432 --db temporal_visibility update-schema -d /etc/temporal/schema/postgresql/v12/visibility/versioned &&
+        echo '=== Schema migrations completed successfully ==='
+    restart: "no"
+
+  # Temporal Server - Workflow orchestration engine (pinned version)
+  # Uses auto-setup with SKIP_SCHEMA_SETUP=true so it only handles:
+  #   - Resolving hostname to IP for ringpop broadcastAddress
+  #   - Registering the default namespace
+  # Schema migrations are handled separately by temporal-migrate service.
   temporal:
-    image: temporalio/auto-setup:latest
+    image: temporalio/auto-setup:1.24.2
     container_name: opencode-temporal
     restart: unless-stopped
     environment:
       - DB=postgres12
       - DB_PORT=5432
       - POSTGRES_USER=${POSTGRES_USER:-temporal}
-      - POSTGRES_PWD=${POSTGRES_PASSWORD:-temporal}
+      - POSTGRES_PWD=${POSTGRES_PASSWORD}
       - POSTGRES_SEEDS=postgresql
+      - SKIP_SCHEMA_SETUP=true
+      - SKIP_DEFAULT_NAMESPACE_CREATION=false
     ports:
       - "${TEMPORAL_PORT:-7233}:7233"
+      # Metrics port for Prometheus scraping
       - "${TEMPORAL_METRICS_PORT:-8088}:8088"
     volumes:
       - temporal-data:/var/lib/temporal
     networks:
       - opencode-network
     depends_on:
+      temporal-migrate:
+        condition: service_completed_successfully
       postgresql:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "tctl", "--address", "localhost:7233", "cluster", "health"]
+      test: ["CMD", "tctl", "--address", "temporal:7233", "cluster", "health"]
       interval: 30s
       timeout: 10s
-      retries: 5
-      start_period: 60s
+      retries: 10
+      start_period: 90s
     deploy:
       resources:
         limits:
@@ -70,21 +127,23 @@ services:
           cpus: '0.5'
           memory: 512M
 
-  # Temporal UI
+  # Temporal UI - Web interface for monitoring workflows
   temporal-ui:
-    image: temporalio/ui:latest
+    image: temporalio/ui:2.31.2
     container_name: opencode-temporal-ui
     restart: unless-stopped
     environment:
       - TEMPORAL_ADDRESS=temporal:7233
       - TEMPORAL_CORS_ORIGINS=http://localhost:3000,http://localhost:8081
-    ports:
-      - "${TEMPORAL_UI_PORT:-8080}:8080"
+    # Only accessible through nginx in production
+    # Uncomment for direct access during debugging:
+    # ports:
+    #   - "${TEMPORAL_UI_PORT:-8080}:8080"
     networks:
       - opencode-network
     depends_on:
       temporal:
-        condition: service_started
+        condition: service_healthy
     deploy:
       resources:
         limits:
@@ -94,7 +153,79 @@ services:
           cpus: '0.25'
           memory: 256M
 
-  # Temporal Worker
+  # ============================================================
+  # Infrastructure: Monitoring
+  # ============================================================
+
+  # Prometheus - Metrics collection and alerting
+  prometheus:
+    image: prom/prometheus:v2.50.0
+    container_name: opencode-prometheus
+    restart: unless-stopped
+    volumes:
+      - ./config/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    networks:
+      - opencode-network
+    ports:
+      - "${PROMETHEUS_PORT:-9090}:9090"
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:9090/-/healthy"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 1G
+        reservations:
+          cpus: '0.25'
+          memory: 256M
+
+  # Grafana - Metrics visualization and dashboards
+  grafana:
+    image: grafana/grafana:10.3.1
+    container_name: opencode-grafana
+    restart: unless-stopped
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_PASSWORD:-admin}
+      - GF_USERS_ALLOW_SIGN_UP=false
+      - GF_SERVER_ROOT_URL=%(protocol)s://%(domain)s:%(http_port)s/grafana/
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./config/grafana/provisioning:/etc/grafana/provisioning:ro
+    networks:
+      - opencode-network
+    ports:
+      - "${GRAFANA_PORT:-3002}:3000"
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:3000/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 512M
+        reservations:
+          cpus: '0.25'
+          memory: 256M
+
+  # ============================================================
+  # Application Services
+  # ============================================================
+
+  # Temporal Worker - Processes workflow tasks
+  # When scaling with replicas, each worker gets a unique identity from its
+  # container hostname. The short sticky queue timeout (5s) ensures Temporal
+  # distributes workflow and activity tasks across all worker replicas evenly.
   temporal-worker:
     build:
       context: .
@@ -107,66 +238,90 @@ services:
       - TEMPORAL_ADDRESS=temporal:7233
       - TEMPORAL_NAMESPACE=${TEMPORAL_NAMESPACE:-default}
       - TEMPORAL_TASK_QUEUE=${TEMPORAL_TASK_QUEUE:-opencode-tasks}
+      # Worker scaling — each replica gets a unique identity from its hostname.
+      # Temporal uses this to distinguish workers and distribute tasks evenly.
+      - TEMPORAL_STICKY_QUEUE_TIMEOUT=${TEMPORAL_STICKY_QUEUE_TIMEOUT:-5s}
+      - TEMPORAL_WORKFLOW_THREAD_POOL_SIZE=${TEMPORAL_WORKFLOW_THREAD_POOL_SIZE:-4}
+      - TEMPORAL_MAX_CONCURRENT_ACTIVITIES=${TEMPORAL_MAX_CONCURRENT_ACTIVITIES:-10}
+      - TEMPORAL_MAX_CONCURRENT_WORKFLOW_TASKS=${TEMPORAL_MAX_CONCURRENT_WORKFLOW_TASKS:-6}
       # Workspace configuration
-      - WORKSPACE_PATH=/workspace
-      # Workspaces directory (where multiple project workspaces are stored)
-      # Can be overridden with WORKSPACES_DIR environment variable
+      - WORKSPACE_PATH=/workspaces
       - WORKSPACES_DIR=/workspaces
+      - SNAPSHOTS_DIR=/app/workspace-snapshots
       - AGENT_CMD=/usr/local/bin/agent
       # Node environment
       - NODE_ENV=production
       - DOCKER_CONTAINER=true
-      # GitHub token
+      # GitHub tokens
       - GITHUB_TOKEN=${GITHUB_TOKEN}
       - GH_TOKEN=${GITHUB_TOKEN}
+      - GITHUB_REVIEW_TOKEN=${GITHUB_REVIEW_TOKEN:-${GITHUB_TOKEN}}
+      - GITHUB_TOOLSETS=all
+      # Cursor configuration
+      - CURSOR_API_KEY=${CURSOR_API_KEY:-}
       # OpenCode configuration
       - MODEL=${MODEL:-anthropic/claude-3-5-sonnet-20241022}
+      - MODEL_FALLBACK=${MODEL_FALLBACK:-auto}
       - OPENCODE_SERVER_URL=${OPENCODE_SERVER_URL:-http://localhost:8080}
+      # Git configuration
+      - GIT_USER_NAME=${GIT_USER_NAME:-numrh-saas}
+      - GIT_USER_EMAIL=${GIT_USER_EMAIL:-info@numrh.com}
+      # Feature flags
+      - ENABLE_SUBAGENTS=${ENABLE_SUBAGENTS:-false}
+      # Learning loop
+      - EMBEDDING_MODEL=${EMBEDDING_MODEL:-BGESmallEN}
+      - LEARNING_PATTERN_THRESHOLD=${LEARNING_PATTERN_THRESHOLD:-3}
+      - LEARNING_RULE_THRESHOLD=${LEARNING_RULE_THRESHOLD:-3}
+      - NODE_OPTIONS=--max-old-space-size=1024
     volumes:
-      # Use named volumes to avoid permission issues
       - worker-workspace:/workspace:rw
-      # Workspaces directory - use named volume (default) or host directory mount
-      # Option 1: Named volume (default - data persists in Docker volume)
       - worker-workspaces:/workspaces:rw
-      # Option 2: Host directory mount (uncomment to use host directory instead)
-      # - ${WORKSPACES_HOST_DIR:-./workspaces}:/workspaces:rw
       - worker-snapshots:/app/workspace-snapshots:rw
       - worker-logs:/app/logs:rw
+      # Mount Cursor global config from host
+      - .cursur:/root/.cursor/
     networks:
       - opencode-network
     depends_on:
       temporal:
-        condition: service_started
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://localhost:3001/health', (r) => { process.exit(r.statusCode === 200 ? 0 : 1) }).on('error', () => process.exit(1))"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
     deploy:
-      resources:
-        limits:
-          cpus: '1.5'
-          memory: 2G
-        reservations:
-          cpus: '0.5'
-          memory: 512M
+#      resources:
+#        limits:
+#          cpus: '1.5'
+#          memory: 2G
+#        reservations:
+#          cpus: '0.5'
+#          memory: 512M
       replicas: ${WORKER_REPLICAS:-1}
 
-  # Webhook Server + UI
+  # Webhook Server - GitHub webhook handler (built from source)
   webhook:
-    image: opencode-github-bridge:latest
-    # Alternative: build from Dockerfile (uncomment to build instead of using pre-built image)
-    # build:
-    #   context: .
-    #   dockerfile: Dockerfile
-    #   args:
-    #     NODE_ENV: production
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        NODE_ENV: production
     container_name: opencode-webhook
     restart: unless-stopped
     environment:
       # Server configuration
       - PORT=${PORT:-8081}
       - NODE_ENV=production
+      - DOCKER_CONTAINER=true
       # OpenCode configuration
       - OPENCODE_SERVER_URL=${OPENCODE_SERVER_URL:-http://localhost:8080}
       - MODEL=${MODEL:-anthropic/claude-3-5-sonnet-20241022}
       # GitHub configuration
       - GITHUB_TOKEN=${GITHUB_TOKEN}
+      - GH_TOKEN=${GITHUB_TOKEN}
+      - GITHUB_REVIEW_TOKEN=${GITHUB_REVIEW_TOKEN:-${GITHUB_TOKEN}}
       - GITHUB_WEBHOOK_SECRET=${GITHUB_WEBHOOK_SECRET}
       # Temporal configuration
       - TEMPORAL_ADDRESS=temporal:7233
@@ -174,8 +329,6 @@ services:
       - TEMPORAL_TASK_QUEUE=${TEMPORAL_TASK_QUEUE:-opencode-tasks}
       # Workspace configuration
       - WORKSPACE_PATH=/workspace
-      # Workspaces directory (where multiple project workspaces are stored)
-      # Can be overridden with WORKSPACES_DIR environment variable
       - WORKSPACES_DIR=/workspaces
       - SESSIONS_FILE=/app/data/sessions.json
       # Snapshot cleanup
@@ -183,12 +336,12 @@ services:
       - SNAPSHOT_KEEP_LATEST=${SNAPSHOT_KEEP_LATEST:-3}
       # Metrics
       - METRICS_ENABLED=${METRICS_ENABLED:-true}
-    ports:
-      - "${PORT:-8081}:8081"
+    # Only accessible through nginx in production
+    # Uncomment for direct access during debugging:
+    # ports:
+    #   - "${PORT:-8081}:8081"
     volumes:
-      # Use named volumes to avoid permission issues
       - webhook-workspace:/workspace:rw
-      # Share workspaces directory with worker service
       - worker-workspaces:/workspaces:rw
       - webhook-data:/app/data:rw
       - webhook-logs:/app/logs:rw
@@ -197,7 +350,7 @@ services:
       - opencode-network
     depends_on:
       temporal:
-        condition: service_started
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8081/health"]
       interval: 30s
@@ -224,33 +377,41 @@ services:
     environment:
       # Server configuration
       - NODE_ENV=production
+      - DOCKER_CONTAINER=true
       - API_PORT=3001
       - PORT=3001
       # GitHub configuration
       - GITHUB_TOKEN=${GITHUB_TOKEN}
+      - GH_TOKEN=${GITHUB_TOKEN}
+      - GITHUB_REVIEW_TOKEN=${GITHUB_REVIEW_TOKEN:-${GITHUB_TOKEN}}
       - GITHUB_WEBHOOK_SECRET=${GITHUB_WEBHOOK_SECRET}
       # Temporal configuration
       - TEMPORAL_ADDRESS=temporal:7233
       - TEMPORAL_NAMESPACE=${TEMPORAL_NAMESPACE:-default}
       - TEMPORAL_TASK_QUEUE=${TEMPORAL_TASK_QUEUE:-opencode-tasks}
       # Workspace configuration
-      - WORKSPACE_PATH=/workspace
+      - WORKSPACE_PATH=/workspaces
+      - WORKSPACES_DIR=/workspaces
       - SESSIONS_FILE=/app/data/sessions.json
+      - SNAPSHOTS_DIR=/app/workspace-snapshots
       # Database configuration
       - DATABASE_PATH=/app/data/database.db
+      # Cursor configuration
+      - CURSOR_API_KEY=${CURSOR_API_KEY:-}
+      - GITHUB_TOOLSETS=all
     volumes:
-      # Use named volumes to avoid permission issues
       - api-workspace:/workspace:rw
-      # Share workspaces directory with worker service
       - worker-workspaces:/workspaces:rw
       - api-data:/app/data:rw
       - api-logs:/app/logs:rw
       - api-snapshots:/app/workspace-snapshots:rw
+      # Mount Cursor global config from host
+      - .cursur:/root/.cursor/
     networks:
       - opencode-network
     depends_on:
       temporal:
-        condition: service_started
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:3001/health"]
       interval: 30s
@@ -290,9 +451,13 @@ services:
           cpus: '0.25'
           memory: 256M
 
+  # ============================================================
+  # Reverse Proxy
+  # ============================================================
+
   # Nginx Reverse Proxy - Routes HTTP traffic to appropriate services
   nginx:
-    image: nginx:alpine
+    image: nginx:1.25.4-alpine
     container_name: opencode-nginx
     restart: unless-stopped
     ports:
@@ -326,10 +491,19 @@ services:
           cpus: '0.25'
           memory: 128M
 
+# ============================================================
+# Volumes
+# ============================================================
 volumes:
+  # Database
   postgres-data:
     driver: local
   temporal-data:
+    driver: local
+  # Monitoring
+  prometheus-data:
+    driver: local
+  grafana-data:
     driver: local
   # API service volumes
   api-workspace:
@@ -359,6 +533,9 @@ volumes:
   webhook-snapshots:
     driver: local
 
+# ============================================================
+# Networks
+# ============================================================
 networks:
   opencode-network:
     driver: bridge

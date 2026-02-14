@@ -8,7 +8,9 @@ echo "🔧 Initializing OpenCode Database..."
 
 # Create additional databases if needed
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<-EOSQL
-    -- Temporal database is already created by default
+    -- Create temporal_visibility database (required by Temporal for advanced visibility)
+    SELECT 'CREATE DATABASE temporal_visibility OWNER ${POSTGRES_USER}'
+    WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'temporal_visibility')\gexec
     
     -- Create extension for better performance
     CREATE EXTENSION IF NOT EXISTS pg_stat_statements;

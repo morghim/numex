@@ -16,6 +16,7 @@ import {
   formatAlreadyProcessed,
   formatProcessing,
   formatStatus,
+  formatHelp,
 } from '../utils/webhook.helpers.js';
 import { buildCommandKey } from '../../services/command-run.service.js';
 
@@ -77,6 +78,12 @@ export async function handleMentionCommandFromIssueComment(payload: MentionComma
         createdAt: r.createdAt?.toISOString?.() || undefined,
       })))
     );
+    return;
+  }
+
+  // /help — show available commands
+  if (parsed.command === '/help') {
+    await githubService.postComment(repo, issueNum, formatHelp());
     return;
   }
 

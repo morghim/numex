@@ -6,20 +6,20 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // Mock dependencies
-vi.mock('../../services/todo-parallel.service', () => ({
+vi.mock('../../../services/todo-parallel.service', () => ({
   todoParallelService: {
     groupIndependentTodos: vi.fn(),
     canProcessInParallel: vi.fn(),
   },
 }));
 
-vi.mock('../../services/todo-visualization.service', () => ({
+vi.mock('../../../services/todo-visualization.service', () => ({
   todoVisualizationService: {
     generateVisualizations: vi.fn(),
   },
 }));
 
-vi.mock('../../utils/workspace-path', () => ({
+vi.mock('../../../utils/workspace-path', () => ({
   mapWorkspacePath: vi.fn((path) => path),
 }));
 
@@ -28,12 +28,14 @@ import {
   canProcessTodosInParallelActivity,
   generateTodoVisualizationActivity,
 } from '../todo-advanced.activities';
-import { todoParallelService } from '../../services/todo-parallel.service';
-import { todoVisualizationService } from '../../services/todo-visualization.service';
+import { todoParallelService } from '../../../services/todo-parallel.service';
+import { todoVisualizationService } from '../../../services/todo-visualization.service';
+import { mapWorkspacePath } from '../../../utils/workspace-path';
 
 describe('Advanced Todo Activities', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(mapWorkspacePath).mockImplementation((path) => path);
   });
 
   describe('groupIndependentTodosActivity', () => {

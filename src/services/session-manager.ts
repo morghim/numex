@@ -2,6 +2,10 @@
  * Session management service
  * Handles loading, saving, and retrieving session information for repo#issue → Cursor session mapping.
  *
+ * Sessions are now **workspace-scoped**: the key includes the agent workspace path so that
+ * different agent types (planner, frontend, etc.) each get their own Cursor session.
+ * This prevents cross-workspace context leakage that caused agents to escape their sandbox.
+ *
  * Storage: JSON file (config.sessionsFile). This is separate from SessionRepository (DB sessions table),
  * which stores task/agent execution context (projectId, taskId, agentId). Do not use SessionRepository
  * for issue→session lookup; use this SessionManager only for that.
@@ -9,7 +13,7 @@
 
 import { promises as fs } from 'fs';
 import type { SessionMapping, SessionInfo } from '../types/index.js';
-import { getIssueKey } from '../utils/paths.js';
+import { getSessionKey } from '../utils/paths.js';
 import { config } from '../config/index.js';
 import { logger } from '../utils/logger.js';
 
@@ -50,12 +54,14 @@ export class SessionManager {
   }
 
   /**
-   * Get session ID for an issue
+   * Get session ID for an issue, scoped to a specific workspace.
+   * @param agentWorkspacePath - When provided, the lookup is scoped to this workspace.
+   *   Different agent workspaces will have independent sessions.
    */
-  async getSessionId(repo: string, issueNum: number): Promise<string | null> {
+  async getSessionId(repo: string, issueNum: number, agentWorkspacePath?: string): Promise<string | null> {
     try {
       const sessions = await this.loadSessions();
-      const key = getIssueKey(repo, issueNum);
+      const key = getSessionKey(repo, issueNum, agentWorkspacePath);
       return sessions[key]?.sessionId || null;
     } catch (e) {
       logger.error('Error getting session ID', { error: e });
@@ -64,12 +70,13 @@ export class SessionManager {
   }
 
   /**
-   * Get full session info for an issue
+   * Get full session info for an issue, scoped to a specific workspace.
+   * @param agentWorkspacePath - When provided, the lookup is scoped to this workspace.
    */
-  async getSessionInfo(repo: string, issueNum: number): Promise<SessionInfo | null> {
+  async getSessionInfo(repo: string, issueNum: number, agentWorkspacePath?: string): Promise<SessionInfo | null> {
     try {
       const sessions = await this.loadSessions();
-      const key = getIssueKey(repo, issueNum);
+      const key = getSessionKey(repo, issueNum, agentWorkspacePath);
       const session = sessions[key];
       if (!session) return null;
       
@@ -88,17 +95,19 @@ export class SessionManager {
   }
 
   /**
-   * Save session ID for an issue
+   * Save session ID for an issue, scoped to a specific workspace.
+   * @param agentWorkspacePath - When provided, the session is stored under a workspace-scoped key.
    */
   async saveSession(
     repo: string,
     issueNum: number,
     sessionId: string,
-    snapshotWorkspacePath?: string
+    snapshotWorkspacePath?: string,
+    agentWorkspacePath?: string
   ): Promise<void> {
     try {
       const sessions = await this.loadSessions();
-      const key = getIssueKey(repo, issueNum);
+      const key = getSessionKey(repo, issueNum, agentWorkspacePath);
       const now = new Date().toISOString();
 
       sessions[key] = {

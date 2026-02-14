@@ -28,21 +28,25 @@ export async function updateTaskStateActivity(
     // Map workspace path for Docker container
     const actualWorkspacePath = mapWorkspacePath(workspacePath);
     
-    // Create caller context for tracking
-    const callerContext: TaskServiceCallerContext = {
-      workflowName: workflowName || 'unknown',
-      activityName: 'updateTaskStateActivity',
-      source: 'temporal-activity',
-      workspaceSource: 'input.workspacePath',
-      additionalInfo: {
-        taskId,
-        newState,
-        mappedPath: actualWorkspacePath,
-        workflowName: workflowName || 'unknown',
-      },
-    };
-    
-    const result = await taskService.updateTaskState(actualWorkspacePath, taskId, newState, callerContext);
+    const result = workflowName
+      ? await taskService.updateTaskState(
+          actualWorkspacePath,
+          taskId,
+          newState,
+          {
+            workflowName,
+            activityName: 'updateTaskStateActivity',
+            source: 'temporal-activity',
+            workspaceSource: 'input.workspacePath',
+            additionalInfo: {
+              taskId,
+              newState,
+              mappedPath: actualWorkspacePath,
+              workflowName,
+            },
+          } satisfies TaskServiceCallerContext
+        )
+      : await taskService.updateTaskState(actualWorkspacePath, taskId, newState);
     logger.info(`✅ [Activity] Task state updated successfully`);
     logger.info(`   Task ID: ${taskId}`);
     logger.info(`   State: ${newState}`);
@@ -79,21 +83,25 @@ export async function assignTaskActivity(
     // Map workspace path for Docker container
     const actualWorkspacePath = mapWorkspacePath(workspacePath);
     
-    // Create caller context for tracking
-    const callerContext: TaskServiceCallerContext = {
-      workflowName: workflowName || 'unknown',
-      activityName: 'assignTaskActivity',
-      source: 'temporal-activity',
-      workspaceSource: 'input.workspacePath',
-      additionalInfo: {
-        taskId,
-        agentId,
-        mappedPath: actualWorkspacePath,
-        workflowName: workflowName || 'unknown',
-      },
-    };
-    
-    const result = await taskService.assignTask(actualWorkspacePath, taskId, agentId, callerContext);
+    const result = workflowName
+      ? await taskService.assignTask(
+          actualWorkspacePath,
+          taskId,
+          agentId,
+          {
+            workflowName,
+            activityName: 'assignTaskActivity',
+            source: 'temporal-activity',
+            workspaceSource: 'input.workspacePath',
+            additionalInfo: {
+              taskId,
+              agentId,
+              mappedPath: actualWorkspacePath,
+              workflowName,
+            },
+          } satisfies TaskServiceCallerContext
+        )
+      : await taskService.assignTask(actualWorkspacePath, taskId, agentId);
     logger.info(`✅ [Activity] Task assigned successfully`);
     logger.info(`   Task ID: ${taskId}`);
     logger.info(`   Agent ID: ${agentId}`);
@@ -121,20 +129,23 @@ export async function getTaskActivity(
     // Map workspace path for Docker container
     const actualWorkspacePath = mapWorkspacePath(workspacePath);
     
-    // Create caller context for tracking
-    const callerContext: TaskServiceCallerContext = {
-      workflowName: workflowName || 'unknown',
-      activityName: 'getTaskActivity',
-      source: 'temporal-activity',
-      workspaceSource: 'input.workspacePath',
-      additionalInfo: {
-        taskId,
-        mappedPath: actualWorkspacePath,
-        workflowName: workflowName || 'unknown',
-      },
-    };
-    
-    return await taskService.getTask(actualWorkspacePath, taskId, callerContext);
+    return workflowName
+      ? await taskService.getTask(
+          actualWorkspacePath,
+          taskId,
+          {
+            workflowName,
+            activityName: 'getTaskActivity',
+            source: 'temporal-activity',
+            workspaceSource: 'input.workspacePath',
+            additionalInfo: {
+              taskId,
+              mappedPath: actualWorkspacePath,
+              workflowName,
+            },
+          } satisfies TaskServiceCallerContext
+        )
+      : await taskService.getTask(actualWorkspacePath, taskId);
   } catch (error: any) {
     throw new Error(`Failed to get task: ${error.message}`);
   }

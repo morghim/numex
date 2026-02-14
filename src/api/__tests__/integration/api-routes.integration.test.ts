@@ -9,6 +9,30 @@ import express from 'express';
 import cookieParser from 'cookie-parser';
 import apiRoutes from '../../routes/index.js';
 import { config } from '../../../config/index.js';
+import { authService } from '../../../services/auth.service.js';
+import { projectService } from '../../../services/project.service.js';
+
+vi.mock('../../../services/auth.service.js', () => ({
+  authService: {
+    login: vi.fn(),
+    logout: vi.fn(),
+    refreshAccessToken: vi.fn(),
+    verifyAccessToken: vi.fn(),
+    getUserById: vi.fn(),
+    hasPermission: vi.fn(),
+    logAudit: vi.fn(),
+  },
+}));
+
+vi.mock('../../../services/project.service.js', () => ({
+  projectService: {
+    getProjectByWorkspace: vi.fn(),
+    createProject: vi.fn(),
+    getAllProjects: vi.fn(),
+    getProject: vi.fn(),
+    deleteProject: vi.fn(),
+  },
+}));
 
 describe('API Routes Integration Tests', () => {
   let app: express.Application;
@@ -23,6 +47,8 @@ describe('API Routes Integration Tests', () => {
     });
     app.use('/api', apiRoutes);
     vi.clearAllMocks();
+    vi.mocked(authService.verifyAccessToken).mockReturnValue({ userId: 'user-1' } as any);
+    vi.mocked(authService.getUserById).mockResolvedValue({ id: 'user-1', status: 'active' } as any);
   });
 
   describe('Health Check', () => {
@@ -38,9 +64,7 @@ describe('API Routes Integration Tests', () => {
 
   describe('Authentication Flow', () => {
     it('should handle login and return tokens', async () => {
-      // Mock auth service
-      const { authService } = await import('../../../services/auth.service.js');
-      (authService.login as any).mockResolvedValue({
+      vi.mocked(authService.login).mockResolvedValue({
         user: { id: 'user-1', username: 'testuser' },
         tokens: {
           accessToken: 'access-token',
@@ -61,26 +85,31 @@ describe('API Routes Integration Tests', () => {
 
   describe('Project Management Flow', () => {
     it('should create, list, and delete projects', async () => {
-      // This would require actual database setup
-      // For now, we'll test the route structure
-      const { projectService } = await import('../../../services/project.service.js');
-      
-      (projectService.getProjectByWorkspace as any).mockResolvedValue(null);
-      (projectService.createProject as any).mockResolvedValue({
+      const workspacePath = process.cwd();
+
+      vi.mocked(projectService.getProjectByWorkspace).mockResolvedValue(null);
+      vi.mocked(projectService.createProject).mockResolvedValue({
         project: {
           id: 'project-1',
           name: 'Test Project',
-          workspacePath: '/test/workspace',
+          workspacePath,
         },
         agents: [],
       });
+      vi.mocked(projectService.getAllProjects).mockResolvedValue([
+        {
+          id: 'project-1',
+          name: 'Test Project',
+          workspacePath,
+        } as any,
+      ]);
 
       // Create project
       const createResponse = await request(app)
         .post('/api/projects')
         .set('Cookie', 'accessToken=valid-token')
         .send({
-          workspacePath: '/test/workspace',
+          workspacePath,
           name: 'Test Project',
         })
         .expect(201);

@@ -10,6 +10,8 @@ import { SessionManager } from '../session-manager';
 
 // Mock fs module
 vi.mock('fs', () => ({
+  existsSync: vi.fn(() => true),
+  mkdirSync: vi.fn(),
   promises: {
     readFile: vi.fn(),
     writeFile: vi.fn(),

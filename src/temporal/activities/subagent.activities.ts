@@ -4,10 +4,10 @@
  */
 
 import { logger } from '../../utils/logger.js';
-import { proxyActivities } from '@temporalio/workflow';
 import { subagentService, SubagentConfig, SubagentResult } from '../../services/subagent.service.js';
 import { Task } from '../../database/repositories/task.repository.js';
 import { cursorAgentService } from '../../services/cursor-agent.service.js';
+import { criticMergeService } from '../../services/critic-merge.service.js';
 
 export interface CreateSubagentsInput {
   workspacePath: string;
@@ -25,7 +25,7 @@ export interface ExecuteSubagentsInput {
   task: Task;
   basePrompt: string;
   subagentConfigs: SubagentConfig[];
-  projectWorkspacePath?: string; // Project workspace path for database operations
+  criticMergeRequired?: boolean;
 }
 
 export interface ExecuteSubagentsOutput {
@@ -73,11 +73,9 @@ export async function createSubagentsActivity(
 export async function executeSubagentsActivity(
   input: ExecuteSubagentsInput
 ): Promise<ExecuteSubagentsOutput> {
-  const { workspacePath, task, basePrompt, subagentConfigs, projectWorkspacePath } = input;
+  const { workspacePath, task, basePrompt, subagentConfigs, criticMergeRequired } = input;
 
-  logger.info(`📊 [Subagent Activity] Workspace paths for task ${task.id}`);
-  logger.info(`   Agent workspace: ${workspacePath}`);
-  logger.info(`   Project workspace: ${projectWorkspacePath || 'not provided (using agent workspace)'}`);
+  logger.info(`📊 [Subagent Activity] Workspace path for task ${task.id}: ${workspacePath}`);
 
   // Build prompt with subagent instructions (include workspace path)
   const enhancedPrompt = subagentService.buildPromptWithSubagents(
@@ -94,7 +92,6 @@ export async function executeSubagentsActivity(
       taskId: task.id,
       subagentConfigs,
       timeout: 10 * 60 * 1000, // 10 minutes
-      projectWorkspacePath: projectWorkspacePath, // Pass project workspace for database operations
     }
   );
 
@@ -103,15 +100,22 @@ export async function executeSubagentsActivity(
   // Parse subagent results from output
   const subagentResults = subagentService.parseSubagentResults(mainOutputText);
 
-  // Merge results
-  const mergedOutput = subagentService.mergeSubagentResults(
+  // Merge results (baseline) then run critic pass for conflict-aware final merge.
+  const mergedOutputBase = subagentService.mergeSubagentResults(
     mainOutputText,
     subagentResults
   );
+  const criticResult = criticMergeService.merge({
+    mainOutput: mergedOutputBase,
+    subagentResults,
+    required: criticMergeRequired,
+  });
+  const mergedOutput = criticResult.mergedOutput;
 
   logger.info(`✅ Subagent execution completed for task ${task.id}`);
   logger.info(`   Main output length: ${mainOutputText.length}`);
   logger.info(`   Subagent results: ${subagentResults.length}`);
+  logger.info(`   Critic verdict: ${criticResult.verdict} (${criticResult.confidence.toFixed(2)})`);
 
   return {
     mainAgentOutput: mainOutputText,

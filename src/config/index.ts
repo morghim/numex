@@ -33,6 +33,12 @@ export const config = {
   // Model configuration
   // Default to 'auto' if MODEL env var is not set (agent will use its default model)
   model: process.env.MODEL || 'auto',
+  modelRouting: {
+    triage: process.env.MODEL_TRIAGE || process.env.MODEL || 'auto',
+    planning: process.env.MODEL_PLANNING || process.env.MODEL || 'auto',
+    coding: process.env.MODEL_CODING || process.env.MODEL || 'auto',
+    review: process.env.MODEL_REVIEW || process.env.MODEL || 'auto',
+  },
   agent: process.env.AGENT,
   
   // Share configuration

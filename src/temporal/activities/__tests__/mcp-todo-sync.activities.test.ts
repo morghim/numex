@@ -6,7 +6,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // Mock dependencies
-vi.mock('../../services/mcp-todo-sync.service', () => ({
+vi.mock('../../../services/mcp-todo-sync.service', () => ({
   mcpTodoSyncService: {
     syncMCPOperation: vi.fn(),
     getTodosForTask: vi.fn(),
@@ -14,7 +14,7 @@ vi.mock('../../services/mcp-todo-sync.service', () => ({
   },
 }));
 
-vi.mock('../../utils/workspace-path', () => ({
+vi.mock('../../../utils/workspace-path', () => ({
   mapWorkspacePath: vi.fn((path) => path),
 }));
 
@@ -23,12 +23,13 @@ import {
   getTodosForMCPActivity,
   checkMCPUpdatesActivity,
 } from '../mcp-todo-sync.activities';
-import { mcpTodoSyncService } from '../../services/mcp-todo-sync.service';
-import { mapWorkspacePath } from '../../utils/workspace-path';
+import { mcpTodoSyncService } from '../../../services/mcp-todo-sync.service';
+import { mapWorkspacePath } from '../../../utils/workspace-path';
 
 describe('MCP Todo Sync Activities', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(mapWorkspacePath).mockImplementation((path) => path);
   });
 
   describe('syncMCPTodoOperationActivity', () => {

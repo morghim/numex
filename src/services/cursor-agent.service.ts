@@ -283,7 +283,6 @@ export class CursorAgentService {
       returnToolCallInfo?: boolean; // If true, return AgentResponse instead of string
       subagentConfigs?: SubagentConfig[]; // Subagent configurations for parallel execution
       customEnv?: Record<string, string>; // Custom environment variables to merge
-      projectWorkspacePath?: string; // Project workspace path for database operations (different from agent workspace)
     }
   ): Promise<string | AgentResponse> {
     await this.verifyAgent();
@@ -313,12 +312,9 @@ export class CursorAgentService {
     // Load todos if taskId provided and enhance prompt with MCP todo instructions
     if (options?.taskId) {
       try {
-        // Use project workspace path for database operations, fallback to agent workspace
-        const dbWorkspacePath = options.projectWorkspacePath || workspacePath;
-        logger.info(`📊 [Database] Using workspace path for database operations: ${dbWorkspacePath}`);
-        logger.info(`   Agent workspace: ${workspacePath}`);
-        logger.info(`   Project workspace: ${options.projectWorkspacePath || 'not provided (using agent workspace)'}`);
-        const todos = await todoService.getTodosByTask(dbWorkspacePath, options.taskId);
+        // Use agent workspace path for database operations
+        logger.info(`📊 [Database] Using workspace path for database operations: ${workspacePath}`);
+        const todos = await todoService.getTodosByTask(workspacePath, options.taskId);
         if (hasGitHubMCP) {
           // Prompt already has GitHub MCP, append TODO MCP instead of replacing
           const todoInstructions = enhancePromptWithMCPTodo('', todos);
@@ -690,6 +686,16 @@ export class CursorAgentService {
       
       return null;
     };
+
+    // Log the exact workspace path that will be used for --workspace flag and cwd
+    const workspaceArgIndex = args.indexOf('--workspace');
+    const workspaceArgValue = workspaceArgIndex >= 0 ? args[workspaceArgIndex + 1] : 'NOT_FOUND';
+    logger.info(`🔑 [SPAWN] CRITICAL PATH CHECK before agent spawn:`);
+    logger.info(`   cwd (working directory): ${workspacePath}`);
+    logger.info(`   --workspace arg value: ${workspaceArgValue}`);
+    logger.info(`   PWD env var: ${workspacePath}`);
+    logger.info(`   Agent binary: ${this.agentCmd}`);
+    logger.info(`   Task ID: ${options?.taskId || 'none'}`);
 
     return new Promise<ResolveT>((resolve, reject) => {
       const child = spawn(this.agentCmd, args, {

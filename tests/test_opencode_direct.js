@@ -1,4 +1,6 @@
 #!/usr/bin/env bun
+/* global fetch */
+
 /**
  * Direct OpenCode Server Communication Test
  * Tests various endpoints to diagnose connection and response issues

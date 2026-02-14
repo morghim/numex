@@ -10,7 +10,7 @@ import { projectService } from '../../../services/project.service.js';
 // fs is mocked above
 
 // Mock services
-vi.mock('../../../services/project.service', () => ({
+vi.mock('../../../services/project.service.js', () => ({
   projectService: {
     getProjectByWorkspace: vi.fn(),
     createProject: vi.fn(),
@@ -19,22 +19,32 @@ vi.mock('../../../services/project.service', () => ({
 }));
 
 // Mock fs module - must be before imports
-vi.mock('fs', () => ({
-  promises: {
-    access: vi.fn().mockResolvedValue(undefined),
-    rm: vi.fn().mockResolvedValue(undefined),
-  },
-}));
+vi.mock('fs', async (importOriginal) => {
+  const actual = (await importOriginal()) as typeof import('fs');
+  return {
+    ...actual,
+    existsSync: vi.fn(() => true),
+    mkdirSync: vi.fn(),
+    promises: {
+      ...actual.promises,
+      access: vi.fn().mockResolvedValue(undefined),
+      rm: vi.fn().mockResolvedValue(undefined),
+      readdir: vi.fn().mockResolvedValue([]),
+      mkdir: vi.fn().mockResolvedValue(undefined),
+      chmod: vi.fn().mockResolvedValue(undefined),
+    },
+  };
+});
 
-vi.mock('../../../services/agent.service', () => ({
+vi.mock('../../../services/agent.service.js', () => ({
   agentService: {
     getAgents: vi.fn(),
   },
 }));
 
 // Mock authenticate middleware
-vi.mock('../../../middleware/auth.middleware', async () => {
-  const actual = await vi.importActual('../../../middleware/auth.middleware');
+vi.mock('../../../middleware/auth.middleware.js', async () => {
+  const actual = await vi.importActual('../../../middleware/auth.middleware.js');
   return {
     ...actual,
     authenticate: (req: any, res: any, next: any) => {
@@ -46,12 +56,14 @@ vi.mock('../../../middleware/auth.middleware', async () => {
 });
 
 // Mock audit log
-vi.mock('../../../middleware/security.middleware', () => ({
+vi.mock('../../../middleware/security.middleware.js', () => ({
   auditLog: (action: string) => (req: any, res: any, next: any) => next(),
 }));
 
 describe('Project Routes', () => {
   let app: express.Application;
+  const projectId = '11111111-1111-4111-8111-111111111111';
+  const missingProjectId = '22222222-2222-4222-8222-222222222222';
 
   beforeEach(async () => {
     app = express();
@@ -104,7 +116,7 @@ describe('Project Routes', () => {
     it('should get project by ID with workspacePath', async () => {
       const mockProject = {
         project: {
-          id: 'project-1',
+          id: projectId,
           name: 'Test Project',
           workspacePath: '/test/workspace',
         },
@@ -114,21 +126,21 @@ describe('Project Routes', () => {
       vi.mocked(projectService.getProjectByWorkspace).mockResolvedValue(mockProject);
 
       const response = await request(app)
-        .get('/api/projects/project-1')
+        .get(`/api/projects/${projectId}`)
         .query({ workspacePath: '/test/workspace' })
         .expect(200);
 
       expect(response.body).toHaveProperty('project');
       // The project ID might be in project.project.id
-      const projectId = response.body.project?.id || response.body.project?.project?.id;
-      expect(projectId).toBe('project-1');
+      const projectIdFromResponse = response.body.project?.id || response.body.project?.project?.id;
+      expect(projectIdFromResponse).toBe('11111111-1111-4111-8111-111111111111');
     });
 
     it('should return 404 for non-existent project', async () => {
       vi.mocked(projectService.getProjectByWorkspace).mockResolvedValue(null);
 
       await request(app)
-        .get('/api/projects/non-existent')
+        .get(`/api/projects/${missingProjectId}`)
         .query({ workspacePath: '/test/workspace' })
         .expect(404);
     });
@@ -231,7 +243,7 @@ describe('Project Routes', () => {
     it('should delete project', async () => {
       const mockProject = {
         project: {
-          id: 'project-1',
+          id: projectId,
           workspacePath: '/test/workspace',
         },
         agents: [],
@@ -243,7 +255,7 @@ describe('Project Routes', () => {
       vi.mocked(fs.promises.rm).mockResolvedValue(undefined);
 
       const response = await request(app)
-        .delete('/api/projects/project-1')
+        .delete(`/api/projects/${projectId}`)
         .query({ workspacePath: '/test/workspace' })
         .expect(200);
 
@@ -252,7 +264,7 @@ describe('Project Routes', () => {
 
     it('should require workspacePath for deletion', async () => {
       await request(app)
-        .delete('/api/projects/project-1')
+        .delete(`/api/projects/${projectId}`)
         .expect(400);
     });
   });

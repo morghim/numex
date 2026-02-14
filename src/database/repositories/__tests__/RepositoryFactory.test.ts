@@ -73,12 +73,18 @@ describe('Repository Factory', () => {
       expect(todoRepo).toHaveProperty('update');
     });
 
-    it('should throw for TaskRepository (not yet implemented)', () => {
-      expect(() => factory.createTaskRepository()).toThrow('not yet implemented');
+    it('should create TaskRepository', () => {
+      const taskRepo = factory.createTaskRepository();
+      expect(taskRepo).toBeDefined();
+      expect(taskRepo).toHaveProperty('getById');
+      expect(taskRepo).toHaveProperty('create');
     });
 
-    it('should throw for ProjectRepository (not yet implemented)', () => {
-      expect(() => factory.createProjectRepository()).toThrow('not yet implemented');
+    it('should create ProjectRepository', () => {
+      const projectRepo = factory.createProjectRepository();
+      expect(projectRepo).toBeDefined();
+      expect(projectRepo).toHaveProperty('getById');
+      expect(projectRepo).toHaveProperty('create');
     });
 
     it('should create UnitOfWork', () => {
@@ -103,12 +109,16 @@ describe('Repository Factory', () => {
       expect(repo1).toBe(repo2);
     });
 
-    it('should throw for TaskRepository caching (not yet implemented)', () => {
-      expect(() => factory.createTaskRepository()).toThrow('not yet implemented');
+    it('should cache TaskRepository instances', () => {
+      const repo1 = factory.createTaskRepository();
+      const repo2 = factory.createTaskRepository();
+      expect(repo1).toBe(repo2);
     });
 
-    it('should throw for ProjectRepository caching (not yet implemented)', () => {
-      expect(() => factory.createProjectRepository()).toThrow('not yet implemented');
+    it('should cache ProjectRepository instances', () => {
+      const repo1 = factory.createProjectRepository();
+      const repo2 = factory.createProjectRepository();
+      expect(repo1).toBe(repo2);
     });
   });
 
@@ -153,12 +163,18 @@ describe('Repository Factory', () => {
       expect(typeof repo.delete).toBe('function');
     });
 
-    it('should throw for ITaskRepository (not yet implemented)', () => {
-      expect(() => factory.createTaskRepository()).toThrow('not yet implemented');
+    it('should return ITaskRepository from createTaskRepository', () => {
+      const repo = factory.createTaskRepository();
+      expect(typeof repo.getById).toBe('function');
+      expect(typeof repo.create).toBe('function');
+      expect(typeof repo.update).toBe('function');
     });
 
-    it('should throw for IProjectRepository (not yet implemented)', () => {
-      expect(() => factory.createProjectRepository()).toThrow('not yet implemented');
+    it('should return IProjectRepository from createProjectRepository', () => {
+      const repo = factory.createProjectRepository();
+      expect(typeof repo.getById).toBe('function');
+      expect(typeof repo.create).toBe('function');
+      expect(typeof repo.update).toBe('function');
     });
 
     it('should return IUnitOfWork from createUnitOfWork', () => {

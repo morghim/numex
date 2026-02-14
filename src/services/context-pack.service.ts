@@ -45,6 +45,7 @@ export type ContextPack = {
     outputFormat: string;
   };
   selectedKnowledgeEntryIds: string[];
+  retrievalEventId?: string;
 };
  
 export type BuildContextPackResult = {
@@ -179,8 +180,19 @@ export class ContextPackService {
  
     const fileHints = [...(task.filesToModify || []), ...(task.filesToRead || [])].slice(0, 40);
  
-    // Retrieve candidate knowledge entries then rank + budget them
-    const candidates = await knowledgeBaseService.getTaskContext(input.workspacePath, input.taskId);
+    // Retrieve candidate knowledge entries via unified policy-based hybrid retrieval
+    const retrievalQuery = `${task.title}\n${task.description || ''}\n${fileHints.join('\n')}`;
+    const retrieval = await knowledgeBaseService.searchEntriesWithTrace(
+      input.workspacePath,
+      retrievalQuery,
+      {
+        taskId: input.taskId,
+        agentId: input.agentId,
+        scopeType: 'project',
+        timeWindowDays: 90,
+      }
+    );
+    const candidates = retrieval.entries;
     const taskWords = new Set(normalizeWords(`${task.title}\n${task.description || ''}\n${fileHints.join('\n')}`));
     const nowMs = Date.now();
  
@@ -243,6 +255,7 @@ export class ContextPackService {
       createdAt: new Date().toISOString(),
       sections,
       selectedKnowledgeEntryIds: ranked.map((e) => e.id),
+      retrievalEventId: retrieval.retrievalEventId,
     };
  
     // Persist pack to KB for reuse (use existing contentType, store discriminator in content.type)
@@ -260,6 +273,7 @@ export class ContextPackService {
           type: 'context_pack',
           version: 1,
           selectedKnowledgeEntryIds: pack.selectedKnowledgeEntryIds,
+          retrievalEventId: pack.retrievalEventId,
         },
       });
     } catch {

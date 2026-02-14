@@ -1,4 +1,6 @@
 #!/usr/bin/env bun
+/* global fetch */
+
 const OPENCODE_SERVER = 'http://localhost:8080';
 
 async function test() {

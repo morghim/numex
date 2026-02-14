@@ -1,4 +1,6 @@
 #!/usr/bin/env bun
+/* global fetch, AbortController */
+
 /**
  * Test OpenCode Server using CORRECT API endpoints from documentation
  * Based on: https://opencode.ai/docs/server/

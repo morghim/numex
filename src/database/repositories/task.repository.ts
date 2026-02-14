@@ -278,13 +278,14 @@ export class TaskRepository {
   /**
    * Delete task
    */
-  delete(id: string): void {
+  delete(id: string): boolean {
     if (!id || typeof id !== 'string') {
       throw new Error('Invalid task ID');
     }
     
     const stmt = this.db.prepare('DELETE FROM tasks WHERE id = ?');
-    stmt.run(id);
+    const result = stmt.run(id);
+    return result.changes > 0;
   }
 
   /**

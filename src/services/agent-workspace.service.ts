@@ -16,6 +16,82 @@ import {
   worktreeExists,
 } from '../utils/git-worktree.js';
 
+/**
+ * Enable Corepack when package.json declares a packageManager field (e.g. "yarn@4.6.0").
+ * This ensures the correct package manager version is used instead of the global one.
+ */
+async function enableCorepackIfNeeded(workspacePath: string): Promise<void> {
+  try {
+    const pkgRaw = await fs.readFile(path.join(workspacePath, 'package.json'), 'utf-8');
+    const pkg = JSON.parse(pkgRaw);
+    if (pkg.packageManager && typeof pkg.packageManager === 'string') {
+      logger.info(`   🔧 packageManager field detected: ${pkg.packageManager} — enabling Corepack`);
+      try {
+        await execCommand('corepack enable', { cwd: workspacePath });
+        logger.info(`   ✅ Corepack enabled`);
+      } catch (corepackError: unknown) {
+        const msg = corepackError instanceof Error ? corepackError.message : String(corepackError);
+        logger.warn(`   ⚠️ corepack enable failed (non-fatal): ${msg}`);
+      }
+    }
+  } catch {
+    // No package.json or parse error — skip
+  }
+}
+
+/**
+ * Detect the package manager and install dependencies in a workspace.
+ * Tries yarn (frozen-lockfile), then pnpm, then npm based on lock files present.
+ * Enables Corepack when the project declares a packageManager field.
+ */
+async function installDependencies(workspacePath: string): Promise<void> {
+  // Check if package.json exists — skip if not a Node project
+  try {
+    await fs.access(path.join(workspacePath, 'package.json'));
+  } catch {
+    logger.info(`   ⏭️ No package.json found, skipping dependency install`);
+    return;
+  }
+
+  // Enable Corepack if packageManager field is present (e.g. yarn@4.x)
+  await enableCorepackIfNeeded(workspacePath);
+
+  // Detect package manager from lock files
+  let installCmd = 'yarn install --frozen-lockfile';
+  try {
+    await fs.access(path.join(workspacePath, 'pnpm-lock.yaml'));
+    installCmd = 'pnpm install --frozen-lockfile';
+  } catch {
+    try {
+      await fs.access(path.join(workspacePath, 'package-lock.json'));
+      installCmd = 'npm ci';
+    } catch {
+      // Default to yarn
+    }
+  }
+
+  logger.info(`   📦 Installing dependencies: ${installCmd}`);
+  try {
+    await execCommand(installCmd, { cwd: workspacePath });
+    logger.info(`   ✅ Dependencies installed successfully`);
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : String(error);
+    // Try without frozen-lockfile as fallback (lock file might be out of sync)
+    logger.warn(`   ⚠️ Install failed with frozen lockfile, retrying without: ${msg}`);
+    const fallbackCmd = installCmd
+      .replace(' --frozen-lockfile', '')
+      .replace(' ci', ' install');
+    try {
+      await execCommand(fallbackCmd, { cwd: workspacePath });
+      logger.info(`   ✅ Dependencies installed (fallback)`);
+    } catch (fallbackError: unknown) {
+      const fallbackMsg = fallbackError instanceof Error ? fallbackError.message : String(fallbackError);
+      logger.error(`   ❌ Dependency install failed: ${fallbackMsg}`);
+      // Don't throw — let the build step report the actual error
+    }
+  }
+}
+
 export interface AgentWorkspace {
   agentId: string;
   agentType: string;
@@ -26,6 +102,17 @@ export interface AgentWorkspace {
 }
 
 export class AgentWorkspaceService {
+  /**
+   * Get the base directory for agent workspace snapshots.
+   * 
+   * CRITICAL: Agent workspaces must NEVER be placed inside the project root.
+   * The Cursor CLI agent can navigate parent directories, so placing snapshots
+   * inside the project (e.g., /workspaces/repo/.opencode/snapshots/) allows the
+   * agent to traverse up and edit the project root — defeating workspace isolation.
+   * 
+   * Instead, we always use an external directory (config.snapshotsDir) which
+   * is mounted as a separate volume in Docker (e.g., /app/workspace-snapshots/).
+   */
   private getSnapshotsBaseDir(projectWorkspacePath: string): string {
     const resolvedProjectPath = path.resolve(projectWorkspacePath);
     const resolvedSnapshotsDir = path.resolve(config.snapshotsDir);
@@ -37,7 +124,10 @@ export class AgentWorkspaceService {
       return path.join(config.snapshotsDir, 'agent-workspaces');
     }
 
-    return path.join(projectWorkspacePath, '.opencode', 'snapshots');
+    // Always use external snapshots directory to prevent agent from navigating
+    // up to the project root. Extract repo name for organization.
+    const repoName = path.basename(resolvedProjectPath);
+    return path.join(config.snapshotsDir, repoName);
   }
 
   private async isGitRepo(dirPath: string): Promise<boolean> {
@@ -144,6 +234,9 @@ export class AgentWorkspaceService {
     // Link shared directories to avoid duplicating heavy folders
     await this.linkSharedDirs(originalWorkspacePath, agentWorkspacePath);
 
+    // Install dependencies fresh (no symlinked node_modules)
+    await installDependencies(agentWorkspacePath);
+
     // Verify workspace was created
     const files = await fs.readdir(agentWorkspacePath);
     if (files.length === 0) {
@@ -159,26 +252,42 @@ export class AgentWorkspaceService {
   }
 
   /**
-   * Get agent workspace for a task
+   * Get agent workspace for a task.
+   * Searches the primary (external) snapshots directory first, then falls back
+   * to the legacy location inside the project root for backwards compatibility.
    */
   async getAgentWorkspace(
     projectWorkspacePath: string,
     agentId: string,
     taskId: string
   ): Promise<string | null> {
+    const workspacePattern = new RegExp(`agent_.*_${agentId.slice(-8)}.*_${taskId.slice(-8)}`);
+
+    // 1. Search in the primary (external) snapshots directory
     const snapshotsDir = this.getSnapshotsBaseDir(projectWorkspacePath);
-    
     try {
       const snapshots = await fs.readdir(snapshotsDir);
-      // Find workspace matching agent and task
-      const workspacePattern = new RegExp(`agent_.*_${agentId.slice(-8)}.*_${taskId.slice(-8)}`);
       const matchingWorkspace = snapshots.find(s => workspacePattern.test(s));
-      
       if (matchingWorkspace) {
         return path.join(snapshotsDir, matchingWorkspace);
       }
     } catch {
-      // Snapshots directory doesn't exist
+      // Snapshots directory doesn't exist yet
+    }
+
+    // 2. Fallback: search legacy location inside project root (.opencode/snapshots)
+    const legacyDir = path.join(path.resolve(projectWorkspacePath), '.opencode', 'snapshots');
+    if (legacyDir !== snapshotsDir) {
+      try {
+        const legacySnapshots = await fs.readdir(legacyDir);
+        const matchingLegacy = legacySnapshots.find(s => workspacePattern.test(s));
+        if (matchingLegacy) {
+          logger.warn(`⚠️  Found agent workspace in legacy location (inside project root): ${path.join(legacyDir, matchingLegacy)}`);
+          return path.join(legacyDir, matchingLegacy);
+        }
+      } catch {
+        // Legacy directory doesn't exist
+      }
     }
 
     return null;
@@ -358,7 +467,8 @@ export class AgentWorkspaceService {
   }
 
   private async linkSharedDirs(originalWorkspacePath: string, agentWorkspacePath: string): Promise<void> {
-    const sharedDirs = ['node_modules', '.cache'];
+    // Don't symlink node_modules — install fresh per workspace to avoid build errors
+    const sharedDirs = ['.cache'];
 
     for (const dir of sharedDirs) {
       const source = path.join(originalWorkspacePath, dir);

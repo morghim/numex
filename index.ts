@@ -213,14 +213,16 @@ try {
       await updateComment(`${response}${footer({ image: true })}`)
     }
   }
-} catch (e: any) {
+} catch (e: unknown) {
   exitCode = 1
   console.error(e)
-  let msg = e
+  let msg = "Unknown error"
   if (e instanceof $.ShellError) {
     msg = e.stderr.toString()
   } else if (e instanceof Error) {
     msg = e.message
+  } else if (typeof e === "string") {
+    msg = e
   }
   await updateComment(`${msg}${footer()}`)
   core.setFailed(msg)
@@ -286,7 +288,9 @@ async function assertOpencodeConnected() {
       })
       connected = true
       break
-    } catch (e) {}
+    } catch {
+      // Ignore until opencode becomes ready; retry loop handles waiting.
+    }
     await Bun.sleep(300)
   } while (retry++ < 30)
 
@@ -572,7 +576,7 @@ async function subscribeSessionEvents() {
               if (evt.properties.info.id !== session.id) continue
               session = evt.properties.info
             }
-          } catch (e) {
+          } catch {
             // Ignore parse errors
           }
         }
@@ -587,7 +591,7 @@ async function subscribeSessionEvents() {
 async function summarize(response: string) {
   try {
     return await chat(`Summarize the following in less than 40 characters:\n\n${response}`)
-  } catch (e) {
+  } catch {
     if (isScheduleEvent()) {
       return "Scheduled task changes"
     }
@@ -683,7 +687,7 @@ async function chat(text: string, files: PromptFiles = []) {
     },
   })
 
-  // @ts-ignore
+  // @ts-expect-error -- SDK parts are heterogeneous; we need the last text part.
   const match = chat.data.parts.findLast((p) => p.type === "text")
   if (!match) throw new Error("Failed to parse the text response")
 

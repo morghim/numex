@@ -148,9 +148,18 @@ npm run cli kb semantic-search "natural language query" --workspace ./workspaces
 ### Metrics / المقاييس
 
 ```bash
-# List metrics
-npm run cli metrics list --workspace ./workspaces/my-project
-npm run cli metrics list --workspace ./workspaces/my-project --agent backend
+# KPI dashboard (learning decision loop)
+npm run cli metrics kpi --workspace ./workspaces/my-project --days 30
+
+# Operational dashboard
+npm run cli metrics dashboard --workspace ./workspaces/my-project
+
+# Agent and task metrics
+npm run cli metrics agent backend --workspace ./workspaces/my-project
+npm run cli metrics task <task-id> --workspace ./workspaces/my-project
+
+# Export metrics
+npm run cli metrics export --workspace ./workspaces/my-project --format json
 ```
 
 ### Monitoring / المراقبة
@@ -204,7 +213,11 @@ GITHUB_WEBHOOK_SECRET=your_webhook_secret
 GITHUB_REVIEW_TOKEN=your_review_token    # Optional, falls back to GITHUB_TOKEN
 
 # Model
-MODEL=anthropic/claude-3-5-sonnet-20241022
+MODEL=auto
+MODEL_TRIAGE=openai/gpt-4o-mini
+MODEL_PLANNING=anthropic/claude-3-5-sonnet-20241022
+MODEL_CODING=anthropic/claude-3-5-sonnet-20241022
+MODEL_REVIEW=openai/gpt-4o
 
 # Temporal
 TEMPORAL_AGENT_ACTIVITY_TIMEOUT_MS=600000
@@ -267,6 +280,13 @@ LEARNING_RULE_THRESHOLD=3
 | GET | `/api/learning/stats` | Learning loop statistics |
 | PATCH | `/api/learning/skills/:id/status` | Change skill status |
 | PATCH | `/api/learning/rules/:id/status` | Change rule status |
+
+### KPI API
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| GET | `/api/kpi/dashboard` | Get KPI dashboard (supports `workspacePath`, `days`, `projectId`) |
+| POST | `/api/kpi/snapshot` | Persist KPI snapshot |
 
 All endpoints require `Authorization: Bearer <token>` header.
 

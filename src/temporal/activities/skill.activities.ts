@@ -52,7 +52,12 @@ export async function matchSkillsToTaskActivity(
   const matches = skillService.matchSkillsToTask(
     skills,
     task.title,
-    task.description || undefined
+    task.description || undefined,
+    {
+      taskType: task.state,
+      files: [...(task.filesToModify || []), ...(task.filesToRead || [])],
+      framework: detectFramework(task),
+    }
   );
 
   // Filter to top matches (score >= 5)
@@ -95,7 +100,12 @@ export async function applySkillsToPromptActivity(
   const matches = skillService.matchSkillsToTask(
     skills,
     task.title,
-    task.description || undefined
+    task.description || undefined,
+    {
+      taskType: task.state,
+      files: [...(task.filesToModify || []), ...(task.filesToRead || [])],
+      framework: detectFramework(task),
+    }
   );
 
   // Apply top skills (score >= 5)
@@ -125,4 +135,14 @@ export async function applySkillsToPromptActivity(
   logger.info(`✅ Applied ${topSkills.length} skill(s) to prompt for task ${task.id}`);
 
   return skillSections.join('\n');
+}
+
+function detectFramework(task: Task): string | undefined {
+  const fileText = [...(task.filesToModify || []), ...(task.filesToRead || [])].join(' ').toLowerCase();
+  const desc = `${task.title} ${task.description || ''}`.toLowerCase();
+  const signal = `${fileText} ${desc}`;
+  if (signal.includes('react') || signal.includes('.tsx')) return 'react';
+  if (signal.includes('temporal')) return 'temporal';
+  if (signal.includes('express') || signal.includes('api')) return 'api';
+  return undefined;
 }

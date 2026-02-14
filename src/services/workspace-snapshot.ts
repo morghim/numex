@@ -200,6 +200,87 @@ async function ensureMCPWorkspaceFiles(snapshotPath: string): Promise<void> {
   }
 }
 
+/**
+ * Enable Corepack when package.json declares a packageManager field (e.g. "yarn@4.6.0").
+ * This ensures the correct package manager version is used instead of the global one.
+ */
+async function enableCorepackIfNeeded(workspacePath: string): Promise<void> {
+  const { promises: fsLocal } = await import('fs');
+  const { join: joinLocal } = await import('path');
+  try {
+    const pkgRaw = await fsLocal.readFile(joinLocal(workspacePath, 'package.json'), 'utf-8');
+    const pkg = JSON.parse(pkgRaw);
+    if (pkg.packageManager && typeof pkg.packageManager === 'string') {
+      logger.info(`   🔧 packageManager field detected: ${pkg.packageManager} — enabling Corepack`);
+      try {
+        await execCommand('corepack enable', { cwd: workspacePath });
+        logger.info(`   ✅ Corepack enabled`);
+      } catch (corepackError: unknown) {
+        const msg = corepackError instanceof Error ? corepackError.message : String(corepackError);
+        logger.warn(`   ⚠️ corepack enable failed (non-fatal): ${msg}`);
+      }
+    }
+  } catch {
+    // No package.json or parse error — skip
+  }
+}
+
+/**
+ * Detect the package manager and install dependencies in a workspace.
+ * Tries yarn (frozen-lockfile), then pnpm, then npm based on lock files present.
+ * Enables Corepack when the project declares a packageManager field.
+ */
+async function installDependencies(workspacePath: string): Promise<void> {
+  const { promises: fsLocal } = await import('fs');
+  const { join: joinLocal } = await import('path');
+
+  // Check if package.json exists — skip if not a Node project
+  try {
+    await fsLocal.access(joinLocal(workspacePath, 'package.json'));
+  } catch {
+    logger.info(`   ⏭️ No package.json found, skipping dependency install`);
+    return;
+  }
+
+  // Enable Corepack if packageManager field is present (e.g. yarn@4.x)
+  await enableCorepackIfNeeded(workspacePath);
+
+  // Detect package manager from lock files
+  let installCmd = 'yarn install --frozen-lockfile';
+  try {
+    await fsLocal.access(joinLocal(workspacePath, 'pnpm-lock.yaml'));
+    installCmd = 'pnpm install --frozen-lockfile';
+  } catch {
+    try {
+      await fsLocal.access(joinLocal(workspacePath, 'package-lock.json'));
+      installCmd = 'npm ci';
+    } catch {
+      // Default to yarn
+    }
+  }
+
+  logger.info(`   📦 Installing dependencies: ${installCmd}`);
+  try {
+    await execCommand(installCmd, { cwd: workspacePath });
+    logger.info(`   ✅ Dependencies installed successfully`);
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : String(error);
+    // Try without frozen-lockfile as fallback (lock file might be out of sync)
+    logger.warn(`   ⚠️ Install failed with frozen lockfile, retrying without: ${msg}`);
+    const fallbackCmd = installCmd
+      .replace(' --frozen-lockfile', '')
+      .replace(' ci', ' install');
+    try {
+      await execCommand(fallbackCmd, { cwd: workspacePath });
+      logger.info(`   ✅ Dependencies installed (fallback)`);
+    } catch (fallbackError: unknown) {
+      const fallbackMsg = fallbackError instanceof Error ? fallbackError.message : String(fallbackError);
+      logger.error(`   ❌ Dependency install failed: ${fallbackMsg}`);
+      // Don't throw — let the build step report the actual error
+    }
+  }
+}
+
 export class WorkspaceSnapshotService {
   private snapshotsDir: string;
   private workspacePath: string;
@@ -253,6 +334,9 @@ export class WorkspaceSnapshotService {
 
       // Link shared directories to avoid duplicating heavy folders
       await this.linkSharedDirs(snapshotPath);
+
+      // Install dependencies fresh (no symlinked node_modules)
+      await installDependencies(snapshotPath);
 
       // Verify worktree was created
       const files = await fs.readdir(snapshotPath);
@@ -327,6 +411,9 @@ export class WorkspaceSnapshotService {
       // Link shared directories to new worktree
       await this.linkSharedDirs(newPath);
 
+      // Install dependencies fresh (no symlinked node_modules)
+      await installDependencies(newPath);
+
       // Remove old worktree (baseRepoPath already declared above)
       await removeWorktree(baseRepoPath, oldPath);
 
@@ -368,6 +455,9 @@ export class WorkspaceSnapshotService {
 
       // Link shared directories to avoid duplicating heavy folders
       await this.linkSharedDirs(snapshotPath);
+
+      // Install dependencies fresh (no symlinked node_modules)
+      await installDependencies(snapshotPath);
 
       // Verify worktree was created
       const files = await fs.readdir(snapshotPath);
@@ -592,6 +682,9 @@ export class WorkspaceSnapshotService {
       // Link shared directories to avoid duplicating heavy folders
       await this.linkSharedDirs(snapshotPath, baseRepoPathToUse);
 
+      // Install dependencies fresh (no symlinked node_modules)
+      await installDependencies(snapshotPath);
+
       // Verify worktree was created
       const files = await fs.readdir(snapshotPath);
       if (files.length === 0) {
@@ -624,7 +717,8 @@ export class WorkspaceSnapshotService {
 
   private async linkSharedDirs(snapshotPath: string, baseRepoPathOverride?: string): Promise<void> {
     const baseRepoPath = baseRepoPathOverride ?? await this.getBaseRepoPath();
-    const sharedDirs = ['node_modules', '.cache'];
+    // Don't symlink node_modules — install fresh per workspace to avoid build errors
+    const sharedDirs = ['.cache'];
 
     for (const dir of sharedDirs) {
       const source = join(baseRepoPath, dir);

@@ -1,4 +1,6 @@
 #!/usr/bin/env bun
+/* global fetch, AbortController */
+
 /**
  * Raw API exploration test
  */

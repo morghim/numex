@@ -17,3 +17,4 @@ export { buildAndFixWorkflow } from './build-and-fix.workflow.js';
 export { todoLoopWorkflow } from './todo-loop.workflow.js';
 export { subagentOrchestrationWorkflow } from './subagent.workflow.js';
 export { planningWorkflow } from './planning.workflow.js';
+export { checkTestsWorkflow } from './check-tests.workflow.js';

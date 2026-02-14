@@ -16,20 +16,43 @@ import { existsSync, accessSync, constants } from 'fs';
  * @returns Mapped workspace path (for container or host)
  */
 export function mapWorkspacePath(workspacePath: string): string {
-  // Validate input
-  if (!workspacePath || typeof workspacePath !== 'string') {
+  // Validate input (empty string is treated as a pass-through for compatibility).
+  if (typeof workspacePath !== 'string') {
     throw new Error('Invalid workspace path: must be a non-empty string');
   }
+  if (workspacePath === '') {
+    return '';
+  }
 
-  // If the path is already a container path (starts with /workspaces), return as-is
-  // This ensures we don't double-map paths that are already correct
-  if (workspacePath.startsWith('/workspaces/')) {
+  // If the path is already an explicit workspace directory path, preserve it.
+  // This prevents accidentally collapsing "/workspaces/<repo>" into a global
+  // WORKSPACE_PATH value (e.g. "/workspace" or "/workspaces").
+  const configuredWorkspacesDir = process.env.WORKSPACES_DIR?.replace(/\/+$/, '');
+  const isExplicitWorkspacePath =
+    workspacePath.startsWith('/workspaces/') ||
+    (!!configuredWorkspacesDir && workspacePath.startsWith(`${configuredWorkspacesDir}/`));
+  if (isExplicitWorkspacePath) {
     return workspacePath;
+  }
+
+  // Fallback override: explicit workspace path from environment.
+  if (process.env.WORKSPACE_PATH) {
+    return process.env.WORKSPACE_PATH;
   }
 
   // Only apply host->container mappings when actually running in a container
   if (!isDockerEnvironment()) {
     return workspacePath;
+  }
+
+  // Legacy mapping used across older tests/data:
+  // any "numrh-platform" path in Docker should resolve to /workspace.
+  if (
+    workspacePath === '/home/github/numrh-platform' ||
+    workspacePath.includes('numrh-platform') ||
+    workspacePath.startsWith('workspaces/numrh-platform')
+  ) {
+    return '/workspace';
   }
   
   // Default Docker mapping for common workspace paths

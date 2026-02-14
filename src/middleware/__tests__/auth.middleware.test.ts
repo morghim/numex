@@ -4,15 +4,16 @@
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { authenticate, requirePermission, requireRole } from '../auth.middleware';
-import { authService } from '../../services/auth.service';
+import { authenticate, requirePermission, requireRole } from '../auth.middleware.js';
+import { authService } from '../../services/auth.service.js';
 
 // Mock auth service
-vi.mock('../../services/auth.service', () => ({
+vi.mock('../../services/auth.service.js', () => ({
   authService: {
     verifyAccessToken: vi.fn(),
     getUserById: vi.fn(),
     hasPermission: vi.fn(),
+    refreshAccessToken: vi.fn(),
   },
 }));
 
@@ -73,7 +74,12 @@ describe('Authentication Middleware', () => {
       await authenticate(mockReq, mockRes, mockNext);
 
       expect(mockRes.status).toHaveBeenCalledWith(401);
-      expect(mockRes.json).toHaveBeenCalledWith({ error: 'Authentication required' });
+      expect(mockRes.json).toHaveBeenCalledWith(
+        expect.objectContaining({
+          error: 'Authentication required',
+          code: 'AUTH_REQUIRED',
+        })
+      );
       expect(mockNext).not.toHaveBeenCalled();
     });
 
@@ -84,7 +90,12 @@ describe('Authentication Middleware', () => {
       await authenticate(mockReq, mockRes, mockNext);
 
       expect(mockRes.status).toHaveBeenCalledWith(401);
-      expect(mockRes.json).toHaveBeenCalledWith({ error: 'Invalid or expired token' });
+      expect(mockRes.json).toHaveBeenCalledWith(
+        expect.objectContaining({
+          error: 'Invalid or expired token',
+          code: 'TOKEN_INVALID',
+        })
+      );
       expect(mockNext).not.toHaveBeenCalled();
     });
 
@@ -99,7 +110,12 @@ describe('Authentication Middleware', () => {
       await authenticate(mockReq, mockRes, mockNext);
 
       expect(mockRes.status).toHaveBeenCalledWith(401);
-      expect(mockRes.json).toHaveBeenCalledWith({ error: 'User not found or inactive' });
+      expect(mockRes.json).toHaveBeenCalledWith(
+        expect.objectContaining({
+          error: 'User not found',
+          code: 'USER_NOT_FOUND',
+        })
+      );
       expect(mockNext).not.toHaveBeenCalled();
     });
 
@@ -114,8 +130,13 @@ describe('Authentication Middleware', () => {
 
       await authenticate(mockReq, mockRes, mockNext);
 
-      expect(mockRes.status).toHaveBeenCalledWith(401);
-      expect(mockRes.json).toHaveBeenCalledWith({ error: 'User not found or inactive' });
+      expect(mockRes.status).toHaveBeenCalledWith(403);
+      expect(mockRes.json).toHaveBeenCalledWith(
+        expect.objectContaining({
+          error: 'User account inactive',
+          code: 'USER_INACTIVE',
+        })
+      );
       expect(mockNext).not.toHaveBeenCalled();
     });
 
@@ -128,7 +149,12 @@ describe('Authentication Middleware', () => {
       await authenticate(mockReq, mockRes, mockNext);
 
       expect(mockRes.status).toHaveBeenCalledWith(401);
-      expect(mockRes.json).toHaveBeenCalledWith({ error: 'Authentication failed' });
+      expect(mockRes.json).toHaveBeenCalledWith(
+        expect.objectContaining({
+          error: 'Authentication failed',
+          code: 'AUTH_ERROR',
+        })
+      );
       expect(mockNext).not.toHaveBeenCalled();
     });
 

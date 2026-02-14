@@ -10,10 +10,52 @@ import cookieParser from 'cookie-parser';
 import apiRoutes from '../../routes/index.js';
 import webhookRoutes from '../../routes/webhook.routes.js';
 import crypto from 'crypto';
+import { config } from '../../../config/index.js';
+import { authService } from '../../../services/auth.service.js';
+import { projectService } from '../../../services/project.service.js';
+import { agentService } from '../../../services/agent.service.js';
+import * as webhookHandlers from '../../../webhook/index.js';
+
+vi.mock('../../../services/auth.service.js', () => ({
+  authService: {
+    login: vi.fn(),
+    logout: vi.fn(),
+    refreshAccessToken: vi.fn(),
+    verifyAccessToken: vi.fn(),
+    getUserById: vi.fn(),
+    hasPermission: vi.fn(),
+    logAudit: vi.fn(),
+  },
+}));
+
+vi.mock('../../../services/project.service.js', () => ({
+  projectService: {
+    getProjectByWorkspace: vi.fn(),
+    createProject: vi.fn(),
+    getAllProjects: vi.fn(),
+  },
+}));
+
+vi.mock('../../../services/agent.service.js', () => ({
+  agentService: {
+    getAgents: vi.fn(),
+  },
+}));
+
+vi.mock('../../../webhook/index.js', async () => {
+  const actual = await vi.importActual('../../../webhook/index.js');
+  return {
+    ...actual,
+    startAgentWorkflowForIssue: vi.fn(),
+    handlePullRequest: vi.fn(),
+    handlePRReview: vi.fn(),
+    handleMentionCommandFromIssueComment: vi.fn(),
+  };
+});
 
 describe('Full System Integration Tests', () => {
   let app: express.Application;
-  const webhookSecret = 'test-webhook-secret';
+  const webhookSecret = config.githubWebhookSecret || 'test-webhook-secret';
 
   const generateSignature = (payload: string | Buffer): string => {
     const payloadBuffer = typeof payload === 'string' ? Buffer.from(payload, 'utf8') : payload;
@@ -31,27 +73,30 @@ describe('Full System Integration Tests', () => {
     
     // Webhook routes use raw body
     app.use((req, res, next) => {
-      if (req.path.startsWith('/webhook')) {
-        express.raw({ type: 'application/json' })(req, res, next);
+      if (req.originalUrl.startsWith('/webhook')) {
+        express.raw({ type: '*/*' })(req, res, next);
       } else {
         next();
       }
     });
     app.use('/webhook', webhookRoutes);
     
-    process.env.GITHUB_WEBHOOK_SECRET = webhookSecret;
     vi.clearAllMocks();
+    vi.mocked(authService.verifyAccessToken).mockReturnValue({ userId: 'user-1' } as any);
+    vi.mocked(authService.getUserById).mockResolvedValue({ id: 'user-1', status: 'active' } as any);
   });
 
   describe('Complete Project Workflow', () => {
     it('should handle full project lifecycle', async () => {
+      const workspacePath = process.cwd();
+
       // 1. Login
-      const { authService } = await import('../../../services/auth.service.js');
       vi.mocked(authService.login).mockResolvedValue({
         user: { id: 'user-1', username: 'testuser' },
         tokens: {
           accessToken: 'access-token',
           refreshToken: 'refresh-token',
+          expiresAt: new Date(Date.now() + 15 * 60 * 1000),
         },
       });
 
@@ -63,25 +108,21 @@ describe('Full System Integration Tests', () => {
       const accessToken = loginResponse.body.tokens.accessToken;
 
       // 2. Create project
-      const { projectService } = await import('../../../services/project.service.js');
       vi.mocked(projectService.getProjectByWorkspace).mockResolvedValue(null);
       vi.mocked(projectService.createProject).mockResolvedValue({
         project: {
           id: 'project-1',
           name: 'Test Project',
-          workspacePath: '/test/workspace',
+          workspacePath,
         },
         agents: [],
       });
-
-      const fs = await import('fs/promises');
-      vi.spyOn(fs, 'access').mockResolvedValue(undefined);
 
       const createResponse = await request(app)
         .post('/api/projects')
         .set('Cookie', `accessToken=${accessToken}`)
         .send({
-          workspacePath: '/test/workspace',
+          workspacePath,
           name: 'Test Project',
         })
         .expect(201);
@@ -100,8 +141,7 @@ describe('Full System Integration Tests', () => {
 
   describe('Webhook to Agent Workflow', () => {
     it('should handle issue labeled event and trigger agent', async () => {
-      const { startAgentWorkflowForIssue } = await import('../../../webhook/index.js');
-      vi.mocked(startAgentWorkflowForIssue).mockResolvedValue('workflow-id-123');
+      vi.mocked(webhookHandlers.startAgentWorkflowForIssue).mockResolvedValue('workflow-id-123');
 
       const payload = JSON.stringify({
         action: 'labeled',
@@ -121,13 +161,14 @@ describe('Full System Integration Tests', () => {
 
       const response = await request(app)
         .post('/webhook')
+        .set('Content-Type', 'application/json')
         .set('X-GitHub-Event', 'issues')
         .set('X-Hub-Signature-256', signature)
-        .send(Buffer.from(payload))
+        .send(payload)
         .expect(202);
 
       expect(response.body.status).toBe('accepted');
-      expect(startAgentWorkflowForIssue).toHaveBeenCalledWith(
+      expect(webhookHandlers.startAgentWorkflowForIssue).toHaveBeenCalledWith(
         'owner/repo',
         123,
         expect.objectContaining({
@@ -141,10 +182,9 @@ describe('Full System Integration Tests', () => {
   describe('Agent Monitoring Workflow', () => {
     it('should allow monitoring agents after authentication', async () => {
       // Login
-      const { authService } = await import('../../../services/auth.service.js');
       vi.mocked(authService.login).mockResolvedValue({
         user: { id: 'user-1' },
-        tokens: { accessToken: 'token', refreshToken: 'refresh' },
+        tokens: { accessToken: 'token', refreshToken: 'refresh', expiresAt: new Date() },
       });
 
       const loginResponse = await request(app)
@@ -155,9 +195,6 @@ describe('Full System Integration Tests', () => {
       const accessToken = loginResponse.body.tokens.accessToken;
 
       // Get agents
-      const { projectService } = await import('../../../services/project.service.js');
-      const { agentService } = await import('../../../services/agent.service.js');
-      
       vi.mocked(projectService.getAllProjects).mockResolvedValue([
         { id: 'project-1', workspacePath: '/workspace1' },
       ] as any);
@@ -179,10 +216,9 @@ describe('Full System Integration Tests', () => {
   describe('Settings Management Workflow', () => {
     it('should allow viewing and updating settings', async () => {
       // Login
-      const { authService } = await import('../../../services/auth.service.js');
       vi.mocked(authService.login).mockResolvedValue({
         user: { id: 'user-1' },
-        tokens: { accessToken: 'token', refreshToken: 'refresh' },
+        tokens: { accessToken: 'token', refreshToken: 'refresh', expiresAt: new Date() },
       });
 
       const loginResponse = await request(app)

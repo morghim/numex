@@ -12,6 +12,10 @@ import type * as agentWorkspaceActivities from '../activities/agent-workspace.ac
 import type * as githubActivities from '../activities/github.activities.js';
 import type * as contextPackActivities from '../activities/context-pack.activities.js';
 import type * as sessionActivities from '../activities/session.activities.js';
+import {
+  parsePlanningOutput,
+  planningContractToMarkdown,
+} from '../../contracts/planning.contract.js';
 
 const {
   getAgentByTypeActivity,
@@ -78,6 +82,51 @@ const {
   startToCloseTimeout: '1 minute',
   retry: { maximumAttempts: 2 },
 });
+
+const GITHUB_COMMENT_SAFE_MAX = 50000;
+const PLAN_CHUNK_MAX = 47000;
+
+function splitPlanIntoChunks(text: string, maxLength = PLAN_CHUNK_MAX): string[] {
+  const source = String(text || '').trim();
+  if (!source) {
+    return ['(empty plan)'];
+  }
+
+  // Prefer paragraph boundaries to keep chunks readable.
+  const paragraphs = source.split('\n\n');
+  const chunks: string[] = [];
+  let current = '';
+
+  for (const paragraph of paragraphs) {
+    // If a single paragraph is too large, split hard by size.
+    if (paragraph.length > maxLength) {
+      if (current) {
+        chunks.push(current);
+        current = '';
+      }
+      for (let index = 0; index < paragraph.length; index += maxLength) {
+        chunks.push(paragraph.slice(index, index + maxLength));
+      }
+      continue;
+    }
+
+    const candidate = current ? `${current}\n\n${paragraph}` : paragraph;
+    if (candidate.length <= maxLength) {
+      current = candidate;
+    } else {
+      if (current) {
+        chunks.push(current);
+      }
+      current = paragraph;
+    }
+  }
+
+  if (current) {
+    chunks.push(current);
+  }
+
+  return chunks;
+}
 
 export interface PlanningWorkflowInput {
   workspacePath: string;
@@ -415,12 +464,14 @@ export async function planningWorkflow(
       .join('\n');
 
     // Step 5a: Get or create session when repo + issue exist (for Cursor chat / resume)
+    // Session is scoped to the planner workspace so it doesn't leak into other agent types.
     let sessionInfo: { sessionId: string; isNew: boolean; snapshotWorkspacePath?: string } | null = null;
     if (githubRepo && input.githubIssueNumber) {
-      sessionInfo = await getOrCreateSessionIdActivity(githubRepo, input.githubIssueNumber);
-      log.info('✅ Session for chat', {
+      sessionInfo = await getOrCreateSessionIdActivity(githubRepo, input.githubIssueNumber, plannerWorkspacePath);
+      log.info('✅ Session for chat (workspace-scoped)', {
         sessionId: sessionInfo.sessionId,
         isNew: sessionInfo.isNew,
+        plannerWorkspacePath,
       });
     }
 
@@ -439,7 +490,7 @@ export async function planningWorkflow(
       {
         taskId: taskId, // ← This enables MCP todo access for planner agent
         timeout: 15 * 60 * 1000, // 15 minutes
-        projectWorkspacePath: input.workspacePath, // Pass project workspace for database operations
+        modelStage: 'planning',
         resumeSessionId: sessionInfo?.sessionId, // Resume Cursor chat when session exists
       }
     );
@@ -447,16 +498,39 @@ export async function planningWorkflow(
     const plan = typeof planResult === 'string' ? planResult : planResult.text;
     const sessionIdFromStream = typeof planResult === 'object' && planResult.sessionId ? planResult.sessionId : undefined;
 
+    // Validate model output contract when JSON is provided.
+    // If contract parsing fails, continue with markdown-safe fallback.
+    const parsedPlanningContract = parsePlanningOutput(plan || '');
+    const normalizedPlan = parsedPlanningContract
+      ? planningContractToMarkdown(parsedPlanningContract)
+      : (plan || '').trim();
+
+    if (parsedPlanningContract) {
+      log.info('✅ Planning output contract validated');
+    } else {
+      log.warn('⚠️ Planning output did not match JSON contract; falling back to markdown parsing');
+    }
+
+    const safePlanForTodoExtraction = normalizedPlan || [
+      '## Plan',
+      'Investigate task context and define an execution path.',
+      '',
+      '## Todos',
+      '- [ ] **MEDIUM**: Define actionable implementation tasks',
+    ].join('\n');
+
     // Step 5b: Connect session to issue after agent (use stream sessionId when available, else pre-created)
+    // Pass plannerWorkspacePath as both snapshot and scope key for workspace-scoped sessions.
     if (sessionInfo && githubRepo && input.githubIssueNumber) {
       const sessionIdToConnect = sessionIdFromStream ?? sessionInfo.sessionId;
       await connectSessionToIssueActivity(
         githubRepo,
         input.githubIssueNumber,
         sessionIdToConnect,
+        plannerWorkspacePath,
         plannerWorkspacePath
       );
-      log.info('✅ Session connected to issue', { sessionId: sessionIdToConnect });
+      log.info('✅ Session connected to issue (workspace-scoped)', { sessionId: sessionIdToConnect, plannerWorkspacePath });
     }
 
     log.info('✅ Planner agent completed', {
@@ -470,7 +544,7 @@ export async function planningWorkflow(
     const todosResult = await createTodosFromPlanActivity(
       input.workspacePath,
       taskId, // ← Todos are linked to taskId
-      plan || ''
+      safePlanForTodoExtraction
     );
 
     const todos = todosResult.todos || [];
@@ -488,6 +562,8 @@ export async function planningWorkflow(
 
     // Step 9: Post plan to GitHub (if issue number provided)
     if (input.githubIssueNumber && githubRepo) {
+      const fullPlan = safePlanForTodoExtraction;
+      const planChunks = splitPlanIntoChunks(fullPlan);
       const todosList = todos
         .map((todo, idx) => {
           const priorityEmoji: Record<string, string> = {
@@ -502,16 +578,14 @@ export async function planningWorkflow(
         })
         .join('\n');
 
-      const planComment = [
+      const summaryComment = [
         '🧭 **Planning Complete**',
         '',
         `**Planner Agent:** ${plannerAgent.name}`,
         `**Task ID:** \`${taskId}\``,
         `**Todo List ID:** \`${taskId}\` (todos are shared via taskId)`,
-        '',
-        '## Plan',
-        '',
-        (plan || '').substring(0, 45000), // GitHub comment limit
+        `**Plan Length:** ${fullPlan.length} characters`,
+        `**Plan Parts:** ${planChunks.length}`,
         '',
         todos.length > 0 ? `### 📋 Todos Extracted (${todosResult.count})\n\n${todosList}` : '',
         '',
@@ -528,12 +602,31 @@ export async function planningWorkflow(
       await createIssueCommentActivity(
         githubRepo,
         input.githubIssueNumber,
-        planComment
+        summaryComment
       );
+
+      for (let index = 0; index < planChunks.length; index++) {
+        const partNumber = index + 1;
+        const partComment = [
+          `## Plan Details (${partNumber}/${planChunks.length})`,
+          '',
+          planChunks[index].slice(0, GITHUB_COMMENT_SAFE_MAX),
+          '',
+          '<!-- numrh-saas:command-run -->',
+        ].join('\n');
+
+        await createIssueCommentActivity(
+          githubRepo,
+          input.githubIssueNumber,
+          partComment
+        );
+      }
 
       log.info('✅ Plan posted to GitHub', {
         taskId,
         issueNumber: input.githubIssueNumber,
+        planLength: fullPlan.length,
+        planParts: planChunks.length,
       });
     }
 
@@ -544,7 +637,7 @@ export async function planningWorkflow(
     const result: PlanningWorkflowOutput = {
       success: true,
       taskId, // ← This is the "todo list ID" - todos are shared via taskId
-      plan: plan || '',
+      plan: safePlanForTodoExtraction,
       todos: fullTodos.map((todo: any) => ({
         id: todo.id,
         title: todo.title,

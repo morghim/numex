@@ -154,6 +154,41 @@ export class ProjectRepository {
   }
 
   /**
+   * Backward-compatible alias used by legacy tests/callers.
+   */
+  getByWorkspacePath(workspacePath: string): Project | null {
+    if (!workspacePath || typeof workspacePath !== 'string') {
+      throw new Error('Invalid workspace path');
+    }
+
+    const stmt = this.db.prepare('SELECT * FROM projects WHERE workspace_path = ?');
+    const row = stmt.get(workspacePath) as DatabaseRow | undefined;
+    return row ? this.mapRowToProject(row) : null;
+  }
+
+  /**
+   * Backward-compatible helper for active projects only.
+   */
+  getActive(): Project[] {
+    return this.getAll(false);
+  }
+
+  /**
+   * Backward-compatible helper for toggling active state.
+   */
+  setActive(id: string, active: boolean): boolean {
+    if (!id || typeof id !== 'string') {
+      throw new Error('Invalid project ID');
+    }
+
+    const stmt = this.db.prepare(
+      'UPDATE projects SET active = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?'
+    );
+    const result = stmt.run(active ? 1 : 0, id);
+    return result.changes > 0;
+  }
+
+  /**
    * Update project
    */
   update(id: string, updates: Partial<CreateProjectInput>): Project | null {
@@ -215,25 +250,27 @@ export class ProjectRepository {
   /**
    * Delete project (soft delete)
    */
-  delete(id: string): void {
+  delete(id: string): boolean {
     if (!id || typeof id !== 'string') {
       throw new Error('Invalid project ID');
     }
     
     const stmt = this.db.prepare('UPDATE projects SET active = 0 WHERE id = ?');
-    stmt.run(id);
+    const result = stmt.run(id);
+    return result.changes > 0;
   }
 
   /**
    * Hard delete project
    */
-  hardDelete(id: string): void {
+  hardDelete(id: string): boolean {
     if (!id || typeof id !== 'string') {
       throw new Error('Invalid project ID');
     }
     
     const stmt = this.db.prepare('DELETE FROM projects WHERE id = ?');
-    stmt.run(id);
+    const result = stmt.run(id);
+    return result.changes > 0;
   }
 
   /**

@@ -111,19 +111,21 @@ export async function issueOpenedWorkflow(
     });
 
     // Use session activity when issue context exists (session ready before agent chat in planning/agent-coordination)
+    // Session is scoped to the snapshot workspace to prevent cross-workspace session reuse.
     let sessionId: string | null = snapshotResult.sessionId;
     if (input.repo && input.issueNum) {
       try {
         if (!sessionId) {
-          const sessionInfo = await getOrCreateSessionIdActivity(input.repo, input.issueNum);
+          const sessionInfo = await getOrCreateSessionIdActivity(input.repo, input.issueNum, tempSnapshotPath);
           sessionId = sessionInfo.sessionId;
-          log.info('✅ [Workflow] Session get-or-create for issue', {
+          log.info('✅ [Workflow] Session get-or-create for issue (workspace-scoped)', {
             sessionId,
             isNew: sessionInfo.isNew,
+            snapshotPath: tempSnapshotPath,
           });
         }
-        await connectSessionToIssueActivity(input.repo, input.issueNum, sessionId, tempSnapshotPath);
-        log.info('✅ [Workflow] Session connected to issue (ready before agent chat)', {
+        await connectSessionToIssueActivity(input.repo, input.issueNum, sessionId, tempSnapshotPath, tempSnapshotPath);
+        log.info('✅ [Workflow] Session connected to issue (workspace-scoped, ready before agent chat)', {
           sessionId,
           snapshotPath: tempSnapshotPath,
         });

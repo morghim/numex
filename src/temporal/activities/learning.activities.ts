@@ -209,7 +209,8 @@ export async function buildLearnedContextActivity(
   workspacePath: string,
   projectId: string,
   taskTitle?: string,
-  taskDescription?: string
+  taskDescription?: string,
+  options?: { taskId?: string; filePaths?: string[] }
 ): Promise<{ contextBlock: string; rulesIncluded: number; skillsIncluded: number; knowledgeIncluded: number }> {
   try {
     const actualPath = mapWorkspacePath(workspacePath);
@@ -219,6 +220,8 @@ export async function buildLearnedContextActivity(
       projectId,
       taskTitle,
       taskDescription,
+      taskId: options?.taskId,
+      filePaths: options?.filePaths,
     });
     logger.info(`📚 [Activity] Learned context built: ${result.rulesIncluded} rules, ${result.skillsIncluded} skills, ${result.knowledgeIncluded} KB entries`);
     return result;

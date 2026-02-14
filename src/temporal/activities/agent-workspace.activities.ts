@@ -22,11 +22,15 @@ export async function createAgentWorkspaceActivity(
   logger.info(`   Agent ID: ${agentId}`);
   logger.info(`   Agent type: ${agentType}`);
   logger.info(`   Session ID: ${sessionId || 'none'}`);
+  logger.info(`   Original workspace path (input): ${originalWorkspacePath}`);
   logger.info(`   Status: CREATING_WORKSPACE`);
   
   try {
     // Map workspace path for Docker container
     const mappedWorkspacePath = mapWorkspacePath(originalWorkspacePath);
+    logger.info(`   Mapped workspace path: ${mappedWorkspacePath}`);
+    logger.info(`   Path changed by mapping: ${mappedWorkspacePath !== originalWorkspacePath}`);
+    
     const workspacePath = await agentWorkspaceService.createAgentWorkspace(
       mappedWorkspacePath,
       agentId,
@@ -37,7 +41,11 @@ export async function createAgentWorkspaceActivity(
     
     logger.info(`✅ [Activity] Agent workspace created successfully`);
     logger.info(`   Task ID: ${taskId}`);
-    logger.info(`   Workspace path: ${workspacePath}`);
+    logger.info(`   Original path (input): ${originalWorkspacePath}`);
+    logger.info(`   Mapped path: ${mappedWorkspacePath}`);
+    logger.info(`   Created workspace path (output): ${workspacePath}`);
+    logger.info(`   Output equals input: ${workspacePath === originalWorkspacePath}`);
+    logger.info(`   Output equals mapped: ${workspacePath === mappedWorkspacePath}`);
     logger.info(`   Status: WORKSPACE_CREATED`);
     
     return workspacePath;
@@ -63,11 +71,15 @@ export async function getAgentWorkspaceActivity(
   logger.info(`🔍 [Activity] Getting agent workspace`);
   logger.info(`   Task ID: ${taskId}`);
   logger.info(`   Agent ID: ${agentId}`);
+  logger.info(`   Project workspace path (input): ${projectWorkspacePath}`);
   logger.info(`   Status: CHECKING_WORKSPACE`);
   
   try {
     // Map workspace path for Docker container
     const mappedWorkspacePath = mapWorkspacePath(projectWorkspacePath);
+    logger.info(`   Mapped workspace path: ${mappedWorkspacePath}`);
+    logger.info(`   Path changed by mapping: ${mappedWorkspacePath !== projectWorkspacePath}`);
+    
     const workspacePath = await agentWorkspaceService.getAgentWorkspace(
       mappedWorkspacePath,
       agentId,
@@ -77,11 +89,14 @@ export async function getAgentWorkspaceActivity(
     if (workspacePath) {
       logger.info(`✅ [Activity] Existing workspace found`);
       logger.info(`   Task ID: ${taskId}`);
-      logger.info(`   Workspace path: ${workspacePath}`);
+      logger.info(`   Found workspace path (output): ${workspacePath}`);
+      logger.info(`   Output equals input: ${workspacePath === projectWorkspacePath}`);
+      logger.info(`   Output equals mapped: ${workspacePath === mappedWorkspacePath}`);
       logger.info(`   Status: WORKSPACE_FOUND`);
     } else {
       logger.info(`ℹ️ [Activity] No existing workspace found`);
       logger.info(`   Task ID: ${taskId}`);
+      logger.info(`   Searched in mapped path: ${mappedWorkspacePath}`);
       logger.info(`   Status: NO_WORKSPACE_FOUND`);
     }
     

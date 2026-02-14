@@ -12,6 +12,7 @@ import workflowRoutes from './workflow.routes.js';
 import settingsRoutes from './settings.routes.js';
 import cursurRoutes from './cursur.routes.js';
 import learningRoutes from './learning.routes.js';
+import kpiRoutes from './kpi.routes.js';
 
 const router = Router();
 
@@ -24,5 +25,6 @@ router.use('/settings', settingsRoutes);
 router.use('/backlog', backlogRoutes);
 router.use('/cursur', cursurRoutes);
 router.use('/learning', learningRoutes);
+router.use('/kpi', kpiRoutes);
 
 export default router;
