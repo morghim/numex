@@ -14,7 +14,7 @@ import {
   handlePRReview,
   handleMentionCommandFromIssueComment,
 } from '../../webhook/index.js';
-import type { GitHubIssue, GitHubComment, GitHubPullRequest } from '../../webhook/index.js';
+import type { GitHubIssue, GitHubComment, GitHubPullRequest, GitHubWebhookPayload } from '../../webhook/index.js';
 import { parseMentionCommand } from '../../webhook/utils/webhook.helpers.js';
 
 const router = Router();
@@ -71,43 +71,6 @@ function verifyWebhookSignature(
   }
 
   next();
-}
-
-/**
- * Webhook event type guard
- */
-interface GitHubWebhookPayload {
-  action?: string;
-  issue?: {
-    number: number;
-    title?: string;
-    body?: string;
-    state?: string;
-  };
-  comment?: {
-    body?: string;
-    user?: {
-      login?: string;
-    };
-  };
-  repository?: {
-    full_name?: string;
-    name?: string;
-    owner?: {
-      login?: string;
-    };
-  };
-  pull_request?: any;
-  label?: {
-    name?: string;
-  };
-  review?: {
-    body?: string;
-    state?: string;
-    user?: {
-      login?: string;
-    };
-  };
 }
 
 /**
