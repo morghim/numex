@@ -12,10 +12,12 @@ import type * as agentWorkspaceActivities from '../activities/agent-workspace.ac
 import type * as githubActivities from '../activities/github.activities.js';
 import type * as contextPackActivities from '../activities/context-pack.activities.js';
 import type * as sessionActivities from '../activities/session.activities.js';
+import type * as planValidationActivities from '../activities/plan-validation.activities.js';
 import {
   parsePlanningOutput,
   planningContractToMarkdown,
 } from '../../contracts/planning.contract.js';
+import type { PlanValidationGap } from '../../contracts/plan-validation.contract.js';
 
 const {
   getAgentByTypeActivity,
@@ -81,6 +83,11 @@ const {
 } = proxyActivities<typeof sessionActivities>({
   startToCloseTimeout: '1 minute',
   retry: { maximumAttempts: 2 },
+});
+
+const { validatePlanActivity } = proxyActivities<typeof planValidationActivities>({
+  startToCloseTimeout: '3 minutes',
+  retry: { maximumAttempts: 1 },
 });
 
 const GITHUB_COMMENT_SAFE_MAX = 50000;
@@ -172,6 +179,8 @@ export interface PlanningWorkflowOutput {
   }>;
   plannerAgentId: string;
   plannerAgentName: string;
+  /** Gaps from plan-validation activity (second model); empty when validation disabled or failed */
+  validationGaps?: PlanValidationGap[];
   error?: string;
 }
 
@@ -538,6 +547,25 @@ export async function planningWorkflow(
       planLength: plan?.length || 0,
     });
 
+    // Step 6a: Plan validation (best-effort; second model, gaps vs goal/issues)
+    let validationGaps: PlanValidationGap[] = [];
+    try {
+      const validationResult = await validatePlanActivity({
+        planText: safePlanForTodoExtraction,
+        goalContext: {
+          title: task.title,
+          description: task.description ?? input.description,
+          prompt: input.prompt,
+        },
+        issueDetails: input.issueDetails,
+        workspacePath: plannerWorkspacePath,
+      });
+      validationGaps = validationResult.gaps ?? [];
+      log.info('✅ Plan validation completed', { gapCount: validationGaps.length });
+    } catch (err: any) {
+      log.warn('⚠️ Plan validation failed (continuing without gaps)', { error: err?.message ?? String(err) });
+    }
+
     // Step 7: Extract and create todos from plan
     log.info('📋 Step 6: Extracting todos from plan', { taskId });
     
@@ -578,6 +606,20 @@ export async function planningWorkflow(
         })
         .join('\n');
 
+      const validationGapsSection =
+        validationGaps.length > 0
+          ? [
+              '',
+              '### ⚠️ Plan validation gaps',
+              validationGaps
+                .map(
+                  (g, i) =>
+                    `${i + 1}. ${g.severity ? `[${g.severity}] ` : ''}${g.description}${g.suggestedFix ? ` — ${g.suggestedFix}` : ''}`
+                )
+                .join('\n'),
+            ].join('\n')
+          : '';
+
       const summaryComment = [
         '🧭 **Planning Complete**',
         '',
@@ -588,6 +630,7 @@ export async function planningWorkflow(
         `**Plan Parts:** ${planChunks.length}`,
         '',
         todos.length > 0 ? `### 📋 Todos Extracted (${todosResult.count})\n\n${todosList}` : '',
+        validationGapsSection,
         '',
         '### 🔗 Sharing Todos with Other Agents',
         '',
@@ -647,6 +690,7 @@ export async function planningWorkflow(
       })),
       plannerAgentId: plannerAgent.id,
       plannerAgentName: plannerAgent.name,
+      ...(validationGaps.length > 0 && { validationGaps }),
     };
 
     log.info('🎉 Planning workflow completed successfully', {
