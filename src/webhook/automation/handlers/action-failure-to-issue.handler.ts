@@ -124,7 +124,7 @@ export async function handleCheckSuiteCompleted(
   const repo = getRepoFromPayload(pl);
   if (!repo) return;
 
-  const appName = (pl.check_suite as { app?: { name?: string } })?.app?.name ?? '';
+  const appName = pl.check_suite?.app?.name ?? '';
   if (!looksLikeCodeProblem(appName) && !appName) {
     logger.info('Action-failure automation: skipped (check_suite not code-problem app)', {
       repo,
