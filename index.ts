@@ -1,6 +1,9 @@
 /**
  * GitHub Action entry: OpenCode integration for issue comments and PR review comments.
- * Types: GitHub/GraphQL types come from src/types (single source). Only local type is PromptFiles (derived from getUserPrompt).
+ *
+ * Types: GitHub/GraphQL types from src/types (single source). Only local type: PromptFiles (derived from getUserPrompt).
+ * Sections: Setup & globals → Main flow → OpenCode → Context & env → User prompt & session → Session/agent →
+ *   Git → Comment & PR updates → Fetch repo/issue/PR → Cleanup.
  */
 /// <reference path="./src/types/bun.d.ts" />
 /// <reference path="./src/types/opencode-sdk.d.ts" />
