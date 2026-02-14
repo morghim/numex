@@ -347,7 +347,7 @@ export async function getPRDiffLineMapActivity(
     const { execCommand } = await import('../../utils/shell.js');
     
     // Helper function to collect right-side lines from patch
-    function collectRightSideLinesFromPatch(patch: string): Set<number> {
+    const collectRightSideLinesFromPatch = (patch: string): Set<number> => {
       const out = new Set<number>();
       let newLine = 0;
       for (const raw of (patch || '').split('\n')) {
@@ -364,7 +364,7 @@ export async function getPRDiffLineMapActivity(
         }
       }
       return out;
-    }
+    };
     
     const result = await execCommand(`gh api repos/${repo}/pulls/${prNumber}/files --paginate`);
     const files = JSON.parse(result.stdout || '[]') as Array<{ filename: string; patch?: string | null }>;

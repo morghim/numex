@@ -142,7 +142,7 @@ export async function taskSchedulerWorkflow(
         const currentRunningSet = new Set(currentRunning);
         
         // Remove workflows that are no longer running
-        for (const wfId of runningWorkflows) {
+        for (const wfId of Array.from(runningWorkflows)) {
           if (!currentRunningSet.has(wfId)) {
             runningWorkflows.delete(wfId);
             log.info('🧹 Removed completed workflow from tracking', { workflowId: wfId });

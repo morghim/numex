@@ -262,10 +262,16 @@ Begin your review now.`);
     const contractResult = parseReviewOutput(response);
     if (contractResult) {
       logger.info('✅ PR review output contract validated');
-      const businessLogicIssues = contractResult.businessLogic;
-      const codeQualityIssues = contractResult.codeQuality;
-      const securityIssues = contractResult.security;
-      const technicalIssues = contractResult.technical;
+      const toIssue = (issue: { file?: string; line?: number; description?: string; severity?: string }) => ({
+        file: issue.file ?? '',
+        line: issue.line ?? 0,
+        description: issue.description ?? '',
+        severity: issue.severity ?? 'medium',
+      });
+      const businessLogicIssues = contractResult.businessLogic.map(toIssue);
+      const codeQualityIssues = contractResult.codeQuality.map(toIssue);
+      const securityIssues = contractResult.security.map(toIssue);
+      const technicalIssues = contractResult.technical.map(toIssue);
 
       const allBugs: BugReport[] = [
         ...businessLogicIssues.map((issue) => ({

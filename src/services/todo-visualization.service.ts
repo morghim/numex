@@ -3,7 +3,7 @@
  * Generates visual representations of todo dependencies
  */
 
-import path from 'path';
+import * as path from 'path';
 import { createProjectDatabase } from '../database/db.js';
 import { TodoRepository, Todo } from '../database/repositories/todo.repository.js';
 

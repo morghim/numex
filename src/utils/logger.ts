@@ -3,7 +3,7 @@
  * Winston-based file logging for API server
  */
 
-import winston from 'winston';
+import * as winston from 'winston';
 import { join } from 'path';
 import { existsSync, mkdirSync } from 'fs';
 

@@ -3,7 +3,7 @@
  * Handles synchronization between GitHub Projects and local database
  */
 
-import path from 'path';
+import * as path from 'path';
 import { logger } from '../utils/logger.js';
 import { createProjectDatabase } from '../database/db.js';
 import { ProjectRepository } from '../database/repositories/project.repository.js';

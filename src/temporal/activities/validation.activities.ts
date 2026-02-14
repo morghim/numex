@@ -5,7 +5,7 @@
 
 import { execCommand } from '../../utils/shell.js';
 import { promises as fs } from 'fs';
-import path from 'path';
+import * as path from 'path';
 
 /**
  * Validate task structure

@@ -11,7 +11,7 @@ import { logger } from '../utils/logger.js';
 import { skillService, SkillDefinition } from './skill.service.js';
 import { knowledgeBaseService } from './knowledge-base.service.js';
 import { config } from '../config/index.js';
-import crypto from 'crypto';
+import * as crypto from 'crypto';
 
 // ============================================================
 // Interfaces
@@ -152,7 +152,7 @@ export class LearningLoopService {
       .split(/\s+/)
       .filter((w) => w.length > 2 && !STOP_WORDS.has(w));
 
-    return [...new Set(words)].sort();
+    return Array.from(new Set(words)).sort();
   }
 
   /**
@@ -175,7 +175,7 @@ export class LearningLoopService {
       const dir = f.split('/').slice(0, -1).join('/');
       if (dir) directories.add(dir);
     }
-    return [...extensions, ...directories];
+    return [...Array.from(extensions), ...Array.from(directories)];
   }
 
   /**
@@ -209,8 +209,8 @@ export class LearningLoopService {
         // Merge commands and file patterns
         const existingCommands: string[] = JSON.parse(existing.pattern_commands || '[]');
         const existingFiles: string[] = JSON.parse(existing.pattern_files || '[]');
-        const mergedCommands = [...new Set([...existingCommands, ...(task.commands || [])])];
-        const mergedFiles = [...new Set([...existingFiles, ...filePatterns])];
+        const mergedCommands = Array.from(new Set([...existingCommands, ...(task.commands || [])]));
+        const mergedFiles = Array.from(new Set([...existingFiles, ...filePatterns]));
 
         db.prepare(`
           UPDATE task_patterns SET

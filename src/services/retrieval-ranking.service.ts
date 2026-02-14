@@ -37,7 +37,7 @@ function jaccard(a: Set<string>, b: Set<string>): number {
     return 0;
   }
   let inter = 0;
-  for (const t of a) {
+  for (const t of Array.from(a)) {
     if (b.has(t)) {
       inter += 1;
     }

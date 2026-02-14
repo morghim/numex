@@ -8,13 +8,11 @@ import * as BetterSqlite3 from 'better-sqlite3';
 import * as sqliteVec from 'sqlite-vec';
 import { promises as fs } from 'fs';
 import * as path from 'path';
-import { fileURLToPath } from 'url';
 
 const DatabaseConstructor = (BetterSqlite3 as unknown as { default: typeof BetterSqlite3 }).default ?? BetterSqlite3;
 
-// Get __dirname equivalent in ES modules
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+// Directory containing this module (for migrations path); avoid import.meta for strict tsconfig compatibility
+const __dirname = path.join(process.cwd(), 'src', 'database');
 
 export class DatabaseManager {
   private db: BetterSqlite3.Database | null = null;

@@ -43,7 +43,7 @@ export class TaskAnalysisService {
     ];
 
     for (const pattern of subtaskPatterns) {
-      const matches = description.matchAll(pattern);
+      const matches = Array.from(description.matchAll(pattern));
       for (const match of matches) {
         if (match[1]) {
           subtasks.push(match[1].trim());
@@ -64,7 +64,7 @@ export class TaskAnalysisService {
       }
 
       // Create subtask for each group
-      for (const [dir, files] of fileGroups.entries()) {
+      for (const [dir, files] of Array.from(fileGroups.entries())) {
         subtasks.push(`Work on files in ${dir || 'root'} (${files.length} files)`);
       }
     }

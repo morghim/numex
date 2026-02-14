@@ -226,7 +226,7 @@ export async function getPRDiffLineMapSerializableActivity(
   prNumber: number
 ): Promise<Record<string, number[]>> {
   const map = await githubActivities.getPRDiffLineMapActivity(repo, prNumber);
-  return Object.fromEntries([...map.entries()].map(([k, v]) => [k, [...v]]));
+  return Object.fromEntries(Array.from(map.entries()).map(([k, v]) => [k, Array.from(v)]));
 }
 
 /**
@@ -253,7 +253,7 @@ export async function getPRDiffWithContextSerializableActivity(
   >
 > {
   const map = await githubActivities.getPRDiffWithContextActivity(repo, prNumber, contextLines);
-  return Object.fromEntries([...map.entries()]);
+  return Object.fromEntries(Array.from(map.entries()));
 }
 
 /**

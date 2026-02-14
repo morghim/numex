@@ -1,4 +1,4 @@
-import path from 'path';
+import * as path from 'path';
 import { createProjectDatabase } from '../database/db.js';
 import { logger } from '../utils/logger.js';
 import { mapWorkspacePath } from '../utils/workspace-path.js';
