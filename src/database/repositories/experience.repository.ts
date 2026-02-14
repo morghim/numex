@@ -1,4 +1,4 @@
-import Database from 'better-sqlite3';
+import type * as BetterSqlite3 from 'better-sqlite3';
 import { DatabaseManager } from '../db.js';
 
 export type MemoryScopeType = 'global' | 'org' | 'project' | 'task' | 'agent_session';
@@ -59,7 +59,7 @@ function toJson(value: unknown): string | null {
 }
 
 export class ExperienceRepository {
-  private db: Database.Database;
+  private db: BetterSqlite3.Database;
 
   constructor(dbManager: DatabaseManager) {
     this.db = dbManager.getDatabase();

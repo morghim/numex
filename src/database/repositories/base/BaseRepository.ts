@@ -3,7 +3,7 @@
  * Abstract base class providing common CRUD operations
  */
 
-import Database from 'better-sqlite3';
+import type * as BetterSqlite3 from 'better-sqlite3';
 import {
   QueryOptions,
   PaginatedResult,
@@ -23,7 +23,7 @@ export abstract class BaseRepository<T extends IEntity<TId>, TId = string>
   implements IRepository<T, TId>
 {
   constructor(
-    protected readonly db: Database.Database,
+    protected readonly db: BetterSqlite3.Database,
     protected readonly tableName: string
   ) {}
 

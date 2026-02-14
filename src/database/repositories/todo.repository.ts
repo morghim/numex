@@ -3,7 +3,7 @@
  * Database operations for todos
  */
 
-import Database from 'better-sqlite3';
+import type * as BetterSqlite3 from 'better-sqlite3';
 import { DatabaseManager } from '../db.js';
 
 interface DatabaseRow {
@@ -69,7 +69,7 @@ export interface UpdateTodoInput {
 }
 
 export class TodoRepository {
-  private db: Database.Database;
+  private db: BetterSqlite3.Database;
 
   constructor(dbManager: DatabaseManager) {
     this.db = dbManager.getDatabase();

@@ -7,7 +7,7 @@
  * lookup; use SessionManager for that.
  */
 
-import Database from 'better-sqlite3';
+import type * as BetterSqlite3 from 'better-sqlite3';
 import { DatabaseManager } from '../db.js';
 
 export interface Session {
@@ -33,7 +33,7 @@ export interface CreateSessionInput {
 }
 
 export class SessionRepository {
-  private db: Database.Database;
+  private db: BetterSqlite3.Database;
 
   constructor(dbManager: DatabaseManager) {
     this.db = dbManager.getDatabase();

@@ -3,10 +3,12 @@
  * Handles user authentication, authorization, and session management
  */
 
-import crypto from 'crypto';
+import * as crypto from 'crypto';
 import { logger } from '../utils/logger.js';
-import bcrypt from 'bcryptjs';
-import { Database } from 'better-sqlite3';
+import * as bcryptNs from 'bcryptjs';
+import type * as BetterSqlite3 from 'better-sqlite3';
+
+const bcrypt = (bcryptNs as unknown as { default: typeof bcryptNs }).default ?? bcryptNs;
 import { createProjectDatabase } from '../database/db.js';
 import { config } from '../config/index.js';
 import { join } from 'path';
@@ -50,7 +52,7 @@ export interface SessionInfo {
 }
 
 class AuthService {
-  private _db: Database | null = null;
+  private _db: BetterSqlite3.Database | null = null;
   private dbManager: any;
   private initialized = false;
 
@@ -92,7 +94,7 @@ class AuthService {
     }
   }
 
-  private get db(): Database {
+  private get db(): BetterSqlite3.Database {
     if (!this._db) {
       throw new Error('Database not initialized. Call init() first.');
     }

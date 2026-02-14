@@ -3,7 +3,7 @@
  * Stores idempotency state for comment-triggered commands.
  */
  
-import Database from 'better-sqlite3';
+import type * as BetterSqlite3 from 'better-sqlite3';
 import { DatabaseManager } from '../db.js';
  
 export type CommandRunStatus = 'processing' | 'done' | 'failed';
@@ -62,7 +62,7 @@ export interface CreateCommandRunInput {
 }
  
 export class CommandRunRepository {
-  private db: Database.Database;
+  private db: BetterSqlite3.Database;
  
   constructor(dbManager: DatabaseManager) {
     this.db = dbManager.getDatabase();

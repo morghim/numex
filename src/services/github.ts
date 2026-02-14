@@ -9,7 +9,7 @@ import { execCommand } from '../utils/shell.js';
 import { escapeShell } from '../utils/shell.js';
 import { promises as fs } from 'fs';
 import os from 'os';
-import path from 'path';
+import * as path from 'path';
 import {
   buildRichPRBody,
   buildPRTitle,

@@ -3,7 +3,7 @@
  * Manages transactions across multiple repositories
  */
 
-import Database from 'better-sqlite3';
+import type * as BetterSqlite3 from 'better-sqlite3';
 import { DatabaseManager } from '../../db.js';
 import { ITransaction } from './types.js';
 
@@ -40,7 +40,7 @@ export interface IUnitOfWork {
   /**
    * Get the database instance
    */
-  getDatabase(): Database.Database;
+  getDatabase(): BetterSqlite3.Database;
 }
 
 /**
@@ -52,7 +52,7 @@ class Transaction implements ITransaction {
   private rolledBack: boolean = false;
 
   constructor(
-    private db: Database.Database,
+    private db: BetterSqlite3.Database,
     private transactionFn: any
   ) {}
 
@@ -99,7 +99,7 @@ class Transaction implements ITransaction {
  * Unit of Work implementation
  */
 export class UnitOfWork implements IUnitOfWork {
-  private db: Database.Database;
+  private db: BetterSqlite3.Database;
   private currentTransaction: Transaction | null = null;
   private transactionDepth: number = 0;
 
@@ -107,7 +107,7 @@ export class UnitOfWork implements IUnitOfWork {
     this.db = dbManager.getDatabase();
   }
 
-  getDatabase(): Database.Database {
+  getDatabase(): BetterSqlite3.Database {
     return this.db;
   }
 

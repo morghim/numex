@@ -20,7 +20,7 @@ import {
 import type { GitHubIssue, GitHubComment, GitHubPullRequest } from '../../webhook/index.js';
 import { parseMentionCommand } from '../../webhook/utils/webhook.helpers.js';
 import { logger } from '../../utils/logger.js';
-import path from 'path';
+import * as path from 'path';
 import { GitHubEventAutomationRegistry } from '../../webhook/automation/registry.js';
 import {
   createWorkflowRunRouteHandler,

@@ -6,7 +6,7 @@
 
 import { promises as fs } from 'fs';
 import { logger } from '../utils/logger.js';
-import path from 'path';
+import * as path from 'path';
 import { execCommand, escapeShell } from '../utils/shell.js';
 import { config } from '../config/index.js';
 import {

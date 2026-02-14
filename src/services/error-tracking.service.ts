@@ -238,7 +238,7 @@ export class ErrorTrackingService {
       // Build patterns
       const patterns: ErrorPattern[] = [];
       
-      for (const [errorType, typeErrors] of errorGroups.entries()) {
+      for (const [errorType, typeErrors] of Array.from(errorGroups.entries())) {
         const totalCount = typeErrors.reduce((sum, e) => sum + e.count, 0);
         
         // Get common causes and prevention from error messages

@@ -4,18 +4,20 @@
  */
 
 import { logger } from '../utils/logger.js';
-import Database from 'better-sqlite3';
+import * as BetterSqlite3 from 'better-sqlite3';
 import * as sqliteVec from 'sqlite-vec';
 import { promises as fs } from 'fs';
-import path from 'path';
+import * as path from 'path';
 import { fileURLToPath } from 'url';
+
+const DatabaseConstructor = (BetterSqlite3 as unknown as { default: typeof BetterSqlite3 }).default ?? BetterSqlite3;
 
 // Get __dirname equivalent in ES modules
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 export class DatabaseManager {
-  private db: Database.Database | null = null;
+  private db: BetterSqlite3.Database | null = null;
   private dbPath: string;
 
   constructor(dbPath: string) {
@@ -72,7 +74,7 @@ export class DatabaseManager {
       }
 
       // Create database connection
-      this.db = new Database(this.dbPath);
+      this.db = new DatabaseConstructor(this.dbPath);
 
       // Load sqlite-vec extension for vector search
       try {
@@ -207,7 +209,7 @@ export class DatabaseManager {
   /**
    * Get database instance
    */
-  getDatabase(): Database.Database {
+  getDatabase(): BetterSqlite3.Database {
     if (!this.db) {
       throw new Error('Database not initialized. Call initialize() first.');
     }
@@ -390,7 +392,7 @@ class DatabasePool {
    */
   private cleanupIdle(): void {
     const now = Date.now();
-    for (const [key, entry] of this.pool.entries()) {
+    for (const [key, entry] of Array.from(this.pool.entries())) {
       if (entry.refCount <= 0 && (now - entry.lastAccess) > this.MAX_IDLE_MS) {
         try {
           entry.manager.close();
@@ -410,7 +412,7 @@ class DatabasePool {
       clearInterval(this.cleanupInterval);
       this.cleanupInterval = null;
     }
-    for (const [key, entry] of this.pool.entries()) {
+    for (const [key, entry] of Array.from(this.pool.entries())) {
       try {
         entry.manager.close();
       } catch {
@@ -425,7 +427,7 @@ class DatabasePool {
    */
   getStats(): { totalConnections: number; activeConnections: number } {
     let active = 0;
-    for (const entry of this.pool.values()) {
+    for (const entry of Array.from(this.pool.values())) {
       if (entry.refCount > 0) active++;
     }
     return { totalConnections: this.pool.size, activeConnections: active };

@@ -4,10 +4,13 @@
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import request from 'supertest';
-import express from 'express';
+import * as supertest from 'supertest';
+import * as expressNs from 'express';
 import webhookRoutes from '../../routes/webhook.routes.js';
-import crypto from 'crypto';
+import * as crypto from 'crypto';
+
+const request = (supertest as unknown as { default: typeof supertest }).default ?? supertest;
+const express = (expressNs as unknown as { default: typeof expressNs }).default ?? expressNs;
 import { config } from '../../../config/index.js';
 import * as webhookHandlers from '../../../webhook/index.js';
 
@@ -23,7 +26,7 @@ vi.mock('../../../webhook/index.js', async () => {
 });
 
 describe('Webhook Integration Tests', () => {
-  let app: express.Application;
+  let app: expressNs.Application;
   const secret = config.githubWebhookSecret || 'test-webhook-secret';
 
   // Helper to generate valid signature
