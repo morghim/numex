@@ -119,4 +119,12 @@ describe('getWorkspaceAutomationConfig', () => {
 
     expect(config.actionFailureToIssue).toBe(false);
   });
+
+  it('should return defaults when getProjectByWorkspace throws', async () => {
+    vi.mocked(projectService.getProjectByWorkspace).mockRejectedValue(new Error('DB error'));
+
+    const config = await getWorkspaceAutomationConfig('/workspaces/my-workspace');
+
+    expect(config.actionFailureToIssue).toBe(false);
+  });
 });
