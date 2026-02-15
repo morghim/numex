@@ -253,9 +253,20 @@ router.post(
       // Relative path - prepend workspace root
       finalWorkspacePath = path.join(workspaceRoot, finalWorkspacePath);
     } else if (!finalWorkspacePath.startsWith(workspaceRoot) && !finalWorkspacePath.startsWith('/workspace')) {
-      // Absolute path outside workspace - suggest using workspace root
-      logger.warn(`Path ${finalWorkspacePath} is outside workspace root ${workspaceRoot}, using workspace root instead`);
-      finalWorkspacePath = path.join(workspaceRoot, path.basename(finalWorkspacePath));
+      // Absolute path outside workspace — only rewrite if the path doesn't already exist on disk.
+      // This allows CI and local environments where the workspace is not under /workspace.
+      let pathAlreadyExists = false;
+      try {
+        await fs.access(finalWorkspacePath);
+        pathAlreadyExists = true;
+      } catch {
+        // path does not exist
+      }
+
+      if (!pathAlreadyExists) {
+        logger.warn(`Path ${finalWorkspacePath} is outside workspace root ${workspaceRoot}, using workspace root instead`);
+        finalWorkspacePath = path.join(workspaceRoot, path.basename(finalWorkspacePath));
+      }
     }
 
     // Resolve to absolute path
