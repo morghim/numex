@@ -11,7 +11,7 @@ import { authenticate, AuthenticatedRequest } from '../../middleware/auth.middle
 import { loginRateLimit } from '../../middleware/security.middleware.js';
 import { asyncHandler, ApiError } from '../middleware/error-handler.middleware.js';
 import { validateBody } from '../middleware/validation.middleware.js';
-import { loginSchema, refreshTokenSchema } from '../schemas/auth.schemas.js';
+import { loginSchema } from '../schemas/auth.schemas.js';
 
 const router = Router();
 
@@ -82,10 +82,11 @@ router.post(
           expiresAt: tokens.expiresAt,
         },
       });
-    } catch (error: any) {
-      logger.error('Login error:', error.message, error.stack);
+    } catch (error: unknown) {
+      const err = error as Error;
+      logger.error('Login error:', err.message, err.stack);
       throw new ApiError(
-        error.message || 'Login failed',
+        err.message || 'Login failed',
         401,
         'LOGIN_FAILED'
       );

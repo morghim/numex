@@ -3,7 +3,7 @@
  * API endpoints for backlog processing
  */
 
-import { Router, Request, Response } from 'express';
+import { Router, Response } from 'express';
 import { authenticate, AuthenticatedRequest } from '../../middleware/auth.middleware.js';
 import { asyncHandler } from '../middleware/error-handler.middleware.js';
 import { createTemporalClient } from '../../temporal/client.js';
@@ -77,12 +77,12 @@ router.get(
         status: 'completed',
         result,
       });
-    } catch (error: any) {
+    } catch (error: unknown) {
       await client.connection.close();
       
       res.status(404).json({
         error: 'Workflow not found or not completed',
-        message: error.message,
+        message: (error as Error).message,
       });
     }
   })

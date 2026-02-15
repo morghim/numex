@@ -4,10 +4,9 @@
  * جدولة المهام: يبحث عن المهام الجاهزة ويبدأ سير عمل تنسيق الوكيل
  */
 
-import { proxyActivities, log, sleep, condition } from '@temporalio/workflow';
+import { proxyActivities, log, sleep } from '@temporalio/workflow';
 import type * as taskActivities from '../activities/task.activities.js';
 import type * as schedulerActivities from '../activities/scheduler.activities.js';
-import { agentCoordinationWorkflow } from './agent-coordination.workflow.js';
 import { workflowOptions } from './workflow-options.js';
 
 const {

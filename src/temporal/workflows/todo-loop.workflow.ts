@@ -43,7 +43,7 @@ const {
 
 const {
   groupIndependentTodosActivity,
-  createTodoDynamicallyActivity,
+  createTodoDynamicallyActivity: _createTodoDynamicallyActivity,
 } = proxyActivities<typeof todoAdvancedActivities>({
   ...workflowOptions.medium2mRetry2,
 });
@@ -816,7 +816,7 @@ export async function todoLoopWorkflow(
                 } else {
                   return { completed: false, retried };
                 }
-              } catch (error: any) {
+              } catch (_error: unknown) {
                 if (enableRetry && attempt < maxAttempts) {
                   continue; // Retry
                 } else {

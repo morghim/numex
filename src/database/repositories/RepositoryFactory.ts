@@ -16,8 +16,6 @@ import { TodoRepository } from './TodoRepository.new.js';
 import { TaskRepository as LegacyTaskRepository } from './task.repository.js';
 import { ProjectRepository as LegacyProjectRepository } from './project.repository.js';
 import { ITodoRepository } from './interfaces/ITodoRepository.js';
-import { ITaskRepository } from './interfaces/ITaskRepository.js';
-import { IProjectRepository } from './interfaces/IProjectRepository.js';
 
 /**
  * Repository Factory Interface
@@ -61,7 +59,7 @@ export class RepositoryFactory implements IRepositoryFactory {
    * Reset singleton instance (useful for testing)
    */
   static reset(): void {
-    RepositoryFactory.instance = null as any;
+      (RepositoryFactory as { instance: RepositoryFactory | null }).instance = null;
   }
 
   getDatabaseManager(): DatabaseManager {

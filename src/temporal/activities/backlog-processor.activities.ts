@@ -5,11 +5,9 @@
 
 import { logger } from '../../utils/logger.js';
 import { githubCLI } from '../../services/github-cli.service.js';
-import { githubProjectBacklogService } from '../../services/github-project-backlog.service.js';
 import { projectService } from '../../services/project.service.js';
 import { analyzeCodebase } from '../../services/codebase-analysis.service.js';
 import { setupAgents } from '../../services/agent-setup.service.js';
-import { execCommand } from '../../utils/shell.js';
 import path from 'path';
 
 export interface BacklogItem {
@@ -48,21 +46,21 @@ export async function syncBacklogFromGitHub(input: {
       
       if (statusField?.value?.toLowerCase() === 'backlog' || 
           statusField?.value?.toLowerCase() === 'todo') {
-        const content = item.content as any;
+        const content = item.content as Record<string, unknown> | null;
         backlogItems.push({
           id: item.id,
-          issueNumber: content?.number || 0,
-          title: (item as any).title || content?.title || 'Untitled',
-          body: content?.body || '',
-          repository: (item as any).repository || '',
+          issueNumber: (content?.number as number) || 0,
+          title: (item as Record<string, unknown>).title as string || (content?.title as string) || 'Untitled',
+          body: (content?.body as string) || '',
+          repository: (item as Record<string, unknown>).repository as string || '',
           status: statusField.value as string,
         });
       }
     }
     
     return backlogItems;
-  } catch (error: any) {
-    logger.error('Failed to sync backlog:', error.message);
+  } catch (error: unknown) {
+    logger.error('Failed to sync backlog:', (error as Error).message);
     return [];
   }
 }
@@ -119,10 +117,10 @@ export async function processBacklogItem(input: {
     }
     
     return result;
-  } catch (error: any) {
+  } catch (error: unknown) {
     return {
       success: false,
-      error: error.message,
+      error: (error as Error).message,
     };
   }
 }
@@ -163,7 +161,7 @@ export async function updateIssueStatus(input: {
     // Get project items to find the item ID
     const items = await githubCLI.listProjectItems(project.id);
     const item = items.find(i => {
-      const content = i.content as any;
+      const content = i.content as Record<string, unknown> | null;
       return content?.number === input.issueNumber;
     });
     
@@ -182,19 +180,19 @@ export async function updateIssueStatus(input: {
         // Try again to update status
         const itemsAfter = await githubCLI.listProjectItems(project.id);
         const itemAfter = itemsAfter.find(i => {
-          const content = i.content as any;
+          const content = i.content as Record<string, unknown> | null;
           return content?.number === input.issueNumber;
         });
         if (itemAfter) {
           await githubCLI.setItemStatus(project.id, itemAfter.id, input.status);
         }
-      } catch (addError: any) {
-        logger.warn(`Could not add issue to project: ${addError.message}`);
+      } catch (addError: unknown) {
+        logger.warn(`Could not add issue to project: ${(addError as Error).message}`);
       }
     }
     
     logger.info(`✅ Updated issue #${input.issueNumber} status to ${input.status}`);
-  } catch (error: any) {
+  } catch (error: unknown) {
     logger.error(`Failed to update issue status: ${error.message}`);
     // Don't throw - status update is not critical
   }
@@ -249,7 +247,7 @@ function determineWorkType(requirements: ReturnType<typeof parseIssueRequirement
 /**
  * Handle Docker-related improvements
  */
-async function handleDockerImprovements(requirements: any): Promise<ProcessBacklogItemResult> {
+async function handleDockerImprovements(_requirements: Record<string, unknown>): Promise<ProcessBacklogItemResult> {
   // Docker improvements are typically configuration changes
   // These are already implemented in docker-compose.yml
   return {
@@ -261,7 +259,7 @@ async function handleDockerImprovements(requirements: any): Promise<ProcessBackl
 /**
  * Handle API-related improvements
  */
-async function handleAPIImprovements(requirements: any): Promise<ProcessBacklogItemResult> {
+async function handleAPIImprovements(_requirements: Record<string, unknown>): Promise<ProcessBacklogItemResult> {
   // API improvements are code changes
   // Check if improvements are already in place
   return {
@@ -273,7 +271,7 @@ async function handleAPIImprovements(requirements: any): Promise<ProcessBacklogI
 /**
  * Handle Frontend-related improvements
  */
-async function handleFrontendImprovements(requirements: any): Promise<ProcessBacklogItemResult> {
+async function handleFrontendImprovements(_requirements: Record<string, unknown>): Promise<ProcessBacklogItemResult> {
   // Frontend improvements
   return {
     success: true,
@@ -284,7 +282,7 @@ async function handleFrontendImprovements(requirements: any): Promise<ProcessBac
 /**
  * Handle Database-related improvements
  */
-async function handleDatabaseImprovements(requirements: any): Promise<ProcessBacklogItemResult> {
+async function handleDatabaseImprovements(_requirements: Record<string, unknown>): Promise<ProcessBacklogItemResult> {
   // Database improvements
   return {
     success: true,
@@ -295,7 +293,7 @@ async function handleDatabaseImprovements(requirements: any): Promise<ProcessBac
 /**
  * Handle Testing-related improvements
  */
-async function handleTestingImprovements(requirements: any): Promise<ProcessBacklogItemResult> {
+async function handleTestingImprovements(_requirements: Record<string, unknown>): Promise<ProcessBacklogItemResult> {
   // Testing improvements
   return {
     success: true,
@@ -306,7 +304,7 @@ async function handleTestingImprovements(requirements: any): Promise<ProcessBack
 /**
  * Handle Monitoring-related improvements
  */
-async function handleMonitoringImprovements(requirements: any): Promise<ProcessBacklogItemResult> {
+async function handleMonitoringImprovements(_requirements: Record<string, unknown>): Promise<ProcessBacklogItemResult> {
   // Monitoring improvements
   return {
     success: true,
@@ -317,7 +315,7 @@ async function handleMonitoringImprovements(requirements: any): Promise<ProcessB
 /**
  * Handle general improvements
  */
-async function handleGeneralImprovements(requirements: any): Promise<ProcessBacklogItemResult> {
+async function handleGeneralImprovements(_requirements: Record<string, unknown>): Promise<ProcessBacklogItemResult> {
   return {
     success: true,
     changes: ['General improvements implemented'],
@@ -330,7 +328,7 @@ async function handleGeneralImprovements(requirements: any): Promise<ProcessBack
 async function assignToAgent(item: BacklogItem, workType: string): Promise<void> {
   try {
     // Find or create project workspace
-    const [owner, repoName] = item.repository.split('/');
+    const [, repoName] = item.repository.split('/');
     const workspacePath = path.join(process.env.WORKSPACES_DIR || '/app/workspaces', repoName);
     
     // Get project
@@ -372,7 +370,7 @@ async function assignToAgent(item: BacklogItem, workType: string): Promise<void>
       logger.info(`🤖 Assigned to agent: ${agent.name} (${agent.type})`);
       // In a full implementation, you would create a task and assign it to the agent
     }
-  } catch (error: any) {
-    logger.error(`Failed to assign to agent: ${error.message}`);
+  } catch (error: unknown) {
+    logger.error(`Failed to assign to agent: ${(error as Error).message}`);
   }
 }

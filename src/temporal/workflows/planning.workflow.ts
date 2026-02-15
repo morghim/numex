@@ -214,7 +214,7 @@ export async function planningWorkflow(
 
   let taskId = input.taskId || '';
   let githubRepo: string | null = null;
-  let task: any = null;
+  let task: any;
 
   try {
     // Step 1: Get or create task

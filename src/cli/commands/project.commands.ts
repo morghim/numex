@@ -4,10 +4,9 @@
 
 import { Command } from 'commander';
 import { projectService } from '../../services/project.service.js';
-import { formatTable, formatSuccess, formatError, formatInfo, formatSection } from '../utils/output.js';
+import { formatSuccess, formatError, formatInfo, formatSection } from '../utils/output.js';
 import { selectProject } from '../utils/prompts.js';
 import { validateProjectName, validateGitHubRepo } from '../utils/validators.js';
-import path from 'path';
 
 export function registerProjectCommands(program: Command) {
   const projectCmd = program
@@ -26,8 +25,8 @@ export function registerProjectCommands(program: Command) {
         // TODO: Implement global project registry
         formatInfo('Project listing will be available after implementing global registry');
         formatInfo('For now, projects are stored in their workspace directories');
-      } catch (error: any) {
-        formatError(error.message);
+      } catch (error: unknown) {
+        formatError(error instanceof Error ? error.message : String(error));
         process.exit(1);
       }
     });
@@ -40,7 +39,7 @@ export function registerProjectCommands(program: Command) {
     .argument('<github-repo>', 'GitHub repository (owner/repo)')
     .argument('<workspace-path>', 'Workspace path')
     .option('--project-id <id>', 'GitHub Project ID')
-    .action(async (name, githubRepo, workspacePath, options) => {
+    .action(async (name, githubRepo, workspacePath, _options) => {
       try {
         if (!validateProjectName(name)) {
           formatError('Invalid project name. Use only letters, numbers, underscores, and hyphens.');
@@ -58,8 +57,8 @@ export function registerProjectCommands(program: Command) {
         formatInfo('');
         formatInfo('Please run: npm run init');
         formatInfo('This will create the project with codebase analysis and agent setup.');
-      } catch (error: any) {
-        formatError(error.message);
+      } catch (error: unknown) {
+        formatError(error instanceof Error ? error.message : String(error));
         process.exit(1);
       }
     });
@@ -92,8 +91,8 @@ export function registerProjectCommands(program: Command) {
         console.log(`Database: ${project.project.databasePath}`);
         console.log(`Agents: ${project.agents.length}`);
         console.log(`Created: ${project.project.createdAt}`);
-      } catch (error: any) {
-        formatError(error.message);
+      } catch (error: unknown) {
+        formatError(error instanceof Error ? error.message : String(error));
         process.exit(1);
       }
     });
@@ -133,8 +132,8 @@ export function registerProjectCommands(program: Command) {
 
         formatInfo('Project removal not yet implemented');
         formatInfo('To remove a project, delete the workspace directory');
-      } catch (error: any) {
-        formatError(error.message);
+      } catch (error: unknown) {
+        formatError(error instanceof Error ? error.message : String(error));
         process.exit(1);
       }
     });
@@ -163,8 +162,8 @@ export function registerProjectCommands(program: Command) {
         console.log(`Status: ${project.project.active ? 'Active' : 'Inactive'}`);
         console.log(`Agents: ${project.agents.length} (${project.agents.filter((a) => a.enabled).length} enabled)`);
         console.log(`Last Updated: ${project.project.updatedAt}`);
-      } catch (error: any) {
-        formatError(error.message);
+      } catch (error: unknown) {
+        formatError(error instanceof Error ? error.message : String(error));
         process.exit(1);
       }
     });
@@ -225,7 +224,7 @@ export function registerProjectCommands(program: Command) {
                 type: 'list',
                 name: 'selectedProject',
                 message: 'Select GitHub Project:',
-                choices: projects.map((p: any) => ({
+                choices: projects.map((p: Record<string, unknown>) => ({
                   name: `${p.title || p.name} (${p.number})`,
                   value: p.id,
                 })),
@@ -233,8 +232,8 @@ export function registerProjectCommands(program: Command) {
             ]);
 
             githubProjectId = selectedProject;
-          } catch (error: any) {
-            formatError(`Failed to fetch projects: ${error.message}`);
+          } catch (error: unknown) {
+            formatError(`Failed to fetch projects: ${error instanceof Error ? error.message : String(error)}`);
             formatInfo('Please provide --project-id directly');
             process.exit(1);
           }
@@ -255,7 +254,7 @@ export function registerProjectCommands(program: Command) {
               projectNumber = ghProject.number;
               projectOwner = ghProject.owner.login;
               formatInfo(`   Found: Project #${projectNumber}, Owner: ${projectOwner}`);
-            } catch (getProjectError: any) {
+            } catch (getProjectError: unknown) {
               // Fallback: Try to find project in list
               formatInfo('   Trying alternative method to find project...');
               const [repoOwner] = (githubRepo || project.project.githubRepo || '').split('/');
@@ -263,24 +262,26 @@ export function registerProjectCommands(program: Command) {
               if (repoOwner) {
                 try {
                   const projects = await githubCLI.listProjects(repoOwner);
-                  const foundProject = projects.find((p: any) => p.id === githubProjectId);
+                  const foundProject = projects.find((p: Record<string, unknown>) => p.id === githubProjectId);
                   
                   if (foundProject) {
                     projectNumber = foundProject.number;
                     projectOwner = foundProject.owner?.login || repoOwner;
                     formatInfo(`   Found: Project #${projectNumber}, Owner: ${projectOwner}`);
                   } else {
-                    throw new Error('Project not found in list');
+                    throw new Error('Project not found in list', { cause: getProjectError });
                   }
-                } catch (listError: any) {
-                  throw new Error(`Both methods failed: ${getProjectError.message}, ${listError.message}`);
+                } catch (listError: unknown) {
+                  const ge = getProjectError instanceof Error ? getProjectError.message : String(getProjectError);
+                  const le = listError instanceof Error ? listError.message : String(listError);
+                  throw new Error(`Both methods failed: ${ge}, ${le}`, { cause: listError });
                 }
               } else {
                 throw getProjectError;
               }
             }
-          } catch (error: any) {
-            formatError(`Failed to fetch project details: ${error.message}`);
+          } catch (error: unknown) {
+            formatError(`Failed to fetch project details: ${error instanceof Error ? error.message : String(error)}`);
             formatInfo('   Continuing without number and owner. You can update them later.');
             formatInfo('   Tip: You can manually set them using the database or update script.');
           }
@@ -296,7 +297,7 @@ export function registerProjectCommands(program: Command) {
         try {
           const projectRepo = new ProjectRepository(dbManager);
           
-          const updates: any = {
+          const updates: Record<string, unknown> = {
             githubProjectId,
           };
           
@@ -331,9 +332,9 @@ export function registerProjectCommands(program: Command) {
         } finally {
           dbManager.close();
         }
-      } catch (error: any) {
-        formatError(error.message);
-        if (error.stack) {
+      } catch (error: unknown) {
+        formatError(error instanceof Error ? error.message : String(error));
+        if (error instanceof Error && error.stack) {
           console.error(error.stack);
         }
         process.exit(1);

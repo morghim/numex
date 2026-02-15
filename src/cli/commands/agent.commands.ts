@@ -57,8 +57,8 @@ export function registerAgentCommands(program: Command) {
         }));
 
         formatTable(tableData, ['Type', 'Name', 'Status', 'Specializations', 'File Patterns']);
-      } catch (error: any) {
-        formatError(error.message);
+      } catch (error: unknown) {
+        formatError(error instanceof Error ? error.message : String(error));
         process.exit(1);
       }
     });
@@ -103,7 +103,7 @@ export function registerAgentCommands(program: Command) {
         const todoStats = await todoService.getAgentTodoStats(workspacePath, agent.id);
 
         if (options.json) {
-          const output: any = { ...agent };
+          const output: Record<string, unknown> = { ...agent };
           if (options.withTodos) {
             const todos = await todoService.getTodosByAgent(workspacePath, agent.id);
             output.todos = todos;
@@ -150,8 +150,8 @@ export function registerAgentCommands(program: Command) {
             formatTable(tableData, ['ID', 'Title', 'Status', 'Priority', 'Task']);
           }
         }
-      } catch (error: any) {
-        formatError(error.message);
+      } catch (error: unknown) {
+        formatError(error instanceof Error ? error.message : String(error));
         process.exit(1);
       }
     });
@@ -217,8 +217,8 @@ export function registerAgentCommands(program: Command) {
         }));
 
         formatTable(tableData, ['ID', 'Title', 'Status', 'Priority', 'Task']);
-      } catch (error: any) {
-        formatError(error.message);
+      } catch (error: unknown) {
+        formatError(error instanceof Error ? error.message : String(error));
         process.exit(1);
       }
     });
@@ -252,8 +252,8 @@ export function registerAgentCommands(program: Command) {
 
         await agentService.setAgentEnabled(workspacePath, agentId, true);
         formatSuccess(`Agent ${agentId} enabled`);
-      } catch (error: any) {
-        formatError(error.message);
+      } catch (error: unknown) {
+        formatError(error instanceof Error ? error.message : String(error));
         process.exit(1);
       }
     });
@@ -286,8 +286,8 @@ export function registerAgentCommands(program: Command) {
 
         await agentService.setAgentEnabled(workspacePath, agentId, false);
         formatSuccess(`Agent ${agentId} disabled`);
-      } catch (error: any) {
-        formatError(error.message);
+      } catch (error: unknown) {
+        formatError(error instanceof Error ? error.message : String(error));
         process.exit(1);
       }
     });
@@ -400,8 +400,8 @@ export function registerAgentCommands(program: Command) {
         if (!result.available) {
           process.exit(1);
         }
-      } catch (error: any) {
-        formatError(error.message);
+      } catch (error: unknown) {
+        formatError(error instanceof Error ? error.message : String(error));
         process.exit(1);
       }
     });
@@ -437,7 +437,7 @@ export function registerAgentCommands(program: Command) {
         ]);
 
         let agentType: string;
-        let defaultConfig: any = null;
+        let defaultConfig: Record<string, unknown> | null = null;
 
         if (agentTypeChoice === 'predefined') {
           const { selectedType } = await inquirer.prompt([
@@ -658,8 +658,8 @@ export function registerAgentCommands(program: Command) {
         formatInfo(`   Name: ${agent.name}`);
         formatInfo(`   Status: ${agent.enabled ? 'Enabled' : 'Disabled'}`);
         formatInfo(`\nYou can now use this agent for task assignment.`);
-      } catch (error: any) {
-        formatError(error.message);
+      } catch (error: unknown) {
+        formatError(error instanceof Error ? error.message : String(error));
         process.exit(1);
       }
     });
@@ -765,8 +765,8 @@ export function registerAgentCommands(program: Command) {
           }
           process.exit(1);
         }
-      } catch (error: any) {
-        formatError(error.message);
+      } catch (error: unknown) {
+        formatError(error instanceof Error ? error.message : String(error));
         process.exit(1);
       }
     });
@@ -801,7 +801,7 @@ export function registerAgentCommands(program: Command) {
 
         formatInfo(`Adding agents: ${validTypes.join(', ')}\n`);
 
-        const results: any[] = [];
+        const results: { type: string; status: string; agentId?: string; error?: string }[] = [];
 
         for (const agentType of validTypes) {
           try {
@@ -842,9 +842,10 @@ export function registerAgentCommands(program: Command) {
             const agent = await agentService.createAgent(workspacePath, agentInput);
             formatSuccess(`✅ Created ${agent.name} (${agent.type})`);
             results.push({ type: agentType, status: 'created', agentId: agent.id });
-          } catch (error: any) {
-            formatError(`❌ Failed to create ${agentType}: ${error.message}`);
-            results.push({ type: agentType, status: 'failed', error: error.message });
+} catch (error: unknown) {
+        const msg = error instanceof Error ? error.message : String(error);
+        formatError(`❌ Failed to create ${agentType}: ${msg}`);
+            results.push({ type: agentType, status: 'failed', error: msg });
           }
         }
 
@@ -868,8 +869,8 @@ export function registerAgentCommands(program: Command) {
           formatSuccess(`\n✅ Successfully added ${created} default agent(s)!`);
           formatInfo(`\nYou can now use: npm run cli agent complex-workflow <task-id>`);
         }
-      } catch (error: any) {
-        formatError(error.message);
+      } catch (error: unknown) {
+        formatError(error instanceof Error ? error.message : String(error));
         process.exit(1);
       }
     });

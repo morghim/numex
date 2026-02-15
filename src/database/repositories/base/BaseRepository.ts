@@ -8,7 +8,6 @@ import {
   QueryOptions,
   PaginatedResult,
   IEntity,
-  NotFoundError,
   ValidationRepositoryError,
   ValidationError,
 } from './types.js';

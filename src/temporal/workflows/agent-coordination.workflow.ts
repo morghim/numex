@@ -125,10 +125,10 @@ function truncateText(text: string | null | undefined, max = 220): string {
 /**
  * Extract error type from error object
  */
-function extractErrorType(error: any): string {
+function extractErrorType(error: unknown): string {
   if (!error) return 'unknown';
   
-  const message = (error.message || String(error)).toLowerCase();
+  const message = ((error as Error).message || String(error)).toLowerCase();
   
   // Common error patterns
   if (message.includes('import') || message.includes('require') || message.includes('module')) {
@@ -466,7 +466,7 @@ export async function agentCoordinationWorkflow(
     if (githubIssueNumber) {
       try {
         githubRepo = await getProjectRepoActivity(input.workspacePath);
-      } catch (repoError: any) {
+      } catch (repoError: unknown) {
         log.warn('Could not load GitHub repo for task', {
           taskId: input.taskId,
           error: repoError?.message,
@@ -513,7 +513,7 @@ export async function agentCoordinationWorkflow(
           task: task as Task,
         });
         skillMatches = matched.matchedSkills;
-      } catch (skillMatchError: any) {
+      } catch (skillMatchError: unknown) {
         log.warn('⚠️ Skill matching for decision failed (non-fatal)', {
           taskId: input.taskId,
           error: skillMatchError?.message,
@@ -556,7 +556,7 @@ export async function agentCoordinationWorkflow(
           suggestion: decisionResult.suggestions.postExecution.join(' '),
           accepted: true,
         });
-      } catch (kpiSuggestionError: any) {
+      } catch (kpiSuggestionError: unknown) {
         log.warn('⚠️ Failed to record KPI suggestion events', {
           taskId: input.taskId,
           error: kpiSuggestionError?.message,
@@ -584,13 +584,13 @@ export async function agentCoordinationWorkflow(
           confidence: decisionResult.decision.confidence,
           outcome: decisionResult.decision.requiresEscalation ? 'escalated' : 'partial',
         });
-      } catch (experienceError: any) {
+      } catch (experienceError: unknown) {
         log.warn('⚠️ Failed to capture decision experience (non-fatal)', {
           taskId: input.taskId,
           error: experienceError?.message,
         });
       }
-    } catch (decisionError: any) {
+    } catch (decisionError: unknown) {
       log.warn('⚠️ Decision policy evaluation failed, continuing with baseline flow', {
         taskId: input.taskId,
         error: decisionError?.message,
@@ -688,7 +688,7 @@ export async function agentCoordinationWorkflow(
         task as Task
       );
       log.info('✅ Skills applied to prompt', { taskId: input.taskId });
-    } catch (error: any) {
+    } catch (error: unknown) {
       log.warn('⚠️  Failed to apply skills, continuing without them', {
         taskId: input.taskId,
         error: error.message,
@@ -719,7 +719,7 @@ export async function agentCoordinationWorkflow(
       } else {
         log.info('ℹ️  No learned context available yet', { taskId: input.taskId });
       }
-    } catch (contextError: any) {
+    } catch (contextError: unknown) {
       log.warn('⚠️ Learned context injection failed (non-fatal)', {
         taskId: input.taskId,
         error: contextError.message,
@@ -742,7 +742,7 @@ export async function agentCoordinationWorkflow(
         });
       }
       todosInfo = formatTodosForPrompt(existingTodos);
-    } catch (error: any) {
+    } catch (error: unknown) {
       log.warn('⚠️  Failed to load todos, continuing without them', {
         taskId: input.taskId,
         error: error.message,
@@ -870,7 +870,7 @@ export async function agentCoordinationWorkflow(
           isNew: sessionInfo.isNew,
           agentWorkspacePath,
         });
-      } catch (sessionError: any) {
+      } catch (sessionError: unknown) {
         log.warn('⚠️ Session get-or-create failed, continuing without resume', {
           taskId: input.taskId,
           error: sessionError?.message,
@@ -963,7 +963,7 @@ export async function agentCoordinationWorkflow(
       try {
         await connectSessionToIssueActivity(githubRepo, githubIssueNumber, resumeSessionId, agentWorkspacePath, agentWorkspacePath);
         log.info('✅ Session connected to issue after agent (workspace-scoped)', { taskId: input.taskId, sessionId: resumeSessionId, agentWorkspacePath });
-      } catch (connectError: any) {
+      } catch (connectError: unknown) {
         log.warn('⚠️ Connect session to issue failed', {
           taskId: input.taskId,
           error: connectError?.message,
@@ -990,7 +990,7 @@ export async function agentCoordinationWorkflow(
           completedCount: allTodos.filter(t => t.status === 'completed').length,
         });
       }
-    } catch (error: any) {
+    } catch (error: unknown) {
       log.warn('⚠️  Failed to check todo completion, continuing', {
         taskId: input.taskId,
         error: error.message,
@@ -1070,7 +1070,7 @@ export async function agentCoordinationWorkflow(
         buildPassed: postAgentTestResult.buildPassed,
         testsPassed: postAgentTestResult.testsPassed,
       });
-    } catch (testError: any) {
+    } catch (testError: unknown) {
       log.warn('⚠️ Post-agent verification failed (non-fatal)', {
         taskId: input.taskId,
         error: testError.message,
@@ -1107,7 +1107,7 @@ export async function agentCoordinationWorkflow(
           taskId: input.taskId,
         });
       }
-    } catch (commitError: any) {
+    } catch (commitError: unknown) {
       log.warn('⚠️ Final commit & push failed (non-fatal)', {
         taskId: input.taskId,
         error: commitError.message,
@@ -1194,7 +1194,7 @@ export async function agentCoordinationWorkflow(
             workspacePath: input.workspacePath,
           });
         }
-      } catch (prError: any) {
+      } catch (prError: unknown) {
         // Don't fail the workflow if PR creation fails
         log.error('❌ Failed to create draft pull request', {
           taskId: input.taskId,
@@ -1268,7 +1268,7 @@ export async function agentCoordinationWorkflow(
           workflowId: todoLoopWorkflowId,
           pendingCount: pendingTodosForLoop.length,
         });
-      } catch (todoLoopError: any) {
+      } catch (todoLoopError: unknown) {
         // Don't fail the workflow if todo loop start fails
         log.warn('⚠️  Failed to start todo loop workflow, continuing', {
           taskId: input.taskId,
@@ -1305,7 +1305,7 @@ export async function agentCoordinationWorkflow(
         successful: true,
         runtimeMs: Date.now() - workflowStartMs,
       });
-    } catch (kpiError: any) {
+    } catch (kpiError: unknown) {
       log.warn('⚠️ Failed to record KPI task outcome (non-fatal)', {
         taskId: input.taskId,
         error: kpiError?.message,
@@ -1337,7 +1337,7 @@ export async function agentCoordinationWorkflow(
         confidence: decisionResult?.decision.confidence,
         outcome: 'success',
       });
-    } catch (experienceError: any) {
+    } catch (experienceError: unknown) {
       log.warn('⚠️ Failed to capture execution experience (non-fatal)', {
         taskId: input.taskId,
         error: experienceError?.message,
@@ -1350,7 +1350,7 @@ export async function agentCoordinationWorkflow(
       response,
       prInfo: prInfo || undefined,
     };
-  } catch (error: any) {
+  } catch (error: unknown) {
     // ─── Error path: track error, update state to blocked, comment, KPI, experience ─
     log.error('❌ Workflow failed with error', { 
       error: error.message, 
@@ -1380,7 +1380,7 @@ export async function agentCoordinationWorkflow(
         resolution: undefined,
       });
       log.info('✅ Error tracked for future prevention', { taskId: input.taskId });
-    } catch (trackError: any) {
+    } catch (trackError: unknown) {
       log.warn('⚠️ Failed to track error', {
         taskId: input.taskId,
         error: trackError.message,
@@ -1392,7 +1392,7 @@ export async function agentCoordinationWorkflow(
     try {
       await updateTaskStateActivity(input.workspacePath, input.taskId, 'blocked');
       log.info('✅ Task state updated to BLOCKED', { taskId: input.taskId });
-    } catch (updateError: any) {
+    } catch (updateError: unknown) {
       log.warn('⚠️ Failed to update task state to BLOCKED', {
         taskId: input.taskId,
         error: updateError.message,
@@ -1409,7 +1409,7 @@ export async function agentCoordinationWorkflow(
       });
       try {
         await createIssueCommentActivity(githubRepo, githubIssueNumber, errorComment);
-      } catch (commentError: any) {
+      } catch (commentError: unknown) {
         log.warn('Failed to post error comment to GitHub', {
           taskId: input.taskId,
           error: commentError?.message,
@@ -1426,7 +1426,7 @@ export async function agentCoordinationWorkflow(
         successful: false,
         runtimeMs: Date.now() - workflowStartMs,
       });
-    } catch (kpiError: any) {
+    } catch (kpiError: unknown) {
       log.warn('Failed to record KPI failure outcome', {
         taskId: input.taskId,
         error: kpiError?.message,
@@ -1449,7 +1449,7 @@ export async function agentCoordinationWorkflow(
         durationMs: Date.now() - workflowStartMs,
         outcome: 'failed',
       });
-    } catch (experienceError: any) {
+    } catch (experienceError: unknown) {
       log.warn('Failed to capture failure experience', {
         taskId: input.taskId,
         error: experienceError?.message,

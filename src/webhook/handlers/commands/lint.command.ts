@@ -3,7 +3,6 @@
  */
 
 import { container } from '../../../container.js';
-import { logger } from '../../../utils/logger.js';
 import type { CmdContext } from './types.js';
 
 export async function handleLintCommand(ctx: CmdContext): Promise<void> {

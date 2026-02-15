@@ -36,9 +36,9 @@ export async function recordCompletedTaskForLearningActivity(
       skillGenerated: result.skillGenerated,
     });
     return result;
-  } catch (error: any) {
-    logger.error(`❌ [Activity] Failed to record task for learning: ${error.message}`);
-    throw new Error(`Failed to record task for learning: ${error.message}`);
+  } catch (error: unknown) {
+    logger.error(`❌ [Activity] Failed to record task for learning: ${(error as Error).message}`);
+    throw new Error(`Failed to record task for learning: ${(error as Error).message}`);
   }
 }
 
@@ -54,9 +54,9 @@ export async function recordSkillApplicationActivity(
     const actualPath = mapWorkspacePath(workspacePath);
     await learningLoopService.recordSkillApplication(actualPath, skillId, taskId);
     logger.info(`✅ [Activity] Skill application recorded: ${skillId} -> ${taskId}`);
-  } catch (error: any) {
-    logger.error(`❌ [Activity] Failed to record skill application: ${error.message}`);
-    throw new Error(`Failed to record skill application: ${error.message}`);
+  } catch (error: unknown) {
+    logger.error(`❌ [Activity] Failed to record skill application: ${(error as Error).message}`);
+    throw new Error(`Failed to record skill application: ${(error as Error).message}`);
   }
 }
 
@@ -73,9 +73,9 @@ export async function recordSkillOutcomeActivity(
     const actualPath = mapWorkspacePath(workspacePath);
     await learningLoopService.recordSkillOutcome(actualPath, skillId, taskId, succeeded);
     logger.info(`✅ [Activity] Skill outcome recorded: ${skillId} -> ${succeeded ? 'success' : 'failure'}`);
-  } catch (error: any) {
-    logger.error(`❌ [Activity] Failed to record skill outcome: ${error.message}`);
-    throw new Error(`Failed to record skill outcome: ${error.message}`);
+  } catch (error: unknown) {
+    logger.error(`❌ [Activity] Failed to record skill outcome: ${(error as Error).message}`);
+    throw new Error(`Failed to record skill outcome: ${(error as Error).message}`);
   }
 }
 
@@ -93,9 +93,9 @@ export async function recordReviewFeedbackActivity(
       logger.info(`📏 [Activity] Auto-rule generated from review feedback: ${feedback.issueType}`);
     }
     return result;
-  } catch (error: any) {
-    logger.error(`❌ [Activity] Failed to record review feedback: ${error.message}`);
-    throw new Error(`Failed to record review feedback: ${error.message}`);
+  } catch (error: unknown) {
+    logger.error(`❌ [Activity] Failed to record review feedback: ${(error as Error).message}`);
+    throw new Error(`Failed to record review feedback: ${(error as Error).message}`);
   }
 }
 
@@ -112,9 +112,9 @@ export async function recordReviewFeedbackBatchActivity(
     const result = await learningLoopService.recordReviewFeedbackBatch(actualPath, feedbackItems);
     logger.info(`📊 [Activity] Batch review feedback recorded: ${feedbackItems.length} items, ${result.rulesGenerated} rules generated`);
     return result;
-  } catch (error: any) {
-    logger.error(`❌ [Activity] Failed to record batch review feedback: ${error.message}`);
-    throw new Error(`Failed to record batch review feedback: ${error.message}`);
+  } catch (error: unknown) {
+    logger.error(`❌ [Activity] Failed to record batch review feedback: ${(error as Error).message}`);
+    throw new Error(`Failed to record batch review feedback: ${(error as Error).message}`);
   }
 }
 
@@ -130,9 +130,9 @@ export async function recordBuildFailurePatternActivity(
   try {
     const actualPath = mapWorkspacePath(workspacePath);
     return await learningLoopService.recordBuildFailurePattern(actualPath, errorPattern, resolution, projectId);
-  } catch (error: any) {
-    logger.error(`❌ [Activity] Failed to record build failure pattern: ${error.message}`);
-    throw new Error(`Failed to record build failure pattern: ${error.message}`);
+  } catch (error: unknown) {
+    logger.error(`❌ [Activity] Failed to record build failure pattern: ${(error as Error).message}`);
+    throw new Error(`Failed to record build failure pattern: ${(error as Error).message}`);
   }
 }
 
@@ -149,9 +149,9 @@ export async function captureTaskKnowledgeActivity(
     const actualPath = mapWorkspacePath(workspacePath);
     await learningLoopService.captureTaskKnowledge(actualPath, task, agentResponse, filesChanged);
     logger.info(`📝 [Activity] Task knowledge captured: ${task.title}`);
-  } catch (error: any) {
-    logger.error(`❌ [Activity] Failed to capture task knowledge: ${error.message}`);
-    throw new Error(`Failed to capture task knowledge: ${error.message}`);
+  } catch (error: unknown) {
+    logger.error(`❌ [Activity] Failed to capture task knowledge: ${(error as Error).message}`);
+    throw new Error(`Failed to capture task knowledge: ${(error as Error).message}`);
   }
 }
 
@@ -164,9 +164,9 @@ export async function getActiveAutoSkillsActivity(
   try {
     const actualPath = mapWorkspacePath(workspacePath);
     return await learningLoopService.getActiveAutoSkills(actualPath);
-  } catch (error: any) {
-    logger.error(`❌ [Activity] Failed to get auto skills: ${error.message}`);
-    throw new Error(`Failed to get auto skills: ${error.message}`);
+  } catch (error: unknown) {
+    logger.error(`❌ [Activity] Failed to get auto skills: ${(error as Error).message}`);
+    throw new Error(`Failed to get auto skills: ${(error as Error).message}`);
   }
 }
 
@@ -180,9 +180,9 @@ export async function getActiveAutoRulesActivity(
   try {
     const actualPath = mapWorkspacePath(workspacePath);
     return await learningLoopService.getActiveAutoRules(actualPath, projectId);
-  } catch (error: any) {
-    logger.error(`❌ [Activity] Failed to get auto rules: ${error.message}`);
-    throw new Error(`Failed to get auto rules: ${error.message}`);
+  } catch (error: unknown) {
+    logger.error(`❌ [Activity] Failed to get auto rules: ${(error as Error).message}`);
+    throw new Error(`Failed to get auto rules: ${(error as Error).message}`);
   }
 }
 
@@ -195,9 +195,9 @@ export async function getTaskPatternsActivity(
   try {
     const actualPath = mapWorkspacePath(workspacePath);
     return await learningLoopService.getTaskPatterns(actualPath);
-  } catch (error: any) {
-    logger.error(`❌ [Activity] Failed to get task patterns: ${error.message}`);
-    throw new Error(`Failed to get task patterns: ${error.message}`);
+  } catch (error: unknown) {
+    logger.error(`❌ [Activity] Failed to get task patterns: ${(error as Error).message}`);
+    throw new Error(`Failed to get task patterns: ${(error as Error).message}`);
   }
 }
 
@@ -225,8 +225,8 @@ export async function buildLearnedContextActivity(
     });
     logger.info(`📚 [Activity] Learned context built: ${result.rulesIncluded} rules, ${result.skillsIncluded} skills, ${result.knowledgeIncluded} KB entries`);
     return result;
-  } catch (error: any) {
-    logger.warn(`⚠️ [Activity] Failed to build learned context (non-fatal): ${error.message}`);
+  } catch (error: unknown) {
+    logger.warn(`⚠️ [Activity] Failed to build learned context (non-fatal): ${(error as Error).message}`);
     return { contextBlock: '', rulesIncluded: 0, skillsIncluded: 0, knowledgeIncluded: 0 };
   }
 }
@@ -240,8 +240,8 @@ export async function getPatternStatsActivity(
   try {
     const actualPath = mapWorkspacePath(workspacePath);
     return await learningLoopService.getPatternStats(actualPath);
-  } catch (error: any) {
-    logger.error(`❌ [Activity] Failed to get pattern stats: ${error.message}`);
-    throw new Error(`Failed to get pattern stats: ${error.message}`);
+  } catch (error: unknown) {
+    logger.error(`❌ [Activity] Failed to get pattern stats: ${(error as Error).message}`);
+    throw new Error(`Failed to get pattern stats: ${(error as Error).message}`);
   }
 }

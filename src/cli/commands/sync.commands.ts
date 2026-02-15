@@ -41,8 +41,8 @@ export function registerSyncCommands(program: Command) {
         if (state.errorMessage) {
           console.log(`Error: ${state.errorMessage}`);
         }
-      } catch (error: any) {
-        formatError(error.message);
+      } catch (error: unknown) {
+        formatError(error instanceof Error ? error.message : String(error));
         process.exit(1);
       }
     });
@@ -88,8 +88,8 @@ export function registerSyncCommands(program: Command) {
             formatSuccess('Sync completed successfully');
           }
         }
-      } catch (error: any) {
-        formatError(error.message);
+      } catch (error: unknown) {
+        formatError(error instanceof Error ? error.message : String(error));
         process.exit(1);
       }
     });
@@ -112,8 +112,8 @@ export function registerSyncCommands(program: Command) {
         formatInfo('Sync setup');
         formatInfo('GitHub Project sync is configured during project initialization.');
         formatInfo('To update GitHub Project ID, edit the project database.');
-      } catch (error: any) {
-        formatError(error.message);
+      } catch (error: unknown) {
+        formatError(error instanceof Error ? error.message : String(error));
         process.exit(1);
       }
     });

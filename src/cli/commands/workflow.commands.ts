@@ -3,9 +3,9 @@
  */
 
 import { Command } from 'commander';
-import { formatSuccess, formatError, formatInfo, formatSection, formatTable } from '../utils/output.js';
+import { formatSuccess, formatError, formatInfo, formatSection } from '../utils/output.js';
 import { createTemporalClient } from '../../temporal/client.js';
-import { taskSchedulerWorkflow, scheduledTaskSchedulerWorkflow } from '../../temporal/workflows/task-scheduler.workflow.js';
+import { taskSchedulerWorkflow } from '../../temporal/workflows/task-scheduler.workflow.js';
 import { getTemporalConfig } from '../../config/temporal.config.js';
 import { selectProject } from '../utils/prompts.js';
 
@@ -21,16 +21,16 @@ export function registerWorkflowCommands(program: Command) {
     .description('List workflows')
     .alias('ls')
     .option('--status <status>', 'Filter by status')
-    .action(async (options) => {
+    .action(async (_options) => {
       try {
-        const client = await createTemporalClient();
+        const _client = await createTemporalClient();
         // Note: Temporal client doesn't have a direct list method
         // This would require using the gRPC API or Temporal UI
         formatInfo('Workflow listing');
         formatInfo('View workflows at: http://localhost:8080');
         formatInfo('Or use Temporal CLI: tctl workflow list');
-      } catch (error: any) {
-        formatError(error.message);
+      } catch (error: unknown) {
+        formatError(error instanceof Error ? error.message : String(error));
         process.exit(1);
       }
     });
@@ -45,17 +45,19 @@ export function registerWorkflowCommands(program: Command) {
         const client = await createTemporalClient();
         const handle = client.workflow.getHandle(workflowId);
         const description = await handle.describe();
+        const desc = description as { workflowType?: { name?: string } | string };
+        const typeName = typeof desc.workflowType === 'object' ? desc.workflowType?.name : desc.workflowType;
 
         formatSection('Workflow Status');
         console.log(`ID: ${description.workflowId}`);
-        console.log(`Type: ${(description as any).workflowType?.name || (description as any).workflowType || 'Unknown'}`);
+        console.log(`Type: ${typeName || 'Unknown'}`);
         console.log(`Status: ${description.status?.name || description.status || 'Unknown'}`);
         console.log(`Start Time: ${description.startTime || 'Unknown'}`);
         if (description.closeTime) {
           console.log(`Close Time: ${description.closeTime}`);
         }
-      } catch (error: any) {
-        formatError(error.message);
+      } catch (error: unknown) {
+        formatError(error instanceof Error ? error.message : String(error));
         process.exit(1);
       }
     });
@@ -72,8 +74,8 @@ export function registerWorkflowCommands(program: Command) {
         await handle.cancel();
 
         formatSuccess(`Workflow ${workflowId} cancelled`);
-      } catch (error: any) {
-        formatError(error.message);
+      } catch (error: unknown) {
+        formatError(error instanceof Error ? error.message : String(error));
         process.exit(1);
       }
     });
@@ -83,13 +85,13 @@ export function registerWorkflowCommands(program: Command) {
     .command('retry')
     .description('Retry a failed workflow')
     .argument('<workflow-id>', 'Workflow ID')
-    .action(async (workflowId) => {
+    .action(async (_workflowId) => {
       try {
         formatInfo('Workflow retry');
         formatInfo('Use Temporal UI or CLI to retry workflows');
         formatInfo('Temporal UI: http://localhost:8080');
-      } catch (error: any) {
-        formatError(error.message);
+      } catch (error: unknown) {
+        formatError(error instanceof Error ? error.message : String(error));
         process.exit(1);
       }
     });
@@ -141,8 +143,8 @@ export function registerWorkflowCommands(program: Command) {
         console.log(`\n📊 Monitor:`);
         console.log(`   Temporal UI: http://localhost:8080`);
         console.log(`   CLI: npm run cli workflow status ${handle.workflowId}`);
-      } catch (error: any) {
-        formatError(error.message);
+      } catch (error: unknown) {
+        formatError(error instanceof Error ? error.message : String(error));
         process.exit(1);
       }
     });
@@ -169,8 +171,8 @@ export function registerWorkflowCommands(program: Command) {
         await handle.cancel();
 
         formatSuccess(`✅ Scheduler workflow ${workflowId} cancelled`);
-      } catch (error: any) {
-        formatError(error.message);
+      } catch (error: unknown) {
+        formatError(error instanceof Error ? error.message : String(error));
         process.exit(1);
       }
     });

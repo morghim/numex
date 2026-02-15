@@ -2,7 +2,6 @@
  * Unit Tests for Planning Workflow
  * Tests PlanningWorkflowInput/Output types and session flow expectations
  */
-/// <reference path="../../../vitest.d.ts" />
 import { describe, it, expect } from 'vitest';
 
 interface PlanningWorkflowInput {

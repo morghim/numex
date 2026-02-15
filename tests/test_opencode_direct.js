@@ -199,7 +199,7 @@ async function runAllTests() {
     total: 0
   };
 
-  let sessionId = null;
+  let sessionId;
 
   try {
     // Test 1: Server Health

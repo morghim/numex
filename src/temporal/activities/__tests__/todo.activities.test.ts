@@ -6,6 +6,12 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { TestDatabase, createTestWorkspace, cleanupTestWorkspace } from '../../../__tests__/helpers/test-db';
 import { createTestProject, createTestTask, createTestTodo } from '../../../__tests__/helpers/test-fixtures';
+
+// Ensure activities use the same workspace path as the test DB (no Docker/host mapping)
+vi.mock('../../../utils/workspace-path.js', () => ({
+  mapWorkspacePath: (p: string) => p,
+}));
+
 import {
   getPendingTodosActivity,
   updateTodoStatusActivity,

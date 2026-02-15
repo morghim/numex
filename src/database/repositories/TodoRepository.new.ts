@@ -9,8 +9,6 @@ import {
   Todo,
   TodoStatus,
   TodoPriority,
-  CreateTodoInput,
-  UpdateTodoInput,
   TodoWithDependencies,
   TodoStatistics,
 } from './interfaces/ITodoRepository.js';
@@ -251,7 +249,7 @@ export class TodoRepository
 
   async getStatistics(projectId?: string): Promise<TodoStatistics> {
     let whereClause = '';
-    const params: any[] = [];
+    const params: (string | number)[] = [];
 
     if (projectId) {
       whereClause = 'WHERE project_id = ?';

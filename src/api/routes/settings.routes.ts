@@ -4,13 +4,11 @@
  */
 
 import { logger } from '../../utils/logger.js';
-import { Router, Request, Response } from 'express';
+import { Router, Response } from 'express';
 import { authenticate } from '../../middleware/auth.middleware.js';
 import { auditLog } from '../../middleware/security.middleware.js';
 import { AuthenticatedRequest } from '../../middleware/auth.middleware.js';
 import { config } from '../../config/index.js';
-import { readFile, writeFile } from 'fs/promises';
-import { join } from 'path';
 
 const router = Router();
 
@@ -48,9 +46,9 @@ router.get(
       };
 
       res.json({ settings });
-    } catch (error: any) {
+    } catch (error: unknown) {
       logger.error('Error getting settings:', error);
-      res.status(500).json({ error: 'Failed to get settings', message: error.message });
+      res.status(500).json({ error: 'Failed to get settings', message: (error as Error).message });
     }
   }
 );
@@ -85,9 +83,9 @@ router.put(
           agent,
         },
       });
-    } catch (error: any) {
+    } catch (error: unknown) {
       logger.error('Error updating settings:', error);
-      res.status(500).json({ error: 'Failed to update settings', message: error.message });
+      res.status(500).json({ error: 'Failed to update settings', message: (error as Error).message });
     }
   }
 );
@@ -122,9 +120,9 @@ router.get(
       };
 
       res.json({ health });
-    } catch (error: any) {
+    } catch (error: unknown) {
       logger.error('Error getting system health:', error);
-      res.status(500).json({ error: 'Failed to get system health', message: error.message });
+      res.status(500).json({ error: 'Failed to get system health', message: (error as Error).message });
     }
   }
 );

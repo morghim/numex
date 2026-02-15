@@ -4,7 +4,6 @@
  */
 
 import inquirer from 'inquirer';
-import { projectService } from '../../services/project.service.js';
 import { promises as fs } from 'fs';
 import path from 'path';
 import { config } from '../../config/index.js';
@@ -74,7 +73,7 @@ export async function selectProject(workspacePath?: string): Promise<string | nu
 /**
  * Prompt for task selection
  */
-export async function selectTask(workspacePath: string, tasks: any[]): Promise<string | null> {
+export async function selectTask(workspacePath: string, tasks: unknown[]): Promise<string | null> {
   if (tasks.length === 0) {
     console.log('No tasks found');
     return null;
@@ -98,7 +97,7 @@ export async function selectTask(workspacePath: string, tasks: any[]): Promise<s
 /**
  * Prompt for agent selection
  */
-export async function selectAgent(workspacePath: string, agents: any[]): Promise<string | null> {
+export async function selectAgent(workspacePath: string, agents: { id: string; name?: string; type?: string }[]): Promise<string | null> {
   if (agents.length === 0) {
     console.log('No agents found');
     return null;

@@ -52,7 +52,7 @@ const {
 });
 
 const {
-  recordReviewFeedbackActivity,
+  recordReviewFeedbackActivity: _recordReviewFeedbackActivity,
   recordReviewFeedbackBatchActivity,
   buildLearnedContextActivity,
 } = proxyActivities<typeof learningActivities>({
@@ -322,10 +322,10 @@ export async function prReviewWorkflow(input: PRReviewWorkflowInput): Promise<PR
     // Uses batch activity for efficiency (single transaction instead of N sequential calls)
     try {
       const allIssues = [
-        ...(review.businessLogicIssues || []).map((i: any) => ({ ...i, type: 'business_logic' })),
-        ...(review.codeQualityIssues || []).map((i: any) => ({ ...i, type: 'code_quality' })),
-        ...(review.securityIssues || []).map((i: any) => ({ ...i, type: 'security' })),
-        ...(review.technicalIssues || []).map((i: any) => ({ ...i, type: 'technical' })),
+        ...(review.businessLogicIssues || []).map((i: Record<string, unknown>) => ({ ...i, type: 'business_logic' })),
+        ...(review.codeQualityIssues || []).map((i: Record<string, unknown>) => ({ ...i, type: 'code_quality' })),
+        ...(review.securityIssues || []).map((i: Record<string, unknown>) => ({ ...i, type: 'security' })),
+        ...(review.technicalIssues || []).map((i: Record<string, unknown>) => ({ ...i, type: 'technical' })),
       ];
       if (allIssues.length > 0) {
         const feedbackItems = allIssues.map((issue) => ({

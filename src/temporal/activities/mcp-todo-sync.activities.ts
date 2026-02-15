@@ -41,17 +41,17 @@ export async function syncMCPTodoOperationActivity(
     });
 
     return result;
-  } catch (error: any) {
+  } catch (error: unknown) {
     logger.error('❌ [MCP Todo Sync Activity] Sync operation failed', {
       operation: operation.operation,
       taskId: operation.taskId,
       workspacePath,
-      error: error.message,
+      error: (error as Error).message,
       stack: error.stack,
     });
     return {
       success: false,
-      error: `Failed to sync MCP operation: ${error.message}`,
+      error: `Failed to sync MCP operation: ${(error as Error).message}`,
     };
   }
 }
@@ -95,14 +95,14 @@ export async function getTodosForMCPActivity(
     });
 
     return mappedTodos;
-  } catch (error: any) {
+  } catch (error: unknown) {
     logger.error('❌ [MCP Todo Sync Activity] Failed to get todos for MCP', {
       taskId,
       workspacePath,
-      error: error.message,
+      error: (error as Error).message,
       stack: error.stack,
     });
-    throw new Error(`Failed to get todos for MCP: ${error.message}`);
+    throw new Error(`Failed to get todos for MCP: ${(error as Error).message}`);
   }
 }
 
@@ -150,14 +150,14 @@ export async function checkMCPUpdatesActivity(
     });
 
     return mappedTodos;
-  } catch (error: any) {
+  } catch (error: unknown) {
     logger.error('❌ [MCP Todo Sync Activity] Failed to check MCP updates', {
       taskId,
       workspacePath,
       lastCheckTime,
-      error: error.message,
+      error: (error as Error).message,
       stack: error.stack,
     });
-    throw new Error(`Failed to check MCP updates: ${error.message}`);
+    throw new Error(`Failed to check MCP updates: ${(error as Error).message}`);
   }
 }

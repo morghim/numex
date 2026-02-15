@@ -10,7 +10,7 @@ import path from 'path';
 /**
  * Validate task structure
  */
-export async function validateTaskActivity(task: any): Promise<{
+export async function validateTaskActivity(task: Record<string, unknown>): Promise<{
   valid: boolean;
   errors: string[];
 }> {
@@ -68,8 +68,8 @@ export async function validateCodeActivity(
         try {
           await execCommand(`cd ${workspacePath} && npx tsc --noEmit ${file} 2>&1 || true`);
           results.push({ file, valid: true });
-        } catch (error: any) {
-          const errorMsg = error.message || 'TypeScript compilation error';
+        } catch (error: unknown) {
+          const errorMsg = (error as Error).message || 'TypeScript compilation error';
           results.push({ file, valid: false, error: errorMsg });
           errors.push(`${file}: ${errorMsg}`);
         }
@@ -78,8 +78,8 @@ export async function validateCodeActivity(
         try {
           await execCommand(`cd ${workspacePath} && node -c ${file} 2>&1 || true`);
           results.push({ file, valid: true });
-        } catch (error: any) {
-          const errorMsg = error.message || 'JavaScript syntax error';
+        } catch (error: unknown) {
+          const errorMsg = (error as Error).message || 'JavaScript syntax error';
           results.push({ file, valid: false, error: errorMsg });
           errors.push(`${file}: ${errorMsg}`);
         }
@@ -87,8 +87,8 @@ export async function validateCodeActivity(
         // For other file types, just check if file exists and is readable
         results.push({ file, valid: true });
       }
-    } catch (error: any) {
-      const errorMsg = `File not found or not accessible: ${error.message}`;
+    } catch (error: unknown) {
+      const errorMsg = `File not found or not accessible: ${(error as Error).message}`;
       results.push({ file, valid: false, error: errorMsg });
       errors.push(`${file}: ${errorMsg}`);
     }

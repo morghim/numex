@@ -13,7 +13,7 @@ export async function buildContextPackActivity(input: {
   agentType?: string;
   agentName?: string;
   basePrompt?: string;
-}): Promise<{ prompt: string; pack: any }> {
+}): Promise<{ prompt: string; pack: unknown }> {
   const actualWorkspacePath = mapWorkspacePath(input.workspacePath);
   const result = await contextPackService.buildContextPack({
     workspacePath: actualWorkspacePath,

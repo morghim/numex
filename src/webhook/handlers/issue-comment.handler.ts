@@ -5,7 +5,7 @@
 
 import { container } from '../../container.js';
 import { logger } from '../../utils/logger.js';
-import { parseMentionCommand, isBotUser, truncateForGitHub } from '../utils/webhook.helpers.js';
+import { parseMentionCommand } from '../utils/webhook.helpers.js';
 import type { GitHubComment } from '../webhook.types.js';
 
 /**
@@ -136,9 +136,9 @@ export async function handleIssueComment(
           );
         }
         return;
-      } catch (prError: any) {
-        logger.error('Error creating PR', { error: prError.message });
-        await githubService.postErrorComment(repo, issueNum, prError);
+      } catch (prError: unknown) {
+        logger.error('Error creating PR', { error: (prError as Error).message });
+        await githubService.postErrorComment(repo, issueNum, prError as Error);
         return;
       }
     }
@@ -208,18 +208,19 @@ export async function handleIssueComment(
         if (prInfo) {
           logger.info(`Draft PR created: ${prInfo.url}`);
         }
-      } catch (prError: any) {
-        logger.error('Error creating PR (non-fatal)', { error: prError.message });
+      } catch (prError: unknown) {
+        logger.error('Error creating PR (non-fatal)', { error: (prError as Error).message });
         await githubService.postComment(repo, issueNum,
-          `⚠️ **Note:** Could not create pull request automatically. Error: ${prError.message}\n\nYou can create a PR manually from the snapshot workspace.`
+          `⚠️ **Note:** Could not create pull request automatically. Error: ${(prError as Error).message}\n\nYou can create a PR manually from the snapshot workspace.`
         );
       }
     }
-  } catch (err: any) {
-    logger.error('Error processing comment', { error: err.message, stack: err.stack });
+  } catch (err: unknown) {
+    const e = err as Error & { stderr?: string; stdout?: string };
+    logger.error('Error processing comment', { error: e.message, stack: e.stack });
     const errorMsg = err instanceof Error ? err.message : String(err);
-    const errorDetails = err.stderr ? `\n\nError details:\n\`\`\`\n${err.stderr.substring(0, 500)}\n\`\`\`` : '';
-    const stdoutPreview = err.stdout ? `\n\nOutput preview:\n\`\`\`\n${err.stdout.substring(0, 200)}\n\`\`\`` : '';
+    const errorDetails = e.stderr ? `\n\nError details:\n\`\`\`\n${e.stderr.substring(0, 500)}\n\`\`\`` : '';
+    const stdoutPreview = e.stdout ? `\n\nOutput preview:\n\`\`\`\n${e.stdout.substring(0, 200)}\n\`\`\`` : '';
     await githubService.postComment(repo, issueNum,
       `❌ **Error processing comment:**\n\n${errorMsg}${errorDetails}${stdoutPreview}\n\nPlease check the server logs for more details.`
     );

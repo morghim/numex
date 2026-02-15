@@ -5,8 +5,11 @@
  * Sections: Setup & globals → Main flow → OpenCode → Context & env → User prompt & session → Session/agent →
  *   Git → Comment & PR updates → Fetch repo/issue/PR → Cleanup.
  */
+// Ambient type refs for root entry (Bun/opencode) – eslint prefers import but .d.ts cannot be imported
+/* eslint-disable @typescript-eslint/triple-slash-reference */
 /// <reference path="./src/types/bun.d.ts" />
 /// <reference path="./src/types/opencode-sdk.d.ts" />
+/* eslint-enable @typescript-eslint/triple-slash-reference */
 import { $ } from "bun";
 import * as path from "node:path"
 import { Octokit } from "@octokit/rest"
@@ -18,14 +21,7 @@ import type { IssueCommentEvent, PullRequestReviewCommentEvent } from "@octokit/
 import { createOpencodeClient } from "@opencode-ai/sdk"
 import { spawn } from "node:child_process"
 import type {
-  GitHubAuthor,
-  GitHubComment,
-  GitHubReviewComment,
-  GitHubCommit,
-  GitHubFile,
-  GitHubReview,
   GitHubPullRequest,
-  GitHubIssue,
   PullRequestQueryResponse,
   IssueQueryResponse,
 } from "./src/types/index.js"
@@ -760,7 +756,7 @@ async function assertPermissions() {
     console.log(`  permission: ${permission}`)
   } catch (error) {
     console.error(`Failed to check permissions: ${error}`)
-    throw new Error(`Failed to check permissions for user ${actor}: ${error}`)
+    throw new Error(`Failed to check permissions for user ${actor}: ${error}`, { cause: error })
   }
 
   if (!["admin", "write"].includes(permission)) throw new Error(`User ${actor} does not have write permissions`)

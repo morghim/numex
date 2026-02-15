@@ -12,8 +12,8 @@ console.log('OpenCode Chat Test (Correct Endpoints)');
 console.log('='.repeat(60));
 
 async function test() {
-  let sessionId = null;
-  
+  let sessionId;
+
   try {
     // Step 1: Create Session
     console.log('\n[1] Creating session...');

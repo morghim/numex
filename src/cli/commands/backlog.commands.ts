@@ -6,7 +6,6 @@
 import { Command } from 'commander';
 import inquirer from 'inquirer';
 import { githubProjectBacklogService } from '../../services/github-project-backlog.service.js';
-import { githubCLI } from '../../services/github-cli.service.js';
 import { projectService } from '../../services/project.service.js';
 import { cursorAgentService } from '../../services/cursor-agent.service.js';
 import { analyzeCodebase } from '../../services/codebase-analysis.service.js';
@@ -217,7 +216,7 @@ export function registerBacklogCommands(program: Command) {
           formatInfo(`   Framework: ${codebaseAnalysis.framework || 'Unknown'}`);
           formatInfo(`   Language: ${codebaseAnalysis.primaryLanguage}`);
           formatInfo(`   Total Files: ${codebaseAnalysis.totalFiles}`);
-        } catch (error) {
+        } catch {
           formatInfo('⚠️  Could not analyze codebase, continuing without context');
           codebaseContext = 'Codebase analysis unavailable';
         }
@@ -445,7 +444,7 @@ Analyze the idea and respond accordingly.`;
             if (!hasTemplateSections) {
               formatInfo('⚠️  Template sections could not be extracted; using full summary as issue body.\n');
             }
-          } catch (_err) {
+          } catch {
             issueBody = fallbackDescription;
             formatInfo('⚠️  Template section extraction failed; using full summary as issue body.\n');
           }

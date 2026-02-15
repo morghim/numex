@@ -3,12 +3,11 @@
  * Tests full request/response cycles with real Express app
  */
 
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import request from 'supertest';
 import express from 'express';
 import cookieParser from 'cookie-parser';
 import apiRoutes from '../../routes/index.js';
-import { config } from '../../../config/index.js';
 import { authService } from '../../../services/auth.service.js';
 import { projectService } from '../../../services/project.service.js';
 

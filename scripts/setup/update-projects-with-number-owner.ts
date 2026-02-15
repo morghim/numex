@@ -107,7 +107,7 @@ async function updateProject(
       };
     } catch (dbError: any) {
       dbManager.close();
-      throw new Error(`Database update failed: ${dbError.message}`);
+      throw new Error(`Database update failed: ${dbError.message}`, { cause: dbError });
     }
   } catch (error: any) {
     const errorMessage = error instanceof Error ? error.message : String(error);

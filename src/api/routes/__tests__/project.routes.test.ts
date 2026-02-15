@@ -57,7 +57,7 @@ vi.mock('../../../middleware/auth.middleware.js', async () => {
 
 // Mock audit log
 vi.mock('../../../middleware/security.middleware.js', () => ({
-  auditLog: (action: string) => (req: any, res: any, next: any) => next(),
+  auditLog: (_action: string) => (req: any, res: any, next: any) => next(),
 }));
 
 describe('Project Routes', () => {

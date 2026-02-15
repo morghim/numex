@@ -4,12 +4,17 @@
  */
 
 import { logger } from '../../utils/logger.js';
-import { Router, Request, Response } from 'express';
+import { Router, Response } from 'express';
 import { authenticate } from '../../middleware/auth.middleware.js';
 import { auditLog } from '../../middleware/security.middleware.js';
 import { AuthenticatedRequest } from '../../middleware/auth.middleware.js';
 import { createTemporalClient } from '../../temporal/client.js';
-import { getTemporalConfig } from '../../config/temporal.config.js';
+
+function getWorkflowTypeName(description: { workflowType?: { name?: string } | string }): string {
+  const wt = description.workflowType;
+  if (wt && typeof wt === 'object' && wt.name) return wt.name;
+  return typeof wt === 'string' ? wt : 'unknown';
+}
 
 const router = Router();
 
@@ -23,13 +28,10 @@ router.get(
   auditLog('list_workflows'),
   async (req: AuthenticatedRequest, res: Response) => {
     try {
-      const { status, workflowType, limit = 50 } = req.query;
-      
-      const temporalClient = await createTemporalClient();
-      const temporalCfg = getTemporalConfig();
+      const { limit = 50 } = req.query;
 
       // List workflows from Temporal
-      const workflows: any[] = [];
+      const workflows: unknown[] = [];
       
       // Note: Temporal doesn't have a direct "list all workflows" API
       // This would typically require querying your database or using workflow search
@@ -42,9 +44,9 @@ router.get(
           total: workflows.length,
         },
       });
-    } catch (error: any) {
+    } catch (error: unknown) {
       logger.error('Error listing workflows:', error);
-      res.status(500).json({ error: 'Failed to list workflows', message: error.message });
+      res.status(500).json({ error: 'Failed to list workflows', message: (error as Error).message });
     }
   }
 );
@@ -77,7 +79,7 @@ router.get(
       res.json({
         workflow: {
           id: workflowId,
-          workflowType: (description as any).workflowType?.name || (description as any).workflowType || 'unknown',
+          workflowType: getWorkflowTypeName(description),
           status: description.status.name,
           runId: description.runId,
           startTime: description.startTime,
@@ -88,12 +90,12 @@ router.get(
           history,
         },
       });
-    } catch (error: any) {
+    } catch (error: unknown) {
       logger.error('Error getting workflow:', error);
-      if (error.message?.includes('not found')) {
+      if ((error as Error).message?.includes('not found')) {
         return res.status(404).json({ error: 'Workflow not found' });
       }
-      res.status(500).json({ error: 'Failed to get workflow', message: error.message });
+      res.status(500).json({ error: 'Failed to get workflow', message: (error as Error).message });
     }
   }
 );
@@ -119,16 +121,16 @@ router.get(
 
       res.json({
         status: description.status.name,
-        workflowType: (description as any).workflowType?.name || (description as any).workflowType || 'unknown',
+        workflowType: getWorkflowTypeName(description),
         startTime: description.startTime,
         closeTime: description.closeTime,
       });
-    } catch (error: any) {
+    } catch (error: unknown) {
       logger.error('Error getting workflow status:', error);
-      if (error.message?.includes('not found')) {
+      if ((error as Error).message?.includes('not found')) {
         return res.status(404).json({ error: 'Workflow not found' });
       }
-      res.status(500).json({ error: 'Failed to get workflow status', message: error.message });
+      res.status(500).json({ error: 'Failed to get workflow status', message: (error as Error).message });
     }
   }
 );
@@ -154,12 +156,12 @@ router.post(
       await handle.terminate(reason || 'Terminated via API');
 
       res.json({ message: 'Workflow terminated successfully' });
-    } catch (error: any) {
+    } catch (error: unknown) {
       logger.error('Error terminating workflow:', error);
-      if (error.message?.includes('not found')) {
+      if ((error as Error).message?.includes('not found')) {
         return res.status(404).json({ error: 'Workflow not found' });
       }
-      res.status(500).json({ error: 'Failed to terminate workflow', message: error.message });
+      res.status(500).json({ error: 'Failed to terminate workflow', message: (error as Error).message });
     }
   }
 );
@@ -186,9 +188,9 @@ router.get(
           byType: {},
         },
       });
-    } catch (error: any) {
+    } catch (error: unknown) {
       logger.error('Error getting workflow metrics:', error);
-      res.status(500).json({ error: 'Failed to get workflow metrics', message: error.message });
+      res.status(500).json({ error: 'Failed to get workflow metrics', message: (error as Error).message });
     }
   }
 );

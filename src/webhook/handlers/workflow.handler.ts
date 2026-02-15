@@ -13,7 +13,7 @@ import { logger } from '../../utils/logger.js';
 export async function startAgentWorkflowForIssue(
   repo: string,
   issueNum: number,
-  issue: any,
+  issue: Record<string, unknown>,
   promptOverride?: string,
   triggerCommand?: string,
   providedWorkspacePath?: string

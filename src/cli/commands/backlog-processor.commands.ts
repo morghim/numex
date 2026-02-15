@@ -51,8 +51,8 @@ export function registerBacklogProcessorCommands(program: Command) {
         console.log(`   Failed: ${result.failed}`);
 
         await client.connection.close();
-      } catch (error: any) {
-        console.error('❌ Failed to start backlog processor:', error.message);
+      } catch (error: unknown) {
+        console.error('❌ Failed to start backlog processor:', error instanceof Error ? error.message : String(error));
         process.exit(1);
       }
     });
@@ -82,8 +82,8 @@ export function registerBacklogProcessorCommands(program: Command) {
         }
 
         await client.connection.close();
-      } catch (error: any) {
-        console.error('❌ Failed to get status:', error.message);
+      } catch (error: unknown) {
+        console.error('❌ Failed to get status:', error instanceof Error ? error.message : String(error));
         process.exit(1);
       }
     });

@@ -50,8 +50,8 @@ export function registerLearningCommands(program: Command) {
         }));
 
         formatTable(tableData, ['ID', 'Occurrences', 'Keywords', 'Last Task', 'Updated']);
-      } catch (error: any) {
-        formatError(error.message);
+      } catch (error: unknown) {
+        formatError(error instanceof Error ? error.message : String(error));
         process.exit(1);
       }
     });
@@ -95,8 +95,8 @@ export function registerLearningCommands(program: Command) {
         }));
 
         formatTable(tableData, ['ID', 'Name', 'Status', 'Applied', 'Success Rate', 'Created']);
-      } catch (error: any) {
-        formatError(error.message);
+      } catch (error: unknown) {
+        formatError(error instanceof Error ? error.message : String(error));
         process.exit(1);
       }
     });
@@ -140,8 +140,8 @@ export function registerLearningCommands(program: Command) {
         }));
 
         formatTable(tableData, ['ID', 'Name', 'Type', 'Occurrences', 'Status', 'Scope']);
-      } catch (error: any) {
-        formatError(error.message);
+      } catch (error: unknown) {
+        formatError(error instanceof Error ? error.message : String(error));
         process.exit(1);
       }
     });
@@ -168,8 +168,8 @@ export function registerLearningCommands(program: Command) {
 
         await learningLoopService.updateAutoSkillStatus(workspacePath, id, status);
         formatSuccess(`Skill ${id} status updated to: ${status}`);
-      } catch (error: any) {
-        formatError(error.message);
+      } catch (error: unknown) {
+        formatError(error instanceof Error ? error.message : String(error));
         process.exit(1);
       }
     });
@@ -201,8 +201,8 @@ export function registerLearningCommands(program: Command) {
         console.log(`  Auto-Rules Generated:       ${stats.totalAutoRules} (${stats.activeAutoRules} active)`);
         console.log(`  Total Skill Applications:   ${stats.totalSkillApplications}`);
         console.log(`  Average Effectiveness:      ${stats.averageEffectiveness > 0 ? `${Math.round(stats.averageEffectiveness * 100)}%` : 'N/A'}`);
-      } catch (error: any) {
-        formatError(error.message);
+      } catch (error: unknown) {
+        formatError(error instanceof Error ? error.message : String(error));
         process.exit(1);
       }
     });

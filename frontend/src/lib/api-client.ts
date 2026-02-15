@@ -134,7 +134,7 @@ class APIClient {
   }
 
   // Project endpoints
-  async getProjects(params?: Record<string, any>): Promise<ProjectsResponse> {
+  async getProjects(params?: Record<string, unknown>): Promise<ProjectsResponse> {
     const response = await this.client.get<ProjectsResponse>('/projects', { params });
     return response.data;
   }
@@ -158,7 +158,7 @@ class APIClient {
   }
 
   // Agent endpoints
-  async getAgents(params?: Record<string, any>): Promise<AgentsResponse> {
+  async getAgents(params?: Record<string, unknown>): Promise<AgentsResponse> {
     const response = await this.client.get<AgentsResponse>('/agents', { params });
     return response.data;
   }
@@ -180,7 +180,7 @@ class APIClient {
   }
 
   // Workflow endpoints
-  async getWorkflows(params?: Record<string, any>): Promise<WorkflowsResponse> {
+  async getWorkflows(params?: Record<string, unknown>): Promise<WorkflowsResponse> {
     const response = await this.client.get<WorkflowsResponse>('/workflows', { params });
     return response.data;
   }
@@ -205,7 +205,7 @@ class APIClient {
     return response.data;
   }
 
-  async updateSettings(data: Record<string, any>): Promise<SettingsResponse> {
+  async updateSettings(data: Record<string, unknown>): Promise<SettingsResponse> {
     const response = await this.client.put<SettingsResponse>('/settings', data);
     return response.data;
   }

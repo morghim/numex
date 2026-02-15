@@ -61,7 +61,7 @@ function verifyWebhookSignature(
   // Parse JSON body after verification
   try {
     req.body = JSON.parse(rawBody.toString('utf8'));
-  } catch (parseError: any) {
+  } catch (parseError: unknown) {
     logger.error('❌ Failed to parse webhook body as JSON:', parseError);
     res.status(400).json({
       error: 'Invalid JSON payload',
@@ -236,7 +236,7 @@ async function handleIssueEvent(
             issueNum,
             `🤖 **Agent Workflow Started**\n\nWorkflow ID: \`${workflowId}\`\nLabel: \`${labelName}\``
           );
-        } catch (commentError: any) {
+        } catch (commentError: unknown) {
           logger.warn('⚠️ Could not post start comment:', commentError);
         }
       })
@@ -245,7 +245,7 @@ async function handleIssueEvent(
         try {
           const { githubService } = await import('../../services/github.js');
           await githubService.postErrorComment(repo!, issueNum, err);
-        } catch (commentError: any) {
+        } catch (commentError: unknown) {
           logger.error('❌ Failed to post error comment:', commentError);
         }
       });
@@ -309,7 +309,7 @@ router.post(
   '/',
   webhookRateLimit,
   verifyWebhookSignature,
-  async (req: Request<Record<string, string>, unknown, GitHubWebhookPayload>, res: Response, next: NextFunction) => {
+  async (req: Request<Record<string, string>, unknown, GitHubWebhookPayload>, res: Response, _next: NextFunction) => {
     try {
       const eventHeader = req.headers['x-github-event'] || req.headers['X-GitHub-Event'];
       const event = Array.isArray(eventHeader) ? eventHeader[0] : eventHeader;
@@ -361,14 +361,14 @@ router.post(
         status: 'ignored',
         message: `Event type '${event}' not handled`,
       });
-    } catch (error: any) {
+    } catch (error: unknown) {
       logger.error('❌ Error handling webhook:', error);
       
       // Don't call next() if response already sent
       if (!res.headersSent) {
         res.status(500).json({
           error: 'Internal server error',
-          message: process.env.NODE_ENV === 'development' ? error.message : 'An error occurred processing the webhook',
+          message: process.env.NODE_ENV === 'development' ? (error as Error).message : 'An error occurred processing the webhook',
         });
       }
     }
