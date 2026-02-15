@@ -49,6 +49,7 @@ export type GetAgentResponseResult = string | { text: string; sessionId?: string
  * Get agent response (spawn and collect).
  * When the agent stream emits session_id, the result includes sessionId so workflows
  * can use the actual Cursor session ID (e.g. for connectSessionToIssueActivity).
+ * modelStage routes via model-routing.service (triage, planning, coding, review, planValidation).
  */
 export async function getAgentResponseActivity(
   prompt: string,

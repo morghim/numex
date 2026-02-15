@@ -43,11 +43,11 @@ export function createMockRequest(overrides: Partial<MockRequest> = {}): MockReq
 
 export function createMockResponse(): MockResponse {
   const res: MockResponse = {
-    status: vi.fn().mockReturnThis(),
-    json: vi.fn().mockReturnThis(),
-    send: vi.fn().mockReturnThis(),
-    sendStatus: vi.fn().mockReturnThis(),
-    setHeader: vi.fn().mockReturnThis(),
+    status: vi.fn().mockReturnThis() as (code: number) => MockResponse,
+    json: vi.fn().mockReturnThis() as (body: any) => MockResponse,
+    send: vi.fn().mockReturnThis() as (body?: any) => MockResponse,
+    sendStatus: vi.fn().mockReturnThis() as (code: number) => MockResponse,
+    setHeader: vi.fn().mockReturnThis() as (name: string, value: string | string[]) => MockResponse,
     statusCode: 200,
     headersSent: false,
     writableEnded: false,
@@ -57,9 +57,7 @@ export function createMockResponse(): MockResponse {
 }
 
 export function createMockNext(): NextFunction {
-  return vi.fn((deferToNext?: 'route' | 'router') => {
-    // Mock implementation
-  }) as NextFunction;
+  return vi.fn() as NextFunction;
 }
 
 export function createAuthenticatedRequest(

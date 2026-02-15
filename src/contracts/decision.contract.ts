@@ -9,7 +9,7 @@ export const decisionScoreBreakdownSchema = z.object({
 });
 
 export const decisionRoutingSchema = z.object({
-  stage: z.enum(['triage', 'planning', 'coding', 'review']),
+  stage: z.enum(['triage', 'planning', 'coding', 'review', 'planValidation']),
   model: z.string().min(1),
 });
 

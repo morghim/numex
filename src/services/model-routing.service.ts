@@ -1,6 +1,6 @@
 import { config } from '../config/index.js';
 
-export type ModelStage = 'triage' | 'planning' | 'coding' | 'review';
+export type ModelStage = 'triage' | 'planning' | 'coding' | 'review' | 'planValidation';
 
 export interface ModelRoutingDecision {
   stage: ModelStage;
@@ -14,6 +14,7 @@ export class ModelRoutingService {
     planning: config.modelRouting?.planning || config.model || 'auto',
     coding: config.modelRouting?.coding || config.model || 'auto',
     review: config.modelRouting?.review || config.model || 'auto',
+    planValidation: config.modelRouting?.planValidation || config.modelRouting?.review || config.model || 'auto',
   };
 
   route(stage: ModelStage, context?: { risk?: number; costSensitivity?: number }): ModelRoutingDecision {
@@ -44,7 +45,7 @@ export class ModelRoutingService {
   }
 
   routeAllStages(context?: { risk?: number; costSensitivity?: number }): ModelRoutingDecision[] {
-    return (['triage', 'planning', 'coding', 'review'] as ModelStage[]).map((stage) =>
+    return (['triage', 'planning', 'coding', 'review', 'planValidation'] as ModelStage[]).map((stage) =>
       this.route(stage, context)
     );
   }

@@ -587,7 +587,7 @@ async function handleIssueCommentEvent(
  */
 router.post(
   '/event',
-  (req, res, next) => {
+  (req: Request, res: Response, next: NextFunction) => {
     logger.http('🎯 [ROUTER] POST /event handler called', {
       path: req.path,
       params: req.params,

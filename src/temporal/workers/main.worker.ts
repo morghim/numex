@@ -30,6 +30,7 @@ import * as decisionActivities from '../activities/decision.activities.js';
 import * as taskIntelligenceActivities from '../activities/task-intelligence.activities.js';
 import * as backlogProcessorActivities from '../activities/backlog-processor.activities.js';
 import * as sessionActivities from '../activities/session.activities.js';
+import * as planValidationActivities from '../activities/plan-validation.activities.js';
 import * as prReviewActivities from '../activities/pr-review.activities.js';
 import * as learningActivities from '../activities/learning.activities.js';
 import * as kpiActivities from '../activities/kpi.activities.js';
@@ -177,6 +178,8 @@ async function run() {
       // Session activities
       getOrCreateSessionIdActivity: sessionActivities.getOrCreateSessionIdActivity,
       connectSessionToIssueActivity: sessionActivities.connectSessionToIssueActivity,
+      // Plan validation activities
+      validatePlanActivity: planValidationActivities.validatePlanActivity,
       // Task activities
       updateTaskStateActivity: taskActivities.updateTaskStateActivity,
       assignTaskActivity: taskActivities.assignTaskActivity,

@@ -44,12 +44,12 @@ async function init() {
   }
 
   // Step 1: Get project details
-  const answers = await inquirer.prompt<ProjectConfig>([
+  const answers = await inquirer.prompt([
     {
       type: 'input',
       name: 'name',
       message: 'Project name:',
-      validate: (input) => {
+      validate: (input: string) => {
         if (!input || input.trim().length === 0) {
           return 'Project name is required';
         }
@@ -63,7 +63,7 @@ async function init() {
       type: 'input',
       name: 'githubRepo',
       message: 'GitHub repository (owner/repo):',
-      validate: (input) => {
+      validate: (input: string) => {
         if (!input || !input.match(/^[\w.-]+\/[\w.-]+$/)) {
           return 'Invalid format. Use: owner/repo';
         }
@@ -79,7 +79,7 @@ async function init() {
         const workspacesDir = config.workspacesDir || './workspaces';
         return path.join(workspacesDir, answers.name);
       },
-      validate: async (input) => {
+      validate: async (input: string) => {
         if (!input || input.trim().length === 0) {
           return 'Workspace path is required';
         }
@@ -92,7 +92,7 @@ async function init() {
       message: 'Clone repository?',
       default: true,
     },
-  ]);
+  ]) as ProjectConfig;
 
   const { name, githubRepo, workspacePath, cloneRepo } = answers;
   const resolvedWorkspacePath = path.resolve(workspacePath);

@@ -118,7 +118,7 @@ export function registerCursurCommands(program: Command) {
         let description = options.description;
         if (!description) {
           const answers = await inquirer.prompt<{ description: string }>([
-            { type: 'input', name: 'description', message: 'Skill description:', validate: (v) => (v?.trim() ? true : 'Required') },
+            { type: 'input', name: 'description', message: 'Skill description:', validate: (v: string) => (v?.trim() ? true : 'Required') },
           ]);
           description = answers.description.trim();
         }
@@ -168,7 +168,7 @@ export function registerCursurCommands(program: Command) {
           let alwaysApply = options.alwaysApply;
           if (!description) {
             const answers = await inquirer.prompt<{ description: string; globs?: string; alwaysApply: boolean }>([
-              { type: 'input', name: 'description', message: 'Rule description:', validate: (v) => (v?.trim() ? true : 'Required') },
+              { type: 'input', name: 'description', message: 'Rule description:', validate: (v: string) => (v?.trim() ? true : 'Required') },
               { type: 'input', name: 'globs', message: 'File pattern (optional, e.g. **/*.ts):', default: '' },
               { type: 'confirm', name: 'alwaysApply', message: 'Apply to every session?', default: false },
             ]);
@@ -209,7 +209,7 @@ export function registerCursurCommands(program: Command) {
         let description = options.description;
         if (!description) {
           const answers = await inquirer.prompt<{ description: string }>([
-            { type: 'input', name: 'description', message: 'Subagent description:', validate: (v) => (v?.trim() ? true : 'Required') },
+            { type: 'input', name: 'description', message: 'Subagent description:', validate: (v: string) => (v?.trim() ? true : 'Required') },
           ]);
           description = answers.description.trim();
         }
@@ -239,7 +239,7 @@ export function registerCursurCommands(program: Command) {
         let description = options.description;
         if (!description) {
           const answers = await inquirer.prompt<{ description: string }>([
-            { type: 'input', name: 'description', message: 'Command description:', validate: (v) => (v?.trim() ? true : 'Required') },
+            { type: 'input', name: 'description', message: 'Command description:', validate: (v: string) => (v?.trim() ? true : 'Required') },
           ]);
           description = answers.description.trim();
         }

@@ -13,19 +13,19 @@ import { AuthenticatedRequest } from './auth.middleware.js';
  * Get client IP address
  */
 function getClientIp(req: Request): string {
-  return (
-    (req.headers['x-forwarded-for'] as string)?.split(',')[0] ||
-    (req.headers['x-real-ip'] as string) ||
-    req.socket.remoteAddress ||
-    'unknown'
-  );
+  const forwarded = req.headers['x-forwarded-for'];
+  const realIp = req.headers['x-real-ip'];
+  const first = typeof forwarded === 'string' ? forwarded.split(',')[0] : forwarded?.[0];
+  const ip = first || (typeof realIp === 'string' ? realIp : realIp?.[0]) || req.socket?.remoteAddress;
+  return ip || 'unknown';
 }
 
 /**
  * Get user agent
  */
 function getUserAgent(req: Request): string {
-  return req.headers['user-agent'] || 'unknown';
+  const ua = req.headers['user-agent'];
+  return (typeof ua === 'string' ? ua : ua?.[0]) || 'unknown';
 }
 
 /**

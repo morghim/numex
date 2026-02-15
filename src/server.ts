@@ -70,7 +70,8 @@ if (existsSync(frontendBuildPath)) {
 
   // SPA catch-all — must be last GET route
   app.get('*', (req: Request, res: Response) => {
-    if (req.path.startsWith('/api') || isWebhookPath(req.path) || req.path === '/health') {
+    const path = req.path ?? '';
+    if (path.startsWith('/api') || isWebhookPath(path) || path === '/health') {
       return; // Let 404 handler deal with it
     }
     const indexPath = join(frontendBuildPath, 'index.html');
@@ -93,8 +94,9 @@ if (existsSync(frontendBuildPath)) {
   logger.warn(`Frontend build not found at ${frontendBuildPath}. Run 'npm run build:ui' to build the UI.`);
 
   app.get('*', (req: Request, res: Response) => {
-    if (req.path.startsWith('/api') || isWebhookPath(req.path) || req.path === '/health') {
-      if (!res.headersSent) res.status(404).json({ error: 'Not found', path: req.path });
+    const path = req.path ?? '';
+    if (path.startsWith('/api') || isWebhookPath(path) || path === '/health') {
+      if (!res.headersSent) res.status(404).json({ error: 'Not found', path });
       return;
     }
     res.status(404).send(`
