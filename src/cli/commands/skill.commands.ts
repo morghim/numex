@@ -141,7 +141,7 @@ export function registerSkillCommands(program: Command) {
               type: 'input',
               name: 'description',
               message: 'Skill description:',
-              validate: (input) => input.length > 0 || 'Description is required',
+              validate: (input: string) => input.length > 0 || 'Description is required',
             },
             {
               type: 'editor',

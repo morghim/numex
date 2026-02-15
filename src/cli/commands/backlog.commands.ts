@@ -230,7 +230,7 @@ export function registerBacklogCommands(program: Command) {
               type: 'input',
               name: 'idea',
               message: '💡 What task or feature would you like to add to the backlog?',
-              validate: (input) => input.trim().length > 0 || 'Please provide a task description',
+              validate: (input: string) => input.trim().length > 0 || 'Please provide a task description',
             },
           ]);
           userIdea = idea;
@@ -389,7 +389,7 @@ Analyze the idea and respond accordingly.`;
                 type: 'input',
                 name: 'answer',
                 message: 'Your answer:',
-                validate: (input) => input.trim().length > 0 || 'Please provide an answer',
+                validate: (input: string) => input.trim().length > 0 || 'Please provide an answer',
               },
             ]);
 

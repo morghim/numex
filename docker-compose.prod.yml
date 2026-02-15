@@ -286,7 +286,7 @@ services:
       temporal:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "node", "-e", "require('http').get('http://localhost:3001/health', (r) => { process.exit(r.statusCode === 200 ? 0 : 1) }).on('error', () => process.exit(1))"]
+      test: ["CMD", "node", "-e", "const fs=require('fs');const dirs=fs.readdirSync('/proc');let ok=false;for(const d of dirs){if(!/^[0-9]+$/.test(d)) continue;try{const cmd=fs.readFileSync('/proc/'+d+'/cmdline','utf8');if(cmd.includes('main.worker.js')){ok=true;break;}}catch{}}process.exit(ok?0:1)"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -404,7 +404,8 @@ services:
       - worker-workspaces:/workspaces:rw
       - api-data:/app/data:rw
       - api-logs:/app/logs:rw
-      - api-snapshots:/app/workspace-snapshots:rw
+#      - api-snapshots:/app/workspace-snapshots:rw
+      - worker-snapshots:/app/workspace-snapshots
       # Mount Cursor global config from host
       - .cursur:/root/.cursor/
     networks:

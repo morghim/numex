@@ -99,7 +99,7 @@ async function handlePullRequestEvent(
   req: Request<Record<string, string>, unknown, GitHubWebhookPayload>,
   res: Response
 ): Promise<void> {
-  const { action, pull_request, repository } = req.body;
+  const { action, pull_request, repository } = req.body ?? {};
   const repo = repository?.full_name;
 
   if (!repo || !pull_request) {
@@ -132,7 +132,7 @@ async function handlePRReviewEvent(
   req: Request<Record<string, string>, unknown, GitHubWebhookPayload>,
   res: Response
 ): Promise<void> {
-  const { action, pull_request, repository, comment, review } = req.body;
+  const { action, pull_request, repository, comment, review } = req.body ?? {};
   const repo = repository?.full_name;
 
   if (!repo || !pull_request) {
@@ -178,7 +178,7 @@ async function handleIssueEvent(
   req: Request<Record<string, string>, unknown, GitHubWebhookPayload>,
   res: Response
 ): Promise<void> {
-  const { action, issue, repository, label } = req.body;
+  const { action, issue, repository, label } = req.body ?? {};
   const repo = repository?.full_name;
   const issueNum = issue?.number;
 
@@ -267,7 +267,7 @@ async function handleIssueCommentEvent(
   req: Request<Record<string, string>, unknown, GitHubWebhookPayload>,
   res: Response
 ): Promise<void> {
-  const { action, issue, comment, repository } = req.body;
+  const { action, issue, comment, repository } = req.body ?? {};
   const repo = repository?.full_name;
   const issueNum = issue?.number;
 

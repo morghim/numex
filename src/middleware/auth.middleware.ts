@@ -18,8 +18,9 @@ export interface AuthenticatedRequest extends Request {
 function extractToken(req: Request): string | null {
   // Check Authorization header
   const authHeader = req.headers.authorization;
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    return authHeader.substring(7);
+  const headerStr = typeof authHeader === 'string' ? authHeader : authHeader?.[0];
+  if (headerStr && headerStr.startsWith('Bearer ')) {
+    return headerStr.substring(7);
   }
 
   // Check cookie
@@ -60,9 +61,11 @@ export async function authenticate(
       const refreshToken = req.cookies?.refreshToken;
       if (refreshToken) {
         try {
+          const forwarded = req.headers['x-forwarded-for'];
+          const ua = req.headers['user-agent'];
           const newTokens = await authService.refreshAccessToken(refreshToken, {
-            ipAddress: req.headers['x-forwarded-for'] as string || req.socket.remoteAddress,
-            userAgent: req.headers['user-agent']
+            ipAddress: (typeof forwarded === 'string' ? forwarded : forwarded?.[0]) || req.socket?.remoteAddress,
+            userAgent: typeof ua === 'string' ? ua : ua?.[0]
           });
           if (newTokens) {
             // Set new tokens in response

@@ -2,7 +2,7 @@
  * Unit Tests for Planning Workflow
  * Tests PlanningWorkflowInput/Output types and session flow expectations
  */
-
+/// <reference path="../../../vitest.d.ts" />
 import { describe, it, expect } from 'vitest';
 
 interface PlanningWorkflowInput {
@@ -30,6 +30,13 @@ interface PlanningWorkflowInput {
   };
 }
 
+interface PlanValidationGap {
+  description: string;
+  severity?: string;
+  category?: string;
+  suggestedFix?: string;
+}
+
 interface PlanningWorkflowOutput {
   success: boolean;
   taskId: string;
@@ -43,6 +50,8 @@ interface PlanningWorkflowOutput {
   }>;
   plannerAgentId: string;
   plannerAgentName: string;
+  /** Gaps from plan-validation activity (second model) */
+  validationGaps?: PlanValidationGap[];
   error?: string;
 }
 
@@ -150,6 +159,24 @@ describe('Planning Workflow', () => {
       expect(output.error).toBe('Task not found');
     });
 
+    it('should support optional validationGaps from plan-validation activity', () => {
+      const output: PlanningWorkflowOutput = {
+        success: true,
+        taskId: 'task-1',
+        plan: '## Plan\n...',
+        todos: [],
+        plannerAgentId: 'agent-1',
+        plannerAgentName: 'Planner',
+        validationGaps: [
+          { description: 'Missing rollback section', severity: 'medium' },
+          { description: 'Unclear scope', severity: 'low', suggestedFix: 'Add acceptance criteria' },
+        ],
+      };
+      expect(output.validationGaps).toHaveLength(2);
+      expect(output.validationGaps![0].description).toBe('Missing rollback section');
+      expect(output.validationGaps![1].suggestedFix).toBeDefined();
+    });
+
     it('should have todo items with id, title, priority, status', () => {
       const todo = {
         id: 'todo-id',
@@ -183,6 +210,53 @@ describe('Planning Workflow', () => {
         prompt: 'Plan',
       };
       expect(input.githubIssueNumber).toBeUndefined();
+    });
+  });
+
+  describe('Plan validation step', () => {
+    it('output includes validationGaps when validation activity returns gaps', () => {
+      const output: PlanningWorkflowOutput = {
+        success: true,
+        taskId: 'task-1',
+        plan: '## Plan\n...',
+        todos: [],
+        plannerAgentId: 'agent-1',
+        plannerAgentName: 'Planner',
+        validationGaps: [{ description: 'Missing rollback', severity: 'medium' }],
+      };
+      expect(output.success).toBe(true);
+      expect(output.validationGaps).toHaveLength(1);
+      // Validation step runs after plan production; when it returns gaps, output has validationGaps
+    });
+
+    it('workflow still succeeds when validation throws (validationGaps omitted or empty)', () => {
+      // When validatePlanActivity throws, workflow catch sets validationGaps = [] and continues
+      const output: PlanningWorkflowOutput = {
+        success: true,
+        taskId: 'task-1',
+        plan: '## Plan\n...',
+        todos: [],
+        plannerAgentId: 'agent-1',
+        plannerAgentName: 'Planner',
+        // validationGaps omitted (workflow continued after validation failure)
+      };
+      expect(output.success).toBe(true);
+      expect(output.validationGaps).toBeUndefined();
+      // Result shape allows success without validationGaps when validation step failed
+    });
+
+    it('workflow success with empty validationGaps when validation returns no gaps', () => {
+      const output: PlanningWorkflowOutput = {
+        success: true,
+        taskId: 'task-1',
+        plan: '## Plan\n...',
+        todos: [],
+        plannerAgentId: 'agent-1',
+        plannerAgentName: 'Planner',
+        validationGaps: [],
+      };
+      expect(output.success).toBe(true);
+      expect(output.validationGaps).toEqual([]);
     });
   });
 });

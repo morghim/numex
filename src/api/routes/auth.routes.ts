@@ -22,13 +22,16 @@ router.use(cookieParser());
  * Get client IP and user agent
  */
 function getSessionInfo(req: Request): { ipAddress?: string; userAgent?: string } {
+  const forwarded = req.headers['x-forwarded-for'];
+  const realIp = req.headers['x-real-ip'];
+  const ua = req.headers['user-agent'];
   return {
     ipAddress:
-      (req.headers['x-forwarded-for'] as string)?.split(',')[0] ||
-      (req.headers['x-real-ip'] as string) ||
-      req.socket.remoteAddress ||
+      (typeof forwarded === 'string' ? forwarded.split(',')[0] : forwarded?.[0]) ||
+      (typeof realIp === 'string' ? realIp : realIp?.[0]) ||
+      req.socket?.remoteAddress ||
       undefined,
-    userAgent: req.headers['user-agent'] || undefined,
+    userAgent: typeof ua === 'string' ? ua : ua?.[0],
   };
 }
 
@@ -98,7 +101,8 @@ router.post(
   '/logout',
   authenticate,
   asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
-    const token = req.cookies?.accessToken || req.headers.authorization?.substring(7);
+    const authHeader = req.headers.authorization;
+    const token = req.cookies?.accessToken || (typeof authHeader === 'string' ? authHeader.substring(7) : authHeader?.[0]?.substring(7));
 
     if (token) {
       authService.logout(token);
