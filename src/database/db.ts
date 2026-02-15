@@ -7,15 +7,15 @@ import { logger } from '../utils/logger.js';
 import Database from 'better-sqlite3';
 import * as sqliteVec from 'sqlite-vec';
 import { promises as fs } from 'fs';
-import path from 'path';
-import { fileURLToPath } from 'url';
+import * as path from 'path';
 
-// Get __dirname equivalent in ES modules
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+export type DbInstance = InstanceType<typeof Database>;
+
+// Migrations dir: prefer project-relative path so type-check works without import.meta
+const __dirname = path.join(process.cwd(), 'src', 'database');
 
 export class DatabaseManager {
-  private db: Database.Database | null = null;
+  private db: DbInstance | null = null;
   private dbPath: string;
 
   constructor(dbPath: string) {
@@ -57,16 +57,18 @@ export class DatabaseManager {
 
           // Verify directory is writable
           await fs.access(dbDir, fs.constants.W_OK);
-        } catch (mkdirError: any) {
+        } catch (mkdirError: unknown) {
+          const err = mkdirError as NodeJS.ErrnoException;
           // If directory already exists, that's fine
-          if (mkdirError.code !== 'EEXIST') {
+          if (err.code !== 'EEXIST') {
             // Check if it's a permission error
-            if (mkdirError.code === 'EACCES' || mkdirError.code === 'EPERM') {
+            if (err.code === 'EACCES' || err.code === 'EPERM') {
               throw new Error(
-                `Permission denied creating database directory: ${dbDir}. Check directory permissions.`
+                `Permission denied creating database directory: ${dbDir}. Check directory permissions.`,
+                { cause: mkdirError }
               );
             }
-            throw mkdirError;
+            throw err;
           }
         }
       }
@@ -78,8 +80,8 @@ export class DatabaseManager {
       // Load sqlite-vec extension for vector search
       try {
         sqliteVec.load(db as unknown as Parameters<typeof sqliteVec.load>[0]);
-      } catch (vecError: any) {
-        logger.warn(`⚠️ Could not load sqlite-vec extension: ${vecError.message}`);
+      } catch (vecError: unknown) {
+        logger.warn(`⚠️ Could not load sqlite-vec extension: ${vecError instanceof Error ? vecError.message : String(vecError)}`);
       }
 
       // Enable WAL mode for better concurrency
@@ -201,14 +203,14 @@ export class DatabaseManager {
       logger.info(`✅ Database initialized: ${this.dbPath}`);
     } catch (error: unknown) {
       const errorMessage = error instanceof Error ? error.message : String(error);
-      throw new Error(`Failed to initialize database: ${errorMessage}`);
+      throw new Error(`Failed to initialize database: ${errorMessage}`, { cause: error });
     }
   }
 
   /**
    * Get database instance
    */
-  getDatabase(): Database.Database {
+  getDatabase(): DbInstance {
     if (!this.db) {
       throw new Error('Database not initialized. Call initialize() first.');
     }
@@ -229,16 +231,17 @@ export class DatabaseManager {
     try {
       this.db.exec(sql);
       return; // Success, no need to split
-    } catch (error: any) {
+    } catch (error: unknown) {
+      const err = error as Error;
       const isDuplicateColumnError =
-        error?.message?.includes('duplicate column name') ||
-        error?.message?.includes('duplicate column');
+        err?.message?.includes('duplicate column name') ||
+        err?.message?.includes('duplicate column');
       const isMissingVecModuleError =
-        error?.message?.includes('no such module: vec0');
+        err?.message?.includes('no such module: vec0');
 
       if (!isDuplicateColumnError && !isMissingVecModuleError) {
         // For other errors, re-throw immediately
-        throw error;
+        throw err;
       }
 
       if (isDuplicateColumnError) {
@@ -282,20 +285,21 @@ export class DatabaseManager {
         // prepare().run() works for both DDL and DML statements
         // and doesn't manage transactions automatically
         this.db.prepare(statement).run();
-      } catch (error: any) {
+      } catch (error: unknown) {
+        const err = error as Error;
         // Ignore duplicate column errors
         if (
-          error?.message?.includes('duplicate column name') ||
-          error?.message?.includes('duplicate column')
+          err?.message?.includes('duplicate column name') ||
+          err?.message?.includes('duplicate column')
         ) {
-          const columnName = error.message.split("'")[1] || 'unknown';
+          const columnName = err.message.split("'")[1] || 'unknown';
           logger.info(`⚠️  Skipping duplicate column: ${columnName}`);
           continue;
         }
 
         // sqlite-vec is optional at runtime; skip vec0 statements if extension is unavailable
         if (
-          error?.message?.includes('no such module: vec0') &&
+          err?.message?.includes('no such module: vec0') &&
           /\bvec0\b/i.test(statement)
         ) {
           logger.warn('⚠️  Skipping vec0 statement because sqlite-vec is not loaded in this runtime.');
@@ -303,7 +307,7 @@ export class DatabaseManager {
         }
 
         // Re-throw other errors
-        throw error;
+        throw err;
       }
     }
   }
@@ -334,7 +338,7 @@ export class DatabaseManager {
       }
     } catch (error: unknown) {
       const errorMessage = error instanceof Error ? error.message : String(error);
-      throw new Error(`Migration failed: ${errorMessage}`);
+      throw new Error(`Migration failed: ${errorMessage}`, { cause: error });
     }
   }
 
@@ -408,7 +412,7 @@ class DatabasePool {
    */
   private cleanupIdle(): void {
     const now = Date.now();
-    for (const [key, entry] of this.pool.entries()) {
+    for (const [key, entry] of Array.from(this.pool.entries())) {
       if (entry.refCount <= 0 && (now - entry.lastAccess) > this.MAX_IDLE_MS) {
         try {
           entry.manager.close();
@@ -428,7 +432,7 @@ class DatabasePool {
       clearInterval(this.cleanupInterval);
       this.cleanupInterval = null;
     }
-    for (const [key, entry] of this.pool.entries()) {
+    for (const [_key, entry] of Array.from(this.pool.entries())) {
       try {
         entry.manager.close();
       } catch {
@@ -443,7 +447,7 @@ class DatabasePool {
    */
   getStats(): { totalConnections: number; activeConnections: number } {
     let active = 0;
-    for (const entry of this.pool.values()) {
+    for (const entry of Array.from(this.pool.values())) {
       if (entry.refCount > 0) active++;
     }
     return { totalConnections: this.pool.size, activeConnections: active };

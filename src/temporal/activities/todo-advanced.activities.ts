@@ -35,8 +35,8 @@ export async function groupIndependentTodosActivity(
       canProcessInParallel: group.canProcessInParallel,
       reason: group.reason,
     }));
-  } catch (error: any) {
-    throw new Error(`Failed to group independent todos: ${error.message}`);
+  } catch (error: unknown) {
+    throw new Error(`Failed to group independent todos: ${(error as Error).message}`);
   }
 }
 
@@ -57,8 +57,8 @@ export async function canProcessTodosInParallelActivity(
     );
 
     return { canProcessInParallel: canParallel };
-  } catch (error: any) {
-    throw new Error(`Failed to check parallel processing: ${error.message}`);
+  } catch (error: unknown) {
+    throw new Error(`Failed to check parallel processing: ${(error as Error).message}`);
   }
 }
 
@@ -88,8 +88,8 @@ export async function generateTodoVisualizationActivity(
     return {
       [format]: visualizations[format],
     };
-  } catch (error: any) {
-    throw new Error(`Failed to generate visualization: ${error.message}`);
+  } catch (error: unknown) {
+    throw new Error(`Failed to generate visualization: ${(error as Error).message}`);
   }
 }
 
@@ -118,7 +118,7 @@ export async function createTodoDynamicallyActivity(
       title: todo.title,
       priority: todo.priority,
     };
-  } catch (error: any) {
-    throw new Error(`Failed to create todo dynamically: ${error.message}`);
+  } catch (error: unknown) {
+    throw new Error(`Failed to create todo dynamically: ${(error as Error).message}`);
   }
 }

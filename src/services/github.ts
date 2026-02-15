@@ -8,8 +8,8 @@ import { logger } from '../utils/logger.js';
 import { execCommand } from '../utils/shell.js';
 import { escapeShell } from '../utils/shell.js';
 import { promises as fs } from 'fs';
-import os from 'os';
-import path from 'path';
+import * as os from 'os';
+import * as path from 'path';
 import {
   buildRichPRBody,
   buildPRTitle,
@@ -147,7 +147,7 @@ export class GitHubService {
     } catch (e: any) {
       logger.error('❌ Error submitting PR review:', e);
       logger.error('Command output:', e.stdout || e.stderr || e.message);
-      throw new Error(`Failed to submit PR review: ${e.message || e}`);
+      throw new Error(`Failed to submit PR review: ${e.message || e}`, { cause: e });
     }
   }
 
@@ -489,7 +489,7 @@ export class GitHubService {
       }
       
       // Filter out empty strings and duplicates
-      const uniqueFiles = [...new Set(files.filter(f => f && f.length > 0))];
+      const uniqueFiles = Array.from(new Set(files.filter(f => f && f.length > 0)));
       logger.info(`📋 Found ${uniqueFiles.length} changed files`);
       return uniqueFiles;
     } catch (e: any) {

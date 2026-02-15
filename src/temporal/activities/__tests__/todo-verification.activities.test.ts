@@ -3,11 +3,15 @@
  * Tests verification logic for todo completion
  */
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { TestDatabase, createTestWorkspace, cleanupTestWorkspace } from '../../../__tests__/helpers/test-db';
 import { createTestProject, createTestTask, createTestTodo } from '../../../__tests__/helpers/test-fixtures';
+
+vi.mock('../../../utils/workspace-path.js', () => ({
+  mapWorkspacePath: (p: string) => p,
+}));
+
 import { verifyTodoCompletionActivity } from '../todo-verification.activities';
-import { todoService } from '../../../services/todo.service';
 
 describe('Todo Verification Activities', () => {
   let testWorkspace: string;

@@ -1,6 +1,8 @@
 /**
  * GitHub Activities
- * Temporal activities for GitHub operations
+ * Temporal activities for GitHub operations.
+ * Sections: Project items → Comments → Sync → PR creation & lookup → Repo & project →
+ * PR checkout/diff/files → PR fix lock → Branch prep → Commit & push.
  */
 
 import { logger } from '../../utils/logger.js';
@@ -10,6 +12,7 @@ import { githubService } from '../../services/github.js';
 import { projectService } from '../../services/project.service.js';
 import { mapWorkspacePath } from '../../utils/workspace-path.js';
 
+// ─── Project items ──────────────────────────────────────────────────────────
 /**
  * Fetch project items from GitHub
  */
@@ -18,8 +21,8 @@ export async function fetchProjectItems(
 ): Promise<GitHubProjectItem[]> {
   try {
     return await githubCLI.listProjectItems(projectId);
-  } catch (error: any) {
-    throw new Error(`Failed to fetch project items: ${error.message}`);
+  } catch (error: unknown) {
+    throw new Error(`Failed to fetch project items: ${(error as Error).message}`);
   }
 }
 
@@ -34,11 +37,12 @@ export async function updateProjectItemField(
 ): Promise<void> {
   try {
     await githubCLI.updateItemField(projectId, itemId, fieldId, optionId);
-  } catch (error: any) {
-    throw new Error(`Failed to update project item: ${error.message}`);
+  } catch (error: unknown) {
+    throw new Error(`Failed to update project item: ${(error as Error).message}`);
   }
 }
 
+// ─── Comments ───────────────────────────────────────────────────────────────
 /**
  * Create issue comment
  */
@@ -49,8 +53,8 @@ export async function createIssueComment(
 ): Promise<void> {
   try {
     await githubCLI.createComment(repo, issueNumber, body);
-  } catch (error: any) {
-    throw new Error(`Failed to create comment: ${error.message}`);
+  } catch (error: unknown) {
+    throw new Error(`Failed to create comment: ${(error as Error).message}`);
   }
 }
 
@@ -64,8 +68,8 @@ export async function createIssueCommentActivity(
 ): Promise<void> {
   try {
     await githubService.postComment(repo, issueNumber, body);
-  } catch (error: any) {
-    throw new Error(`Failed to create comment: ${error.message}`);
+  } catch (error: unknown) {
+    throw new Error(`Failed to create comment: ${(error as Error).message}`);
   }
 }
 
@@ -75,11 +79,11 @@ export async function createIssueCommentActivity(
 export async function getIssueDetails(
   repo: string,
   issueNumber: number
-): Promise<any> {
+): Promise<unknown> {
   try {
     return await githubCLI.getIssue(repo, issueNumber);
-  } catch (error: any) {
-    throw new Error(`Failed to get issue: ${error.message}`);
+  } catch (error: unknown) {
+    throw new Error(`Failed to get issue: ${(error as Error).message}`);
   }
 }
 
@@ -116,17 +120,18 @@ export async function getIssueDetailsForPromptActivity(
   }
 }
 
+// ─── Sync ────────────────────────────────────────────────────────────────────
 /**
  * Sync from GitHub Projects
  */
 export async function syncFromGitHubActivity(
   workspacePath: string
-): Promise<any> {
+): Promise<unknown> {
   try {
     const actualWorkspacePath = mapWorkspacePath(workspacePath);
     return await syncService.syncFromGitHub(actualWorkspacePath);
-  } catch (error: any) {
-    throw new Error(`Failed to sync from GitHub: ${error.message}`);
+  } catch (error: unknown) {
+    throw new Error(`Failed to sync from GitHub: ${(error as Error).message}`);
   }
 }
 
@@ -135,15 +140,16 @@ export async function syncFromGitHubActivity(
  */
 export async function getSyncStateActivity(
   workspacePath: string
-): Promise<any> {
+): Promise<unknown> {
   try {
     const actualWorkspacePath = mapWorkspacePath(workspacePath);
     return await syncService.getSyncState(actualWorkspacePath);
-  } catch (error: any) {
-    throw new Error(`Failed to get sync state: ${error.message}`);
+  } catch (error: unknown) {
+    throw new Error(`Failed to get sync state: ${(error as Error).message}`);
   }
 }
 
+// ─── PR creation & lookup ────────────────────────────────────────────────────
 /**
  * Create draft pull request from agent workspace
  */
@@ -223,6 +229,7 @@ export async function getExistingPRForIssueActivity(
   }
 }
 
+// ─── Repo & project ──────────────────────────────────────────────────────────
 /**
  * Get GitHub repo for a workspace (used by workflows via activity)
  */
@@ -279,6 +286,7 @@ export async function getProjectByWorkspaceActivity(workspacePath: string): Prom
   }
 }
 
+// ─── PR checkout, diff, files ─────────────────────────────────────────────────
 /**
  * Create PR checkout worktree (OPTIMIZED)
  * Uses optimized PR snapshot creation that tries to create worktree directly on PR branch
@@ -410,7 +418,7 @@ export async function getPRFilesSummaryActivity(
     const { execCommand } = await import('../../utils/shell.js');
     
     const result = await execCommand(`gh api repos/${repo}/pulls/${prNumber}/files --paginate`);
-    const files = JSON.parse(result.stdout || '[]') as Array<any>;
+    const files = JSON.parse(result.stdout || '[]') as Array<Record<string, unknown>>;
     const mapped = files
       .filter((f) => f && f.filename)
       .map((f) => ({
@@ -700,6 +708,7 @@ export async function getPRDiffWithContextActivity(
 
 const PR_FIX_LOCKS_DIR = '/tmp/numrh-pr-fix-locks';
 
+// ─── PR fix lock ─────────────────────────────────────────────────────────────
 /**
  * Acquire a lock for a PR fix operation.
  * Returns { acquired: true } if lock was acquired, { acquired: false } if another fix is running.
@@ -772,6 +781,7 @@ export async function releasePRFixLockActivity(
   }
 }
 
+// ─── Branch prep (in-place) ──────────────────────────────────────────────────
 /**
  * Prepare PR branch in-place (no worktree creation).
  *
@@ -926,6 +936,7 @@ export async function preparePRBranchInPlaceActivity(
   }
 }
 
+// ─── Commit & push ──────────────────────────────────────────────────────────
 /**
  * Commit and push changes with conflict handling
  * Pulls --rebase before push, retries on conflict.
@@ -954,7 +965,7 @@ export async function commitAndPushFixChangesActivity(
     }
 
     // Ensure git user config is set
-    await (githubService as any).ensureGitUserConfig();
+    await (githubService as unknown as { ensureGitUserConfig(): Promise<void> }).ensureGitUserConfig();
 
     // Stage all changes
     logger.info('📋 [Activity] Staging all changes...');
@@ -1019,7 +1030,7 @@ export async function commitAndPushFixChangesActivity(
         return { committed: true, pushed: false, commitMessage, branch: branchName };
       }
     }
-  } catch (error: any) {
+  } catch (error: unknown) {
     const errorMessage = error instanceof Error ? error.message : String(error);
     logger.error('❌ [Activity] Failed to commit and push fix changes', {
       workspacePath: actualWorkspacePath,
@@ -1060,15 +1071,15 @@ export async function commitAndPushTodoChangesActivity(
     }
 
     // Ensure git user config is set
-    await (githubService as any).ensureGitUserConfig();
+    await (githubService as unknown as { ensureGitUserConfig(): Promise<void> }).ensureGitUserConfig();
 
     // Get current branch name
     let currentBranch: string;
     try {
       const branchResult = await execCommand(`cd ${escapeShell(workspacePath)} && git rev-parse --abbrev-ref HEAD`);
       currentBranch = branchResult.stdout.trim();
-    } catch (error: any) {
-      logger.warn(`⚠️  [Activity] Could not get current branch: ${error.message}`);
+    } catch (error: unknown) {
+      logger.warn(`⚠️  [Activity] Could not get current branch: ${(error as Error).message}`);
       return { committed: false, pushed: false };
     }
 
@@ -1104,8 +1115,8 @@ export async function commitAndPushTodoChangesActivity(
         commitMessage,
         branch: currentBranch,
       };
-    } catch (pushError: any) {
-      logger.warn(`⚠️  [Activity] Commit succeeded but push failed: ${pushError.message}`);
+    } catch (pushError: unknown) {
+      logger.warn(`⚠️  [Activity] Commit succeeded but push failed: ${(pushError as Error).message}`);
       return {
         committed: true,
         pushed: false,
@@ -1113,7 +1124,7 @@ export async function commitAndPushTodoChangesActivity(
         branch: currentBranch,
       };
     }
-  } catch (error: any) {
+  } catch (error: unknown) {
     const errorMessage = error instanceof Error ? error.message : String(error);
     logger.error('❌ [Activity] Failed to commit and push todo changes', {
       workspacePath,

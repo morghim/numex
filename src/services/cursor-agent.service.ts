@@ -7,7 +7,7 @@
 import { spawn, ChildProcess } from 'child_process';
 import { logger } from '../utils/logger.js';
 import { promises as fs } from 'fs';
-import path from 'path';
+import * as path from 'path';
 import { config } from '../config/index.js';
 import { enhancePromptWithMCPTodo } from '../utils/prompt-mcp.js';
 import { todoService } from './todo.service.js';
@@ -120,7 +120,7 @@ export class CursorAgentService {
       await fs.access(workspacePath);
       logger.info(`✅ Workspace path verified: ${workspacePath}`);
     } catch (e) {
-      throw new Error(`Workspace path does not exist or is not accessible: ${workspacePath}`);
+      throw new Error(`Workspace path does not exist or is not accessible: ${workspacePath}`, { cause: e });
     }
 
     // Build args safely (no shell parsing, no string-splitting).
@@ -348,7 +348,7 @@ export class CursorAgentService {
       await fs.access(workspacePath);
       logger.info(`✅ Workspace path verified: ${workspacePath}`);
     } catch (e) {
-      throw new Error(`Workspace path does not exist or is not accessible: ${workspacePath}`);
+      throw new Error(`Workspace path does not exist or is not accessible: ${workspacePath}`, { cause: e });
     }
 
     // Build args safely (no shell parsing, no string-splitting).

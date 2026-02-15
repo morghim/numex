@@ -2,7 +2,6 @@
  * Unit tests for plan-validation activities
  * Mocked agent, correct modelStage (planValidation), empty gaps on parse failure.
  */
-/// <reference path="../../../vitest.d.ts" />
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
 const mockSpawnAgentAndCollectResponse = vi.fn();

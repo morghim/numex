@@ -13,11 +13,15 @@ import { logger } from '../../utils/logger.js';
 export async function startAgentWorkflowForIssue(
   repo: string,
   issueNum: number,
-  issue: any,
+  issue: Record<string, unknown> | { title?: string; body?: string; number?: number; state?: string; url?: string } | undefined,
   promptOverride?: string,
   triggerCommand?: string,
   providedWorkspacePath?: string
 ): Promise<string> {
+  if (!issue) {
+    throw new Error('Issue is required to start agent workflow');
+  }
+  const issueObj = issue as Record<string, unknown>;
   const { config, taskService, projectService } = {
     config: container.config,
     taskService: container.taskService,
@@ -53,8 +57,8 @@ export async function startAgentWorkflowForIssue(
     task = await taskService.createTask(projectWorkspacePath, {
       projectId: project.project.id,
       githubIssueNumber: issueNum,
-      title: issue.title || `Issue #${issueNum}`,
-      description: issue.body || '',
+      title: (issueObj.title as string) || `Issue #${issueNum}`,
+      description: (issueObj.body as string) || '',
       state: 'BACKLOG',
       priority: 'MEDIUM',
       filesToModify: [],
@@ -83,7 +87,7 @@ export async function startAgentWorkflowForIssue(
   const prompt =
     typeof promptOverride === 'string' && promptOverride.trim().length > 0
       ? promptOverride.trim()
-      : issue.body || issue.title || `Issue #${issueNum}`;
+      : (issueObj.body as string) || (issueObj.title as string) || `Issue #${issueNum}`;
 
   logger.info('🚀 [WorkflowHandler] Starting agentCoordinationWorkflow via Temporal', {
     workflowId,

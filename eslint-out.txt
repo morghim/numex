@@ -1,0 +1,570 @@
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/database/repositories/agent.repository.ts
+   15:32  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   20:32  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   21:36  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   22:32  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   34:32  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   39:32  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   40:37  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   41:32  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   90:33  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  104:46  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  120:41  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  130:19  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  204:30  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/database/repositories/base/UnitOfWork.ts
+   55:28  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  204:13  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  210:49  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  211:47  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/database/repositories/command-run.repository.ts
+   44:30  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   60:31  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   72:41  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   94:10  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  130:33  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  150:23  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/database/repositories/experience.repository.ts
+   78:47  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  121:88  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  197:21  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  213:25  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/database/repositories/interfaces/ITodoRepository.ts
+  6:23  warning  'ISoftDeletableRepository' is defined but never used. Allowed unused vars must match /^_/u  @typescript-eslint/no-unused-vars
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/database/repositories/knowledge-base.repository.ts
+   18:27  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   19:28  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   32:27  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   33:29  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   76:33  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   88:19  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   98:41  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  110:38  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  120:19  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  128:59  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  142:19  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  152:41  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  176:19  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  209:57  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  224:21  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  268:21  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  302:43  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  308:21  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  352:30  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/database/repositories/kpi.repository.ts
+  52:26  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/database/repositories/metrics.repository.ts
+   42:26  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   91:37  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  120:24  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  186:19  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  199:40  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  253:19  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  273:41  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  294:46  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  327:17  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  335:17  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  351:17  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/database/repositories/session.repository.ts
+   19:27  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   31:28  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   69:40  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   81:19  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   91:41  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  101:38  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  113:47  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  125:19  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  166:60  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  183:32  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/database/repositories/todo.repository.ts
+   39:28   warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   56:29   warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   67:29   warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  349:77   warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  349:113  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/middleware/auth.middleware.ts
+   12:10  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   88:18  warning  'refreshError' is defined but never used  @typescript-eslint/no-unused-vars
+  130:19  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  164:14  warning  'error' is defined but never used         @typescript-eslint/no-unused-vars
+  191:14  warning  'error' is defined but never used         @typescript-eslint/no-unused-vars
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/middleware/security.middleware.ts
+   60:10  warning  'req' is defined but never used. Allowed unused args must match /^_/u  @typescript-eslint/no-unused-vars
+  103:32  warning  Unexpected any. Specify a different type                               @typescript-eslint/no-explicit-any
+  168:26  warning  Unexpected any. Specify a different type                               @typescript-eslint/no-explicit-any
+  168:32  warning  Unexpected any. Specify a different type                               @typescript-eslint/no-explicit-any
+  182:24  warning  Unexpected any. Specify a different type                               @typescript-eslint/no-explicit-any
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/server.ts
+  86:21  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/server/server.factory.ts
+  157:70  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/services/agent-coordination.service.ts
+  113:21  warning  Unexpected any. Specify a different type                                    @typescript-eslint/no-explicit-any
+  142:42  warning  Unexpected any. Specify a different type                                    @typescript-eslint/no-explicit-any
+  163:21  warning  Unexpected any. Specify a different type                                    @typescript-eslint/no-explicit-any
+  306:34  warning  'conflict' is defined but never used. Allowed unused args must match /^_/u  @typescript-eslint/no-unused-vars
+  313:41  warning  'conflict' is defined but never used. Allowed unused args must match /^_/u  @typescript-eslint/no-unused-vars
+  320:37  warning  'conflict' is defined but never used. Allowed unused args must match /^_/u  @typescript-eslint/no-unused-vars
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/services/agent-process.service.ts
+   55:16  warning  'e' is defined but never used             @typescript-eslint/no-unused-vars
+  150:46  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  205:18  warning  'parseError' is defined but never used    @typescript-eslint/no-unused-vars
+  366:20  warning  'parseError' is defined but never used    @typescript-eslint/no-unused-vars
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/services/agent.service.ts
+   8:10  warning  'TaskRepository' is defined but never used. Allowed unused vars must match /^_/u  @typescript-eslint/no-unused-vars
+  31:18  warning  Unexpected any. Specify a different type                                          @typescript-eslint/no-explicit-any
+  33:14  warning  Unexpected any. Specify a different type                                          @typescript-eslint/no-explicit-any
+  51:37  warning  Unexpected any. Specify a different type                                          @typescript-eslint/no-explicit-any
+  60:35  warning  Unexpected any. Specify a different type                                          @typescript-eslint/no-explicit-any
+  84:39  warning  Unexpected any. Specify a different type                                          @typescript-eslint/no-explicit-any
+  90:37  warning  Unexpected any. Specify a different type                                          @typescript-eslint/no-explicit-any
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/services/auth.service.ts
+   11:10  warning  'config' is defined but never used. Allowed unused vars must match /^_/u                         @typescript-eslint/no-unused-vars
+   16:7   warning  'REFRESH_TOKEN_EXPIRY' is assigned a value but never used. Allowed unused vars must match /^_/u  @typescript-eslint/no-unused-vars
+   54:22  warning  Unexpected any. Specify a different type                                                         @typescript-eslint/no-explicit-any
+   70:19  warning  Unexpected any. Specify a different type                                                         @typescript-eslint/no-explicit-any
+  183:19  warning  Unexpected any. Specify a different type                                                         @typescript-eslint/no-explicit-any
+  206:25  warning  Unexpected any. Specify a different type                                                         @typescript-eslint/no-explicit-any
+  229:25  warning  Unexpected any. Specify a different type                                                         @typescript-eslint/no-explicit-any
+  344:13  warning  'passwordHash' is assigned a value but never used. Allowed unused vars must match /^_/u          @typescript-eslint/no-unused-vars
+  344:27  warning  'failedLoginAttempts' is assigned a value but never used. Allowed unused vars must match /^_/u   @typescript-eslint/no-unused-vars
+  344:48  warning  'lockedUntil' is assigned a value but never used. Allowed unused vars must match /^_/u           @typescript-eslint/no-unused-vars
+  512:15  warning  Unexpected any. Specify a different type                                                         @typescript-eslint/no-explicit-any
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/services/codebase-analysis.service.ts
+   77:22  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   90:14  warning  'error' is defined but never used         @typescript-eslint/no-unused-vars
+  148:16  warning  'error' is defined but never used         @typescript-eslint/no-unused-vars
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/services/codebase-cache.service.ts
+   34:21  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  114:21  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  142:21  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  170:21  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/services/command-run.service.ts
+   23:39   warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   96:114  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  111:99   warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/services/context-pack.service.ts
+  71:31  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/services/cursor-agent.service.ts
+   85:16  warning  'e' is defined but never used             @typescript-eslint/no-unused-vars
+  179:46  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  232:18  warning  'parseError' is defined but never used    @typescript-eslint/no-unused-vars
+  328:23  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  568:38  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  720:27  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  771:28  warning  'e' is defined but never used             @typescript-eslint/no-unused-vars
+  830:20  warning  'parseError' is defined but never used    @typescript-eslint/no-unused-vars
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/services/cursur.service.ts
+   10:7   warning  'DEFAULT_CURSUR_DIR' is assigned a value but never used. Allowed unused vars must match /^_/u  @typescript-eslint/no-unused-vars
+  250:19  warning  Unexpected any. Specify a different type                                                       @typescript-eslint/no-explicit-any
+  331:19  warning  Unexpected any. Specify a different type                                                       @typescript-eslint/no-explicit-any
+  390:19  warning  Unexpected any. Specify a different type                                                       @typescript-eslint/no-explicit-any
+  468:19  warning  Unexpected any. Specify a different type                                                       @typescript-eslint/no-explicit-any
+  499:19  warning  Unexpected any. Specify a different type                                                       @typescript-eslint/no-explicit-any
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/services/embedding.service.ts
+   49:62  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   55:23  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   79:21  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  105:21  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/services/error-tracking.service.ts
+   11:10  warning  'ProjectRepository' is defined but never used. Allowed unused vars must match /^_/u    @typescript-eslint/no-unused-vars
+   24:20  warning  Unexpected any. Specify a different type                                               @typescript-eslint/no-explicit-any
+   50:37  warning  Unexpected any. Specify a different type                                               @typescript-eslint/no-explicit-any
+   97:19  warning  Unexpected any. Specify a different type                                               @typescript-eslint/no-explicit-any
+  131:19  warning  Unexpected any. Specify a different type                                               @typescript-eslint/no-explicit-any
+  149:19  warning  Unexpected any. Specify a different type                                               @typescript-eslint/no-explicit-any
+  215:19  warning  Unexpected any. Specify a different type                                               @typescript-eslint/no-explicit-any
+  242:15  warning  'totalCount' is assigned a value but never used. Allowed unused vars must match /^_/u  @typescript-eslint/no-unused-vars
+  267:19  warning  Unexpected any. Specify a different type                                               @typescript-eslint/no-explicit-any
+  308:19  warning  Unexpected any. Specify a different type                                               @typescript-eslint/no-explicit-any
+  316:34  warning  Unexpected any. Specify a different type                                               @typescript-eslint/no-explicit-any
+  372:49  warning  'errors' is defined but never used. Allowed unused args must match /^_/u               @typescript-eslint/no-unused-vars
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/services/experience.service.ts
+  3:10  warning  'logger' is defined but never used. Allowed unused vars must match /^_/u  @typescript-eslint/no-unused-vars
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/services/github-cli.service.ts
+   49:54  warning  Unexpected any. Specify a different type                                            @typescript-eslint/no-explicit-any
+   56:21  warning  Unexpected any. Specify a different type                                            @typescript-eslint/no-explicit-any
+   82:21  warning  Unexpected any. Specify a different type                                            @typescript-eslint/no-explicit-any
+  119:66  warning  Unexpected any. Specify a different type                                            @typescript-eslint/no-explicit-any
+  120:31  warning  Unexpected any. Specify a different type                                            @typescript-eslint/no-explicit-any
+  131:21  warning  Unexpected any. Specify a different type                                            @typescript-eslint/no-explicit-any
+  180:30  warning  Unexpected any. Specify a different type                                            @typescript-eslint/no-explicit-any
+  193:45  warning  Unexpected any. Specify a different type                                            @typescript-eslint/no-explicit-any
+  197:18  warning  'listError' is defined but never used                                               @typescript-eslint/no-unused-vars
+  197:29  warning  Unexpected any. Specify a different type                                            @typescript-eslint/no-explicit-any
+  205:21  warning  Unexpected any. Specify a different type                                            @typescript-eslint/no-explicit-any
+  219:36  warning  Unexpected any. Specify a different type                                            @typescript-eslint/no-explicit-any
+  223:21  warning  Unexpected any. Specify a different type                                            @typescript-eslint/no-explicit-any
+  234:21  warning  Unexpected any. Specify a different type                                            @typescript-eslint/no-explicit-any
+  252:21  warning  Unexpected any. Specify a different type                                            @typescript-eslint/no-explicit-any
+  280:26  warning  Unexpected any. Specify a different type                                            @typescript-eslint/no-explicit-any
+  322:21  warning  Unexpected any. Specify a different type                                            @typescript-eslint/no-explicit-any
+  341:21  warning  Unexpected any. Specify a different type                                            @typescript-eslint/no-explicit-any
+  344:15  warning  'project' is assigned a value but never used. Allowed unused vars must match /^_/u  @typescript-eslint/no-unused-vars
+  347:31  warning  Unexpected any. Specify a different type                                            @typescript-eslint/no-explicit-any
+  386:21  warning  Unexpected any. Specify a different type                                            @typescript-eslint/no-explicit-any
+  432:21  warning  Unexpected any. Specify a different type                                            @typescript-eslint/no-explicit-any
+  448:21  warning  Unexpected any. Specify a different type                                            @typescript-eslint/no-explicit-any
+  459:21  warning  Unexpected any. Specify a different type                                            @typescript-eslint/no-explicit-any
+  474:14  warning  Unexpected any. Specify a different type                                            @typescript-eslint/no-explicit-any
+  482:21  warning  Unexpected any. Specify a different type                                            @typescript-eslint/no-explicit-any
+  499:21  warning  Unexpected any. Specify a different type                                            @typescript-eslint/no-explicit-any
+  512:21  warning  Unexpected any. Specify a different type                                            @typescript-eslint/no-explicit-any
+  520:40  warning  Unexpected any. Specify a different type                                            @typescript-eslint/no-explicit-any
+  523:21  warning  Unexpected any. Specify a different type                                            @typescript-eslint/no-explicit-any
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/services/github-project-backlog.service.ts
+   76:26  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  110:30  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/services/github-sync.service.ts
+  65:43  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  84:43  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  98:59  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/services/github.ts
+   77:17  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   98:17  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  147:17  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  195:17  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  214:17  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  229:17  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  267:17  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  284:19  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  293:17  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  449:17  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  495:17  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  504:31  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  612:21  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  630:19  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  707:27  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  712:33  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  774:28  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  794:17  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/services/image-generation.service.ts
+  70:21  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/services/knowledge-base.service.ts
+   60:28  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  193:33  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  228:28  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  358:44  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  405:37  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  406:37  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  411:38  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  430:38  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  442:38  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/services/learning-loop.service.ts
+   203:45  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   372:27  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   390:25  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   481:90  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   525:30  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   582:56  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   664:60  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   748:46  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   821:46  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   943:18  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   966:27  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   982:18  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  1006:19  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  1090:21  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  1096:32  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  1123:31  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  1148:30  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/services/mcp-todo-sync.service.ts
+  175:29  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  309:21  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  365:21  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  422:21  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  489:21  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/services/mcp-verification.service.ts
+  114:14  warning  'error' is defined but never used                                                    @typescript-eslint/no-unused-vars
+  126:14  warning  'error' is defined but never used                                                    @typescript-eslint/no-unused-vars
+  144:13  warning  'response' is assigned a value but never used. Allowed unused vars must match /^_/u  @typescript-eslint/no-unused-vars
+  165:21  warning  Unexpected any. Specify a different type                                             @typescript-eslint/no-explicit-any
+  202:19  warning  Unexpected any. Specify a different type                                             @typescript-eslint/no-explicit-any
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/services/pr-reviewer-enhanced.ts
+   68:26  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   81:19  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  124:17  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  138:20  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  260:20  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  344:21  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  346:47  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  404:78  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  411:74  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  418:68  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  425:70  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  434:42  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  440:40  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  446:37  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  452:38  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  484:65  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/services/pr-reviewer.ts
+   78:17  warning  Unexpected any. Specify a different type                                         @typescript-eslint/no-explicit-any
+   87:71  warning  Unexpected any. Specify a different type                                         @typescript-eslint/no-explicit-any
+   92:17  warning  Unexpected any. Specify a different type                                         @typescript-eslint/no-explicit-any
+  106:17  warning  Unexpected any. Specify a different type                                         @typescript-eslint/no-explicit-any
+  157:19  warning  Unexpected any. Specify a different type                                         @typescript-eslint/no-explicit-any
+  243:19  warning  Unexpected any. Specify a different type                                         @typescript-eslint/no-explicit-any
+  299:19  warning  Unexpected any. Specify a different type                                         @typescript-eslint/no-explicit-any
+  311:15  warning  Unexpected any. Specify a different type                                         @typescript-eslint/no-explicit-any
+  344:13  warning  Unexpected any. Specify a different type                                         @typescript-eslint/no-explicit-any
+  345:15  warning  Unexpected any. Specify a different type                                         @typescript-eslint/no-explicit-any
+  405:21  warning  Unexpected any. Specify a different type                                         @typescript-eslint/no-explicit-any
+  409:17  warning  Unexpected any. Specify a different type                                         @typescript-eslint/no-explicit-any
+  421:5   warning  'workspacePath' is defined but never used. Allowed unused args must match /^_/u  @typescript-eslint/no-unused-vars
+  439:17  warning  Unexpected any. Specify a different type                                         @typescript-eslint/no-explicit-any
+  465:48  warning  Unexpected any. Specify a different type                                         @typescript-eslint/no-explicit-any
+  497:21  warning  Unexpected any. Specify a different type                                         @typescript-eslint/no-explicit-any
+  503:17  warning  Unexpected any. Specify a different type                                         @typescript-eslint/no-explicit-any
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/services/project.service.ts
+  10:33  warning  'DatabaseManager' is defined but never used. Allowed unused vars must match /^_/u  @typescript-eslint/no-unused-vars
+  37:29  warning  Unexpected any. Specify a different type                                           @typescript-eslint/no-explicit-any
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/services/retrieval-ranking.service.ts
+  141:33  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  142:32  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  157:39  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/services/rule-engine.service.ts
+  21:28  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  38:38  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  38:78  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  39:44  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  39:82  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  54:40  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/services/session-manager.ts
+  34:17  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/services/skill.service.ts
+  64:25  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  71:21  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  84:21  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/services/subagent.service.ts
+  209:14  warning  'e' is defined but never used  @typescript-eslint/no-unused-vars
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/services/sync.service.ts
+   78:45  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   82:74  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  157:18  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  159:24  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  184:46  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  185:52  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  186:45  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  187:43  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/services/task.service.ts
+  22:35  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  54:46  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/services/todo-coverage.service.ts
+   78:52  warning  Unexpected any. Specify a different type                                  @typescript-eslint/no-explicit-any
+  109:21  warning  Unexpected any. Specify a different type                                  @typescript-eslint/no-explicit-any
+  315:5   warning  'prDiff' is defined but never used. Allowed unused args must match /^_/u  @typescript-eslint/no-unused-vars
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/services/todo-visualization.service.ts
+   8:26  warning  'Todo' is defined but never used. Allowed unused vars must match /^_/u                   @typescript-eslint/no-unused-vars
+  91:11  warning  'statusColors' is assigned a value but never used. Allowed unused vars must match /^_/u  @typescript-eslint/no-unused-vars
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/services/todo.service.ts
+   10:3   warning  'CreateTodoInput' is defined but never used. Allowed unused vars must match /^_/u      @typescript-eslint/no-unused-vars
+  162:11  warning  'orderIndex' is assigned a value but never used. Allowed unused vars must match /^_/u  @typescript-eslint/no-unused-vars
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/services/webhook-filter.service.ts
+   49:32  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   57:30  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   89:30  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   97:19  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  107:30  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  134:30  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  135:51  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/services/workspace-permissions.ts
+  69:16  warning  'e' is defined but never used  @typescript-eslint/no-unused-vars
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/services/workspace-snapshot.ts
+  390:9  warning  'branchName' is assigned a value but never used. Allowed unused vars must match /^_/u  @typescript-eslint/no-unused-vars
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/temporal/activities/github.activities.ts
+    25:5   warning  There is no `cause` attached to the symptom error being thrown                          preserve-caught-error
+    41:5   warning  There is no `cause` attached to the symptom error being thrown                          preserve-caught-error
+    57:5   warning  There is no `cause` attached to the symptom error being thrown                          preserve-caught-error
+    72:5   warning  There is no `cause` attached to the symptom error being thrown                          preserve-caught-error
+    86:5   warning  There is no `cause` attached to the symptom error being thrown                          preserve-caught-error
+   134:5   warning  There is no `cause` attached to the symptom error being thrown                          preserve-caught-error
+   148:5   warning  There is no `cause` attached to the symptom error being thrown                          preserve-caught-error
+   211:5   warning  There is no `cause` attached to the symptom error being thrown                          preserve-caught-error
+   243:5   warning  There is no `cause` attached to the symptom error being thrown                          preserve-caught-error
+   285:5   warning  There is no `cause` attached to the symptom error being thrown                          preserve-caught-error
+   307:26  warning  'escapeShell' is assigned a value but never used. Allowed unused vars must match /^_/u  @typescript-eslint/no-unused-vars
+   338:5   warning  There is no `cause` attached to the symptom error being thrown                          preserve-caught-error
+   396:5   warning  There is no `cause` attached to the symptom error being thrown                          preserve-caught-error
+   446:5   warning  There is no `cause` attached to the symptom error being thrown                          preserve-caught-error
+   702:5   warning  There is no `cause` attached to the symptom error being thrown                          preserve-caught-error
+   935:5   warning  There is no `cause` attached to the symptom error being thrown                          preserve-caught-error
+  1039:5   warning  There is no `cause` attached to the symptom error being thrown                          preserve-caught-error
+  1134:5   warning  There is no `cause` attached to the symptom error being thrown                          preserve-caught-error
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/temporal/activities/knowledge-base.activities.ts
+   22:5  warning  There is no `cause` attached to the symptom error being thrown  preserve-caught-error
+   37:5  warning  There is no `cause` attached to the symptom error being thrown  preserve-caught-error
+   67:5  warning  There is no `cause` attached to the symptom error being thrown  preserve-caught-error
+   83:5  warning  There is no `cause` attached to the symptom error being thrown  preserve-caught-error
+  103:5  warning  There is no `cause` attached to the symptom error being thrown  preserve-caught-error
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/temporal/activities/learning.activities.ts
+   41:5  warning  There is no `cause` attached to the symptom error being thrown  preserve-caught-error
+   59:5  warning  There is no `cause` attached to the symptom error being thrown  preserve-caught-error
+   78:5  warning  There is no `cause` attached to the symptom error being thrown  preserve-caught-error
+   98:5  warning  There is no `cause` attached to the symptom error being thrown  preserve-caught-error
+  117:5  warning  There is no `cause` attached to the symptom error being thrown  preserve-caught-error
+  135:5  warning  There is no `cause` attached to the symptom error being thrown  preserve-caught-error
+  154:5  warning  There is no `cause` attached to the symptom error being thrown  preserve-caught-error
+  169:5  warning  There is no `cause` attached to the symptom error being thrown  preserve-caught-error
+  185:5  warning  There is no `cause` attached to the symptom error being thrown  preserve-caught-error
+  200:5  warning  There is no `cause` attached to the symptom error being thrown  preserve-caught-error
+  245:5  warning  There is no `cause` attached to the symptom error being thrown  preserve-caught-error
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/temporal/activities/mcp-todo-sync.activities.ts
+  105:5  warning  There is no `cause` attached to the symptom error being thrown  preserve-caught-error
+  161:5  warning  There is no `cause` attached to the symptom error being thrown  preserve-caught-error
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/temporal/activities/scheduler.activities.ts
+  61:5   warning  There is no `cause` attached to the symptom error being thrown                     preserve-caught-error
+  76:11  warning  'client' is assigned a value but never used. Allowed unused vars must match /^_/u  @typescript-eslint/no-unused-vars
+  77:11  warning  'config' is assigned a value but never used. Allowed unused vars must match /^_/u  @typescript-eslint/no-unused-vars
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/temporal/activities/session.activities.ts
+  53:5  warning  There is no `cause` attached to the symptom error being thrown  preserve-caught-error
+  78:5  warning  There is no `cause` attached to the symptom error being thrown  preserve-caught-error
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/temporal/activities/task-intelligence.activities.ts
+  8:10  warning  'Task' is defined but never used. Allowed unused vars must match /^_/u  @typescript-eslint/no-unused-vars
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/temporal/activities/task.activities.ts
+   61:5  warning  There is no `cause` attached to the symptom error being thrown  preserve-caught-error
+  116:5  warning  There is no `cause` attached to the symptom error being thrown  preserve-caught-error
+  150:5  warning  There is no `cause` attached to the symptom error being thrown  preserve-caught-error
+  401:5  warning  There is no `cause` attached to the symptom error being thrown  preserve-caught-error
+  431:5  warning  There is no `cause` attached to the symptom error being thrown  preserve-caught-error
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/temporal/activities/todo-advanced.activities.ts
+   39:5  warning  There is no `cause` attached to the symptom error being thrown  preserve-caught-error
+   61:5  warning  There is no `cause` attached to the symptom error being thrown  preserve-caught-error
+   92:5  warning  There is no `cause` attached to the symptom error being thrown  preserve-caught-error
+  122:5  warning  There is no `cause` attached to the symptom error being thrown  preserve-caught-error
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/temporal/activities/todo-verification.activities.ts
+  143:5  warning  There is no `cause` attached to the symptom error being thrown  preserve-caught-error
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/temporal/workers/main.worker.ts
+  40:10  warning  'taskLifecycleWorkflow' is defined but never used. Allowed unused vars must match /^_/u           @typescript-eslint/no-unused-vars
+  41:10  warning  'githubSyncWorkflow' is defined but never used. Allowed unused vars must match /^_/u              @typescript-eslint/no-unused-vars
+  41:30  warning  'githubSyncOnceWorkflow' is defined but never used. Allowed unused vars must match /^_/u          @typescript-eslint/no-unused-vars
+  42:10  warning  'agentCoordinationWorkflow' is defined but never used. Allowed unused vars must match /^_/u       @typescript-eslint/no-unused-vars
+  43:10  warning  'dependencyResolutionWorkflow' is defined but never used. Allowed unused vars must match /^_/u    @typescript-eslint/no-unused-vars
+  44:10  warning  'taskSchedulerWorkflow' is defined but never used. Allowed unused vars must match /^_/u           @typescript-eslint/no-unused-vars
+  44:33  warning  'scheduledTaskSchedulerWorkflow' is defined but never used. Allowed unused vars must match /^_/u  @typescript-eslint/no-unused-vars
+  45:10  warning  'issueOpenedWorkflow' is defined but never used. Allowed unused vars must match /^_/u             @typescript-eslint/no-unused-vars
+  46:10  warning  'prCheckoutBuildWorkflow' is defined but never used. Allowed unused vars must match /^_/u         @typescript-eslint/no-unused-vars
+  47:10  warning  'prReviewWorkflow' is defined but never used. Allowed unused vars must match /^_/u                @typescript-eslint/no-unused-vars
+  48:10  warning  'prFixWorkflow' is defined but never used. Allowed unused vars must match /^_/u                   @typescript-eslint/no-unused-vars
+  49:10  warning  'lintWorkflow' is defined but never used. Allowed unused vars must match /^_/u                    @typescript-eslint/no-unused-vars
+  50:10  warning  'subagentOrchestrationWorkflow' is defined but never used. Allowed unused vars must match /^_/u   @typescript-eslint/no-unused-vars
+  51:10  warning  'processBacklogWorkflow' is defined but never used. Allowed unused vars must match /^_/u          @typescript-eslint/no-unused-vars
+  51:34  warning  'continuousBacklogProcessor' is defined but never used. Allowed unused vars must match /^_/u      @typescript-eslint/no-unused-vars
+  52:10  warning  'planningWorkflow' is defined but never used. Allowed unused vars must match /^_/u                @typescript-eslint/no-unused-vars
+  53:10  warning  'buildAndFixWorkflow' is defined but never used. Allowed unused vars must match /^_/u             @typescript-eslint/no-unused-vars
+  54:10  warning  'todoLoopWorkflow' is defined but never used. Allowed unused vars must match /^_/u                @typescript-eslint/no-unused-vars
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/temporal/workflows/backlog-processor.workflow.ts
+   97:21  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  124:21  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/temporal/workflows/build-and-fix.workflow.ts
+  56:3  warning  'runBuildChecksActivity' is assigned a value but never used. Allowed unused vars must match /^_/u  @typescript-eslint/no-unused-vars
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/temporal/workflows/dependency-resolution.workflow.ts
+   6:32  warning  'condition' is defined but never used. Allowed unused vars must match /^_/u  @typescript-eslint/no-unused-vars
+  90:19  warning  Unexpected any. Specify a different type                                     @typescript-eslint/no-explicit-any
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/temporal/workflows/github-sync.workflow.ts
+  12:3   warning  'getSyncStateActivity' is assigned a value but never used. Allowed unused vars must match /^_/u  @typescript-eslint/no-unused-vars
+  52:21  warning  Unexpected any. Specify a different type                                                         @typescript-eslint/no-explicit-any
+  65:12  warning  Unexpected any. Specify a different type                                                         @typescript-eslint/no-explicit-any
+  78:19  warning  Unexpected any. Specify a different type                                                         @typescript-eslint/no-explicit-any
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/temporal/workflows/planning.workflow.ts
+  217:13  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  289:25  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  366:23  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  566:19  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  686:35  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  706:19  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/temporal/workflows/subagent.workflow.ts
+  136:19  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/temporal/workflows/task-lifecycle.workflow.ts
+  79:19  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/temporal/workflows/task-scheduler.workflow.ts
+  124:25  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  160:19  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  226:21  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+
+/app/workspace-snapshots/numex/numex_agent_backend_w094cfrh_6oma91dz_1771102087465/src/temporal/workflows/todo-loop.workflow.ts
+   357:28  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   394:39  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   421:23  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   572:36  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   614:32  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   648:33  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   715:25  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   804:41  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   819:24  warning  '_error' is defined but never used        @typescript-eslint/no-unused-vars
+   958:41  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   981:31  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  1037:19  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+
+✖ 423 problems (0 errors, 423 warnings)
+

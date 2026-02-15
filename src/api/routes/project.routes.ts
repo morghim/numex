@@ -4,7 +4,7 @@
  */
 
 import { logger } from '../../utils/logger.js';
-import { Router, Request, Response } from 'express';
+import { Router, Response } from 'express';
 import { authenticate } from '../../middleware/auth.middleware.js';
 import { auditLog } from '../../middleware/security.middleware.js';
 import { projectService } from '../../services/project.service.js';
@@ -20,11 +20,23 @@ import { promises as fs } from 'fs';
 
 const router = Router();
 
+/** Project list item returned by getAllProjects */
+interface ProjectListItem {
+  id: string;
+  name: string;
+  githubRepo: string | null;
+  workspacePath: string;
+  description: string | null;
+  agents: unknown;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
 /**
  * Helper to get all projects by scanning workspaces directory for all projects
  */
-async function getAllProjects(): Promise<any[]> {
-  const projects: any[] = [];
+async function getAllProjects(): Promise<ProjectListItem[]> {
+  const projects: ProjectListItem[] = [];
   
   // Get workspaces directory (default is /app/workspaces in Docker, ./workspaces on host)
   const workspacesDir = config.workspacesDir || (config.workspacePath || './workspaces');
@@ -72,11 +84,11 @@ async function getAllProjects(): Promise<any[]> {
           } else {
             logger.debug(`No project found in ${workspacePath} (database exists but no project record)`);
           }
-        } catch (projectError: any) {
-          logger.warn(`Error loading project from ${workspacePath}:`, projectError.message);
+        } catch (projectError: unknown) {
+          logger.warn(`Error loading project from ${workspacePath}:`, (projectError as Error).message);
           // Continue to next directory
         }
-      } catch (error: any) {
+      } catch {
         // Skip directories without projects or with inaccessible databases
         continue;
       }
@@ -87,7 +99,7 @@ async function getAllProjects(): Promise<any[]> {
       const rootProject = await projectService.getProjectByWorkspace(workspacesDir);
       if (rootProject) {
         // Check if not already added
-        if (!projects.find(p => p.id === rootProject.project.id)) {
+        if (!projects.find((p: ProjectListItem) => p.id === rootProject.project.id)) {
           projects.push({
             id: rootProject.project.id,
             name: rootProject.project.name,
@@ -100,13 +112,13 @@ async function getAllProjects(): Promise<any[]> {
           });
         }
       }
-    } catch (error: any) {
+    } catch {
       // Workspaces directory itself might not have a project, that's okay
       logger.debug(`No project in workspaces directory: ${workspacesDir}`);
     }
     
-  } catch (error: any) {
-    logger.warn(`Failed to scan workspaces directory ${workspacesDir}:`, error.message);
+  } catch (error: unknown) {
+    logger.warn(`Failed to scan workspaces directory ${workspacesDir}:`, (error as Error).message);
     
     // Fallback: try default workspace path
     try {
@@ -123,8 +135,8 @@ async function getAllProjects(): Promise<any[]> {
           updatedAt: project.project.updatedAt,
         });
       }
-    } catch (fallbackError: any) {
-      logger.warn(`Failed to get project from ${config.workspacePath}:`, fallbackError.message);
+    } catch (fallbackError: unknown) {
+      logger.warn(`Failed to get project from ${config.workspacePath}:`, (fallbackError as Error).message);
     }
   }
 
@@ -183,7 +195,7 @@ router.get(
     if (!workspacePath) {
       // Try to find project across all known workspaces
       const projects = await getAllProjects();
-      const project = projects.find((p) => p.id === req.params.id);
+      const project = projects.find((p: ProjectListItem) => p.id === req.params.id);
       
       if (!project) {
         throw new ApiError('Project not found', 404, 'PROJECT_NOT_FOUND');
@@ -241,9 +253,20 @@ router.post(
       // Relative path - prepend workspace root
       finalWorkspacePath = path.join(workspaceRoot, finalWorkspacePath);
     } else if (!finalWorkspacePath.startsWith(workspaceRoot) && !finalWorkspacePath.startsWith('/workspace')) {
-      // Absolute path outside workspace - suggest using workspace root
-      logger.warn(`Path ${finalWorkspacePath} is outside workspace root ${workspaceRoot}, using workspace root instead`);
-      finalWorkspacePath = path.join(workspaceRoot, path.basename(finalWorkspacePath));
+      // Absolute path outside workspace — only rewrite if the path doesn't already exist on disk.
+      // This allows CI and local environments where the workspace is not under /workspace.
+      let pathAlreadyExists = false;
+      try {
+        await fs.access(finalWorkspacePath);
+        pathAlreadyExists = true;
+      } catch {
+        // path does not exist
+      }
+
+      if (!pathAlreadyExists) {
+        logger.warn(`Path ${finalWorkspacePath} is outside workspace root ${workspaceRoot}, using workspace root instead`);
+        finalWorkspacePath = path.join(workspaceRoot, path.basename(finalWorkspacePath));
+      }
     }
 
     // Resolve to absolute path
@@ -255,7 +278,7 @@ router.post(
     try {
       await fs.access(finalWorkspacePath);
       logger.info(`Workspace path exists: ${finalWorkspacePath}`);
-    } catch (error: any) {
+    } catch (_error: unknown) {
       logger.info(`Workspace path does not exist: ${finalWorkspacePath}, attempting to create...`);
       
       // Check if parent directory exists
@@ -283,17 +306,18 @@ router.post(
             await fs.chmod(finalWorkspacePath, 0o755);
             // Also set permissions on parent if needed
             await fs.chmod(parentDir, 0o755);
-          } catch (chmodError: any) {
+          } catch (chmodError: unknown) {
             // chmod might fail in some environments, but directory creation succeeded
-            logger.warn(`Could not set permissions on ${finalWorkspacePath}: ${chmodError.message}`);
+            logger.warn(`Could not set permissions on ${finalWorkspacePath}: ${(chmodError as Error).message}`);
           }
           
           logger.info(`✅ Created workspace directory: ${finalWorkspacePath}`);
-        } catch (createError: any) {
-          logger.error(`Failed to create workspace directory: ${createError.message}`);
+        } catch (createError: unknown) {
+          const err = createError as Error & { code?: string };
+          logger.error(`Failed to create workspace directory: ${err.message}`);
           
           // Provide more helpful error message
-          if (createError.code === 'EACCES') {
+          if (err.code === 'EACCES') {
             throw new ApiError(
               'Permission denied creating workspace directory',
               500,
@@ -301,7 +325,7 @@ router.post(
               {
                 path: finalWorkspacePath,
                 parentDir: parentDir,
-                message: createError.message,
+                message: err.message,
                 suggestion: 'The workspace volume may need proper permissions. Try: docker compose down && docker compose up -d to recreate volumes',
               }
             );
@@ -313,8 +337,8 @@ router.post(
             'WORKSPACE_CREATE_FAILED',
             {
               path: finalWorkspacePath,
-              message: createError.message,
-              code: createError.code,
+              message: err.message,
+              code: err.code,
             }
           );
         }
@@ -327,7 +351,7 @@ router.post(
           'WORKSPACE_PATH_NOT_FOUND',
           {
             path: finalWorkspacePath,
-            message: error.message,
+            message: (_error as Error).message,
             currentWorkingDirectory: cwd,
             parentDirectory: parentDir,
             parentExists: parentExists,
@@ -449,8 +473,8 @@ router.delete(
     const projectDir = path.join(workspacePath as string, '.opencode');
     try {
       await fs.rm(projectDir, { recursive: true, force: true });
-    } catch (error: any) {
-      logger.warn('Failed to delete project directory:', error.message);
+    } catch (error: unknown) {
+      logger.warn('Failed to delete project directory:', (error as Error).message);
     }
 
     res.json({ message: 'Project deleted successfully' });

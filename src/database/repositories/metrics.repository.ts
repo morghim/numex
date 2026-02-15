@@ -3,7 +3,7 @@
  * Database operations for metrics
  */
 
-import { Database } from 'better-sqlite3';
+import type { DbInstance } from '../db.js';
 import { AgentMetrics, TaskMetrics, CostMetrics } from '../../services/metrics.service.js';
 
 export interface TaskMetricsRecord {
@@ -37,7 +37,7 @@ export interface CostMetricsRecord {
 }
 
 export class MetricsRepository {
-  private db: Database;
+  private db: DbInstance;
 
   constructor(dbManager: any) {
     this.db = dbManager.getDatabase();

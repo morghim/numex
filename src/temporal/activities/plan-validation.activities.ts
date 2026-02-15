@@ -115,9 +115,9 @@ export async function validatePlanActivity(
 
     logger.info('✅ [Activity] Plan validation completed', { gapCount: gaps.length });
     return { gaps };
-  } catch (error: any) {
+  } catch (error: unknown) {
     logger.warn('⚠️ [Activity] Plan validation failed (returning empty gaps)', {
-      error: error.message,
+      error: (error as Error).message,
     });
     return { gaps: [] };
   }

@@ -63,8 +63,8 @@ async function prewarmEmbeddingModel(): Promise<void> {
     } else {
       logger.warn('⚠️ Embedding model not available (non-fatal)');
     }
-  } catch (error: any) {
-    logger.warn(`⚠️ Embedding model pre-warm failed (non-fatal): ${error.message}`);
+  } catch (error: unknown) {
+    logger.warn(`⚠️ Embedding model pre-warm failed (non-fatal): ${(error as Error).message}`);
   }
 }
 

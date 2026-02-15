@@ -65,7 +65,7 @@ export class GitHubCLIService {
         logger.error(`STDOUT: ${stdout}`);
       }
       
-      throw new Error(`GitHub CLI error: ${errorMessage}`);
+      throw new Error(`GitHub CLI error: ${errorMessage}`, { cause: error });
     }
   }
 
@@ -91,7 +91,7 @@ export class GitHubCLIService {
         logger.error(`STDOUT: ${stdout}`);
       }
       
-      throw new Error(`GitHub CLI error: ${errorMessage}`);
+      throw new Error(`GitHub CLI error: ${errorMessage}`, { cause: error });
     }
   }
 
@@ -129,7 +129,7 @@ export class GitHubCLIService {
       // Fallback: return empty array
       return [];
     } catch (error: any) {
-      throw new Error(`Failed to list projects for ${owner}: ${error.message}`);
+      throw new Error(`Failed to list projects for ${owner}: ${error.message}`, { cause: error });
     }
   }
 
@@ -203,7 +203,7 @@ export class GitHubCLIService {
       // Last resort: try direct view command (might work if projectId is actually a number)
       return this.execGh(`project view ${projectId} --format json`);
     } catch (error: any) {
-      throw new Error(`Failed to get project ${projectId}: ${error.message}`);
+      throw new Error(`Failed to get project ${projectId}: ${error.message}`, { cause: error });
     }
   }
 
@@ -221,7 +221,7 @@ export class GitHubCLIService {
       }
       return Array.isArray(response) ? response : [];
     } catch (error: any) {
-      throw new Error(`Failed to list items for project ${projectId}: ${error.message}`);
+      throw new Error(`Failed to list items for project ${projectId}: ${error.message}`, { cause: error });
     }
   }
 
@@ -232,7 +232,7 @@ export class GitHubCLIService {
     try {
       return this.execGh(`project item-view ${projectId} --item-id ${itemId} --format json`);
     } catch (error: any) {
-      throw new Error(`Failed to get item ${itemId} from project ${projectId}: ${error.message}`);
+      throw new Error(`Failed to get item ${itemId} from project ${projectId}: ${error.message}`, { cause: error });
     }
   }
 
@@ -251,7 +251,8 @@ export class GitHubCLIService {
       );
     } catch (error: any) {
       throw new Error(
-        `Failed to update field ${fieldId} for item ${itemId}: ${error.message}`
+        `Failed to update field ${fieldId} for item ${itemId}: ${error.message}`,
+        { cause: error }
       );
     }
   }
@@ -320,7 +321,8 @@ export class GitHubCLIService {
       return addedItem;
     } catch (error: any) {
       throw new Error(
-        `Failed to add issue to project ${projectNumber}: ${error.message}`
+        `Failed to add issue to project ${projectNumber}: ${error.message}`,
+        { cause: error }
       );
     }
   }
@@ -344,7 +346,8 @@ export class GitHubCLIService {
         return this.execGh(`project field-list ${projectId} --format json`);
       } catch (fallbackError: any) {
         throw new Error(
-          `Failed to get project fields for ${projectId}: ${error.message}`
+          `Failed to get project fields for ${projectId}: ${error.message}`,
+          { cause: fallbackError }
         );
       }
     }
@@ -382,7 +385,8 @@ export class GitHubCLIService {
       await this.updateItemField(projectId, itemId, statusField.id, statusOption.id);
     } catch (error: any) {
       throw new Error(
-        `Failed to set item ${itemId} status to ${status}: ${error.message}`
+        `Failed to set item ${itemId} status to ${status}: ${error.message}`,
+        { cause: error }
       );
     }
   }
@@ -427,7 +431,8 @@ export class GitHubCLIService {
       await this.updateItemField(projectId, itemId, statusFieldId, backlogOptionId);
     } catch (error: any) {
       throw new Error(
-        `Failed to set item ${itemId} to backlog: ${error.message}`
+        `Failed to set item ${itemId} to backlog: ${error.message}`,
+        { cause: error }
       );
     }
   }
@@ -441,7 +446,7 @@ export class GitHubCLIService {
       const escapedBody = body.replace(/"/g, '\\"').replace(/\n/g, '\\n');
       this.execGhRaw(`issue comment ${issueNumber} --repo ${repo} --body "${escapedBody}"`);
     } catch (error: any) {
-      throw new Error(`Failed to create comment on issue ${issueNumber}: ${error.message}`);
+      throw new Error(`Failed to create comment on issue ${issueNumber}: ${error.message}`, { cause: error });
     }
   }
 
@@ -452,7 +457,7 @@ export class GitHubCLIService {
     try {
       return this.execGh(`issue view ${issueNumber} --repo ${repo} --json number,title,body,state,url`);
     } catch (error: any) {
-      throw new Error(`Failed to get issue ${issueNumber}: ${error.message}`);
+      throw new Error(`Failed to get issue ${issueNumber}: ${error.message}`, { cause: error });
     }
   }
 
@@ -475,7 +480,7 @@ export class GitHubCLIService {
         `pr create --repo ${repo} --title "${escapedTitle}" --body "${escapedBody}" --head ${head} --base ${base} ${draftFlag} --format json`
       );
     } catch (error: any) {
-      throw new Error(`Failed to create PR: ${error.message}`);
+      throw new Error(`Failed to create PR: ${error.message}`, { cause: error });
     }
   }
 
@@ -492,7 +497,7 @@ export class GitHubCLIService {
         `pr list --repo ${repo} --state ${state} --limit ${limit} --json number,title,url,state,isDraft,draft`
       );
     } catch (error: any) {
-      throw new Error(`Failed to list pull requests for ${repo}: ${error.message}`);
+      throw new Error(`Failed to list pull requests for ${repo}: ${error.message}`, { cause: error });
     }
   }
 
@@ -505,7 +510,7 @@ export class GitHubCLIService {
         stdio: 'inherit',
       });
     } catch (error: any) {
-      throw new Error(`Failed to clone repository ${repo}: ${error.message}`);
+      throw new Error(`Failed to clone repository ${repo}: ${error.message}`, { cause: error });
     }
   }
 
@@ -516,7 +521,7 @@ export class GitHubCLIService {
     try {
       return this.execGh(`repo view ${repo} --format json`);
     } catch (error: any) {
-      throw new Error(`Failed to get repository ${repo}: ${error.message}`);
+      throw new Error(`Failed to get repository ${repo}: ${error.message}`, { cause: error });
     }
   }
 }

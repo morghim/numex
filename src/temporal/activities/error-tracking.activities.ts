@@ -17,7 +17,7 @@ export async function trackErrorActivity(
     taskId?: string | null;
     errorType: string;
     errorMessage: string;
-    errorContext?: Record<string, any>;
+    errorContext?: Record<string, unknown>;
     resolution?: string;
   }
 ): Promise<void> {
@@ -30,9 +30,9 @@ export async function trackErrorActivity(
     const actualWorkspacePath = mapWorkspacePath(workspacePath);
     await errorTrackingService.trackError(actualWorkspacePath, error);
     logger.info('✅ [Activity] Error tracked successfully');
-  } catch (error: any) {
+  } catch (error: unknown) {
     logger.error('❌ [Activity] Failed to track error');
-    logger.error(`   Error: ${error.message}`);
+    logger.error(`   Error: ${(error as Error).message}`);
     // Don't throw - error tracking shouldn't break the flow
   }
 }
@@ -68,9 +68,9 @@ export async function getPreventionContextActivity(
     }
 
     return context;
-  } catch (error: any) {
+  } catch (error: unknown) {
     logger.error('❌ [Activity] Failed to get prevention context');
-    logger.error(`   Error: ${error.message}`);
+    logger.error(`   Error: ${(error as Error).message}`);
     return ''; // Return empty string on error
   }
 }
@@ -82,7 +82,7 @@ export async function getAgentErrorsActivity(
   workspacePath: string,
   agentId: string,
   errorType?: string
-): Promise<any[]> {
+): Promise<unknown[]> {
   try {
     const actualWorkspacePath = mapWorkspacePath(workspacePath);
     return await errorTrackingService.getErrorsByAgent(
@@ -90,8 +90,8 @@ export async function getAgentErrorsActivity(
       agentId,
       errorType
     );
-  } catch (error: any) {
-    logger.error('Failed to get agent errors:', error.message);
+  } catch (error: unknown) {
+    logger.error('Failed to get agent errors:', (error as Error).message);
     return [];
   }
 }
@@ -102,12 +102,12 @@ export async function getAgentErrorsActivity(
 export async function getErrorPatternsActivity(
   workspacePath: string,
   agentId: string
-): Promise<any[]> {
+): Promise<unknown[]> {
   try {
     const actualWorkspacePath = mapWorkspacePath(workspacePath);
     return await errorTrackingService.getErrorPatterns(actualWorkspacePath, agentId);
-  } catch (error: any) {
-    logger.error('Failed to get error patterns:', error.message);
+  } catch (error: unknown) {
+    logger.error('Failed to get error patterns:', (error as Error).message);
     return [];
   }
 }

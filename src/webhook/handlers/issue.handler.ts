@@ -89,10 +89,11 @@ export async function handleIssueOpened(repo: string, issueNum: number, issue: G
         throw new Error('No session_id found in agent output');
       }
     }
-  } catch (e: any) {
-    logger.error('Error starting agent', { error: e.message, stack: e.stack });
-    const errorMsg = e instanceof Error ? e.message : String(e);
-    const errorDetails = e.stderr ? `\n\nError details:\n\`\`\`\n${e.stderr.substring(0, 500)}\n\`\`\`` : '';
+  } catch (e: unknown) {
+    const err = e as Error & { stderr?: string };
+    logger.error('Error starting agent', { error: err.message, stack: err.stack });
+    const errorMsg = e instanceof Error ? (e as Error).message : String(e);
+    const errorDetails = err.stderr ? `\n\nError details:\n\`\`\`\n${err.stderr.substring(0, 500)}\n\`\`\`` : '';
     await githubService.postComment(
       repo,
       issueNum,

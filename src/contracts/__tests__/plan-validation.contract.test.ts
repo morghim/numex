@@ -1,7 +1,6 @@
 /**
  * Unit tests for plan-validation contract (parsePlanValidationOutput)
  */
-/// <reference path="../../vitest.d.ts" />
 import { describe, it, expect } from 'vitest';
 import { parsePlanValidationOutput } from '../plan-validation.contract.js';
 

@@ -213,7 +213,7 @@ export class AgentCoordinationService {
 
     sections.push('# Combined Agent Results\n');
 
-    for (const [agentId, result] of agentResults.entries()) {
+    for (const [agentId, result] of Array.from(agentResults.entries())) {
       sections.push(`## Agent: ${agentId}`);
       sections.push(result);
       sections.push('');

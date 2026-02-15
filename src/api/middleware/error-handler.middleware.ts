@@ -11,20 +11,20 @@ export interface ApiErrorResponse {
   error: string;
   message?: string;
   code?: string;
-  details?: Record<string, any>;
+  details?: Record<string, unknown>;
   stack?: string;
 }
 
 export class ApiError extends Error {
   statusCode: number;
   code?: string;
-  details?: Record<string, any>;
+  details?: Record<string, unknown>;
 
   constructor(
     message: string,
     statusCode: number = 500,
     code?: string,
-    details?: Record<string, any>
+    details?: Record<string, unknown>
   ) {
     super(message);
     this.name = 'ApiError';
@@ -39,7 +39,7 @@ export function errorHandler(
   err: Error | ApiError | ZodError,
   req: Request,
   res: Response,
-  next: NextFunction
+  _next: NextFunction
 ): void {
   // Log error to file
   logger.error('API Error', {
@@ -108,7 +108,7 @@ export function errorHandler(
  * Wraps async route handlers to catch errors
  */
 export function asyncHandler(
-  fn: (req: Request, res: Response, next: NextFunction) => Promise<any>
+  fn: (req: Request, res: Response, next: NextFunction) => Promise<unknown>
 ) {
   return (req: Request, res: Response, next: NextFunction) => {
     Promise.resolve(fn(req, res, next)).catch(next);

@@ -17,10 +17,10 @@ import {
   handlePRReview,
   handleMentionCommandFromIssueComment,
 } from '../../webhook/index.js';
-import type { GitHubIssue, GitHubComment, GitHubPullRequest } from '../../webhook/index.js';
+import type { GitHubIssue, GitHubComment, GitHubPullRequest, GitHubWebhookPayload } from '../../webhook/index.js';
 import { parseMentionCommand } from '../../webhook/utils/webhook.helpers.js';
 import { logger } from '../../utils/logger.js';
-import path from 'path';
+import * as path from 'path';
 
 const router = Router({ mergeParams: true });
 
@@ -41,43 +41,6 @@ interface WorkspaceContext {
 interface WorkspaceWebhookRequest extends Request {
   rawBody?: Buffer;
   workspaceContext?: WorkspaceContext;
-}
-
-/**
- * GitHub webhook payload interface
- */
-interface GitHubWebhookPayload {
-  action?: string;
-  issue?: {
-    number: number;
-    title?: string;
-    body?: string;
-    state?: string;
-  };
-  comment?: {
-    body?: string;
-    user?: {
-      login?: string;
-    };
-  };
-  repository?: {
-    full_name?: string;
-    name?: string;
-    owner?: {
-      login?: string;
-    };
-  };
-  pull_request?: any;
-  label?: {
-    name?: string;
-  };
-  review?: {
-    body?: string;
-    state?: string;
-    user?: {
-      login?: string;
-    };
-  };
 }
 
 /**
@@ -156,11 +119,11 @@ async function validateWorkspace(
       usingResolvedPath: true,
     });
     next();
-  } catch (error: any) {
+  } catch (error: unknown) {
     logger.error('❌ Error validating workspace', {
       workspace: sanitizedName,
-      error: error.message,
-      stack: error.stack,
+      error: (error as Error).message,
+      stack: (error as Error).stack,
     });
     res.status(500).json({
       error: 'Workspace validation failed',
@@ -222,10 +185,10 @@ function verifyWebhookSignature(
   // Parse JSON body after verification
   try {
     req.body = JSON.parse(rawBody.toString('utf8'));
-  } catch (parseError: any) {
+  } catch (parseError: unknown) {
     logger.error('❌ Failed to parse webhook body as JSON', {
-      error: parseError.message,
-      stack: parseError.stack,
+      error: (parseError as Error).message,
+      stack: (parseError as Error).stack,
     });
     res.status(400).json({
       error: 'Invalid JSON payload',
@@ -352,7 +315,7 @@ async function handlePRReviewEvent(
     workspace: workspaceContext?.workspaceName,
     workspacePath: workspaceContext?.workspacePath,
     repo,
-    prNumber: pull_request.number,
+    prNumber: (pull_request as GitHubPullRequest).number,
     hasWorkspaceContext: !!workspaceContext,
     hasWorkspacePath: !!workspaceContext?.workspacePath,
   });
@@ -360,7 +323,7 @@ async function handlePRReviewEvent(
   Promise.all([
     Promise.resolve(handleMentionCommandFromIssueComment({
       repo,
-      issue: { number: pull_request.number, pull_request: {} } as GitHubIssue,
+      issue: { number: (pull_request as GitHubPullRequest).number, pull_request: {} } as GitHubIssue,
       comment: reviewComment as GitHubComment,
       workspacePath: workspaceContext?.workspacePath, // Pass workspace-specific path
     })).catch((err: Error) => {
@@ -471,10 +434,10 @@ async function handleIssueEvent(
             issueNum,
             `🤖 **Agent Workflow Started**\n\nWorkflow ID: \`${workflowId}\`\nWorkspace: \`${workspaceContext?.workspaceName}\`\nLabel: \`${labelName}\``
           );
-        } catch (commentError: any) {
+        } catch (commentError: unknown) {
           logger.warn('⚠️ Could not post start comment', {
             workspace: workspaceContext?.workspaceName,
-            error: commentError.message,
+            error: (commentError as Error).message,
           });
         }
       })
@@ -489,11 +452,11 @@ async function handleIssueEvent(
         try {
           const { githubService } = await import('../../services/github.js');
           await githubService.postErrorComment(repo!, issueNum, err);
-        } catch (commentError: any) {
+        } catch (commentError: unknown) {
           logger.error('❌ Failed to post error comment', {
             workspace: workspaceContext?.workspaceName,
-            error: commentError.message,
-            stack: commentError.stack,
+            error: (commentError as Error).message,
+            stack: (commentError as Error).stack,
           });
         }
       });
@@ -597,7 +560,7 @@ router.post(
   webhookRateLimit,
   validateWorkspace,
   verifyWebhookSignature,
-  async (req: WorkspaceWebhookRequest, res: Response, next: NextFunction) => {
+  async (req: WorkspaceWebhookRequest, res: Response, _next: NextFunction) => {
     try {
       const eventHeader = req.headers['x-github-event'] || req.headers['X-GitHub-Event'];
       const event = Array.isArray(eventHeader) ? eventHeader[0] : eventHeader;
@@ -659,11 +622,11 @@ router.post(
         message: `Event type '${event}' not handled`,
         workspace: workspaceContext?.workspaceName,
       });
-    } catch (error: any) {
+    } catch (error: unknown) {
       logger.error('❌ Error handling webhook', {
         workspace: req.workspaceContext?.workspaceName,
-        error: error.message,
-        stack: error.stack,
+        error: (error as Error).message,
+        stack: (error as Error).stack,
       });
 
       if (!res.headersSent) {

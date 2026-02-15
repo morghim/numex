@@ -23,8 +23,8 @@ router.get(
       const workspacePath = (req.query.workspacePath as string) || config.workspacePath;
       const skills = await learningLoopService.getActiveAutoSkills(workspacePath);
       res.json({ success: true, data: skills });
-    } catch (error: any) {
-      res.status(500).json({ success: false, error: error.message });
+    } catch (error: unknown) {
+      res.status(500).json({ success: false, error: (error as Error).message });
     }
   }
 );
@@ -42,8 +42,8 @@ router.get(
       const projectId = (req.query.projectId as string) || workspacePath;
       const rules = await learningLoopService.getActiveAutoRules(workspacePath, projectId);
       res.json({ success: true, data: rules });
-    } catch (error: any) {
-      res.status(500).json({ success: false, error: error.message });
+    } catch (error: unknown) {
+      res.status(500).json({ success: false, error: (error as Error).message });
     }
   }
 );
@@ -60,8 +60,8 @@ router.get(
       const workspacePath = (req.query.workspacePath as string) || config.workspacePath;
       const patterns = await learningLoopService.getTaskPatterns(workspacePath);
       res.json({ success: true, data: patterns });
-    } catch (error: any) {
-      res.status(500).json({ success: false, error: error.message });
+    } catch (error: unknown) {
+      res.status(500).json({ success: false, error: (error as Error).message });
     }
   }
 );
@@ -78,8 +78,8 @@ router.get(
       const workspacePath = (req.query.workspacePath as string) || config.workspacePath;
       const stats = await learningLoopService.getPatternStats(workspacePath);
       res.json({ success: true, data: stats });
-    } catch (error: any) {
-      res.status(500).json({ success: false, error: error.message });
+    } catch (error: unknown) {
+      res.status(500).json({ success: false, error: (error as Error).message });
     }
   }
 );
@@ -102,8 +102,8 @@ router.patch(
       const workspacePath = (req.body.workspacePath as string) || String(config.workspacePath);
       await learningLoopService.updateAutoSkillStatus(workspacePath, id, status);
       res.json({ success: true, message: `Skill ${id} status updated to ${status}` });
-    } catch (error: any) {
-      res.status(500).json({ success: false, error: error.message });
+    } catch (error: unknown) {
+      res.status(500).json({ success: false, error: (error as Error).message });
     }
   }
 );
@@ -126,8 +126,8 @@ router.patch(
       const workspacePath = (req.body.workspacePath as string) || String(config.workspacePath);
       await learningLoopService.updateAutoRuleStatus(workspacePath, id, status);
       res.json({ success: true, message: `Rule ${id} status updated to ${status}` });
-    } catch (error: any) {
-      res.status(500).json({ success: false, error: error.message });
+    } catch (error: unknown) {
+      res.status(500).json({ success: false, error: (error as Error).message });
     }
   }
 );

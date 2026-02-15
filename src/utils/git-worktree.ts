@@ -154,9 +154,9 @@ export async function createWorktree(
           await fs.access(worktreePath);
           // Directory still exists after cleanup - this is a problem
           throw new Error(`Failed to remove stale directory: ${worktreePath} still exists after cleanup`);
-        } catch (verifyError: any) {
+        } catch (verifyError: unknown) {
           // If access fails, that means the directory is gone - success!
-          if (verifyError.code !== 'ENOENT') {
+          if ((verifyError as NodeJS.ErrnoException).code !== 'ENOENT') {
             // Some other error occurred during verification
             throw verifyError;
           }
@@ -164,7 +164,7 @@ export async function createWorktree(
       } catch (cleanupError) {
         const errorMessage = cleanupError instanceof Error ? cleanupError.message : String(cleanupError);
         logger.error(`❌ Failed to cleanup stale directory: ${errorMessage}`);
-        throw new Error(`Failed to cleanup stale directory at ${worktreePath}: ${errorMessage}`);
+        throw new Error(`Failed to cleanup stale directory at ${worktreePath}: ${errorMessage}`, { cause: cleanupError });
       }
     }
 
@@ -254,7 +254,7 @@ export async function createWorktree(
   } catch (error: unknown) {
     const errorMessage = error instanceof Error ? error.message : String(error);
     logger.error(`❌ Error creating worktree: ${errorMessage}`);
-    throw new Error(`Failed to create worktree at ${worktreePath}: ${errorMessage}`);
+    throw new Error(`Failed to create worktree at ${worktreePath}: ${errorMessage}`, { cause: error });
   }
 }
 
@@ -448,7 +448,7 @@ export async function createWorktreeOnRemoteBranch(
             `git -C ${escapeShell(baseRepoPath)} fetch ${escapeShell(remoteName)} ${escapeShell(branchName)}`,
             { cwd: baseRepoPath }
           );
-        } catch (fixError) {
+        } catch {
           // If fixing permissions also fails, try with 777
           try {
             const objectsDir = path.join(baseRepoPath, '.git', 'objects');
@@ -560,9 +560,9 @@ export async function createWorktreeOnRemoteBranch(
         errorMessage.includes('is already checked out')
       ) {
         logger.warn(`⚠️  Branch ${actualLocalBranchName} is already checked out in another worktree`);
-        throw new Error(`BRANCH_ALREADY_CHECKED_OUT: ${errorMessage}`);
+        throw new Error(`BRANCH_ALREADY_CHECKED_OUT: ${errorMessage}`, { cause: error });
       }
-      
+
       // Re-throw other errors
       throw error;
     }

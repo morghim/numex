@@ -88,7 +88,6 @@ export function createServer(opts: ServerOptions = {}): Express {
     } else {
       jsonParser(req, res, () => {
         // Body parsers expect Node IncomingMessage; Express Request is compatible at runtime
-        // @ts-ignore - Express Request compatible with IncomingMessage at runtime
         urlencodedParser(req, res, next);
       });
     }
@@ -103,7 +102,7 @@ export function createServer(opts: ServerOptions = {}): Express {
   // Security headers (skip webhook paths)
   app.use((req: Request, res: Response, next: NextFunction) => {
     if (shouldUseRawBody(req.originalUrl || (req.path ?? ''), options.rawBodyPaths)) return next();
-    // @ts-ignore - Express Request compatible with IncomingMessage at runtime
+    // @ts-expect-error - Express Request compatible with IncomingMessage at runtime
     securityHeaders(req, res, next);
   });
 

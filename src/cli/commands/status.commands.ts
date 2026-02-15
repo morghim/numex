@@ -105,7 +105,7 @@ export function registerStatusCommands(program: Command): void {
         return;
       }
       console.table(
-        prs.map((pr: any) => ({
+        prs.map((pr: Record<string, unknown>) => ({
           number: pr.number,
           title: pr.title,
           draft: pr.isDraft ?? pr.draft ?? false,

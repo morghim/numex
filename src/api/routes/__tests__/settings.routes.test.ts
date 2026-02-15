@@ -22,7 +22,7 @@ vi.mock('../../../middleware/auth.middleware', async () => {
 
 // Mock audit log
 vi.mock('../../../middleware/security.middleware', () => ({
-  auditLog: (action: string) => (req: any, res: any, next: any) => next(),
+  auditLog: (_action: string) => (req: any, res: any, next: any) => next(),
 }));
 
 describe('Settings Routes', () => {

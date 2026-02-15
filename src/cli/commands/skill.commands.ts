@@ -46,8 +46,8 @@ export function registerSkillCommands(program: Command) {
         }));
 
         formatTable(tableData, ['Name', 'Description', 'Instructions', 'Commands']);
-      } catch (error: any) {
-        formatError(`Failed to list skills: ${error.message}`);
+      } catch (error: unknown) {
+        formatError(`Failed to list skills: ${error instanceof Error ? error.message : String(error)}`);
         process.exit(1);
       }
     });
@@ -102,8 +102,8 @@ export function registerSkillCommands(program: Command) {
           });
           console.log('');
         }
-      } catch (error: any) {
-        formatError(`Failed to show skill: ${error.message}`);
+      } catch (error: unknown) {
+        formatError(`Failed to show skill: ${error instanceof Error ? error.message : String(error)}`);
         process.exit(1);
       }
     });
@@ -130,8 +130,8 @@ export function registerSkillCommands(program: Command) {
             const skillContent = templateContent.replace(/# Skill Name/, `# ${name}`);
             await fs.writeFile(skillFile, skillContent, 'utf-8');
             formatSuccess(`Created skill file: ${skillFile}`);
-          } catch (templateError: any) {
-            formatError(`Failed to use template: ${templateError.message}`);
+          } catch (templateError: unknown) {
+            formatError(`Failed to use template: ${templateError instanceof Error ? templateError.message : String(templateError)}`);
             process.exit(1);
           }
         } else {
@@ -178,8 +178,8 @@ export function registerSkillCommands(program: Command) {
           const skillFile = await skillService.createSkill(workspacePath, name, skillDefinition);
           formatSuccess(`Created skill: ${skillFile}`);
         }
-      } catch (error: any) {
-        formatError(`Failed to create skill: ${error.message}`);
+      } catch (error: unknown) {
+        formatError(`Failed to create skill: ${error instanceof Error ? error.message : String(error)}`);
         process.exit(1);
       }
     });
@@ -202,8 +202,8 @@ export function registerSkillCommands(program: Command) {
 
         const applied = skillService.applySkill(skill);
         console.log(applied);
-      } catch (error: any) {
-        formatError(`Failed to apply skill: ${error.message}`);
+      } catch (error: unknown) {
+        formatError(`Failed to apply skill: ${error instanceof Error ? error.message : String(error)}`);
         process.exit(1);
       }
     });

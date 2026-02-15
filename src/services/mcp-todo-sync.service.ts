@@ -6,7 +6,7 @@
  * should call these methods when MCP todo operations occur.
  */
 
-import path from 'path';
+import * as path from 'path';
 import { logger } from '../utils/logger.js';
 import { createProjectDatabase } from '../database/db.js';
 import { TodoRepository, Todo, TodoStatus, TodoPriority } from '../database/repositories/todo.repository.js';

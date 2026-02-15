@@ -188,8 +188,8 @@ async function httpDeleteSession(sessionId) {
 
 // Main
 async function main() {
-  let sessionId = null;
-  
+  let sessionId;
+
   try {
     const session = await httpCreateSession();
     if (!session) {

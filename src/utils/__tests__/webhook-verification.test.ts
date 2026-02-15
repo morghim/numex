@@ -3,7 +3,7 @@
  * Tests GitHub webhook signature verification
  */
 
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { verifyGitHubWebhook, githubWebhookVerification } from '../webhook-verification';
 import crypto from 'crypto';
 

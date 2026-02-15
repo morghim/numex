@@ -1,4 +1,4 @@
-import path from 'path';
+import * as path from 'path';
 import { createProjectDatabase } from '../database/db.js';
 import { learningLoopService, AutoRule } from './learning-loop.service.js';
 
@@ -81,7 +81,7 @@ export class RuleEngineService {
     const selected: AutoRule[] = [];
     const dropped: Array<{ selectedRuleId: string; droppedRuleId: string; reason: string }> = [];
 
-    for (const [, domainRules] of grouped.entries()) {
+    for (const [, domainRules] of Array.from(grouped.entries())) {
       if (domainRules.length === 1) {
         selected.push(domainRules[0]);
         continue;

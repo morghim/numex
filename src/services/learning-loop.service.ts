@@ -3,7 +3,9 @@
  * Detects repeated task patterns, auto-generates skills & rules,
  * tracks skill effectiveness, and captures knowledge automatically.
  *
- * خدمة حلقة التعلم: تكتشف الأنماط المتكررة وتولد المهارات والقواعد تلقائياً
+ * Sections: Interfaces → Constants → Class (A. Pattern Detection, B. Auto-Skill,
+ * C. Effectiveness Tracking, D. Auto-Rule Generation, E. Queries, F. Knowledge
+ * Auto-Capture, Row Mappers).
  */
 
 import { createProjectDatabase, databasePool } from '../database/db.js';
@@ -11,11 +13,9 @@ import { logger } from '../utils/logger.js';
 import { skillService, SkillDefinition } from './skill.service.js';
 import { knowledgeBaseService } from './knowledge-base.service.js';
 import { config } from '../config/index.js';
-import crypto from 'crypto';
+import * as crypto from 'crypto';
 
-// ============================================================
-// Interfaces
-// ============================================================
+// ─── Interfaces ─────────────────────────────────────────────────────────────
 
 export interface TaskPattern {
   id: string;
@@ -106,7 +106,8 @@ export interface ReviewFeedbackInput {
   severity: string;
 }
 
-// Stop words for keyword extraction
+// ─── Constants ──────────────────────────────────────────────────────────────
+/** Stop words for keyword extraction (excluded from pattern keywords). */
 const STOP_WORDS = new Set([
   'the', 'a', 'an', 'is', 'are', 'was', 'were', 'be', 'been',
   'have', 'has', 'had', 'do', 'does', 'did', 'will', 'would',
@@ -121,7 +122,6 @@ const STOP_WORDS = new Set([
 ]);
 
 export class LearningLoopService {
-
   private getDbManager(workspacePath: string) {
     return createProjectDatabase(workspacePath);
   }
@@ -137,10 +137,7 @@ export class LearningLoopService {
     };
   }
 
-  // ============================================================
-  // A. Pattern Detection
-  // ============================================================
-
+  // ─── A. Pattern Detection ─────────────────────────────────────────────────
   /**
    * Extract keywords from task title + description.
    * Normalizes text, removes stop words, returns sorted unique keywords.
@@ -152,7 +149,7 @@ export class LearningLoopService {
       .split(/\s+/)
       .filter((w) => w.length > 2 && !STOP_WORDS.has(w));
 
-    return [...new Set(words)].sort();
+    return Array.from(new Set(words)).sort();
   }
 
   /**
@@ -175,7 +172,7 @@ export class LearningLoopService {
       const dir = f.split('/').slice(0, -1).join('/');
       if (dir) directories.add(dir);
     }
-    return [...extensions, ...directories];
+    return [...Array.from(extensions), ...Array.from(directories)];
   }
 
   /**
@@ -209,8 +206,8 @@ export class LearningLoopService {
         // Merge commands and file patterns
         const existingCommands: string[] = JSON.parse(existing.pattern_commands || '[]');
         const existingFiles: string[] = JSON.parse(existing.pattern_files || '[]');
-        const mergedCommands = [...new Set([...existingCommands, ...(task.commands || [])])];
-        const mergedFiles = [...new Set([...existingFiles, ...filePatterns])];
+        const mergedCommands = Array.from(new Set([...existingCommands, ...(task.commands || [])]));
+        const mergedFiles = Array.from(new Set([...existingFiles, ...filePatterns]));
 
         db.prepare(`
           UPDATE task_patterns SET
@@ -269,10 +266,7 @@ export class LearningLoopService {
     }
   }
 
-  // ============================================================
-  // B. Auto-Skill Generation
-  // ============================================================
-
+  // ─── B. Auto-Skill Generation ─────────────────────────────────────────────
   /**
    * Generate a skill from a detected pattern.
    */
@@ -427,10 +421,7 @@ export class LearningLoopService {
     ].join('\n');
   }
 
-  // ============================================================
-  // C. Effectiveness Tracking
-  // ============================================================
-
+  // ─── C. Effectiveness Tracking ────────────────────────────────────────────
   /**
    * Record that a skill was applied to a task.
    */
@@ -571,10 +562,7 @@ export class LearningLoopService {
     }
   }
 
-  // ============================================================
-  // D. Auto-Rule Generation
-  // ============================================================
-
+  // ─── D. Auto-Rule Generation ──────────────────────────────────────────────
   /**
    * Record PR review feedback and detect repeated patterns.
    * When count >= RULE_THRESHOLD, auto-generate a rule.
@@ -750,9 +738,7 @@ export class LearningLoopService {
 
     try {
       const db = dbManager.getDatabase();
-
-      // Normalize error pattern to first line / first 200 chars
-      const normalizedPattern = errorPattern.split('\n')[0].slice(0, 200).trim();
+      const normalizedPattern = this.normalizeErrorPatternForRule(errorPattern);
       if (!normalizedPattern) {
         return { ruleGenerated: false };
       }
@@ -825,7 +811,7 @@ export class LearningLoopService {
 
     try {
       const db = dbManager.getDatabase();
-      const normalizedPattern = lintPattern.split('\n')[0].slice(0, 200).trim();
+      const normalizedPattern = this.normalizeErrorPatternForRule(lintPattern);
       if (!normalizedPattern) {
         return { ruleGenerated: false };
       }
@@ -883,6 +869,13 @@ export class LearningLoopService {
     }
   }
 
+  /** Normalize error/lint pattern to first line, trimmed (for rule deduplication). */
+  private normalizeErrorPatternForRule(pattern: string, maxLength = 200): string | null {
+    const normalized = pattern.split('\n')[0].slice(0, maxLength).trim();
+    return normalized || null;
+  }
+
+  /** Rule derivation helpers (confidence, priority, conflict domain, content). */
   private deriveRuleConfidence(occurrences: number, severity: string): number {
     const severityBase: Record<string, number> = {
       critical: 0.85,
@@ -938,10 +931,7 @@ export class LearningLoopService {
     ].join('\n');
   }
 
-  // ============================================================
-  // E. Queries
-  // ============================================================
-
+  // ─── E. Queries ───────────────────────────────────────────────────────────
   /**
    * Get active auto-generated skills, ordered by effectiveness.
    */
@@ -1067,10 +1057,7 @@ export class LearningLoopService {
     }
   }
 
-  // ============================================================
-  // F. Knowledge Auto-Capture
-  // ============================================================
-
+  // ─── F. Knowledge Auto-Capture ─────────────────────────────────────────────
   /**
    * Auto-capture knowledge after task completion.
    * Extracts decisions, patterns, and resolutions from agent responses.
@@ -1105,10 +1092,7 @@ export class LearningLoopService {
     }
   }
 
-  // ============================================================
-  // Row Mappers
-  // ============================================================
-
+  // ─── Row Mappers ───────────────────────────────────────────────────────────
   private mapAutoSkillRow(row: any): AutoSkill {
     return {
       id: row.id,

@@ -4,12 +4,13 @@
  */
 
 import { logger } from '../../utils/logger.js';
-import { Router, Request, Response } from 'express';
+import { Router, Response } from 'express';
 import { authenticate } from '../../middleware/auth.middleware.js';
 import { auditLog } from '../../middleware/security.middleware.js';
 import { agentService } from '../../services/agent.service.js';
 import { projectService } from '../../services/project.service.js';
 import { AuthenticatedRequest } from '../../middleware/auth.middleware.js';
+import type { Agent } from '../../database/repositories/agent.repository.js';
 
 const router = Router();
 
@@ -28,29 +29,29 @@ router.get(
       if (!workspacePath) {
         // If no workspace path, try to get agents from default workspace
         const { config } = await import('../../config/index.js');
-        const allAgents: any[] = [];
+        const allAgents: unknown[] = [];
         
         try {
           const project = await projectService.getProjectByWorkspace(config.workspacePath);
           if (project) {
             const agents = await agentService.getAgents(project.project.workspacePath, false);
-            allAgents.push(...agents.map((agent: any) => ({
+            allAgents.push(...agents.map((agent: Agent) => ({
               ...agent,
               workspacePath: project.project.workspacePath,
             })));
           }
-        } catch (error: any) {
-          logger.warn(`Failed to get agents from default workspace:`, error.message);
+        } catch (error: unknown) {
+          logger.warn(`Failed to get agents from default workspace:`, (error as Error).message);
         }
         
         return res.json({ agents: allAgents });
       }
 
       const agents = await agentService.getAgents(workspacePath as string, false);
-      res.json({ agents: agents.map((agent: any) => ({ ...agent, workspacePath })) });
-    } catch (error: any) {
+      res.json({ agents: agents.map((agent: Agent) => ({ ...agent, workspacePath })) });
+    } catch (error: unknown) {
       logger.error('Error listing agents:', error);
-      res.status(500).json({ error: 'Failed to list agents', message: error.message });
+      res.status(500).json({ error: 'Failed to list agents', message: (error as Error).message });
     }
   }
 );
@@ -78,9 +79,9 @@ router.get(
         return res.status(404).json({ error: 'Agent not found' });
       }
       res.json({ agent: { ...agent, workspacePath: workspacePathStr } });
-    } catch (error: any) {
+    } catch (error: unknown) {
       logger.error('Error getting agent:', error);
-      res.status(500).json({ error: 'Failed to get agent', message: error.message });
+      res.status(500).json({ error: 'Failed to get agent', message: (error as Error).message });
     }
   }
 );
@@ -98,9 +99,9 @@ router.post(
       // Note: Actual agent stopping would require tracking running processes
       // This is a placeholder for the API structure
       res.json({ message: 'Agent stop requested (implementation pending)' });
-    } catch (error: any) {
+    } catch (error: unknown) {
       logger.error('Error stopping agent:', error);
-      res.status(500).json({ error: 'Failed to stop agent', message: error.message });
+      res.status(500).json({ error: 'Failed to stop agent', message: (error as Error).message });
     }
   }
 );
@@ -128,7 +129,7 @@ router.get(
           total += agents.length;
           // Note: Status tracking would require process monitoring
           // For now, we'll use enabled/disabled as a proxy
-          agents.forEach((agent: any) => {
+          agents.forEach((agent: Agent) => {
             if (agent.enabled) {
               running++;
             } else {
@@ -136,9 +137,9 @@ router.get(
             }
           });
         }
-      } catch (error: any) {
+      } catch (error: unknown) {
         errors++;
-        logger.warn(`Failed to get agents from default workspace:`, error.message);
+        logger.warn(`Failed to get agents from default workspace:`, (error as Error).message);
       }
 
       res.json({
@@ -149,9 +150,9 @@ router.get(
           errors,
         },
       });
-    } catch (error: any) {
+    } catch (error: unknown) {
       logger.error('Error getting agent metrics:', error);
-      res.status(500).json({ error: 'Failed to get agent metrics', message: error.message });
+      res.status(500).json({ error: 'Failed to get agent metrics', message: (error as Error).message });
     }
   }
 );

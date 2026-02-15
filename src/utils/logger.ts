@@ -79,13 +79,13 @@ if (process.env.NODE_ENV !== 'production') {
 
 // Export convenience methods
 export const log = {
-  error: (message: string, ...args: any[]) => logger.error(message, ...args),
-  warn: (message: string, ...args: any[]) => logger.warn(message, ...args),
-  info: (message: string, ...args: any[]) => logger.info(message, ...args),
-  http: (message: string, ...args: any[]) => logger.http(message, ...args),
-  verbose: (message: string, ...args: any[]) => logger.verbose(message, ...args),
-  debug: (message: string, ...args: any[]) => logger.debug(message, ...args),
-  silly: (message: string, ...args: any[]) => logger.silly(message, ...args),
+  error: (message: string, ...args: unknown[]) => logger.error(message, ...args),
+  warn: (message: string, ...args: unknown[]) => logger.warn(message, ...args),
+  info: (message: string, ...args: unknown[]) => logger.info(message, ...args),
+  http: (message: string, ...args: unknown[]) => logger.http(message, ...args),
+  verbose: (message: string, ...args: unknown[]) => logger.verbose(message, ...args),
+  debug: (message: string, ...args: unknown[]) => logger.debug(message, ...args),
+  silly: (message: string, ...args: unknown[]) => logger.silly(message, ...args),
 };
 
 export default logger;

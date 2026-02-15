@@ -4,6 +4,7 @@
  */
 
 import { taskService, TaskServiceCallerContext } from '../../services/task.service.js';
+import type { CreateTaskInput } from '../../database/repositories/task.repository.js';
 import { mapWorkspacePath } from '../../utils/workspace-path.js';
 import { logger } from '../../utils/logger.js';
 
@@ -15,7 +16,7 @@ export async function updateTaskStateActivity(
   taskId: string,
   newState: string,
   workflowName?: string // Optional workflow name for tracking
-): Promise<any> {
+): Promise<unknown> {
   logger.info('🔄 [Activity] Updating task state', {
     taskId,
     newState,
@@ -52,13 +53,13 @@ export async function updateTaskStateActivity(
     logger.info(`   State: ${newState}`);
     logger.info(`   Status: STATE_UPDATED`);
     return result;
-  } catch (error: any) {
+  } catch (error: unknown) {
     logger.error(`❌ [Activity] Failed to update task state`);
     logger.error(`   Task ID: ${taskId}`);
     logger.error(`   New state: ${newState}`);
-    logger.error(`   Error: ${error.message}`);
+    logger.error(`   Error: ${(error as Error).message}`);
     logger.error(`   Status: STATE_UPDATE_FAILED`);
-    throw new Error(`Failed to update task state: ${error.message}`);
+    throw new Error(`Failed to update task state: ${(error as Error).message}`);
   }
 }
 
@@ -70,7 +71,7 @@ export async function assignTaskActivity(
   taskId: string,
   agentId: string,
   workflowName?: string // Optional workflow name for tracking
-): Promise<any> {
+): Promise<unknown> {
   logger.info('📌 [Activity] Assigning task to agent', {
     taskId,
     agentId,
@@ -107,13 +108,13 @@ export async function assignTaskActivity(
     logger.info(`   Agent ID: ${agentId}`);
     logger.info(`   Status: TASK_ASSIGNED`);
     return result;
-  } catch (error: any) {
+  } catch (error: unknown) {
     logger.error(`❌ [Activity] Failed to assign task`);
     logger.error(`   Task ID: ${taskId}`);
     logger.error(`   Agent ID: ${agentId}`);
-    logger.error(`   Error: ${error.message}`);
+    logger.error(`   Error: ${(error as Error).message}`);
     logger.error(`   Status: ASSIGNMENT_FAILED`);
-    throw new Error(`Failed to assign task: ${error.message}`);
+    throw new Error(`Failed to assign task: ${(error as Error).message}`);
   }
 }
 
@@ -124,7 +125,7 @@ export async function getTaskActivity(
   workspacePath: string,
   taskId: string,
   workflowName?: string // Optional workflow name for tracking
-): Promise<any> {
+): Promise<unknown> {
   try {
     // Map workspace path for Docker container
     const actualWorkspacePath = mapWorkspacePath(workspacePath);
@@ -146,8 +147,8 @@ export async function getTaskActivity(
           } satisfies TaskServiceCallerContext
         )
       : await taskService.getTask(actualWorkspacePath, taskId);
-  } catch (error: any) {
-    throw new Error(`Failed to get task: ${error.message}`);
+  } catch (error: unknown) {
+    throw new Error(`Failed to get task: ${(error as Error).message}`);
   }
 }
 
@@ -156,9 +157,9 @@ export async function getTaskActivity(
  */
 export async function createTaskActivity(
   workspacePath: string,
-  input: any,
+  input: Record<string, unknown>,
   workflowName?: string // Optional workflow name for tracking
-): Promise<any> {
+): Promise<unknown> {
   // Capture call stack for debugging
   const stackTrace = new Error().stack;
   const stackLines = stackTrace?.split('\n') || [];
@@ -280,7 +281,7 @@ export async function createTaskActivity(
       inputDetails: {
         projectId: input.projectId,
         title: input.title || 'NOT PROVIDED',
-        description: input.description ? `${input.description.substring(0, 100)}...` : 'NOT PROVIDED',
+        description: input.description ? `${String(input.description).substring(0, 100)}...` : 'NOT PROVIDED',
         githubIssueNumber: input.githubIssueNumber || 'NOT PROVIDED',
         state: input.state || 'NOT PROVIDED',
         priority: input.priority || 'NOT PROVIDED',
@@ -337,7 +338,7 @@ export async function createTaskActivity(
       additionalInfo: callerContext.additionalInfo,
     });
     
-    const task = await taskService.createTask(workspacePath, input, callerContext);
+    const task = await taskService.createTask(workspacePath, input as unknown as CreateTaskInput, callerContext);
     
     logger.info('✅ [Activity] Task created successfully', {
       taskId: task.id,
@@ -366,10 +367,11 @@ export async function createTaskActivity(
     logger.info('═══════════════════════════════════════════════════════════════');
     
     return task;
-  } catch (error: any) {
+  } catch (error: unknown) {
+    const err = error as Error;
     logger.error('❌ [Activity] Failed to create task', {
-      title: input.title,
-      projectId: input.projectId || 'NOT PROVIDED',
+      title: (input as Record<string, unknown>).title,
+      projectId: (input as Record<string, unknown>).projectId || 'NOT PROVIDED',
       workspacePath,
       workspacePathType: typeof workspacePath,
       workspacePathLength: workspacePath?.length || 0,
@@ -380,8 +382,8 @@ export async function createTaskActivity(
       indirectCaller: `${indirectCallerInfo.file}:${indirectCallerInfo.line}`,
       workflowCaller: `${workflowCallerInfo.file}:${workflowCallerInfo.line}`,
       isFromWorkflow,
-      error: error.message,
-      errorStack: error.stack || 'no stack trace',
+      error: err.message,
+      errorStack: err.stack || 'no stack trace',
       status: 'TASK_CREATION_FAILED',
     });
     
@@ -393,11 +395,11 @@ export async function createTaskActivity(
     logger.error(`   Workflow Name: ${workflowName || 'NOT_PROVIDED'} ${!workflowName ? '⚠️  MISSING!' : '✅'}`);
     logger.error(`   Called From: ${directCallerInfo.file}:${directCallerInfo.line}`);
     logger.error(`   Full Path: ${directCallerInfo.fullPath}`);
-    logger.error(`   Error: ${error.message}`);
-    logger.error(`   Stack: ${error.stack || 'no stack trace'}`);
+    logger.error(`   Error: ${err.message}`);
+    logger.error(`   Stack: ${err.stack || 'no stack trace'}`);
     logger.error('═══════════════════════════════════════════════════════════════');
     
-    throw new Error(`Failed to create task: ${error.message}`);
+    throw new Error(`Failed to create task: ${err.message}`);
   }
 }
 
@@ -406,7 +408,7 @@ export async function createTaskActivity(
  */
 export async function getReadyTasksActivity(
   workspacePath: string
-): Promise<any[]> {
+): Promise<unknown[]> {
   logger.info('📋 [Activity] Getting ready tasks');
   logger.info(`   Workspace: ${workspacePath}`);
   
@@ -424,9 +426,9 @@ export async function getReadyTasksActivity(
     logger.info(`   Task IDs: ${readyTasks.map((t) => t.id).join(', ')}`);
     
     return readyTasks;
-  } catch (error: any) {
+  } catch (error: unknown) {
     logger.error('❌ [Activity] Failed to get ready tasks');
-    logger.error(`   Error: ${error.message}`);
-    throw new Error(`Failed to get ready tasks: ${error.message}`);
+    logger.error(`   Error: ${(error as Error).message}`);
+    throw new Error(`Failed to get ready tasks: ${(error as Error).message}`);
   }
 }

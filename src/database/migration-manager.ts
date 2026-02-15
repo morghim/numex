@@ -92,14 +92,15 @@ export class MigrationManager {
     for (const statement of statements) {
       try {
         this.db.exec(statement);
-      } catch (error: any) {
+      } catch (error: unknown) {
+        const err = error as Error;
         // Ignore duplicate column errors
         if (
-          error?.message?.includes('duplicate column name') ||
-          error?.message?.includes('duplicate column')
+          err?.message?.includes('duplicate column name') ||
+          err?.message?.includes('duplicate column')
         ) {
           logger.info(
-            `⚠️  Skipping duplicate column: ${error.message.split("'")[1] || 'unknown'}`
+            `⚠️  Skipping duplicate column: ${err.message.split("'")[1] || 'unknown'}`
           );
           continue;
         }

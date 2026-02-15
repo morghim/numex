@@ -4,28 +4,22 @@
  * جدولة المهام: يبحث عن المهام الجاهزة ويبدأ سير عمل تنسيق الوكيل
  */
 
-import { proxyActivities, log, sleep, condition } from '@temporalio/workflow';
+import { proxyActivities, log, sleep } from '@temporalio/workflow';
 import type * as taskActivities from '../activities/task.activities.js';
 import type * as schedulerActivities from '../activities/scheduler.activities.js';
-import { agentCoordinationWorkflow } from './agent-coordination.workflow.js';
+import { workflowOptions } from './workflow-options.js';
 
 const {
   getReadyTasksActivity,
 } = proxyActivities<typeof taskActivities>({
-  startToCloseTimeout: '2 minutes',
-  retry: {
-    maximumAttempts: 3,
-  },
+  ...workflowOptions.medium2mRetry3,
 });
 
 const {
   startAgentCoordinationWorkflowActivity,
   getRunningWorkflowsActivity,
 } = proxyActivities<typeof schedulerActivities>({
-  startToCloseTimeout: '1 minute',
-  retry: {
-    maximumAttempts: 2,
-  },
+  ...workflowOptions.short1mRetry2,
 });
 
 export interface TaskSchedulerInput {
@@ -67,7 +61,7 @@ export async function taskSchedulerWorkflow(
       });
 
       // Get ready tasks
-      const readyTasks = await getReadyTasksActivity(input.workspacePath);
+      const readyTasks = (await getReadyTasksActivity(input.workspacePath)) as Array<{ id: string; title?: string }>;
 
       if (readyTasks.length === 0) {
         log.info('ℹ️  No ready tasks found, waiting...', {
@@ -189,7 +183,7 @@ export async function scheduledTaskSchedulerWorkflow(
   });
 
   // Get ready tasks
-  const readyTasks = await getReadyTasksActivity(input.workspacePath);
+  const readyTasks = (await getReadyTasksActivity(input.workspacePath)) as Array<{ id: string; title?: string }>;
 
   if (readyTasks.length === 0) {
     log.info('ℹ️  No ready tasks found');

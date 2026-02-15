@@ -3,8 +3,7 @@
  * Database operations for projects
  */
 
-import Database from 'better-sqlite3';
-import { DatabaseManager } from '../db.js';
+import { DatabaseManager, type DbInstance } from '../db.js';
 
 interface DatabaseRow {
   id: string;
@@ -58,7 +57,7 @@ export interface CreateProjectInput {
 }
 
 export class ProjectRepository {
-  private db: Database.Database;
+  private db: DbInstance;
 
   constructor(dbManager: DatabaseManager) {
     this.db = dbManager.getDatabase();

@@ -4,8 +4,6 @@
  * using issue details, agent summaries, test results, and changed files.
  */
 
-import { logger } from './logger.js';
-
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
@@ -229,7 +227,7 @@ export function buildSmartCommitMessage(options: CommitMessageOptions): string {
  * test results, changed files, and todo status.
  */
 export function buildRichPRBody(options: PRBodyOptions): string {
-  const { repo, issue, agent, changedFiles, testResult, todoStatus, triggerCommand, isAutomatic } = options;
+  const { issue, agent, changedFiles, testResult, todoStatus, triggerCommand, isAutomatic } = options;
 
   const sections: string[] = [];
 

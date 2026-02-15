@@ -238,7 +238,7 @@ export class ErrorTrackingService {
       // Build patterns
       const patterns: ErrorPattern[] = [];
       
-      for (const [errorType, typeErrors] of errorGroups.entries()) {
+      for (const [errorType, typeErrors] of Array.from(errorGroups.entries())) {
         const totalCount = typeErrors.reduce((sum, e) => sum + e.count, 0);
         
         // Get common causes and prevention from error messages
@@ -334,8 +334,8 @@ export class ErrorTrackingService {
     const words1 = new Set(str1.split(/\s+/));
     const words2 = new Set(str2.split(/\s+/));
     
-    const intersection = new Set([...words1].filter((x) => words2.has(x)));
-    const union = new Set([...words1, ...words2]);
+    const intersection = new Set(Array.from(words1).filter((x) => words2.has(x)));
+    const union = new Set([...Array.from(words1), ...Array.from(words2)]);
     
     return union.size === 0 ? 0 : intersection.size / union.size;
   }

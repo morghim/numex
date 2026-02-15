@@ -3,9 +3,9 @@
  * Handles user authentication, authorization, and session management
  */
 
-import crypto from 'crypto';
+import * as crypto from 'crypto';
 import { logger } from '../utils/logger.js';
-import bcrypt from 'bcryptjs';
+import * as bcrypt from 'bcryptjs';
 import { Database } from 'better-sqlite3';
 import { createProjectDatabase } from '../database/db.js';
 import { config } from '../config/index.js';
@@ -51,23 +51,29 @@ export interface SessionInfo {
 
 class AuthService {
   private _db: Database | null = null;
-  private dbManager: any;
+  private dbManager: any = null;
   private initialized = false;
+  private initPromise: Promise<void> | null = null;
 
   constructor() {
-    // Use a global database for authentication
-    this.dbManager = createProjectDatabase(AUTH_DB_PATH);
-    this.init();
+    // Lazy initialization — database is created on first use.
+    // This avoids crashes when the module is imported in test environments
+    // where the database directory may not exist.
   }
 
   private async init() {
     try {
+      if (!this.dbManager) {
+        this.dbManager = createProjectDatabase(AUTH_DB_PATH);
+      }
       await this.dbManager.initialize();
       this._db = this.dbManager.db!;
       // Run auth migrations if needed
       await this.ensureAuthTables();
       this.initialized = true;
     } catch (err: any) {
+      // Reset so next call can retry
+      this.initPromise = null;
       logger.error('Failed to initialize auth database:', err);
       throw err;
     }
@@ -100,9 +106,11 @@ class AuthService {
   }
 
   private async ensureInitialized() {
-    if (!this.initialized) {
-      await this.init();
+    if (this.initialized) return;
+    if (!this.initPromise) {
+      this.initPromise = this.init();
     }
+    await this.initPromise;
   }
 
   /**
@@ -353,6 +361,7 @@ class AuthService {
    * Create session and generate tokens
    */
   async createSession(userId: string, sessionInfo: SessionInfo): Promise<AuthTokens> {
+    await this.ensureInitialized();
     const accessToken = this.generateToken();
     const refreshToken = this.generateToken();
     const expiresAt = Date.now() + ACCESS_TOKEN_EXPIRY;
@@ -411,6 +420,7 @@ class AuthService {
    * Refresh access token
    */
   async refreshAccessToken(refreshToken: string, sessionInfo: SessionInfo): Promise<AuthTokens> {
+    await this.ensureInitialized();
     const refreshTokenHash = this.hashToken(refreshToken);
 
     const session = this.db
