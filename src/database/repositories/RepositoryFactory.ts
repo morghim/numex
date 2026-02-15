@@ -59,7 +59,7 @@ export class RepositoryFactory implements IRepositoryFactory {
    * Reset singleton instance (useful for testing)
    */
   static reset(): void {
-      (RepositoryFactory as { instance: RepositoryFactory | null }).instance = null;
+      (RepositoryFactory as unknown as { instance: RepositoryFactory | null }).instance = null;
   }
 
   getDatabaseManager(): DatabaseManager {

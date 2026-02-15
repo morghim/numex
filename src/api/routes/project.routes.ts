@@ -20,11 +20,23 @@ import { promises as fs } from 'fs';
 
 const router = Router();
 
+/** Project list item returned by getAllProjects */
+interface ProjectListItem {
+  id: string;
+  name: string;
+  githubRepo: string | null;
+  workspacePath: string;
+  description: string | null;
+  agents: unknown;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
 /**
  * Helper to get all projects by scanning workspaces directory for all projects
  */
-async function getAllProjects(): Promise<unknown[]> {
-  const projects: unknown[] = [];
+async function getAllProjects(): Promise<ProjectListItem[]> {
+  const projects: ProjectListItem[] = [];
   
   // Get workspaces directory (default is /app/workspaces in Docker, ./workspaces on host)
   const workspacesDir = config.workspacesDir || (config.workspacePath || './workspaces');
@@ -87,7 +99,7 @@ async function getAllProjects(): Promise<unknown[]> {
       const rootProject = await projectService.getProjectByWorkspace(workspacesDir);
       if (rootProject) {
         // Check if not already added
-        if (!projects.find(p => p.id === rootProject.project.id)) {
+        if (!projects.find((p: ProjectListItem) => p.id === rootProject.project.id)) {
           projects.push({
             id: rootProject.project.id,
             name: rootProject.project.name,
@@ -183,7 +195,7 @@ router.get(
     if (!workspacePath) {
       // Try to find project across all known workspaces
       const projects = await getAllProjects();
-      const project = projects.find((p) => p.id === req.params.id);
+      const project = projects.find((p: ProjectListItem) => p.id === req.params.id);
       
       if (!project) {
         throw new ApiError('Project not found', 404, 'PROJECT_NOT_FOUND');

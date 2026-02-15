@@ -4,6 +4,7 @@
  */
 
 import { taskService, TaskServiceCallerContext } from '../../services/task.service.js';
+import type { CreateTaskInput } from '../../database/repositories/task.repository.js';
 import { mapWorkspacePath } from '../../utils/workspace-path.js';
 import { logger } from '../../utils/logger.js';
 
@@ -280,7 +281,7 @@ export async function createTaskActivity(
       inputDetails: {
         projectId: input.projectId,
         title: input.title || 'NOT PROVIDED',
-        description: input.description ? `${input.description.substring(0, 100)}...` : 'NOT PROVIDED',
+        description: input.description ? `${String(input.description).substring(0, 100)}...` : 'NOT PROVIDED',
         githubIssueNumber: input.githubIssueNumber || 'NOT PROVIDED',
         state: input.state || 'NOT PROVIDED',
         priority: input.priority || 'NOT PROVIDED',
@@ -337,7 +338,7 @@ export async function createTaskActivity(
       additionalInfo: callerContext.additionalInfo,
     });
     
-    const task = await taskService.createTask(workspacePath, input, callerContext);
+    const task = await taskService.createTask(workspacePath, input as unknown as CreateTaskInput, callerContext);
     
     logger.info('✅ [Activity] Task created successfully', {
       taskId: task.id,

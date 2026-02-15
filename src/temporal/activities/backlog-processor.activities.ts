@@ -50,9 +50,9 @@ export async function syncBacklogFromGitHub(input: {
         backlogItems.push({
           id: item.id,
           issueNumber: (content?.number as number) || 0,
-          title: (item as Record<string, unknown>).title as string || (content?.title as string) || 'Untitled',
+          title: (item as unknown as Record<string, unknown>).title as string || (content?.title as string) || 'Untitled',
           body: (content?.body as string) || '',
-          repository: (item as Record<string, unknown>).repository as string || '',
+          repository: (item as unknown as Record<string, unknown>).repository as string || '',
           status: statusField.value as string,
         });
       }
@@ -193,7 +193,7 @@ export async function updateIssueStatus(input: {
     
     logger.info(`✅ Updated issue #${input.issueNumber} status to ${input.status}`);
   } catch (error: unknown) {
-    logger.error(`Failed to update issue status: ${error.message}`);
+    logger.error(`Failed to update issue status: ${(error as Error).message}`);
     // Don't throw - status update is not critical
   }
 }

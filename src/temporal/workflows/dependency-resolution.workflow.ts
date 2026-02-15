@@ -34,14 +34,15 @@ export async function dependencyResolutionWorkflow(
 
   try {
     // Get task
-    const task = await getTaskActivity(input.workspacePath, input.taskId);
-    if (!task) {
+    const taskRaw = await getTaskActivity(input.workspacePath, input.taskId);
+    if (!taskRaw) {
       return {
         resolved: false,
         unblocked: false,
         remainingDependencies: [],
       };
     }
+    const task = taskRaw as { dependencies?: string[]; state?: string };
 
     // If no dependencies, task is already resolved
     if (!task.dependencies || task.dependencies.length === 0) {
@@ -55,12 +56,13 @@ export async function dependencyResolutionWorkflow(
     // Check each dependency
     const remainingDependencies: string[] = [];
     for (const depId of task.dependencies) {
-      const depTask = await getTaskActivity(input.workspacePath, depId);
+      const depTaskRaw = await getTaskActivity(input.workspacePath, depId);
       
-      if (!depTask) {
+      if (!depTaskRaw) {
         remainingDependencies.push(depId);
         continue;
       }
+      const depTask = depTaskRaw as { state?: string };
 
       // Dependency is resolved if it's in 'done' state
       if (depTask.state !== 'done') {

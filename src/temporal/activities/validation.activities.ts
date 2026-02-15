@@ -20,7 +20,7 @@ export async function validateTaskActivity(task: Record<string, unknown>): Promi
     errors.push('Task ID is required');
   }
 
-  if (!task.title || task.title.trim().length === 0) {
+  if (!task.title || (typeof task.title === 'string' && task.title.trim().length === 0)) {
     errors.push('Task title is required');
   }
 
@@ -29,7 +29,7 @@ export async function validateTaskActivity(task: Record<string, unknown>): Promi
   }
 
   const validStates = ['backlog', 'ready', 'in_progress', 'testing', 'done', 'blocked', 'review'];
-  if (task.state && !validStates.includes(task.state)) {
+  if (task.state && !validStates.includes(String(task.state))) {
     errors.push(`Invalid task state: ${task.state}`);
   }
 

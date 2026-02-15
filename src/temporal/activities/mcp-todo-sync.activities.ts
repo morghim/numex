@@ -47,7 +47,7 @@ export async function syncMCPTodoOperationActivity(
       taskId: operation.taskId,
       workspacePath,
       error: (error as Error).message,
-      stack: error.stack,
+      stack: (error as Error).stack,
     });
     return {
       success: false,
@@ -100,7 +100,7 @@ export async function getTodosForMCPActivity(
       taskId,
       workspacePath,
       error: (error as Error).message,
-      stack: error.stack,
+      stack: (error as Error).stack,
     });
     throw new Error(`Failed to get todos for MCP: ${(error as Error).message}`);
   }
@@ -156,7 +156,7 @@ export async function checkMCPUpdatesActivity(
       workspacePath,
       lastCheckTime,
       error: (error as Error).message,
-      stack: error.stack,
+      stack: (error as Error).stack,
     });
     throw new Error(`Failed to check MCP updates: ${(error as Error).message}`);
   }

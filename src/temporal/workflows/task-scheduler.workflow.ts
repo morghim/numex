@@ -61,7 +61,7 @@ export async function taskSchedulerWorkflow(
       });
 
       // Get ready tasks
-      const readyTasks = await getReadyTasksActivity(input.workspacePath);
+      const readyTasks = (await getReadyTasksActivity(input.workspacePath)) as Array<{ id: string; title?: string }>;
 
       if (readyTasks.length === 0) {
         log.info('ℹ️  No ready tasks found, waiting...', {
@@ -183,7 +183,7 @@ export async function scheduledTaskSchedulerWorkflow(
   });
 
   // Get ready tasks
-  const readyTasks = await getReadyTasksActivity(input.workspacePath);
+  const readyTasks = (await getReadyTasksActivity(input.workspacePath)) as Array<{ id: string; title?: string }>;
 
   if (readyTasks.length === 0) {
     log.info('ℹ️  No ready tasks found');

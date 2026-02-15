@@ -132,7 +132,7 @@ async function resolveTodoLoopAgentWorkspace(
       agentWorkspacePath: input.agentWorkspacePath,
     });
     try {
-      const task = await getTaskActivity(input.workspacePath, input.taskId, 'todoLoopWorkflow');
+      const task = (await getTaskActivity(input.workspacePath, input.taskId, 'todoLoopWorkflow')) as { githubIssueNumber?: number } | null;
       return {
         agentWorkspacePath: input.agentWorkspacePath,
         githubIssueNumber: task?.githubIssueNumber ?? undefined,
@@ -142,7 +142,7 @@ async function resolveTodoLoopAgentWorkspace(
     }
   }
   try {
-    const task = await getTaskActivity(input.workspacePath, input.taskId, 'todoLoopWorkflow');
+    const task = (await getTaskActivity(input.workspacePath, input.taskId, 'todoLoopWorkflow')) as { githubIssueNumber?: number; assignedAgent?: string | null; agent?: { type?: string }; sessionId?: string } | null;
     const githubIssueNumber = task?.githubIssueNumber ?? undefined;
     const agentId = task?.assignedAgent ?? null;
     const agentType = task?.agent?.type ?? 'unknown';
@@ -172,7 +172,7 @@ async function resolveTodoLoopAgentWorkspace(
         agentId,
         agentType,
         input.taskId,
-        task?.sessionId ?? undefined
+        (task?.sessionId as string | undefined) ?? undefined
       );
       log.info('✅ Agent workspace created for todo loop', {
         agentWorkspacePath: path,

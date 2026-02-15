@@ -53,7 +53,7 @@ export async function evaluateDecisionActivity(
 ): Promise<EvaluateDecisionOutput> {
   const selectedSkillIds = (input.skillMatches || [])
     .slice(0, 5)
-    .map((entry) => entry.skill?.id || entry.skill?.name)
+    .map((entry) => (entry.skill as { id?: string; name?: string } | null)?.id || (entry.skill as { id?: string; name?: string } | null)?.name)
     .filter((id): id is string => Boolean(id));
 
   const decision = decisionPolicyService.evaluate({

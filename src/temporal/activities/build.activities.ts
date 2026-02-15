@@ -54,7 +54,9 @@ async function detectProject(workspacePath: string): Promise<ProjectInfo> {
   try {
     const raw = await fs.readFile(join(workspacePath, 'package.json'), 'utf-8');
     rootPkg = JSON.parse(raw);
-    info.scripts = rootPkg.scripts || {};
+    info.scripts = (rootPkg.scripts && typeof rootPkg.scripts === 'object' && !Array.isArray(rootPkg.scripts))
+      ? (rootPkg.scripts as Record<string, string>)
+      : {};
   } catch {
     // No package.json — might be a non-Node project
     if (info.hasMakefile) info.pm = 'make';
@@ -81,11 +83,15 @@ async function detectProject(workspacePath: string): Promise<ProjectInfo> {
   }
 
   // Detect monorepo
-  if (rootPkg?.workspaces) {
-    if (Array.isArray(rootPkg.workspaces)) {
-      info.workspaceGlobs = rootPkg.workspaces;
-    } else if (Array.isArray(rootPkg.workspaces?.packages)) {
-      info.workspaceGlobs = rootPkg.workspaces.packages;
+  const workspaces = rootPkg?.workspaces;
+  if (workspaces) {
+    if (Array.isArray(workspaces)) {
+      info.workspaceGlobs = workspaces;
+    } else {
+      const packages = (workspaces as { packages?: string[] })?.packages;
+      if (Array.isArray(packages)) {
+        info.workspaceGlobs = packages;
+      }
     }
     info.isMonorepo = info.workspaceGlobs.length > 0;
   }
@@ -155,7 +161,7 @@ async function ensureDependencies(workspacePath: string): Promise<void> {
       needsInstall = true;
     }
   } catch (e: unknown) {
-    if (e.code === 'ENOENT') {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
       logger.info(`   📦 node_modules missing — installing dependencies`);
       needsInstall = true;
     }
@@ -278,8 +284,9 @@ export async function runBuildChecksActivity(input: {
       steps.push({ label: c.label, ok: true, stdout: res.stdout || '', stderr: res.stderr || '' });
       logger.info(`   ✅ ${c.label} completed`);
     } catch (e: unknown) {
-      const stdout = typeof e?.stdout === 'string' ? e.stdout : '';
-      const stderr = typeof e?.stderr === 'string' ? e.stderr : '';
+      const errObj = e as { stdout?: string; stderr?: string };
+      const stdout = typeof errObj?.stdout === 'string' ? errObj.stdout : '';
+      const stderr = typeof errObj?.stderr === 'string' ? errObj.stderr : '';
       steps.push({
         label: c.label,
         ok: false,
@@ -331,9 +338,9 @@ export async function runLintActivity(input: {
       'yarn lint'
     );
     logger.info(`   ✅ yarn lint completed`);
-    return { ok: true, stdout: res.stdout || '', stderr: res.stderr || '' };
+    return { ok: true, stdout: res.stdout ?? '', stderr: res.stderr ?? '' };
   } catch (e: unknown) {
-    const stderr = typeof (e as Error & { stderr?: string; stdout?: string })?.stderr === 'string' ? (e as Error & { stderr?: string; stdout?: string }).stderr : (e instanceof Error ? e.message : String(e));
+    const stderr: string = typeof (e as Error & { stderr?: string; stdout?: string })?.stderr === 'string' ? (e as Error & { stderr?: string; stdout?: string }).stderr ?? '' : (e instanceof Error ? e.message : String(e));
     const tryNpm = isMissingLintScript(stderr) || isYarnNotFound(stderr);
 
     if (tryNpm) {
@@ -345,9 +352,9 @@ export async function runLintActivity(input: {
           'npm run lint'
         );
         logger.info(`   ✅ npm run lint completed`);
-        return { ok: true, stdout: res.stdout || '', stderr: res.stderr || '' };
+        return { ok: true, stdout: res.stdout ?? '', stderr: res.stderr ?? '' };
       } catch (npmErr: unknown) {
-        const npmStderr = typeof (npmErr as Error & { stderr?: string; stdout?: string })?.stderr === 'string' ? (npmErr as Error & { stderr?: string; stdout?: string }).stderr : (npmErr instanceof Error ? npmErr.message : String(npmErr));
+        const npmStderr: string = typeof (npmErr as Error & { stderr?: string; stdout?: string })?.stderr === 'string' ? (npmErr as Error & { stderr?: string; stdout?: string }).stderr ?? '' : (npmErr instanceof Error ? npmErr.message : String(npmErr));
         if (isMissingLintScript(npmStderr)) {
           // 3. Fallback: eslint@8 (works with no config or .eslintrc)
           try {
@@ -357,21 +364,21 @@ export async function runLintActivity(input: {
               'eslint'
             );
             logger.info(`   ✅ eslint (fallback) completed`);
-            return { ok: true, stdout: fallback.stdout || '', stderr: fallback.stderr || '' };
+            return { ok: true, stdout: fallback.stdout ?? '', stderr: fallback.stderr ?? '' };
           } catch (eslintErr: unknown) {
-            const fbStdout = typeof (eslintErr as Error & { stderr?: string; stdout?: string })?.stdout === 'string' ? (eslintErr as Error & { stderr?: string; stdout?: string }).stdout : '';
-            const fbStderr = typeof (eslintErr as Error & { stderr?: string; stdout?: string })?.stderr === 'string' ? (eslintErr as Error & { stderr?: string; stdout?: string }).stderr : (eslintErr instanceof Error ? eslintErr.message : String(eslintErr));
+            const fbStdout: string = typeof (eslintErr as Error & { stderr?: string; stdout?: string })?.stdout === 'string' ? (eslintErr as Error & { stderr?: string; stdout?: string }).stdout ?? '' : '';
+            const fbStderr: string = typeof (eslintErr as Error & { stderr?: string; stdout?: string })?.stderr === 'string' ? (eslintErr as Error & { stderr?: string; stdout?: string }).stderr ?? '' : (eslintErr instanceof Error ? eslintErr.message : String(eslintErr));
             logger.error(`   ❌ eslint fallback failed`);
             return { ok: false, stdout: fbStdout, stderr: fbStderr };
           }
         }
-        const npmStdout = typeof (npmErr as Error & { stderr?: string; stdout?: string })?.stdout === 'string' ? (npmErr as Error & { stderr?: string; stdout?: string }).stdout : '';
+        const npmStdout: string = typeof (npmErr as Error & { stderr?: string; stdout?: string })?.stdout === 'string' ? (npmErr as Error & { stderr?: string; stdout?: string }).stdout ?? '' : '';
         logger.error(`   ❌ npm run lint failed: ${npmStderr}`);
         return { ok: false, stdout: npmStdout, stderr: npmStderr };
       }
     }
 
-    const stdout = typeof (e as Error & { stderr?: string; stdout?: string })?.stdout === 'string' ? (e as Error & { stderr?: string; stdout?: string }).stdout : '';
+    const stdout: string = typeof (e as Error & { stderr?: string; stdout?: string })?.stdout === 'string' ? (e as Error & { stderr?: string; stdout?: string }).stdout ?? '' : '';
     logger.error(`   ❌ yarn lint failed: ${stderr}`);
     return { ok: false, stdout, stderr };
   }

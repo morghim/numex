@@ -84,7 +84,7 @@ export async function selectTask(workspacePath: string, tasks: unknown[]): Promi
       type: 'list',
       name: 'selectedTask',
       message: 'Select task:',
-      choices: tasks.map((t) => ({
+      choices: (tasks as { id: string; title?: string; state?: string }[]).map((t) => ({
         name: `${t.id} - ${t.title} (${t.state})`,
         value: t.id,
       })),

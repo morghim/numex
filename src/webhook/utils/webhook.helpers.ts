@@ -71,7 +71,7 @@ export async function runWithTimeout<T>(p: Promise<T>, timeoutMs: number, label:
 /**
  * Check if a comment is from a bot user.
  */
-export function isBotUser(comment: { user?: { login?: string; type?: string } }): boolean {
+export function isBotUser(comment: { user?: { login?: string; type?: string } | null }): boolean {
   const userLogin = comment?.user?.login || '';
   const userType = comment?.user?.type || '';
   return (

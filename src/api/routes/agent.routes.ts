@@ -10,6 +10,7 @@ import { auditLog } from '../../middleware/security.middleware.js';
 import { agentService } from '../../services/agent.service.js';
 import { projectService } from '../../services/project.service.js';
 import { AuthenticatedRequest } from '../../middleware/auth.middleware.js';
+import type { Agent } from '../../database/repositories/agent.repository.js';
 
 const router = Router();
 
@@ -34,7 +35,7 @@ router.get(
           const project = await projectService.getProjectByWorkspace(config.workspacePath);
           if (project) {
             const agents = await agentService.getAgents(project.project.workspacePath, false);
-            allAgents.push(...agents.map((agent: Record<string, unknown>) => ({
+            allAgents.push(...agents.map((agent: Agent) => ({
               ...agent,
               workspacePath: project.project.workspacePath,
             })));
@@ -47,7 +48,7 @@ router.get(
       }
 
       const agents = await agentService.getAgents(workspacePath as string, false);
-      res.json({ agents: agents.map((agent: Record<string, unknown>) => ({ ...agent, workspacePath })) });
+      res.json({ agents: agents.map((agent: Agent) => ({ ...agent, workspacePath })) });
     } catch (error: unknown) {
       logger.error('Error listing agents:', error);
       res.status(500).json({ error: 'Failed to list agents', message: (error as Error).message });
@@ -128,7 +129,7 @@ router.get(
           total += agents.length;
           // Note: Status tracking would require process monitoring
           // For now, we'll use enabled/disabled as a proxy
-          agents.forEach((agent: Record<string, unknown>) => {
+          agents.forEach((agent: Agent) => {
             if (agent.enabled) {
               running++;
             } else {

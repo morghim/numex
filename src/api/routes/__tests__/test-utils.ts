@@ -3,18 +3,19 @@
  * Shared utilities for API route testing
  */
 
-import { Request, NextFunction } from 'express';
+import { NextFunction } from 'express';
 import { AuthenticatedRequest } from '../../../middleware/auth.middleware.js';
 import { vi } from 'vitest';
 
-export interface MockRequest extends Partial<Request> {
+export interface MockRequest {
   body?: unknown;
-  query?: unknown;
-  params?: unknown;
-  headers?: unknown;
+  query?: Record<string, string | string[] | undefined>;
+  params?: Record<string, string>;
+  headers?: Record<string, string | string[] | undefined>;
   cookies?: unknown;
   userId?: string;
   user?: unknown;
+  [key: string]: unknown;
 }
 
 export interface MockResponse {

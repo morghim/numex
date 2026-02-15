@@ -4,6 +4,7 @@
 
 import { Command } from 'commander';
 import { projectService } from '../../services/project.service.js';
+import type { GitHubProject } from '../../services/github-cli.service.js';
 import { formatSuccess, formatError, formatInfo, formatSection } from '../utils/output.js';
 import { selectProject } from '../utils/prompts.js';
 import { validateProjectName, validateGitHubRepo } from '../utils/validators.js';
@@ -224,8 +225,8 @@ export function registerProjectCommands(program: Command) {
                 type: 'list',
                 name: 'selectedProject',
                 message: 'Select GitHub Project:',
-                choices: projects.map((p: Record<string, unknown>) => ({
-                  name: `${p.title || p.name} (${p.number})`,
+                choices: projects.map((p: GitHubProject) => ({
+                  name: `${p.title} (#${p.number})`,
                   value: p.id,
                 })),
               },
@@ -262,7 +263,7 @@ export function registerProjectCommands(program: Command) {
               if (repoOwner) {
                 try {
                   const projects = await githubCLI.listProjects(repoOwner);
-                  const foundProject = projects.find((p: Record<string, unknown>) => p.id === githubProjectId);
+                  const foundProject = projects.find((p: GitHubProject) => p.id === githubProjectId);
                   
                   if (foundProject) {
                     projectNumber = foundProject.number;

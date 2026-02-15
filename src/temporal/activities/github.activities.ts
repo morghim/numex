@@ -965,7 +965,7 @@ export async function commitAndPushFixChangesActivity(
     }
 
     // Ensure git user config is set
-    await (githubService as { ensureGitUserConfig(): Promise<void> }).ensureGitUserConfig();
+    await (githubService as unknown as { ensureGitUserConfig(): Promise<void> }).ensureGitUserConfig();
 
     // Stage all changes
     logger.info('📋 [Activity] Staging all changes...');
@@ -1071,7 +1071,7 @@ export async function commitAndPushTodoChangesActivity(
     }
 
     // Ensure git user config is set
-    await (githubService as { ensureGitUserConfig(): Promise<void> }).ensureGitUserConfig();
+    await (githubService as unknown as { ensureGitUserConfig(): Promise<void> }).ensureGitUserConfig();
 
     // Get current branch name
     let currentBranch: string;

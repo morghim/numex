@@ -373,7 +373,7 @@ export async function planningWorkflow(
     // Step 2: Get planner agent
     log.info('🤖 Step 2: Getting planner agent', { taskId });
     
-    const plannerAgent = await getAgentByTypeActivity(input.workspacePath, 'planner');
+    const plannerAgent = (await getAgentByTypeActivity(input.workspacePath, 'planner')) as { id: string; name: string } | null;
     
     if (!plannerAgent) {
       log.error('❌ Planner agent not found', { taskId });

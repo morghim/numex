@@ -328,7 +328,7 @@ export async function prReviewWorkflow(input: PRReviewWorkflowInput): Promise<PR
         ...(review.technicalIssues || []).map((i: Record<string, unknown>) => ({ ...i, type: 'technical' })),
       ];
       if (allIssues.length > 0) {
-        const feedbackItems = allIssues.map((issue) => ({
+        const feedbackItems = allIssues.map((issue: { type: string; description?: string; file?: string; severity?: string }) => ({
           projectId: input.repo,
           issueType: issue.type,
           description: issue.description || '',

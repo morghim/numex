@@ -79,7 +79,7 @@ router.get(
       res.json({
         workflow: {
           id: workflowId,
-          workflowType: getWorkflowTypeName(description),
+          workflowType: getWorkflowTypeName(description as { workflowType?: { name?: string } | string }),
           status: description.status.name,
           runId: description.runId,
           startTime: description.startTime,
@@ -121,7 +121,7 @@ router.get(
 
       res.json({
         status: description.status.name,
-        workflowType: getWorkflowTypeName(description),
+        workflowType: getWorkflowTypeName(description as { workflowType?: { name?: string } | string }),
         startTime: description.startTime,
         closeTime: description.closeTime,
       });

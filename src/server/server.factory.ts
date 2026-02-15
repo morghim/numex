@@ -88,7 +88,6 @@ export function createServer(opts: ServerOptions = {}): Express {
     } else {
       jsonParser(req, res, () => {
         // Body parsers expect Node IncomingMessage; Express Request is compatible at runtime
-        // @ts-expect-error - Express Request compatible with IncomingMessage at runtime
         urlencodedParser(req, res, next);
       });
     }

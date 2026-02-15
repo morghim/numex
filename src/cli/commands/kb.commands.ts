@@ -172,7 +172,7 @@ export function registerKBCommands(program: Command) {
           const distance = e.distance !== undefined ? ` (distance: ${e.distance.toFixed(4)})` : '';
           console.log(`\n${index + 1}. [${e.contentType}] ${e.id}${distance}`);
           console.log(`   Task: ${e.taskId || 'N/A'}`);
-          console.log(`   Created: ${e.createdAt.toISOString()}`);
+          console.log(`   Created: ${e.createdAt?.toISOString?.() ?? 'N/A'}`);
         });
       } catch (error: unknown) {
         formatError(error instanceof Error ? error.message : String(error));

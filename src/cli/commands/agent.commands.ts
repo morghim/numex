@@ -9,7 +9,7 @@ import { agentService } from '../../services/agent.service.js';
 import { todoService } from '../../services/todo.service.js';
 import { formatTable, formatSuccess, formatError, formatInfo, formatSection, formatJSON, formatWarning } from '../utils/output.js';
 import { selectProject, selectAgent } from '../utils/prompts.js';
-import { defaultAgentConfigs } from '../../config/agent-defaults.config.js';
+import { defaultAgentConfigs, type AgentConfig } from '../../config/agent-defaults.config.js';
 import type { CreateAgentInput } from '../../database/repositories/agent.repository.js';
 import type { TodoStatus } from '../../database/repositories/todo.repository.js';
 
@@ -437,7 +437,7 @@ export function registerAgentCommands(program: Command) {
         ]);
 
         let agentType: string;
-        let defaultConfig: Record<string, unknown> | null = null;
+        let defaultConfig: AgentConfig | null = null;
 
         if (agentTypeChoice === 'predefined') {
           const { selectedType } = await inquirer.prompt([
@@ -801,7 +801,7 @@ export function registerAgentCommands(program: Command) {
 
         formatInfo(`Adding agents: ${validTypes.join(', ')}\n`);
 
-        const results: { type: string; status: string; agentId?: string; error?: string }[] = [];
+        const results: { type: string; status: string; agentId?: string; error?: string; reason?: string }[] = [];
 
         for (const agentType of validTypes) {
           try {

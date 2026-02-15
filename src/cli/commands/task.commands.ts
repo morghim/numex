@@ -289,7 +289,7 @@ export function registerTaskCommands(program: Command) {
         console.log(`   CLI: npm run cli workflow status ${handle.workflowId}`);
       } catch (error: unknown) {
         formatError(error instanceof Error ? error.message : String(error));
-        if (error.stack) {
+        if (error instanceof Error && error.stack) {
           console.error(error.stack);
         }
         process.exit(1);
@@ -680,7 +680,7 @@ export function registerTaskCommands(program: Command) {
         }
       } catch (error: unknown) {
         formatError(error instanceof Error ? error.message : String(error));
-        if (error.stack) {
+        if (error instanceof Error && error.stack) {
           console.error(error.stack);
         }
         process.exit(1);
@@ -784,7 +784,7 @@ export function registerTaskCommands(program: Command) {
         });
       } catch (error: unknown) {
         formatError(error instanceof Error ? error.message : String(error));
-        if (error.stack) {
+        if (error instanceof Error && error.stack) {
           console.error(error.stack);
         }
         process.exit(1);

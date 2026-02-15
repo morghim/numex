@@ -456,7 +456,7 @@ async function handleIssueEvent(
           logger.error('❌ Failed to post error comment', {
             workspace: workspaceContext?.workspaceName,
             error: (commentError as Error).message,
-            stack: commentError.stack,
+            stack: (commentError as Error).stack,
           });
         }
       });
@@ -626,7 +626,7 @@ router.post(
       logger.error('❌ Error handling webhook', {
         workspace: req.workspaceContext?.workspaceName,
         error: (error as Error).message,
-        stack: error.stack,
+        stack: (error as Error).stack,
       });
 
       if (!res.headersSent) {
