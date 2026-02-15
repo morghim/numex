@@ -4,13 +4,15 @@
  */
 
 import { logger } from '../utils/logger.js';
-// better-sqlite3 uses export=; require + typeof avoids default-import requirement
-const Database = require('better-sqlite3') as typeof import('better-sqlite3');
+// better-sqlite3: use project types from src/types/modules.d.ts (Database = instance type)
+import type { Database as BetterSqlite3Instance } from 'better-sqlite3';
+type BetterSqlite3Constructor = new (filename: string, options?: any) => BetterSqlite3Instance;
+const Database = require('better-sqlite3') as BetterSqlite3Constructor;
 import * as sqliteVec from 'sqlite-vec';
 import { promises as fs } from 'fs';
 import * as path from 'path';
 
-export type DbInstance = InstanceType<typeof Database>;
+export type DbInstance = BetterSqlite3Instance;
 
 // Migrations dir: prefer project-relative path so type-check works without import.meta
 const __dirname = path.join(process.cwd(), 'src', 'database');
