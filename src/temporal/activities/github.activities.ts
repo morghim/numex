@@ -1038,20 +1038,22 @@ export async function commitAndPushTodoChangesActivity(
   taskId?: string,
   githubIssueNumber?: number
 ): Promise<{ committed: boolean; pushed: boolean; commitMessage?: string; branch?: string }> {
-  const actualWorkspacePath = mapWorkspacePath(workspacePath);
+  // Use workspacePath directly — callers pass the correct absolute container path
+  // (e.g. snapshot paths under /app/workspace-snapshots/). mapWorkspacePath would
+  // incorrectly remap these to WORKSPACE_PATH, breaking git operations.
   const { execCommand, escapeShell } = await import('../../utils/shell.js');
   const { githubService } = await import('../../services/github.js');
 
   try {
     logger.info('💾 [Activity] Committing and pushing todo changes', {
-      workspacePath: actualWorkspacePath,
+      workspacePath,
       todoTitle,
       taskId,
       githubIssueNumber,
     });
 
     // Check if there are uncommitted changes
-    const hasChanges = await githubService.hasUncommittedChanges(actualWorkspacePath);
+    const hasChanges = await githubService.hasUncommittedChanges(workspacePath);
     if (!hasChanges) {
       logger.info('ℹ️  [Activity] No uncommitted changes to commit');
       return { committed: false, pushed: false };
@@ -1063,7 +1065,7 @@ export async function commitAndPushTodoChangesActivity(
     // Get current branch name
     let currentBranch: string;
     try {
-      const branchResult = await execCommand(`cd ${escapeShell(actualWorkspacePath)} && git rev-parse --abbrev-ref HEAD`);
+      const branchResult = await execCommand(`cd ${escapeShell(workspacePath)} && git rev-parse --abbrev-ref HEAD`);
       currentBranch = branchResult.stdout.trim();
     } catch (error: any) {
       logger.warn(`⚠️  [Activity] Could not get current branch: ${error.message}`);
@@ -1072,10 +1074,10 @@ export async function commitAndPushTodoChangesActivity(
 
     // Stage all changes
     logger.info('📋 [Activity] Staging all changes...');
-    await execCommand(`cd ${escapeShell(actualWorkspacePath)} && git add -A`);
+    await execCommand(`cd ${escapeShell(workspacePath)} && git add -A`);
 
     // Check if there are changes after staging
-    const statusAfterStage = await execCommand(`cd ${escapeShell(actualWorkspacePath)} && git status --porcelain`);
+    const statusAfterStage = await execCommand(`cd ${escapeShell(workspacePath)} && git status --porcelain`);
     if (!statusAfterStage.stdout.trim()) {
       logger.info('ℹ️  [Activity] No changes to commit after staging');
       return { committed: false, pushed: false };
@@ -1089,12 +1091,12 @@ export async function commitAndPushTodoChangesActivity(
     });
 
     logger.info(`💾 [Activity] Committing changes: ${commitMessage}`);
-    await execCommand(`cd ${escapeShell(actualWorkspacePath)} && git commit -m ${escapeShell(commitMessage)}`);
+    await execCommand(`cd ${escapeShell(workspacePath)} && git commit -m ${escapeShell(commitMessage)}`);
 
     // Push to current branch
     logger.info(`📤 [Activity] Pushing changes to branch: ${currentBranch}`);
     try {
-      await execCommand(`cd ${escapeShell(actualWorkspacePath)} && git push -u origin ${escapeShell(currentBranch)}`);
+      await execCommand(`cd ${escapeShell(workspacePath)} && git push -u origin ${escapeShell(currentBranch)}`);
       logger.info('✅ [Activity] Successfully committed and pushed changes');
       return {
         committed: true,
@@ -1114,7 +1116,7 @@ export async function commitAndPushTodoChangesActivity(
   } catch (error: any) {
     const errorMessage = error instanceof Error ? error.message : String(error);
     logger.error('❌ [Activity] Failed to commit and push todo changes', {
-      workspacePath: actualWorkspacePath,
+      workspacePath,
       todoTitle,
       error: errorMessage,
     });

@@ -215,7 +215,9 @@ export class DatabaseManager {
   }
 
   /**
-   * Execute SQL statements individually, handling duplicate column errors
+   * Execute SQL statements individually, handling compatibility errors.
+   * This keeps startup resilient when optional features (like sqlite-vec/vec0)
+   * are not available in a given runtime image.
    */
   private executeMigrationSQL(sql: string): void {
     if (!this.db) {
@@ -227,18 +229,23 @@ export class DatabaseManager {
       this.db.exec(sql);
       return; // Success, no need to split
     } catch (error: any) {
-      // If it's a duplicate column error, we need to split and handle individually
       const isDuplicateColumnError =
         error?.message?.includes('duplicate column name') ||
         error?.message?.includes('duplicate column');
+      const isMissingVecModuleError =
+        error?.message?.includes('no such module: vec0');
 
-      if (!isDuplicateColumnError) {
+      if (!isDuplicateColumnError && !isMissingVecModuleError) {
         // For other errors, re-throw immediately
         throw error;
       }
 
-      // If we get here, it's a duplicate column error - split and execute individually
-      logger.info('⚠️  Duplicate column detected, executing statements individually...');
+      if (isDuplicateColumnError) {
+        logger.info('⚠️  Duplicate column detected, executing statements individually...');
+      }
+      if (isMissingVecModuleError) {
+        logger.warn('⚠️  sqlite-vec (vec0) is unavailable; continuing migrations without vector tables.');
+      }
     }
 
     // Split SQL by semicolons, handling comments properly
@@ -284,6 +291,16 @@ export class DatabaseManager {
           logger.info(`⚠️  Skipping duplicate column: ${columnName}`);
           continue;
         }
+
+        // sqlite-vec is optional at runtime; skip vec0 statements if extension is unavailable
+        if (
+          error?.message?.includes('no such module: vec0') &&
+          /\bvec0\b/i.test(statement)
+        ) {
+          logger.warn('⚠️  Skipping vec0 statement because sqlite-vec is not loaded in this runtime.');
+          continue;
+        }
+
         // Re-throw other errors
         throw error;
       }
