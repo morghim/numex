@@ -31,6 +31,7 @@
 - **[ARCHITECTURE.md](ARCHITECTURE.md)** - System architecture documentation
 - **[DEVELOPER_GUIDE.md](DEVELOPER_GUIDE.md)** - Developer guide and best practices
 - **[API_REFERENCE.md](API_REFERENCE.md)** - API reference for services and repositories
+- **[PLAN_VALIDATION.md](PLAN_VALIDATION.md)** - Plan-validation activity (second model, env vars, `validationGaps` shape, non-blocking)
 
 ### Legacy Documentation / التوثيق القديم
 
