@@ -76,11 +76,15 @@ Unit (lint proxy, mark-ready activity, `pull_request` handler), integration (wor
 
 ## 4. Rollback
 
+Feature flags and ordered code revert for safe rollback of Issue #111 changes.
+
 | Step | Action |
 |------|--------|
-| **Feature flags** | Add `enableAutoMarkPrReady`, `enableAgentCoordinationLintStep`, `enablePlanningBuildValidation` (or similar) in `src/config/index.ts`. Default **off** for auto mark-ready; default **on** for lint step if low-risk. |
-| **Ordered revert** | 1) Disable flags. 2) Remove lint step from agent-coordination workflow. 3) Remove mark-PR-ready activity call and optional API route. 4) Unregister new automation handlers. 5) Remove planning build/lint/test validation step. |
+| **Feature flags** | Add `enableAutoMarkPrReady`, `enableAgentCoordinationLintStep`, `enablePlanningBuildValidation` (or similar) in `src/config/index.ts`. Default **off** for auto mark-ready; default **on** for lint step if low-risk. Use env vars e.g. `ENABLE_AUTO_MARK_PR_READY=false`, `ENABLE_AGENT_COORDINATION_LINT_STEP=false`, `ENABLE_PLANNING_BUILD_VALIDATION=false` to disable without code change. |
+| **Ordered revert** | 1) Disable flags (env or config). 2) Remove lint step from `src/temporal/workflows/agent-coordination.workflow.ts`. 3) Remove mark-PR-ready activity call and optional API route. 4) Unregister new automation handlers in `src/webhook/automation/route-handlers.ts` and route registration. 5) Remove planning build/lint/test validation step from `src/temporal/workflows/planning.workflow.ts`. |
 | **Deploy** | After revert, redeploy worker and webhook server; no DB migrations required for flag-only rollback. |
+
+**Quick reference — rollback order:** Config flags → agent-coordination workflow (lint + mark-ready) → automation handlers → planning workflow validation → optional API route removal.
 
 ---
 
