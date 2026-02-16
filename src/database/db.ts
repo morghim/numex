@@ -76,8 +76,9 @@ export class DatabaseManager {
       }
 
       // Create database connection
-      this.db = new DatabaseConstructor(this.dbPath);
-      const db = this.db;
+      const Database = (DatabaseConstructor as unknown as new (path: string) => BetterSqlite3.Database);
+      this.db = new Database(this.dbPath);
+      const db = this.db!;
 
       // Load sqlite-vec extension for vector search
       try {

@@ -98,7 +98,7 @@ class AuthService {
     }
   }
 
-  private get db(): BetterSqlite3.Database {
+  private get db(): Database {
     if (!this._db) {
       throw new Error('Database not initialized. Call init() first.');
     }
