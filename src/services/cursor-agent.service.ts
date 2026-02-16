@@ -30,7 +30,8 @@ export interface SpawnAgentOptions {
   model?: string; // Model to use (e.g., "anthropic/claude-3-5-sonnet-20241022")
   onSessionId?: (sessionId: string) => void;
   onError?: (error: Error) => void;
-  customEnv?: Record<string, string>; // Custom environment variables to merge
+  /** Custom environment variables to merge. Applied after NODE_ENV=development, so can override it. Agent runs with NODE_ENV=development by default so npm install includes devDependencies. */
+  customEnv?: Record<string, string>;
 }
 
 export interface SpawnAgentResult {
@@ -193,14 +194,15 @@ export class CursorAgentService {
     // Regex fallback for session id in raw text (e.g. "session_id":"..." or "sessionId":"...")
     const sessionIdRegex = /"(?:session_id|sessionId)"\s*:\s*"([a-zA-Z0-9_-]+)"/;
 
-    // Spawn process with workspace as cwd
+    // Spawn process with workspace as cwd. NODE_ENV=development so agent's npm install includes devDependencies; customEnv can override.
     const child = spawn(this.agentCmd, args, {
       cwd: workspacePath,
       shell: false,
       stdio: ['ignore', 'pipe', 'pipe'],
       env: {
         ...process.env,
-        ...(options?.customEnv || {}), // Merge custom environment variables
+        NODE_ENV: 'development',
+        ...(options?.customEnv || {}), // Merge custom environment variables (can override NODE_ENV)
         PATH: `${process.env.PATH || ''}:/home/github/.local/bin`,
         PWD: workspacePath,
       },
@@ -704,7 +706,8 @@ export class CursorAgentService {
         stdio: ['ignore', 'pipe', 'pipe'],
         env: {
           ...process.env,
-          ...(options?.customEnv || {}), // Merge custom environment variables
+          NODE_ENV: 'development',
+          ...(options?.customEnv || {}), // Merge custom environment variables (can override NODE_ENV)
           PATH: `${process.env.PATH || ''}:/home/github/.local/bin`,
           PWD: workspacePath,
         },

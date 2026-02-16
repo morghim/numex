@@ -186,8 +186,10 @@ async function ensureDependencies(workspacePath: string): Promise<void> {
     }
   }
 
+  // Run install with NODE_ENV=development so devDependencies are installed.
+  const installEnv = { ...process.env, NODE_ENV: 'development' };
   try {
-    await execCommand(installCmd, { cwd: workspacePath });
+    await execCommand(installCmd, { cwd: workspacePath, env: installEnv });
     logger.info(`   ✅ Dependencies installed: ${installCmd}`);
   } catch {
     // Retry without frozen-lockfile
@@ -195,7 +197,7 @@ async function ensureDependencies(workspacePath: string): Promise<void> {
       .replace(' --frozen-lockfile', '')
       .replace(' ci', ' install');
     try {
-      await execCommand(fallbackCmd, { cwd: workspacePath });
+      await execCommand(fallbackCmd, { cwd: workspacePath, env: installEnv });
       logger.info(`   ✅ Dependencies installed (fallback): ${fallbackCmd}`);
     } catch (fallbackError: unknown) {
       const msg = fallbackError instanceof Error ? fallbackError.message : String(fallbackError);

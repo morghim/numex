@@ -84,6 +84,7 @@ export class AgentProcessService {
       model?: string; // Model to use (e.g., "anthropic/claude-3-5-sonnet-20241022")
       onSessionId?: (sessionId: string) => void;
       onError?: (error: Error) => void;
+      customEnv?: Record<string, string>; // Custom environment variables to merge (can override NODE_ENV)
     }
   ): Promise<{ sessionId: string | null; process: ChildProcess }> {
     await this.verifyAgent();
@@ -164,13 +165,16 @@ export class AgentProcessService {
     // Regex fallback for session id in raw text
     const sessionIdRegex = /"(?:session_id|sessionId)"\s*:\s*"([a-zA-Z0-9_-]+)"/;
 
-    // IMPORTANT: Set cwd to workspacePath to ensure agent runs in snapshot, not original repo
+    // IMPORTANT: Set cwd to workspacePath to ensure agent runs in snapshot, not original repo.
+    // NODE_ENV=development so agent's npm install includes devDependencies; customEnv can override.
     const child = spawn(this.agentCmd, args, {
       cwd: workspacePath, // This ensures agent runs in snapshot workspace, not original repo
       shell: false,
       stdio: ['ignore', 'pipe', 'pipe'],
       env: {
         ...process.env,
+        NODE_ENV: 'development',
+        ...(options?.customEnv || {}),
         PATH: `${process.env.PATH || ''}:/home/github/.local/bin`,
         // Explicitly set PWD to ensure agent knows where it's running
         PWD: workspacePath,
@@ -252,6 +256,7 @@ export class AgentProcessService {
       timeout?: number;
       mode?: 'plan' | 'ask';
       model?: string; // Model to use (e.g., "anthropic/claude-3-5-sonnet-20241022")
+      customEnv?: Record<string, string>; // Custom environment variables to merge (can override NODE_ENV)
     }
   ): Promise<string> {
     await this.verifyAgent();
@@ -315,13 +320,16 @@ export class AgentProcessService {
     let errorMessage = '';
 
     return new Promise<string>((resolve, reject) => {
-      // IMPORTANT: Set cwd to workspacePath to ensure agent runs in snapshot, not original repo
+      // IMPORTANT: Set cwd to workspacePath to ensure agent runs in snapshot, not original repo.
+      // NODE_ENV=development so agent's npm install includes devDependencies; customEnv can override.
       const child = spawn(this.agentCmd, args, {
         cwd: workspacePath, // This ensures agent runs in snapshot workspace, not original repo
         shell: false,
         stdio: ['ignore', 'pipe', 'pipe'],
         env: {
           ...process.env,
+          NODE_ENV: 'development',
+          ...(options?.customEnv || {}),
           PATH: `${process.env.PATH || ''}:/home/github/.local/bin`,
           // Explicitly set PWD to ensure agent knows where it's running
           PWD: workspacePath,
