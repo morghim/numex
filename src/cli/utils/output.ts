@@ -3,6 +3,11 @@
  * Formatters for console output
  */
 
+/** Normalize unknown error to a string message for display. */
+export function toErrorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 export function formatTable(data: Record<string, unknown>[], columns: string[]): void {
   if (data.length === 0) {
     console.log('No data to display');

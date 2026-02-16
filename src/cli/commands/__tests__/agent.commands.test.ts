@@ -1,3 +1,4 @@
+/// <reference path="../../../vitest.d.ts" />
 /**
  * Unit tests for Agent CLI commands, including agent ask (codebase + KB context)
  */

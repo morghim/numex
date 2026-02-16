@@ -71,6 +71,9 @@ The following files document the original webhook-based system:
    - GitHub sync: [USER_GUIDE.md](USER_GUIDE.md#github-integration)
    - Knowledge base & semantic search: [USER_GUIDE.md](USER_GUIDE.md#knowledge-base)
 
+5. **Cursur CLI – skills & rules**
+   - [CURSUR_USAGE.md](CURSUR_USAGE.md) – Cursur CLI, `.cursur/` layout, **skill add** and **cursur rule add** (add from URL or GitHub with `--yes` / `--dry-run`), create skill/rule/subagent, migrate.
+
 ### For Developers / للمطورين
 
 1. **Architecture**

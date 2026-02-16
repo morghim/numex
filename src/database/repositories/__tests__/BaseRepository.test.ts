@@ -1,3 +1,4 @@
+/// <reference path="../../../vitest.d.ts" />
 /**
  * Base Repository Tests
  * Test suite for BaseRepository functionality

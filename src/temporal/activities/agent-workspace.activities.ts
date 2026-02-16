@@ -6,6 +6,7 @@
 import { logger } from '../../utils/logger.js';
 import { agentWorkspaceService } from '../../services/agent-workspace.service.js';
 import { mapWorkspacePath } from '../../utils/workspace-path.js';
+import { errorWithCause } from '../../utils/error-with-cause.js';
 
 /**
  * Create agent-specific workspace
@@ -56,7 +57,9 @@ export async function createAgentWorkspaceActivity(
     logger.error(`   Agent ID: ${agentId}`);
     logger.error(`   Error: ${errorMessage}`);
     logger.error(`   Status: WORKSPACE_CREATION_FAILED`);
-    throw new Error(`Failed to create agent workspace: ${errorMessage}`, { cause: error });
+    const err = new Error(`Failed to create agent workspace: ${errorMessage}`);
+    (err as Error & { cause?: unknown }).cause = error;
+    throw err;
   }
 }
 
@@ -108,7 +111,9 @@ export async function getAgentWorkspaceActivity(
     logger.error(`   Agent ID: ${agentId}`);
     logger.error(`   Error: ${errorMessage}`);
     logger.error(`   Status: WORKSPACE_CHECK_FAILED`);
-    throw new Error(`Failed to get agent workspace: ${errorMessage}`, { cause: error });
+    const err = new Error(`Failed to get agent workspace: ${errorMessage}`);
+    (err as Error & { cause?: unknown }).cause = error;
+    throw err;
   }
 }
 
@@ -139,6 +144,8 @@ export async function listAgentWorkspacesActivity(
     return await agentWorkspaceService.listAgentWorkspaces(mappedWorkspacePath);
   } catch (error: unknown) {
     const errorMessage = error instanceof Error ? error.message : String(error);
-    throw new Error(`Failed to list agent workspaces: ${errorMessage}`, { cause: error });
+    const err = new Error(`Failed to list agent workspaces: ${errorMessage}`);
+    (err as Error & { cause?: unknown }).cause = error;
+    throw err;
   }
 }

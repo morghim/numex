@@ -16,6 +16,7 @@ import {
   handlePullRequest,
   handlePRReview,
   handleMentionCommandFromIssueComment,
+  handleIssueComment,
 } from '../../webhook/index.js';
 import type { GitHubIssue, GitHubComment, GitHubPullRequest, GitHubWebhookPayload } from '../../webhook/index.js';
 import { parseMentionCommand } from '../../webhook/utils/webhook.helpers.js';
@@ -47,17 +48,12 @@ interface WorkspaceContext {
 }
 
 /**
- * Extended request with workspace context
- * Explicit path/params/headers/body for type-check across Express type variants.
+ * Extended request with workspace context (intersection so Express Request path/params/headers/body are preserved)
  */
-interface WorkspaceWebhookRequest extends Request {
-  path?: string;
-  params?: Record<string, string | string[]>;
-  headers?: Record<string, string | string[] | undefined>;
-  body?: unknown;
+type WorkspaceWebhookRequest = Request & {
   rawBody?: Buffer;
   workspaceContext?: WorkspaceContext;
-}
+};
 
 /**
  * Validate and resolve workspace from URL parameter
@@ -161,10 +157,10 @@ function verifyWebhookSignature(
   let rawBody = req.body; // This should be a Buffer from express.raw()
 
   // Handle case where Buffer was serialized to JSON (shouldn't happen, but be defensive)
-  const rawObj = rawBody as unknown as { type?: string; data?: number[] } | undefined;
-  if (rawObj && typeof rawObj === 'object' && !Buffer.isBuffer(rawBody) && rawObj.type === 'Buffer' && Array.isArray(rawObj.data)) {
+  const rawObj = rawBody as unknown;
+  if (rawObj && typeof rawObj === 'object' && !Buffer.isBuffer(rawObj) && (rawObj as { type?: string }).type === 'Buffer' && Array.isArray((rawObj as { data?: number[] }).data)) {
     logger.warn('⚠️ Buffer was serialized, reconstructing from JSON');
-    rawBody = Buffer.from(rawObj.data);
+    rawBody = Buffer.from((rawObj as { data: number[] }).data);
   }
 
   if (!rawBody || !Buffer.isBuffer(rawBody)) {
@@ -527,15 +523,31 @@ async function handleIssueCommentEvent(
   });
 
   // Process asynchronously
-  // Mention-command only mode: ignore non-command comments.
+  // Supported commands include /plan, /proceed-to-plan (Issue #90), /review, /fix, etc. (see webhook.helpers.parseMentionCommand).
   const mentionCmd = parseMentionCommand((comment as GitHubComment)?.body);
 
   if (!mentionCmd) {
-    logger.info('ℹ️ Ignoring non-command issue comment', {
-      workspace: workspaceContext?.workspaceName,
-      repo,
-      issueNum,
-    });
+    // Discussion phase (Issue #90): when enabled, route non-command comments to Q&A agent.
+    if (config.enableDiscussionQa) {
+      logger.info('💬 Discussion Q&A: processing non-command comment', {
+        workspace: workspaceContext?.workspaceName,
+        repo,
+        issueNum,
+      });
+      Promise.resolve(handleIssueComment(repo, issueNum, comment as GitHubComment, workspaceContext?.workspacePath)).catch((err: Error) => {
+        logger.error('❌ Error in issue-comment (Q&A) handler', {
+          workspace: workspaceContext?.workspaceName,
+          error: err.message,
+          stack: err.stack,
+        });
+      });
+    } else {
+      logger.info('ℹ️ Ignoring non-command issue comment', {
+        workspace: workspaceContext?.workspaceName,
+        repo,
+        issueNum,
+      });
+    }
     return;
   }
 

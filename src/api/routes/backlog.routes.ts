@@ -62,7 +62,7 @@ router.get(
   '/status/:workflowId',
   authenticate,
   asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
-    const workflowId = Array.isArray(req.params.workflowId) ? req.params.workflowId[0] : req.params.workflowId;
+    const workflowId = Array.isArray(req.params?.workflowId) ? req.params?.workflowId[0] : req.params?.workflowId;
 
     const client = await createTemporalClient();
 

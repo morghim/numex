@@ -407,6 +407,23 @@ export class SkillService {
   }
 
   /**
+   * Add a skill from raw markdown content (e.g. from remote fetch).
+   * Writes to .opencode/skills/<skillName>.md.
+   */
+  async addSkillFromContent(
+    workspacePath: string,
+    content: string,
+    skillName: string
+  ): Promise<string> {
+    const skillDir = path.join(workspacePath, this.skillsDir);
+    await fs.mkdir(skillDir, { recursive: true });
+    const skillFile = path.join(skillDir, `${skillName}.md`);
+    await fs.writeFile(skillFile, content, 'utf-8');
+    logger.info(`✅ Added skill from content: ${skillFile}`);
+    return skillFile;
+  }
+
+  /**
    * Create new SKILL.md file
    */
   async createSkill(

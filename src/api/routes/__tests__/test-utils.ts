@@ -44,11 +44,11 @@ export function createMockRequest(overrides: Partial<MockRequest> = {}): MockReq
 
 export function createMockResponse(): MockResponse {
   const res: MockResponse = {
-    status: vi.fn().mockReturnThis() as (code: number) => MockResponse,
-    json: vi.fn().mockReturnThis() as (body: unknown) => MockResponse,
-    send: vi.fn().mockReturnThis() as (body?: unknown) => MockResponse,
-    sendStatus: vi.fn().mockReturnThis() as (code: number) => MockResponse,
-    setHeader: vi.fn().mockReturnThis() as (name: string, value: string | string[]) => MockResponse,
+    status: vi.fn().mockReturnThis() as unknown as (code: number) => MockResponse,
+    json: vi.fn().mockReturnThis() as unknown as (body: unknown) => MockResponse,
+    send: vi.fn().mockReturnThis() as unknown as (body?: unknown) => MockResponse,
+    sendStatus: vi.fn().mockReturnThis() as unknown as (code: number) => MockResponse,
+    setHeader: vi.fn().mockReturnThis() as unknown as (name: string, value: string | string[]) => MockResponse,
     statusCode: 200,
     headersSent: false,
     writableEnded: false,

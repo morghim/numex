@@ -1,13 +1,20 @@
 /**
  * Workflow CLI Commands
+ * Includes discovery-to-execution: start planning workflow from CLI (same as /proceed-to-plan).
  */
 
 import { Command } from 'commander';
 import { formatSuccess, formatError, formatInfo, formatSection } from '../utils/output.js';
 import { createTemporalClient } from '../../temporal/client.js';
 import { taskSchedulerWorkflow } from '../../temporal/workflows/task-scheduler.workflow.js';
+import { planningWorkflow } from '../../temporal/workflows/planning.workflow.js';
 import { getTemporalConfig } from '../../config/temporal.config.js';
+import { config } from '../../config/index.js';
 import { selectProject } from '../utils/prompts.js';
+import { container } from '../../container.js';
+import { getIssueDetailsForPrompt } from '../../webhook/utils/activity-wrappers.js';
+import { createIssuesFromPlanActivity } from '../../temporal/activities/create-issues-from-plan.activities.js';
+import { runDiscussionForIssue } from '../../services/discussion-runner.service.js';
 
 export function registerWorkflowCommands(program: Command) {
   const workflowCmd = program
@@ -90,6 +97,249 @@ export function registerWorkflowCommands(program: Command) {
         formatInfo('Workflow retry');
         formatInfo('Use Temporal UI or CLI to retry workflows');
         formatInfo('Temporal UI: http://localhost:8080');
+      } catch (error: unknown) {
+        formatError(error instanceof Error ? error.message : String(error));
+        process.exit(1);
+      }
+    });
+
+  // Discovery-to-execution: start planning workflow (same flow as /proceed-to-plan in webhook)
+  workflowCmd
+    .command('discovery')
+    .description(
+      'Start discovery-to-execution: run planning workflow for a repo/issue (same as @numrh-saas /proceed-to-plan). Creates or finds task, then starts planning workflow.'
+    )
+    .requiredOption('--repo <owner/repo>', 'GitHub repo (e.g. owner/repo)')
+    .requiredOption('--issue <number>', 'GitHub issue number', (v) => parseInt(v, 10))
+    .option('--workspace <path>', 'Workspace path (default: select or config.workspacePath)')
+    .action(async (options: { repo: string; issue: number; workspace?: string }) => {
+      try {
+        const workspacePath = options.workspace || (await selectProject()) || undefined;
+        if (!workspacePath) {
+          formatError('No workspace. Use --workspace <path> or set WORKSPACE_PATH.');
+          process.exit(1);
+        }
+
+        const { projectService, taskService } = container;
+        const repo = options.repo.trim();
+        const issueNum = options.issue;
+        if (isNaN(issueNum) || issueNum < 1) {
+          formatError('--issue must be a positive number');
+          process.exit(1);
+        }
+
+        formatSection('Discovery (planning workflow)');
+        formatInfo(`Repo: ${repo}, Issue: #${issueNum}, Workspace: ${workspacePath}`);
+
+        const details = await getIssueDetailsForPrompt(repo, issueNum);
+        const prompt = [
+          `Create a practical execution plan for Issue #${issueNum}.`,
+          '',
+          'Context:',
+          `Title: ${details.title}`,
+          details.url ? `URL: ${details.url}` : '',
+          details.body ? `Description:\n${details.body}` : 'Description: (empty)',
+        ]
+          .filter(Boolean)
+          .join('\n');
+
+        const project = await projectService.getProjectByWorkspace(workspacePath);
+        if (!project) {
+          formatError('Project not found for workspace. Run from a project directory or set --workspace.');
+          process.exit(1);
+        }
+
+        const tasks = await taskService.getTasksByProject(workspacePath);
+        let task = tasks.find((t) => t.githubIssueNumber === issueNum);
+        if (!task) {
+          task = await taskService.createTask(
+            workspacePath,
+            {
+              projectId: project.project.id,
+              githubIssueNumber: issueNum,
+              title: details.title || `Issue #${issueNum}`,
+              description: details.body || '',
+              state: 'BACKLOG',
+              priority: 'MEDIUM',
+              filesToModify: [],
+              filesToRead: [],
+              filesToIgnore: [],
+              dependencies: [],
+              blockers: [],
+            },
+            {
+              workflowName: 'cli-workflow-discovery',
+              activityName: 'discovery',
+              source: 'cli',
+              workspaceSource: options.workspace ? 'cli-option' : 'config.workspacePath',
+              additionalInfo: { issueNumber: issueNum, repo },
+            }
+          );
+        }
+
+        const client = await createTemporalClient();
+        const temporalCfg = getTemporalConfig();
+        const workflowId = `plan-${issueNum}-${Date.now()}`;
+        const workflowInput = {
+          workspacePath,
+          taskId: task.id,
+          githubIssueNumber: issueNum,
+          prompt,
+          title: details.title,
+          description: details.body ?? '',
+          projectId: project.project.id,
+          issueDetails: {
+            title: details.title,
+            body: details.body ?? '',
+            url: details.url,
+            number: issueNum,
+          },
+          // Issue #90: same as webhook — run create-issues-from-plan when enabled (gated on validation approval).
+          createIssuesAfterPlan: config.enableCreateIssuesFromPlan,
+        };
+
+        await client.workflow.start(planningWorkflow, {
+          taskQueue: temporalCfg.taskQueue,
+          workflowId,
+          args: [workflowInput],
+        });
+
+        formatSuccess('Planning workflow started.');
+        console.log(`   Workflow ID: ${workflowId}`);
+        console.log(`   Task ID: ${task.id}`);
+        console.log(`   Monitor: npm run cli workflow status ${workflowId}`);
+        console.log(`   After plan completes (and validation approved): npm run cli workflow create-issues-from-plan --repo ${repo} --issue ${issueNum}`);
+      } catch (error: unknown) {
+        formatError(error instanceof Error ? error.message : String(error));
+        process.exit(1);
+      }
+    });
+
+  // Run agent-led discussion for an epic/issue (CLI-only; posts result to issue unless --no-post)
+  workflowCmd
+    .command('discuss')
+    .description(
+      'Run agent-led discussion for an epic/issue. Fetches issue context, runs the discussion agent(s), and prints the result. Repo is derived from workspace project when not given.'
+    )
+    .option('--repo <owner/repo>', 'GitHub repo (optional if workspace has a project with githubRepo)')
+    .requiredOption('--issue <number>', 'GitHub issue number', (v) => parseInt(v, 10))
+    .option('--workspace <path>', 'Workspace path (default: select or config.workspacePath)')
+    .option('--multi-agent', 'Use multiple role-based agents (e.g. planner, reviewer) for discussion')
+    .option('--post-final', 'Post only the final discussion summary (default). Use --no-post-final to post each agent turn as a separate comment')
+    .option('--no-post-final', 'In multi-agent mode, post each agent turn as a separate comment')
+    .option('--no-post', 'Do not post any discussion result to the issue')
+    .action(async (options: { repo?: string; issue: number; workspace?: string; post?: boolean; multiAgent?: boolean; postFinal?: boolean }) => {
+      try {
+        const workspacePath = options.workspace || (await selectProject()) || undefined;
+        if (!workspacePath) {
+          formatError('No workspace. Use --workspace <path> or set WORKSPACE_PATH.');
+          process.exit(1);
+        }
+
+        let repo = options.repo?.trim();
+        if (!repo) {
+          const project = await container.projectService.getProjectByWorkspace(workspacePath);
+          repo = project?.project.githubRepo ?? undefined;
+        }
+        if (!repo) {
+          formatError('Repo unknown. Use --repo <owner/repo> or use a workspace whose project has GitHub repo configured.');
+          process.exit(1);
+        }
+
+        const issueNum = options.issue;
+        if (isNaN(issueNum) || issueNum < 1) {
+          formatError('--issue must be a positive number');
+          process.exit(1);
+        }
+
+        const multiAgent = options.multiAgent === true;
+        const postOnlyFinal = options.postFinal !== false;
+
+        formatSection(multiAgent ? 'Discussion (multi-agent)' : 'Discussion (agent-led)');
+        formatInfo(`Repo: ${repo}, Issue: #${issueNum}, Workspace: ${workspacePath}`);
+
+        const result = await runDiscussionForIssue({
+          repo,
+          issueNumber: issueNum,
+          workspacePath,
+          multiAgent,
+          postOnlyFinal,
+        });
+
+        if (!result.success) {
+          formatError(result.error ?? 'Discussion failed');
+          process.exit(1);
+        }
+
+        const markdown = result.discussionMarkdown ?? '';
+        console.log('\n--- Discussion result ---\n');
+        console.log(markdown);
+        console.log('\n--- End ---\n');
+
+        const shouldPost = options.post !== false;
+        if (!shouldPost) {
+          formatInfo('Skipped posting (--no-post).');
+        } else if (markdown) {
+          if (postOnlyFinal || !result.agentTurns?.length) {
+            const comment = `**Agent-led discussion** (CLI)${multiAgent ? ' — final summary' : ''}\n\n${markdown}`;
+            await container.github.postComment(repo, issueNum, comment);
+            formatSuccess('Discussion result posted to issue.');
+          } else {
+            for (let i = 0; i < (result.agentTurns?.length ?? 0); i++) {
+              const turn = result.agentTurns![i];
+              await container.github.postComment(repo, issueNum, `**Discussion turn ${i + 1}**\n\n${turn}`);
+            }
+            formatSuccess(`Posted ${result.agentTurns!.length} discussion turn(s) to issue.`);
+          }
+        }
+      } catch (error: unknown) {
+        formatError(error instanceof Error ? error.message : String(error));
+        process.exit(1);
+      }
+    });
+
+  // Create GitHub issues from plan (gated on validation approval)
+  workflowCmd
+    .command('create-issues-from-plan')
+    .description(
+      'Create GitHub issues from plan todos (Issue #90). Runs only when plan validation is approved (or timeout/skip approves). Use after planning workflow has run and validation is set.'
+    )
+    .requiredOption('--repo <owner/repo>', 'GitHub repo (e.g. owner/repo)')
+    .requiredOption('--issue <number>', 'Parent GitHub issue number', (v) => parseInt(v, 10))
+    .option('--workspace <path>', 'Workspace path (default: select or config.workspacePath)')
+    .action(async (options: { repo: string; issue: number; workspace?: string }) => {
+      try {
+        const workspacePath = options.workspace || (await selectProject()) || undefined;
+        if (!workspacePath) {
+          formatError('No workspace. Use --workspace <path> or set WORKSPACE_PATH.');
+          process.exit(1);
+        }
+
+        const repo = options.repo.trim();
+        const issueNum = options.issue;
+        if (isNaN(issueNum) || issueNum < 1) {
+          formatError('--issue must be a positive number');
+          process.exit(1);
+        }
+
+        formatSection('Create issues from plan');
+        formatInfo(`Repo: ${repo}, Parent issue: #${issueNum}, Workspace: ${workspacePath}`);
+
+        const result = await createIssuesFromPlanActivity({
+          workspacePath,
+          repo,
+          parentIssueNumber: issueNum,
+        });
+
+        if (result.created === 0) {
+          if (result.reason) {
+            formatInfo(`Skipped: ${result.reason}`);
+          } else {
+            formatInfo('No issues created (no todos or disabled).');
+          }
+        } else {
+          formatSuccess(`Created ${result.created} issue(s): #${result.issueNumbers.join(', #')}`);
+        }
       } catch (error: unknown) {
         formatError(error instanceof Error ? error.message : String(error));
         process.exit(1);

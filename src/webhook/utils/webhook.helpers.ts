@@ -18,7 +18,7 @@ export function parseMentionCommand(body: string | undefined | null): ParsedComm
 
   // Support one command per comment (first match wins)
   const m = text.match(
-    /(^|\s)(\/help|\/review|\/plan|\/fix-pr|\/fix|\/implement|\/impolement|\/continue|\/status|\/rerun|\/diff-summary|\/tests|\/check|\/refactor|\/lint|\/build-and-fix|\/security|\/scope|\/explain|\/summarize|\/closeout|\/commit-push|\/validate-implementation|\/fix-validate)(\s|$)/i
+    /(^|\s)(\/help|\/review|\/plan|\/proceed-to-plan|\/approve-plan|\/reject-plan|\/fix-pr|\/fix|\/implement|\/impolement|\/continue|\/status|\/rerun|\/diff-summary|\/tests|\/check|\/refactor|\/lint|\/build-and-fix|\/security|\/scope|\/explain|\/summarize|\/closeout|\/commit-push|\/validate-implementation|\/fix-validate)(\s|$)/i
   );
   if (!m) return null;
   let cmd = m[2].toLowerCase() as MentionCommand;
@@ -37,7 +37,7 @@ export function stripMentionAndCommand(body: string): string {
   const text = (body || '').trim();
   let out = text.replace(/@numrh-saas/gi, '').trim();
   out = out.replace(
-    /(^|\s)(\/help|\/review|\/plan|\/fix-pr|\/fix|\/implement|\/impolement|\/continue|\/status|\/rerun|\/diff-summary|\/tests|\/check|\/refactor|\/lint|\/build-and-fix|\/security|\/scope|\/explain|\/summarize|\/closeout|\/commit-push|\/validate-implementation|\/fix-validate)(\s|$)/i,
+    /(^|\s)(\/help|\/review|\/plan|\/proceed-to-plan|\/approve-plan|\/reject-plan|\/fix-pr|\/fix|\/implement|\/impolement|\/continue|\/status|\/rerun|\/diff-summary|\/tests|\/check|\/refactor|\/lint|\/build-and-fix|\/security|\/scope|\/explain|\/summarize|\/closeout|\/commit-push|\/validate-implementation|\/fix-validate)(\s|$)/i,
     ' '
   );
   out = out.replace(/\bforce\b/i, ' ');
@@ -205,6 +205,7 @@ export function formatHelp(): string {
     '| `/implement` | Implement the issue (starts agent workflow) | Issue, PR |',
     '| `/continue` | Continue previous work (starts agent workflow) | Issue, PR |',
     '| `/plan` | Generate an implementation plan | Issue |',
+    '| `/proceed-to-plan` | After discussion: proceed to planning (same as /plan) | Issue |',
     '| `/review` | Review the pull request code | PR |',
     '| `/fix` | Fix issues found in the code | Issue |',
     '| `/fix-pr` | Fix issues in the pull request | PR |',

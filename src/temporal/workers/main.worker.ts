@@ -31,6 +31,7 @@ import * as taskIntelligenceActivities from '../activities/task-intelligence.act
 import * as backlogProcessorActivities from '../activities/backlog-processor.activities.js';
 import * as sessionActivities from '../activities/session.activities.js';
 import * as planValidationActivities from '../activities/plan-validation.activities.js';
+import * as createIssuesFromPlanActivities from '../activities/create-issues-from-plan.activities.js';
 import * as prReviewActivities from '../activities/pr-review.activities.js';
 import * as validateImplementationActivities from '../activities/validate-implementation.activities.js';
 import * as learningActivities from '../activities/learning.activities.js';
@@ -181,6 +182,9 @@ async function run() {
       connectSessionToIssueActivity: sessionActivities.connectSessionToIssueActivity,
       // Plan validation activities
       validatePlanActivity: planValidationActivities.validatePlanActivity,
+      savePlanValidationPendingActivity: planValidationActivities.savePlanValidationPendingActivity,
+      getOrSetPlanValidationResultActivity: planValidationActivities.getOrSetPlanValidationResultActivity,
+      createIssuesFromPlanActivity: createIssuesFromPlanActivities.createIssuesFromPlanActivity,
       // Validate implementation activities
       runValidateImplementationActivity: validateImplementationActivities.runValidateImplementationActivity,
       // Task activities

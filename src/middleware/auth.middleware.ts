@@ -5,17 +5,14 @@
 
 import { logger } from '../utils/logger.js';
 import { Request, Response, NextFunction } from 'express';
-import { authService } from '../services/auth.service.js';
+import { authService, User } from '../services/auth.service.js';
 
-export interface AuthenticatedRequest extends Request {
+/** Intersection with Request so Express props (path, params, headers, socket, method, route, etc.) are preserved */
+export type AuthenticatedRequest = Request & {
   userId?: string;
-  user?: any;
-  cookies?: Record<string, string | undefined>;
-  headers?: Record<string, string | string[] | undefined>;
-  socket?: { remoteAddress?: string };
-  params?: Record<string, string | string[]>;
-  route?: { path?: string };
-}
+  user?: User;
+  cookies?: Record<string, string>;
+};
 
 /**
  * Extract token from request
@@ -66,8 +63,8 @@ export async function authenticate(
       const refreshToken = req.cookies?.refreshToken;
       if (refreshToken) {
         try {
-          const forwarded = req.headers['x-forwarded-for'];
-          const ua = req.headers['user-agent'];
+          const forwarded = req.headers?.['x-forwarded-for'];
+          const ua = req.headers?.['user-agent'];
           const newTokens = await authService.refreshAccessToken(refreshToken, {
             ipAddress: (typeof forwarded === 'string' ? forwarded : forwarded?.[0]) || req.socket?.remoteAddress,
             userAgent: typeof ua === 'string' ? ua : ua?.[0]

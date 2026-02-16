@@ -38,7 +38,9 @@ export async function spawnAgentActivity(
       processId: result.process.pid || 0,
     };
   } catch (error: unknown) {
-    throw new Error(`Failed to spawn agent: ${(error as Error).message}`, { cause: error });
+    const err = new Error(`Failed to spawn agent: ${(error as Error).message}`);
+    (err as Error & { cause?: unknown }).cause = error;
+    throw err;
   }
 }
 
@@ -116,7 +118,9 @@ export async function getAgentResponseActivity(
     logger.error(`   Status: AGENT_FAILED`);
     logger.error(`   Error: ${(error as Error).message}`);
     logger.error(`   Duration before failure: ${Math.round(duration / 1000)}s`);
-    throw new Error(`Failed to get agent response: ${(error as Error).message}`, { cause: error });
+    const err = new Error(`Failed to get agent response: ${(error as Error).message}`);
+    (err as Error & { cause?: unknown }).cause = error;
+    throw err;
   }
 }
 
@@ -178,7 +182,9 @@ export async function matchAgentToTaskActivity(
     logger.error('❌ [Activity] Agent matching failed');
     logger.error(`   Error: ${(error as Error).message}`);
     logger.error(`   Status: MATCHING_FAILED`);
-    throw new Error(`Failed to match agent: ${(error as Error).message}`, { cause: error });
+    const err = new Error(`Failed to match agent: ${(error as Error).message}`);
+    (err as Error & { cause?: unknown }).cause = error;
+    throw err;
   }
 }
 
@@ -194,6 +200,8 @@ export async function getAgentByTypeActivity(
     const actualWorkspacePath = mapWorkspacePath(workspacePath);
     return await agentService.getAgentByType(actualWorkspacePath, agentType);
   } catch (error: unknown) {
-    throw new Error(`Failed to get agent: ${(error as Error).message}`, { cause: error });
+    const err = new Error(`Failed to get agent: ${(error as Error).message}`);
+    (err as Error & { cause?: unknown }).cause = error;
+    throw err;
   }
 }

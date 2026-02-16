@@ -115,12 +115,14 @@ export class DatabaseManager {
       const suggestionEventsTable = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='suggestion_events'").get();
       const ruleEffectivenessEventsTable = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='rule_effectiveness_events'").get();
       const skillRoiEventsTable = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='skill_roi_events'").get();
+      const planValidationsTable = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='plan_validations'").get();
       
       if (!projectsTable || !tasksTable || !commandRunsTable || !todosTable || !todoDependenciesTable || 
           !subagentsTable || !skillsTable || !agentMetricsTable || !autoSkillsTable ||
           !memoryScopesTable || !experiencesTable || !retrievalEventsTable ||
           !skillVersionsTable || !ruleConflictEventsTable ||
-          !kpiTaskOutcomesTable || !suggestionEventsTable || !ruleEffectivenessEventsTable || !skillRoiEventsTable) {
+          !kpiTaskOutcomesTable || !suggestionEventsTable || !ruleEffectivenessEventsTable || !skillRoiEventsTable ||
+          !planValidationsTable) {
         // Try to run migrations automatically
         const migrationsPaths = [
           path.join(process.cwd(), 'src', 'database', 'migrations'),
@@ -174,12 +176,14 @@ export class DatabaseManager {
         const suggestionEventsTableAfter = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='suggestion_events'").get();
         const ruleEffectivenessEventsTableAfter = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='rule_effectiveness_events'").get();
         const skillRoiEventsTableAfter = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='skill_roi_events'").get();
+        const planValidationsTableAfter = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='plan_validations'").get();
         
         if (!projectsTableAfter || !tasksTableAfter || !commandRunsTableAfter || !todosTableAfter || !todoDependenciesTableAfter ||
             !subagentsTableAfter || !skillsTableAfter || !agentMetricsTableAfter || !autoSkillsTableAfter ||
             !memoryScopesTableAfter || !experiencesTableAfter || !retrievalEventsTableAfter ||
             !skillVersionsTableAfter || !ruleConflictEventsTableAfter ||
-            !kpiTaskOutcomesTableAfter || !suggestionEventsTableAfter || !ruleEffectivenessEventsTableAfter || !skillRoiEventsTableAfter) {
+            !kpiTaskOutcomesTableAfter || !suggestionEventsTableAfter || !ruleEffectivenessEventsTableAfter || !skillRoiEventsTableAfter ||
+            !planValidationsTableAfter) {
           const missingTables: string[] = [];
           if (!projectsTableAfter) missingTables.push('projects');
           if (!tasksTableAfter) missingTables.push('tasks');
@@ -199,6 +203,7 @@ export class DatabaseManager {
           if (!suggestionEventsTableAfter) missingTables.push('suggestion_events');
           if (!ruleEffectivenessEventsTableAfter) missingTables.push('rule_effectiveness_events');
           if (!skillRoiEventsTableAfter) missingTables.push('skill_roi_events');
+          if (!planValidationsTableAfter) missingTables.push('plan_validations');
           throw new Error(`Migrations ran but required tables are still missing: ${missingTables.join(', ')}`);
         }
       }

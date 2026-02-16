@@ -1,24 +1,16 @@
+/// <reference path="../../../vitest.d.ts" />
 /**
  * Integration Tests for Webhook Routes
  * Tests webhook handling with signature verification
  */
-/// <reference path="../../../vitest.d.ts" />
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import supertest from 'supertest';
+import request from 'supertest';
 import * as expressNs from 'express';
 import webhookRoutes from '../../routes/webhook.routes.js';
 import * as crypto from 'crypto';
 
-interface SuperTestChain {
-  post(p: string): SuperTestChain;
-  set(a: string, b: string): SuperTestChain;
-  send(b: string | object): SuperTestChain;
-  get(p: string): SuperTestChain;
-  expect(n: number): Promise<{ body: any }>;
-}
-const request = supertest as (app: any) => SuperTestChain;
-const express = (expressNs as unknown as { default: typeof expressNs }).default ?? expressNs;
+const express = ((expressNs as unknown as { default?: () => expressNs.Application }).default ?? expressNs) as () => expressNs.Application;
 import { config } from '../../../config/index.js';
 import * as webhookHandlers from '../../../webhook/index.js';
 
@@ -283,6 +275,35 @@ describe('Webhook Integration Tests', () => {
 
       expect(response.body.status).toBe('accepted');
       expect(webhookHandlers.handleMentionCommandFromIssueComment).toHaveBeenCalled();
+    });
+
+    it('should route /proceed-to-plan to mention handler (Issue #90 discovery trigger)', async () => {
+      vi.mocked(webhookHandlers.handleMentionCommandFromIssueComment).mockResolvedValue(undefined);
+
+      const payload = JSON.stringify({
+        action: 'created',
+        issue: { number: 99 },
+        comment: { body: '@numrh-saas /proceed-to-plan', user: { login: 'user1', type: 'User' } },
+        repository: { full_name: 'owner/repo' },
+      });
+      const signature = generateSignature(payload);
+
+      const response = await request(app)
+        .post('/')
+        .set('Content-Type', 'application/json')
+        .set('X-GitHub-Event', 'issue_comment')
+        .set('X-Hub-Signature-256', signature)
+        .send(payload)
+        .expect(202);
+
+      expect(response.body.status).toBe('accepted');
+      expect(webhookHandlers.handleMentionCommandFromIssueComment).toHaveBeenCalledWith(
+        expect.objectContaining({
+          repo: 'owner/repo',
+          issue: expect.objectContaining({ number: 99 }),
+          comment: expect.objectContaining({ body: '@numrh-saas /proceed-to-plan' }),
+        })
+      );
     });
 
     it('should dispatch issue_comment with /validate-implementation to mention handler', async () => {

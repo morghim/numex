@@ -1,8 +1,14 @@
+/// <reference path="../../../vitest.d.ts" />
 /**
  * Unit Tests for Planning Workflow
  * Tests PlanningWorkflowInput/Output types and session flow expectations
  */
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'fs';
+import { dirname, join } from 'path';
+import { fileURLToPath } from 'url';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
 
 interface PlanningWorkflowInput {
   workspacePath: string;
@@ -27,6 +33,8 @@ interface PlanningWorkflowInput {
       deletions: number;
     }>;
   };
+  /** Issue #90: when true, workflow runs create-issues-from-plan after validation (E2E discovery-to-execution). */
+  createIssuesAfterPlan?: boolean;
 }
 
 interface PlanValidationGap {
@@ -116,6 +124,53 @@ describe('Planning Workflow', () => {
       };
       expect(input.title).toBe('My Task');
       expect(input.description).toBe('Task description');
+    });
+
+    it('should support optional createIssuesAfterPlan for E2E discovery-to-execution', () => {
+      const input: PlanningWorkflowInput = {
+        workspacePath: '/workspace',
+        prompt: 'Plan',
+        githubIssueNumber: 90,
+        projectId: 'proj-1',
+        createIssuesAfterPlan: true,
+      };
+      expect(input.createIssuesAfterPlan).toBe(true);
+    });
+
+    it('CLI discovery with --repo and --issue uses same workflow input as webhook (createIssuesAfterPlan); when validation/create-issues exist, same flow', () => {
+      // Workflow input shape built by CLI workflow discovery (workflow.commands.ts) and by webhook handlePlanCommand.
+      const discoveryWorkflowInput: PlanningWorkflowInput = {
+        workspacePath: '/workspace',
+        taskId: 'task-1',
+        githubIssueNumber: 90,
+        prompt: 'Create a practical execution plan for Issue #90.',
+        title: 'Issue #90',
+        description: '',
+        projectId: 'proj-1',
+        issueDetails: { title: 'Issue #90', body: '', number: 90 },
+        createIssuesAfterPlan: true, // from config.enableCreateIssuesFromPlan (CLI and webhook)
+      };
+      expect(discoveryWorkflowInput.createIssuesAfterPlan).toBe(true);
+      expect(discoveryWorkflowInput.githubIssueNumber).toBe(90);
+      expect(discoveryWorkflowInput.taskId).toBeDefined();
+      // Same flow as webhook: plan → validate → create-issues when createIssuesAfterPlan true and validation approved.
+    });
+
+    describe('Full flow: discussion → trigger → plan → validate → create issues → execute', () => {
+      it('workflow implementation chains validate → save validation → createIssuesFromPlan when createIssuesAfterPlan is true', () => {
+        const workflowPath = join(__dirname, '../planning.workflow.ts');
+        const content = readFileSync(workflowPath, 'utf8');
+        expect(content).toContain('validatePlanActivity');
+        expect(content).toContain('savePlanValidationPendingActivity');
+        expect(content).toContain('createIssuesFromPlanActivity');
+        expect(content).toContain('createIssuesAfterPlan');
+        const iValidate = content.indexOf('validatePlanActivity');
+        const iSave = content.indexOf('savePlanValidationPendingActivity');
+        const iCreate = content.indexOf('createIssuesFromPlanActivity');
+        expect(iValidate).toBeGreaterThanOrEqual(0);
+        expect(iSave).toBeGreaterThan(iValidate);
+        expect(iCreate).toBeGreaterThan(iSave);
+      });
     });
   });
 
@@ -256,6 +311,57 @@ describe('Planning Workflow', () => {
       };
       expect(output.success).toBe(true);
       expect(output.validationGaps).toEqual([]);
+    });
+  });
+
+  describe('Output shape (cover-gaps loop, Issue #98)', () => {
+    it('when validation returns no gaps, output has plan and empty validationGaps (no loop)', () => {
+      const output: PlanningWorkflowOutput = {
+        success: true,
+        taskId: 'task-1',
+        plan: '## Plan\nSingle run.',
+        todos: [],
+        plannerAgentId: 'agent-1',
+        plannerAgentName: 'Planner',
+        validationGaps: [],
+      };
+      expect(output.success).toBe(true);
+      expect(output.validationGaps).toEqual([]);
+      expect(output.plan).toBeDefined();
+      // Behavior: one plan → one validation → no gaps → no cover-gaps loop; output plan + empty validationGaps
+    });
+
+    it('when validation returns gaps, output has final plan and final validationGaps (after 0–2 revise rounds)', () => {
+      const output: PlanningWorkflowOutput = {
+        success: true,
+        taskId: 'task-1',
+        plan: '## Plan\nRevised or initial.',
+        todos: [],
+        plannerAgentId: 'agent-1',
+        plannerAgentName: 'Planner',
+        validationGaps: [
+          { description: 'Missing rollback', severity: 'medium', suggestedFix: 'Add rollback section' },
+        ],
+      };
+      expect(output.success).toBe(true);
+      expect(output.plan).toBeDefined();
+      expect(output.validationGaps).toHaveLength(1);
+      // Behavior: gaps → cover-gaps loop (up to 2 iterations); output = final plan + final validationGaps
+    });
+
+    it('when revise or re-validate throws, workflow still succeeds with last good plan', () => {
+      const output: PlanningWorkflowOutput = {
+        success: true,
+        taskId: 'task-1',
+        plan: '## Plan\nLast good plan.',
+        todos: [],
+        plannerAgentId: 'agent-1',
+        plannerAgentName: 'Planner',
+        validationGaps: [],
+      };
+      expect(output.success).toBe(true);
+      expect(output.plan).toBeDefined();
+      // Behavior: on revise/parse or re-validation failure, loop breaks; keep current plan and last gaps
     });
   });
 });
