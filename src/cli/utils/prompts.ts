@@ -5,7 +5,7 @@
 
 import inquirer from 'inquirer';
 import { promises as fs } from 'fs';
-import path from 'path';
+import * as path from 'path';
 import { config } from '../../config/index.js';
 
 /**

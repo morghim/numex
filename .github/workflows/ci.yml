@@ -33,6 +33,8 @@ jobs:
 
       - name: TypeScript type check
         run: npx tsc --noEmit
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
 
       - name: ESLint (errors only — warnings allowed)
         run: npx eslint src/

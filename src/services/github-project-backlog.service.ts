@@ -226,7 +226,9 @@ export class GitHubProjectBacklogService {
       logger.info(`✅ Moved item ${itemId} to backlog`);
     } catch (error: unknown) {
       const errorMessage = error instanceof Error ? error.message : String(error);
-      throw new Error(`Failed to move item to backlog: ${errorMessage}`, { cause: error });
+      const err = new Error(`Failed to move item to backlog: ${errorMessage}`);
+      (err as Error & { cause?: unknown }).cause = error;
+      throw err;
     }
   }
 
@@ -258,7 +260,9 @@ export class GitHubProjectBacklogService {
       return backlogItems;
     } catch (error: unknown) {
       const errorMessage = error instanceof Error ? error.message : String(error);
-      throw new Error(`Failed to get backlog items: ${errorMessage}`, { cause: error });
+      const err = new Error(`Failed to get backlog items: ${errorMessage}`);
+      (err as Error & { cause?: unknown }).cause = error;
+      throw err;
     }
   }
 }

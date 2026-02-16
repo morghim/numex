@@ -82,7 +82,9 @@ export class SkillService {
       const content = await fs.readFile(filePath, 'utf-8');
       return this.parseSkillContent(content, filePath);
     } catch (error: any) {
-      throw new Error(`Failed to read skill file: ${error.message}`, { cause: error });
+      const err = new Error(`Failed to read skill file: ${error.message}`);
+      (err as Error & { cause?: unknown }).cause = error;
+      throw err;
     }
   }
 

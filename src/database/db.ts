@@ -65,10 +65,11 @@ export class DatabaseManager {
           if (err.code !== 'EEXIST') {
             // Check if it's a permission error
             if (err.code === 'EACCES' || err.code === 'EPERM') {
-              throw new Error(
-                `Permission denied creating database directory: ${dbDir}. Check directory permissions.`,
-                { cause: mkdirError }
+              const permErr = new Error(
+                `Permission denied creating database directory: ${dbDir}. Check directory permissions.`
               );
+              (permErr as Error & { cause?: unknown }).cause = mkdirError;
+              throw permErr;
             }
             throw err;
           }
@@ -211,7 +212,9 @@ export class DatabaseManager {
       logger.info(`✅ Database initialized: ${this.dbPath}`);
     } catch (error: unknown) {
       const errorMessage = error instanceof Error ? error.message : String(error);
-      throw new Error(`Failed to initialize database: ${errorMessage}`, { cause: error });
+      const err = new Error(`Failed to initialize database: ${errorMessage}`);
+      (err as Error & { cause?: unknown }).cause = error;
+      throw err;
     }
   }
 
@@ -346,7 +349,9 @@ export class DatabaseManager {
       }
     } catch (error: unknown) {
       const errorMessage = error instanceof Error ? error.message : String(error);
-      throw new Error(`Migration failed: ${errorMessage}`, { cause: error });
+      const err = new Error(`Migration failed: ${errorMessage}`);
+      (err as Error & { cause?: unknown }).cause = error;
+      throw err;
     }
   }
 
