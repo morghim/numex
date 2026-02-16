@@ -32,6 +32,8 @@ export const config = {
   
   // Issue #90: Discussion phase — when true, non-command issue comments get agent Q&A reply. Set ENABLE_DISCUSSION_QA=false to disable.
   enableDiscussionQa: process.env.ENABLE_DISCUSSION_QA !== 'false',
+  // Issue #90: Optional agent type for discussion/Q&A (e.g. "discussion", "qa"). When set, agent resolution uses this type (getAgentByType); if not set or agent not found, Q&A uses default behavior. Planner remains used for planning.
+  discussionAgentType: process.env.DISCUSSION_AGENT_TYPE || undefined,
   // Issue #90: When set, add this label to the issue when /proceed-to-plan is used (e.g. "ready-for-planning"). Optional.
   proceedToPlanLabel: process.env.PROCEED_TO_PLAN_LABEL || undefined,
   // Plan validation (second model step in planning workflow). Set ENABLE_PLAN_VALIDATION=false or PLAN_VALIDATION_ENABLED=false to disable.

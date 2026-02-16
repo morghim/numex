@@ -93,6 +93,7 @@ Both paths use the same planning workflow and (when enabled) validation and crea
 
 - **Discussion phase:** When `ENABLE_DISCUSSION_QA` is not `false`, non-command issue comments are routed to `handleIssueComment` (Q&A agent). Users can ask questions in the issue and get agent replies until they are ready to plan. Set `ENABLE_DISCUSSION_QA=false` to ignore non-command comments (mention-command only mode).
 - **“Proceed to planning” trigger:** Comment `@numrh-saas /proceed-to-plan` runs the same planning workflow as `/plan`. Use it when discussion is done and you want to generate the plan. See [WEBHOOK_COMMANDS.md](WEBHOOK_COMMANDS.md).
+- **Optional discussion / Q&A agent type:** Set `DISCUSSION_AGENT_TYPE` (e.g. `discussion`, `qa`) to use that agent type for agent resolution during Q&A. When set, `handleIssueComment` calls `agentService.getAgentByType(workspacePath, config.discussionAgentType)`; if an agent is found it is used for resolution (planning continues to use the planner agent type). Omit to use default Q&A behavior.
 - **Optional issue label:** Set `PROCEED_TO_PLAN_LABEL` (e.g. `ready-for-planning`) to add that label to the issue when `/proceed-to-plan` is used. Omit to skip.
 
 ---
@@ -106,6 +107,7 @@ Issue #90 adds three feature flags; **`/plan` is unchanged**: it still runs the 
 | `ENABLE_DISCUSSION_QA` | `config.enableDiscussionQa` | Non-command issue comments are ignored; no Q&A agent. |
 | `ENABLE_PLAN_VALIDATION` or `PLAN_VALIDATION_ENABLED` | `config.planValidationEnabled` | Plan validation activity returns approved immediately; no second-model validation. |
 | `ENABLE_CREATE_ISSUES_FROM_PLAN` | `config.enableCreateIssuesFromPlan` | Workflow does not run create-issues-from-plan; only MCP todos from plan. |
+| `DISCUSSION_AGENT_TYPE` | `config.discussionAgentType` | Optional. When set (e.g. `discussion`, `qa`), Q&A phase uses this agent type for resolution (`getAgentByType`). Planner remains used for planning. Omit for default. |
 
 **Validation timeout/skip:** `PLAN_VALIDATION_TIMEOUT_MS` (default 24h) is how long to wait for human approval before applying skip behavior. `PLAN_VALIDATION_SKIP_IF_TIMEOUT` can be `approve` (treat as approved, run create-issues), `reject` (treat as rejected), or `skip-create` (default): do **not** run create-issues and post a comment on the issue explaining that validation timed out and how to approve and run create-issues later (e.g. `/approve-plan` then CLI `workflow create-issues-from-plan`).
 
