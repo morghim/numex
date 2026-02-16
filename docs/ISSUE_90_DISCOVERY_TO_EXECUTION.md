@@ -34,6 +34,12 @@ The epic is structured in four phases:
 
 ---
 
+## Scope creep (build order)
+
+To limit scope creep, the epic is built **in order**: (1) **discussion + trigger** → (2) **validation** → (3) **create issues** → (4) **orchestration**. Each phase depends on the previous; no phase is skipped. Implementation follows this order: discussion (Q&A in issue comments) and `/proceed-to-plan` (and CLI discovery) first; then plan validation activity and storage; then create-issues-from-plan activity gated on validation; orchestration is the existing todo-loop/agent-coordination with no new workflow. This keeps the scope bounded and avoids building execution changes before the trigger and validation are in place.
+
+---
+
 ## Current state (baseline)
 
 **Issue-opened flow:** `/plan` → `planningWorkflow` → internal todos only.
