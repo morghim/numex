@@ -276,6 +276,52 @@ describe('Webhook Integration Tests', () => {
       expect(response.body.status).toBe('accepted');
       expect(webhookHandlers.handleMentionCommandFromIssueComment).toHaveBeenCalled();
     });
+
+    it('should dispatch issue_comment with /validate-implementation to mention handler', async () => {
+      vi.mocked(webhookHandlers.handleMentionCommandFromIssueComment).mockResolvedValue(undefined);
+
+      const payload = JSON.stringify({
+        action: 'created',
+        issue: { number: 456 },
+        comment: { body: '@numrh-saas /validate-implementation' },
+        repository: { full_name: 'owner/repo' },
+      });
+      const signature = generateSignature(payload);
+
+      const response = await request(app)
+        .post('/')
+        .set('Content-Type', 'application/json')
+        .set('X-GitHub-Event', 'issue_comment')
+        .set('X-Hub-Signature-256', signature)
+        .send(payload)
+        .expect(202);
+
+      expect(response.body.status).toBe('accepted');
+      expect(webhookHandlers.handleMentionCommandFromIssueComment).toHaveBeenCalled();
+    });
+
+    it('should dispatch issue_comment with /fix-validate to mention handler', async () => {
+      vi.mocked(webhookHandlers.handleMentionCommandFromIssueComment).mockResolvedValue(undefined);
+
+      const payload = JSON.stringify({
+        action: 'created',
+        issue: { number: 456 },
+        comment: { body: '@numrh-saas /fix-validate' },
+        repository: { full_name: 'owner/repo' },
+      });
+      const signature = generateSignature(payload);
+
+      const response = await request(app)
+        .post('/')
+        .set('Content-Type', 'application/json')
+        .set('X-GitHub-Event', 'issue_comment')
+        .set('X-Hub-Signature-256', signature)
+        .send(payload)
+        .expect(202);
+
+      expect(response.body.status).toBe('accepted');
+      expect(webhookHandlers.handleMentionCommandFromIssueComment).toHaveBeenCalled();
+    });
   });
 
   describe('Event-driven automation (Issue #88)', () => {
