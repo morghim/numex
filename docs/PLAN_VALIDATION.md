@@ -63,20 +63,15 @@ When validation is disabled or fails, `validationGaps` is `[]` or omitted. Downs
 
 ---
 
-## Cover-gaps loop (Step 6b)
+## Cover-gaps (revise loop) — not in use
 
-When the first validation (Step 6a) returns one or more gaps, the workflow may **revise the plan** to address them, then **re-validate**, up to **2 times** (configurable via `PLAN_COVER_GAPS_MAX_ITERATIONS` in code).
-
-1. **When:** After Step 6a, only if `validationGaps.length > 0`. Loop runs at most 2 iterations.
-2. **Each iteration:** Build a "revise plan" prompt (current plan + gap descriptions and suggested fixes), call the **planner** again via `getAgentResponseActivity` (same session/workspace), parse with `parsePlanningOutput` / `planningContractToMarkdown`, then call `validatePlanActivity` again.
-3. **Output:** The **final plan** (after 0, 1, or 2 revise rounds) is used for todo extraction, GitHub comment, and workflow result. **Final `validationGaps`** are the last validation result (may still be non-empty).
-4. **Failures:** If the revise call, parse, or re-validation throws, the loop **breaks** and the workflow keeps the **last good plan** and last known gaps (or empty). The workflow **never fails** because of cover-gaps.
+The workflow currently uses **one plan and one validation** only. There is **no cover-gaps loop**: when validation returns gaps, the workflow does not revise the plan or re-validate. The same plan is used for todo extraction, GitHub comment, and workflow output; `validationGaps` in the output are those from the single validation call. A cover-gaps loop (revise plan up to 2 times, then re-validate) was previously implemented and reverted; the design and rollback order are documented in **ISSUE_82_EXECUTION_PLAN.md** if needed for a future re-introduction.
 
 ---
 
 ## Related files
 
-- **Workflow:** `src/temporal/workflows/planning.workflow.ts` — Step 6a (validation), Step 6b (cover-gaps loop), `validationGaps` on output, optional “Plan validation gaps” section in GitHub comment.
+- **Workflow:** `src/temporal/workflows/planning.workflow.ts` — Step 6a (validation only), `validationGaps` on output, optional “Plan validation gaps” section in GitHub comment.
 - **Activity:** `src/temporal/activities/plan-validation.activities.ts`
 - **Contract:** `src/contracts/plan-validation.contract.ts`
 - **Config:** `src/config/index.ts` — `planValidationEnabled`, `modelRouting.planValidation`
