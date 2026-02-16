@@ -29,6 +29,10 @@ Table of files for agent-coordination, build activities, planning, automation, w
 | **GitHub activities (PR)** | `src/temporal/activities/github-activities-pr-create.ts` | `createDraftPullRequestActivity`; **add** `markPullRequestReadyForReviewActivity` (or equivalent) calling `gh pr ready`. |
 | **GitHub service** | `src/services/github.ts` | `createDraftPullRequest` (draft PR); **add** `markPrReadyForReview(repo, prNumber)` using GitHub API or `gh pr ready`. |
 | **Config** | `src/config/index.ts` | Feature flags: `planValidationEnabled`, `enableCreateIssuesFromPlan`, etc.; **add** e.g. `enableAutoMarkPrReady` / `enablePrReviewOnReady` for safe rollout. |
+| **Comment builders** | `src/temporal/workflows/agent-coordination/comment-builders.ts` | String helpers for workflow comments (start, completion, error, workspace instructions); used by agent-coordination workflow. |
+| **Plan helpers** | `src/temporal/workflows/agent-coordination/plan-helpers.ts` | `determineIsShortTask`, `buildPlanLines`, `formatPlan`; used by agent-coordination for plan formatting. |
+| **GitHub activities barrel** | `src/temporal/activities/github.activities.ts` | Re-exports from `github-activities-pr-create`, `github-activities-comments`, etc.; add export for mark-PR-ready when implemented. |
+| **Webhook types** | `src/webhook/webhook.types.ts` | Minimal types for GitHub webhook payloads (`GitHubPullRequest`, `GitHubWebhookPayload`, etc.); used by PR handler and routes. |
 
 ---
 
