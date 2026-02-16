@@ -180,6 +180,8 @@ async function run() {
       connectSessionToIssueActivity: sessionActivities.connectSessionToIssueActivity,
       // Plan validation activities
       validatePlanActivity: planValidationActivities.validatePlanActivity,
+      savePlanValidationPendingActivity: planValidationActivities.savePlanValidationPendingActivity,
+      getOrSetPlanValidationResultActivity: planValidationActivities.getOrSetPlanValidationResultActivity,
       // Task activities
       updateTaskStateActivity: taskActivities.updateTaskStateActivity,
       assignTaskActivity: taskActivities.assignTaskActivity,

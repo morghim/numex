@@ -63,6 +63,14 @@ When validation is disabled or fails, `validationGaps` is `[]` or omitted. Downs
 
 ---
 
+## Validation result storage and timeout/skip (Issue #90)
+
+To avoid validation blocking indefinitely: (1) When the planning workflow completes, it saves a plan validation record with result `pending` and `plan_completed_at`. (2) If no human approval/rejection is recorded before `PLAN_VALIDATION_TIMEOUT_MS` elapses, the next read applies the configured skip behavior and stores that result + timestamp. (3) Workflow input `skipHumanValidation: true` can store result `approved` immediately.
+
+**Env:** `PLAN_VALIDATION_TIMEOUT_MS` (default 24h), `PLAN_VALIDATION_SKIP_IF_TIMEOUT` (`approve` | `reject` | `skip-create`). Storage: table `plan_validations`; activities `savePlanValidationPendingActivity`, `getOrSetPlanValidationResultActivity`.
+
+---
+
 ## Related files
 
 - **Workflow:** `src/temporal/workflows/planning.workflow.ts` — Step 6a, `validationGaps` on output, optional “Plan validation gaps” section in GitHub comment.

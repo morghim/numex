@@ -85,7 +85,10 @@ const {
   retry: { maximumAttempts: 2 },
 });
 
-const { validatePlanActivity } = proxyActivities<typeof planValidationActivities>({
+const {
+  validatePlanActivity,
+  savePlanValidationPendingActivity,
+} = proxyActivities<typeof planValidationActivities>({
   startToCloseTimeout: '3 minutes',
   retry: { maximumAttempts: 1 },
 });
@@ -701,6 +704,22 @@ export async function planningWorkflow(
       todoCount: result.todos.length,
       note: 'Todos are accessible via MCP using taskId',
     });
+
+    // Issue #90: Store validation pending (result + timestamp) so create-issues can gate on timeout/skip.
+    if (task.projectId && githubRepo && input.githubIssueNumber) {
+      try {
+        await savePlanValidationPendingActivity({
+          workspacePath: input.workspacePath,
+          projectId: task.projectId,
+          taskId,
+          repo: githubRepo,
+          issueNumber: input.githubIssueNumber,
+          skipHumanValidation: false,
+        });
+      } catch (err: any) {
+        log.warn('Could not save plan validation pending (non-fatal)', { error: err?.message });
+      }
+    }
 
     return result;
   } catch (error: any) {

@@ -1,12 +1,14 @@
 /**
  * Plan-validation activities
  * Temporal activities for validating a generated plan against goal and issue context (second model).
+ * Also: save/get validation result + timestamp for human validation timeout/skip (Issue #90).
  */
 
 import { logger } from '../../utils/logger.js';
 import { config } from '../../config/index.js';
 import { cursorAgentService } from '../../services/cursor-agent.service.js';
 import { modelRoutingService } from '../../services/model-routing.service.js';
+import { planValidationService } from '../../services/plan-validation.service.js';
 import {
   parsePlanValidationOutput,
   type PlanValidationGap,
@@ -120,5 +122,85 @@ export async function validatePlanActivity(
       error: (error as Error).message,
     });
     return { gaps: [] };
+  }
+}
+
+// ─── Validation result storage (Issue #90: timeout / skip validation) ───────
+
+export interface SavePlanValidationPendingInput {
+  workspacePath: string;
+  projectId: string;
+  taskId: string;
+  repo: string;
+  issueNumber: number;
+  /** When true, store result as 'approved' immediately so create-issues is not blocked. */
+  skipHumanValidation?: boolean;
+}
+
+/**
+ * Saves a plan validation record with result 'pending' (or 'approved' if skipHumanValidation).
+ * Call when planning workflow completes so downstream can gate create-issues on getOrSetPlanValidationResult.
+ */
+export async function savePlanValidationPendingActivity(input: SavePlanValidationPendingInput): Promise<{ saved: boolean }> {
+  try {
+    await planValidationService.savePending({
+      workspacePath: input.workspacePath,
+      projectId: input.projectId,
+      taskId: input.taskId,
+      repo: input.repo,
+      issueNumber: input.issueNumber,
+      validationResult: input.skipHumanValidation ? 'approved' : 'pending',
+    });
+    logger.info('✅ [Activity] Plan validation pending saved', {
+      taskId: input.taskId,
+      skipHumanValidation: input.skipHumanValidation,
+    });
+    return { saved: true };
+  } catch (error: unknown) {
+    logger.warn('⚠️ [Activity] Failed to save plan validation pending', { error: (error as Error).message });
+    return { saved: false };
+  }
+}
+
+export interface GetOrSetPlanValidationResultInput {
+  workspacePath: string;
+  projectId: string;
+  taskId: string;
+}
+
+export interface GetOrSetPlanValidationResultOutput {
+  result: 'approved' | 'rejected' | 'skipped';
+  resultAt: string;
+  reason: string | null;
+  fromTimeout: boolean;
+}
+
+function toOutput(decision: { result: string; resultAt: string; reason: string | null; fromTimeout: boolean }): GetOrSetPlanValidationResultOutput {
+  return {
+    result: decision.result as 'approved' | 'rejected' | 'skipped',
+    resultAt: decision.resultAt,
+    reason: decision.reason,
+    fromTimeout: decision.fromTimeout,
+  };
+}
+
+/**
+ * Returns the validation decision for this task, applying timeout/skip if still pending and timeout elapsed.
+ * Use to gate "create issues from plan": only run when result === 'approved'.
+ * Returns null if no record exists or still pending and timeout not yet reached.
+ */
+export async function getOrSetPlanValidationResultActivity(
+  input: GetOrSetPlanValidationResultInput
+): Promise<GetOrSetPlanValidationResultOutput | null> {
+  try {
+    const decision = await planValidationService.getOrSetWithTimeout(
+      input.workspacePath,
+      input.projectId,
+      input.taskId
+    );
+    return decision ? toOutput(decision) : null;
+  } catch (error: unknown) {
+    logger.warn('⚠️ [Activity] getOrSetPlanValidationResult failed', { error: (error as Error).message });
+    return null;
   }
 }
