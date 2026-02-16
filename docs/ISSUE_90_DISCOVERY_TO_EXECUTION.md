@@ -21,6 +21,19 @@ Summary: **Discussion (Q&A in issue comments) → trigger (e.g. `/proceed-to-pla
 
 ---
 
+## Phases
+
+The epic is structured in four phases:
+
+| Phase | Description |
+|-------|-------------|
+| **(1) Discussion & trigger** | Q&A in issue comments (optional agent); user triggers planning with e.g. `/proceed-to-plan` (webhook or CLI). Separates “discussion” from “planning” so the plan runs only when the user is ready. |
+| **(2) Plan validation** | After the plan is produced: automated validation (`validatePlanActivity`) and/or human validation (timeout, `/approve-plan`, `/reject-plan`). Result stored in `plan_validations`; used to gate the next phase. |
+| **(3) Create issues/tasks from plan** | When validation is approved: create GitHub issues and/or MCP tasks from plan items; link to parent issue. Gated on validation result (and timeout/skip config). |
+| **(4) Orchestration** | Existing execution: todo-loop and agent-coordination work on the created issues/tasks. No new orchestration workflow; planning workflow chains plan → validate → save storage → optionally create-issues, then execution proceeds as today. |
+
+---
+
 ## Current state (baseline)
 
 **Issue-opened flow:** `/plan` → `planningWorkflow` → internal todos only.
