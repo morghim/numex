@@ -40,6 +40,8 @@ export const config = {
   planValidationTimeoutMs: parseInt(process.env.PLAN_VALIDATION_TIMEOUT_MS || '86400000', 10), // default 24h
   // When timeout is reached: 'approve' = treat as approved and allow create-issues; 'reject' = treat as rejected; 'skip-create' = do not run create-issues, post comment.
   planValidationSkipIfTimeout: (process.env.PLAN_VALIDATION_SKIP_IF_TIMEOUT || 'skip-create') as 'approve' | 'reject' | 'skip-create',
+  // Create GitHub issues from plan todos when validation is approved. Set ENABLE_CREATE_ISSUES_FROM_PLAN=false to disable.
+  enableCreateIssuesFromPlan: process.env.ENABLE_CREATE_ISSUES_FROM_PLAN !== 'false',
   // Model configuration
   // Default to 'auto' if MODEL env var is not set (agent will use its default model)
   model: process.env.MODEL || 'auto',

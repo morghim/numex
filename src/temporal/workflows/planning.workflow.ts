@@ -13,6 +13,7 @@ import type * as githubActivities from '../activities/github.activities.js';
 import type * as contextPackActivities from '../activities/context-pack.activities.js';
 import type * as sessionActivities from '../activities/session.activities.js';
 import type * as planValidationActivities from '../activities/plan-validation.activities.js';
+import type * as createIssuesFromPlanActivities from '../activities/create-issues-from-plan.activities.js';
 import {
   parsePlanningOutput,
   planningContractToMarkdown,
@@ -93,6 +94,11 @@ const {
   retry: { maximumAttempts: 1 },
 });
 
+const { createIssuesFromPlanActivity } = proxyActivities<typeof createIssuesFromPlanActivities>({
+  startToCloseTimeout: '5 minutes',
+  retry: { maximumAttempts: 1 },
+});
+
 const GITHUB_COMMENT_SAFE_MAX = 50000;
 const PLAN_CHUNK_MAX = 47000;
 
@@ -167,6 +173,10 @@ export interface PlanningWorkflowInput {
       deletions: number;
     }>;
   };
+  /** When true, run create-issues-from-plan after saving validation pending (gated on approval). */
+  createIssuesAfterPlan?: boolean;
+  /** When true, store validation as approved so create-issues can run without human approval. */
+  skipHumanValidation?: boolean;
 }
 
 export interface PlanningWorkflowOutput {
@@ -706,6 +716,7 @@ export async function planningWorkflow(
     });
 
     // Issue #90: Store validation pending (result + timestamp) so create-issues can gate on timeout/skip.
+    const skipHumanValidation = input.skipHumanValidation ?? false;
     if (task.projectId && githubRepo && input.githubIssueNumber) {
       try {
         await savePlanValidationPendingActivity({
@@ -714,10 +725,27 @@ export async function planningWorkflow(
           taskId,
           repo: githubRepo,
           issueNumber: input.githubIssueNumber,
-          skipHumanValidation: false,
+          skipHumanValidation,
         });
       } catch (err: any) {
         log.warn('Could not save plan validation pending (non-fatal)', { error: err?.message });
+      }
+
+      // Issue #90: Optionally run create-issues-from-plan (gated on validation approval inside activity).
+      if (input.createIssuesAfterPlan && githubRepo && input.githubIssueNumber) {
+        try {
+          const createResult = await createIssuesFromPlanActivity({
+            workspacePath: input.workspacePath,
+            repo: githubRepo,
+            parentIssueNumber: input.githubIssueNumber,
+          });
+          log.info('Create issues from plan', {
+            created: createResult.created,
+            reason: createResult.reason,
+          });
+        } catch (err: any) {
+          log.warn('Create issues from plan failed (non-fatal)', { error: err?.message });
+        }
       }
     }
 

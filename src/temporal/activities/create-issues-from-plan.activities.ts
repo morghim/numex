@@ -1,0 +1,106 @@
+/**
+ * Create issues from plan (Issue #90)
+ * Gates on plan validation result; creates GitHub issues from plan todos and links to parent issue.
+ */
+
+import { logger } from '../../utils/logger.js';
+import { config } from '../../config/index.js';
+import { container } from '../../container.js';
+import { planValidationService } from '../../services/plan-validation.service.js';
+import { mapWorkspacePath } from '../../utils/workspace-path.js';
+
+export interface CreateIssuesFromPlanInput {
+  workspacePath: string;
+  repo: string;
+  parentIssueNumber: number;
+}
+
+export interface CreateIssuesFromPlanOutput {
+  created: number;
+  issueNumbers: number[];
+  reason?: string;
+}
+
+/**
+ * Creates GitHub issues from plan todos when validation is approved.
+ * Gate: only runs when getOrSetWithTimeout returns result === 'approved'.
+ * Uses todoService.getTodosByTask and github.createIssue; each issue body includes "Parent: #parentIssueNumber".
+ */
+export async function createIssuesFromPlanActivity(
+  input: CreateIssuesFromPlanInput
+): Promise<CreateIssuesFromPlanOutput> {
+  if (!config.enableCreateIssuesFromPlan) {
+    logger.info('🔒 [Activity] Create issues from plan disabled (ENABLE_CREATE_ISSUES_FROM_PLAN=false)');
+    return { created: 0, issueNumbers: [], reason: 'disabled' };
+  }
+
+  const workspacePath = mapWorkspacePath(input.workspacePath);
+  const { projectService, taskService, todoService, github: githubService } = container;
+  const { repo, parentIssueNumber } = input;
+
+  const project = await projectService.getProjectByWorkspace(workspacePath);
+  if (!project) {
+    logger.warn('⚠️ [Activity] Create issues from plan: project not found', { workspacePath });
+    return { created: 0, issueNumbers: [], reason: 'project_not_found' };
+  }
+
+  const tasks = await taskService.getTasksByProject(workspacePath);
+  const task = tasks.find((t) => t.githubIssueNumber === parentIssueNumber);
+  if (!task) {
+    logger.warn('⚠️ [Activity] Create issues from plan: task not found for issue', { parentIssueNumber });
+    return { created: 0, issueNumbers: [], reason: 'task_not_found' };
+  }
+
+  const decision = await planValidationService.getOrSetWithTimeout(
+    workspacePath,
+    project.project.id,
+    task.id
+  );
+  if (!decision) {
+    logger.info('🔒 [Activity] Create issues from plan: no validation record or still pending', {
+      taskId: task.id,
+    });
+    return { created: 0, issueNumbers: [], reason: 'no_validation_record_or_pending' };
+  }
+  if (decision.result !== 'approved') {
+    logger.info('🔒 [Activity] Create issues from plan: validation not approved', {
+      result: decision.result,
+      reason: decision.reason,
+    });
+    return { created: 0, issueNumbers: [], reason: decision.result };
+  }
+
+  const todos = await todoService.getTodosByTask(workspacePath, task.id);
+  if (todos.length === 0) {
+    logger.info('📋 [Activity] Create issues from plan: no todos for task', { taskId: task.id });
+    return { created: 0, issueNumbers: [] };
+  }
+
+  const issueNumbers: number[] = [];
+  for (const todo of todos) {
+    const body = [
+      todo.description || '',
+      '',
+      `---`,
+      `Parent: #${parentIssueNumber}`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+    const num = await githubService.createIssue(repo, todo.title, body);
+    if (num !== undefined) {
+      issueNumbers.push(num);
+      logger.info('✅ [Activity] Created issue from plan todo', {
+        todoId: todo.id,
+        title: todo.title,
+        issueNumber: num,
+      });
+    }
+  }
+
+  logger.info('✅ [Activity] Create issues from plan completed', {
+    taskId: task.id,
+    created: issueNumbers.length,
+    issueNumbers,
+  });
+  return { created: issueNumbers.length, issueNumbers };
+}

@@ -1,13 +1,18 @@
 /**
  * Workflow CLI Commands
+ * Includes discovery-to-execution: start planning workflow from CLI (same as /proceed-to-plan).
  */
 
 import { Command } from 'commander';
 import { formatSuccess, formatError, formatInfo, formatSection } from '../utils/output.js';
 import { createTemporalClient } from '../../temporal/client.js';
 import { taskSchedulerWorkflow } from '../../temporal/workflows/task-scheduler.workflow.js';
+import { planningWorkflow } from '../../temporal/workflows/planning.workflow.js';
 import { getTemporalConfig } from '../../config/temporal.config.js';
 import { selectProject } from '../utils/prompts.js';
+import { container } from '../../container.js';
+import { getIssueDetailsForPrompt } from '../../webhook/utils/activity-wrappers.js';
+import { createIssuesFromPlanActivity } from '../../temporal/activities/create-issues-from-plan.activities.js';
 
 export function registerWorkflowCommands(program: Command) {
   const workflowCmd = program
@@ -90,6 +95,163 @@ export function registerWorkflowCommands(program: Command) {
         formatInfo('Workflow retry');
         formatInfo('Use Temporal UI or CLI to retry workflows');
         formatInfo('Temporal UI: http://localhost:8080');
+      } catch (error: unknown) {
+        formatError(error instanceof Error ? error.message : String(error));
+        process.exit(1);
+      }
+    });
+
+  // Discovery-to-execution: start planning workflow (same flow as /proceed-to-plan in webhook)
+  workflowCmd
+    .command('discovery')
+    .description(
+      'Start discovery-to-execution: run planning workflow for a repo/issue (same as @numrh-saas /proceed-to-plan). Creates or finds task, then starts planning workflow.'
+    )
+    .requiredOption('--repo <owner/repo>', 'GitHub repo (e.g. owner/repo)')
+    .requiredOption('--issue <number>', 'GitHub issue number', (v) => parseInt(v, 10))
+    .option('--workspace <path>', 'Workspace path (default: select or config.workspacePath)')
+    .action(async (options: { repo: string; issue: number; workspace?: string }) => {
+      try {
+        const workspacePath = options.workspace || (await selectProject()) || undefined;
+        if (!workspacePath) {
+          formatError('No workspace. Use --workspace <path> or set WORKSPACE_PATH.');
+          process.exit(1);
+        }
+
+        const { projectService, taskService } = container;
+        const repo = options.repo.trim();
+        const issueNum = options.issue;
+        if (isNaN(issueNum) || issueNum < 1) {
+          formatError('--issue must be a positive number');
+          process.exit(1);
+        }
+
+        formatSection('Discovery (planning workflow)');
+        formatInfo(`Repo: ${repo}, Issue: #${issueNum}, Workspace: ${workspacePath}`);
+
+        const details = await getIssueDetailsForPrompt(repo, issueNum);
+        const prompt = [
+          `Create a practical execution plan for Issue #${issueNum}.`,
+          '',
+          'Context:',
+          `Title: ${details.title}`,
+          details.url ? `URL: ${details.url}` : '',
+          details.body ? `Description:\n${details.body}` : 'Description: (empty)',
+        ]
+          .filter(Boolean)
+          .join('\n');
+
+        const project = await projectService.getProjectByWorkspace(workspacePath);
+        if (!project) {
+          formatError('Project not found for workspace. Run from a project directory or set --workspace.');
+          process.exit(1);
+        }
+
+        const tasks = await taskService.getTasksByProject(workspacePath);
+        let task = tasks.find((t) => t.githubIssueNumber === issueNum);
+        if (!task) {
+          task = await taskService.createTask(
+            workspacePath,
+            {
+              projectId: project.project.id,
+              githubIssueNumber: issueNum,
+              title: details.title || `Issue #${issueNum}`,
+              description: details.body || '',
+              state: 'BACKLOG',
+              priority: 'MEDIUM',
+              filesToModify: [],
+              filesToRead: [],
+              filesToIgnore: [],
+              dependencies: [],
+              blockers: [],
+            },
+            {
+              workflowName: 'cli-workflow-discovery',
+              activityName: 'discovery',
+              source: 'cli',
+              workspaceSource: options.workspace ? 'cli-option' : 'config.workspacePath',
+              additionalInfo: { issueNumber: issueNum, repo },
+            }
+          );
+        }
+
+        const client = await createTemporalClient();
+        const temporalCfg = getTemporalConfig();
+        const workflowId = `plan-${issueNum}-${Date.now()}`;
+        const workflowInput = {
+          workspacePath,
+          taskId: task.id,
+          githubIssueNumber: issueNum,
+          prompt,
+          title: details.title,
+          description: details.body ?? '',
+          projectId: project.project.id,
+          issueDetails: {
+            title: details.title,
+            body: details.body ?? '',
+            url: details.url,
+            number: issueNum,
+          },
+        };
+
+        await client.workflow.start(planningWorkflow, {
+          taskQueue: temporalCfg.taskQueue,
+          workflowId,
+          args: [workflowInput],
+        });
+
+        formatSuccess('Planning workflow started.');
+        console.log(`   Workflow ID: ${workflowId}`);
+        console.log(`   Task ID: ${task.id}`);
+        console.log(`   Monitor: npm run cli workflow status ${workflowId}`);
+      } catch (error: unknown) {
+        formatError(error instanceof Error ? error.message : String(error));
+        process.exit(1);
+      }
+    });
+
+  // Create GitHub issues from plan (gated on validation approval)
+  workflowCmd
+    .command('create-issues-from-plan')
+    .description(
+      'Create GitHub issues from plan todos (Issue #90). Runs only when plan validation is approved (or timeout/skip approves). Use after planning workflow has run and validation is set.'
+    )
+    .requiredOption('--repo <owner/repo>', 'GitHub repo (e.g. owner/repo)')
+    .requiredOption('--issue <number>', 'Parent GitHub issue number', (v) => parseInt(v, 10))
+    .option('--workspace <path>', 'Workspace path (default: select or config.workspacePath)')
+    .action(async (options: { repo: string; issue: number; workspace?: string }) => {
+      try {
+        const workspacePath = options.workspace || (await selectProject()) || undefined;
+        if (!workspacePath) {
+          formatError('No workspace. Use --workspace <path> or set WORKSPACE_PATH.');
+          process.exit(1);
+        }
+
+        const repo = options.repo.trim();
+        const issueNum = options.issue;
+        if (isNaN(issueNum) || issueNum < 1) {
+          formatError('--issue must be a positive number');
+          process.exit(1);
+        }
+
+        formatSection('Create issues from plan');
+        formatInfo(`Repo: ${repo}, Parent issue: #${issueNum}, Workspace: ${workspacePath}`);
+
+        const result = await createIssuesFromPlanActivity({
+          workspacePath,
+          repo,
+          parentIssueNumber: issueNum,
+        });
+
+        if (result.created === 0) {
+          if (result.reason) {
+            formatInfo(`Skipped: ${result.reason}`);
+          } else {
+            formatInfo('No issues created (no todos or disabled).');
+          }
+        } else {
+          formatSuccess(`Created ${result.created} issue(s): #${result.issueNumbers.join(', #')}`);
+        }
       } catch (error: unknown) {
         formatError(error instanceof Error ? error.message : String(error));
         process.exit(1);
