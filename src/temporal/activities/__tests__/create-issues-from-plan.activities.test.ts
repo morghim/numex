@@ -202,6 +202,17 @@ describe('createIssuesFromPlanActivity', () => {
     expect(out.issueNumbers).toEqual([201, 202]);
   });
 
+  it('returns reason disabled and skips project/validation when enableCreateIssuesFromPlan is false', async () => {
+    (config as { enableCreateIssuesFromPlan?: boolean }).enableCreateIssuesFromPlan = false;
+
+    const out = await createIssuesFromPlanActivity(baseInput);
+
+    expect(out).toEqual({ created: 0, issueNumbers: [], reason: 'disabled' });
+    expect(mockGetProjectByWorkspace).not.toHaveBeenCalled();
+    expect(mockGetOrSetWithTimeout).not.toHaveBeenCalled();
+    (config as { enableCreateIssuesFromPlan?: boolean }).enableCreateIssuesFromPlan = true;
+  });
+
   it('returns github_issues_disabled when createGitHubIssuesFromPlan is false', async () => {
     (config as { createGitHubIssuesFromPlan?: boolean }).createGitHubIssuesFromPlan = false;
     mockGetProjectByWorkspace.mockResolvedValue({
