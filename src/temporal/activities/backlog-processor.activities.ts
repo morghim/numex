@@ -8,7 +8,7 @@ import { githubCLI } from '../../services/github-cli.service.js';
 import { projectService } from '../../services/project.service.js';
 import { analyzeCodebase } from '../../services/codebase-analysis.service.js';
 import { setupAgents } from '../../services/agent-setup.service.js';
-import path from 'path';
+import * as path from 'path';
 
 export interface BacklogItem {
   id: string;

@@ -113,11 +113,11 @@ export function buildWorkflowGuidanceLines(
   githubIssueNumber: number | null,
   decisionResult: {
     decision: {
-      score: number;
-      confidence: number;
-      scoreBreakdown: { risk: number };
-      routing: Array<{ stage: string; model: string }>;
-      requiresEscalation: boolean;
+      score?: number;
+      confidence?: number;
+      scoreBreakdown?: { risk?: number };
+      routing?: Array<{ stage?: string; model?: string }>;
+      requiresEscalation?: boolean;
       escalationReason?: string;
     };
     suggestions: {
@@ -138,11 +138,16 @@ export function buildWorkflowGuidanceLines(
   }
   if (decisionResult) {
     const d = decisionResult.decision;
+    const score = d.score ?? 0;
+    const confidence = d.confidence ?? 0;
+    const risk = d.scoreBreakdown?.risk ?? 0;
+    const routing = d.routing ?? [];
+    const requiresEscalation = d.requiresEscalation ?? false;
     lines.push(
-      `Decision policy score: ${d.score.toFixed(2)} | confidence: ${d.confidence.toFixed(2)} | risk: ${d.scoreBreakdown.risk.toFixed(2)}.`
+      `Decision policy score: ${score.toFixed(2)} | confidence: ${confidence.toFixed(2)} | risk: ${risk.toFixed(2)}.`
     );
-    lines.push(`Model routing: ${d.routing.map((r) => `${r.stage}:${r.model}`).join(', ')}.`);
-    if (d.requiresEscalation) {
+    lines.push(`Model routing: ${routing.map((r) => `${r.stage ?? ''}:${r.model ?? ''}`).join(', ')}.`);
+    if (requiresEscalation) {
       lines.push(
         `Escalation required (${d.escalationReason || 'policy-gate'}): run explicit critic/reviewer checkpoint before finalizing.`
       );

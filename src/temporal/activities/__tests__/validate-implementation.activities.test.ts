@@ -99,7 +99,7 @@ describe('runValidateImplementationActivity', () => {
 
 describe('buildValidateImplementationStoredResult', () => {
   it('builds result with kind and runAt', () => {
-    const output = { coverageReport: 'OK', gaps: [{ description: 'Fix X', severity: 'low' }] };
+    const output = { coverageReport: 'OK', gaps: [{ description: 'Fix X', severity: 'low' as const }] };
     const result = buildValidateImplementationStoredResult(output);
 
     expect(result.kind).toBe('validate-implementation');

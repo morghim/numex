@@ -94,6 +94,7 @@ describe('learning-loop-auto-rule', () => {
   describe('generateRuleContent', () => {
     it('produces frontmatter and description', () => {
       const feedback = {
+        projectId: 'test-project',
         issueType: 'Missing validation',
         description: 'Add null check',
         file: 'src/auth.ts',
@@ -110,6 +111,7 @@ describe('learning-loop-auto-rule', () => {
 
     it('uses **/* when file is empty (no extension)', () => {
       const feedback = {
+        projectId: 'test-project',
         issueType: 'Bug',
         description: 'Fix',
         file: '',

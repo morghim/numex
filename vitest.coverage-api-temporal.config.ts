@@ -3,7 +3,7 @@
  * Usage: npx vitest run --coverage --config vitest.coverage-api-temporal.config.ts
  */
 import { defineConfig } from 'vitest/config';
-import path from 'path';
+import * as path from 'path';
 
 export default defineConfig({
   test: {
