@@ -14,7 +14,8 @@ export function escapeShell(str: string): string {
 }
 
 /**
- * Execute shell command and return promise
+ * Execute shell command and return promise.
+ * Only install-deps callers (agent-workspace, workspace-snapshot, build.activities) pass options.env (NODE_ENV=development); all other execCommand usages are unchanged and inherit process env.
  */
 export async function execCommand(command: string, options?: { cwd?: string; env?: NodeJS.ProcessEnv }): Promise<{ stdout: string; stderr: string }> {
   const { exec } = await import('child_process');
