@@ -47,7 +47,7 @@ export async function createWorkspaceSnapshotActivity(
 
     return destinationPath;
   } catch (error: unknown) {
-    throw new Error(`Failed to create workspace snapshot: ${(error as Error).message}`, { cause: error });
+    throw Object.assign(new Error(`Failed to create workspace snapshot: ${(error as Error).message}`), { cause: error });
   }
 }
 
@@ -337,7 +337,7 @@ export async function resolveSnapshotWorkspaceForIssueActivity(
     logger.error(`   Repo: ${repo}`);
     logger.error(`   Issue #: ${issueNum}`);
     logger.error(`   Error: ${errorMessage}`);
-    throw new Error(`Failed to resolve snapshot workspace: ${errorMessage}`, { cause: error });
+    throw Object.assign(new Error(`Failed to resolve snapshot workspace: ${errorMessage}`), { cause: error });
   }
 }
 

@@ -5,9 +5,9 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import fs from 'fs/promises';
-import path from 'path';
-import os from 'os';
+import { promises as fs } from 'fs';
+import * as path from 'path';
+import * as os from 'os';
 import { execCommand } from '../../../utils/shell.js';
 
 describe('Install with NODE_ENV=development installs devDependencies', () => {

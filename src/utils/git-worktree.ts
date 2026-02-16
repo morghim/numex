@@ -164,7 +164,7 @@ export async function createWorktree(
       } catch (cleanupError) {
         const errorMessage = cleanupError instanceof Error ? cleanupError.message : String(cleanupError);
         logger.error(`❌ Failed to cleanup stale directory: ${errorMessage}`);
-        throw new Error(`Failed to cleanup stale directory at ${worktreePath}: ${errorMessage}`, { cause: cleanupError });
+        throw Object.assign(new Error(`Failed to cleanup stale directory at ${worktreePath}: ${errorMessage}`), { cause: cleanupError });
       }
     }
 
@@ -254,7 +254,7 @@ export async function createWorktree(
   } catch (error: unknown) {
     const errorMessage = error instanceof Error ? error.message : String(error);
     logger.error(`❌ Error creating worktree: ${errorMessage}`);
-    throw new Error(`Failed to create worktree at ${worktreePath}: ${errorMessage}`, { cause: error });
+    throw Object.assign(new Error(`Failed to create worktree at ${worktreePath}: ${errorMessage}`), { cause: error });
   }
 }
 
@@ -560,7 +560,7 @@ export async function createWorktreeOnRemoteBranch(
         errorMessage.includes('is already checked out')
       ) {
         logger.warn(`⚠️  Branch ${actualLocalBranchName} is already checked out in another worktree`);
-        throw new Error(`BRANCH_ALREADY_CHECKED_OUT: ${errorMessage}`, { cause: error });
+        throw Object.assign(new Error(`BRANCH_ALREADY_CHECKED_OUT: ${errorMessage}`), { cause: error });
       }
 
       // Re-throw other errors

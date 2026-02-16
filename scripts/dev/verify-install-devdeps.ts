@@ -5,9 +5,9 @@
  * Issue #96.
  */
 
-import fs from 'fs/promises';
-import path from 'path';
-import os from 'os';
+import { promises as fs } from 'fs';
+import * as path from 'path';
+import * as os from 'os';
 import { execCommand } from '../../src/utils/shell.js';
 
 const installEnv = { ...process.env, NODE_ENV: 'development' };

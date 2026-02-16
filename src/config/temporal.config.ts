@@ -156,7 +156,7 @@ export async function createTemporalConnection(): Promise<Connection> {
     
     return connection;
   } catch (error) {
-    throw new Error(`Failed to connect to Temporal at ${config.address}: ${error}`, { cause: error });
+    throw Object.assign(new Error(`Failed to connect to Temporal at ${config.address}: ${error}`), { cause: error });
   }
 }
 

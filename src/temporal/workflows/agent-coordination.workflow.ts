@@ -17,6 +17,7 @@ import type * as todoActivities from '../activities/todo.activities.js';
 import type * as subagentActivities from '../activities/subagent.activities.js';
 import type * as skillActivities from '../activities/skill.activities.js';
 import type * as decisionActivities from '../activities/decision.activities.js';
+import type { EvaluateDecisionOutput } from '../activities/decision.activities.js';
 import type * as sessionActivities from '../activities/session.activities.js';
 import type * as learningActivities from '../activities/learning.activities.js';
 import type * as buildActivities from '../activities/build.activities.js';
@@ -264,21 +265,7 @@ function buildErrorComment(options: {
 function buildWorkflowGuidanceLines(
   isShortTask: boolean,
   githubIssueNumber: number | null,
-  decisionResult: {
-    decision: {
-      score: number;
-      confidence: number;
-      scoreBreakdown: { risk: number };
-      routing: Array<{ stage: string; model: string }>;
-      requiresEscalation: boolean;
-      escalationReason?: string;
-    };
-    suggestions: {
-      preExecution: string[];
-      duringExecution: string[];
-      postExecution: string[];
-    };
-  } | null
+  decisionResult: EvaluateDecisionOutput | null
 ): string[] {
   const lines: string[] = [
     'Use conventional commits with clear scope and small, reviewable changes.',
@@ -291,11 +278,16 @@ function buildWorkflowGuidanceLines(
   }
   if (decisionResult) {
     const d = decisionResult.decision;
+    const score = d.score ?? 0;
+    const confidence = d.confidence ?? 0;
+    const risk = d.scoreBreakdown?.risk ?? 0;
+    const routing = d.routing ?? [];
+    const requiresEscalation = d.requiresEscalation ?? false;
     lines.push(
-      `Decision policy score: ${d.score.toFixed(2)} | confidence: ${d.confidence.toFixed(2)} | risk: ${d.scoreBreakdown.risk.toFixed(2)}.`
+      `Decision policy score: ${score.toFixed(2)} | confidence: ${confidence.toFixed(2)} | risk: ${risk.toFixed(2)}.`
     );
-    lines.push(`Model routing: ${d.routing.map((r) => `${r.stage}:${r.model}`).join(', ')}.`);
-    if (d.requiresEscalation) {
+    lines.push(`Model routing: ${routing.map((r) => `${r.stage}:${r.model}`).join(', ')}.`);
+    if (requiresEscalation) {
       lines.push(
         `Escalation required (${d.escalationReason || 'policy-gate'}): run explicit critic/reviewer checkpoint before finalizing.`
       );
@@ -303,9 +295,12 @@ function buildWorkflowGuidanceLines(
       lines.push('Autonomy allowed by policy gate: continue without mandatory human checkpoint.');
     }
     const s = decisionResult.suggestions;
-    lines.push(`Pre-execution suggestion: ${s.preExecution.join(' ')}`);
-    lines.push(`During-execution suggestion: ${s.duringExecution.join(' ')}`);
-    lines.push(`Post-execution suggestion: ${s.postExecution.join(' ')}`);
+    const preExecution = s?.preExecution ?? [];
+    const duringExecution = s?.duringExecution ?? [];
+    const postExecution = s?.postExecution ?? [];
+    lines.push(`Pre-execution suggestion: ${preExecution.join(' ')}`);
+    lines.push(`During-execution suggestion: ${duringExecution.join(' ')}`);
+    lines.push(`Post-execution suggestion: ${postExecution.join(' ')}`);
   }
   return lines;
 }

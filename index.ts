@@ -10,6 +10,7 @@
 /// <reference path="./src/types/bun.d.ts" />
 /// <reference path="./src/types/opencode-sdk.d.ts" />
 /* eslint-enable @typescript-eslint/triple-slash-reference */
+// @ts-expect-error - Bun runtime optional; module may be missing when type-checking in non-Bun environments
 import { $ } from "bun";
 import * as path from "node:path"
 import { Octokit } from "@octokit/rest"
@@ -756,7 +757,7 @@ async function assertPermissions() {
     console.log(`  permission: ${permission}`)
   } catch (error) {
     console.error(`Failed to check permissions: ${error}`)
-    throw new Error(`Failed to check permissions for user ${actor}: ${error}`, { cause: error })
+    throw Object.assign(new Error(`Failed to check permissions for user ${actor}: ${error}`), { cause: error })
   }
 
   if (!["admin", "write"].includes(permission)) throw new Error(`User ${actor} does not have write permissions`)

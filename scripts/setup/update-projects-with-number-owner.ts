@@ -9,7 +9,7 @@ import { createProjectDatabase } from '../../src/database/db.js';
 import { ProjectRepository } from '../../src/database/repositories/project.repository.js';
 import { githubCLI } from '../../src/services/github-cli.service.js';
 import { projectService } from '../../src/services/project.service.js';
-import path from 'path';
+import * as path from 'path';
 
 interface ProjectToUpdate {
   workspacePath: string;
@@ -107,7 +107,7 @@ async function updateProject(
       };
     } catch (dbError: any) {
       dbManager.close();
-      throw new Error(`Database update failed: ${dbError.message}`, { cause: dbError });
+      throw Object.assign(new Error(`Database update failed: ${dbError.message}`), { cause: dbError });
     }
   } catch (error: any) {
     const errorMessage = error instanceof Error ? error.message : String(error);
