@@ -68,6 +68,22 @@ describe('Agent CLI ask command', () => {
     expect(askOpts.kb).toBe(false);
   });
 
+  it('should reject empty question and exit without calling spawnAgent', async () => {
+    const { registerAgentCommands } = await import('../agent.commands.js');
+    const { Command } = await import('commander');
+    const program = new Command();
+    registerAgentCommands(program);
+
+    const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => {}) as () => never);
+
+    // Use a single space so the argument is present but trims to empty
+    await program.parseAsync(['agent', 'ask', ' ', '--workspace', '/w'], { from: 'user' });
+
+    expect(mockSpawnAgent).not.toHaveBeenCalled();
+    expect(exitSpy).toHaveBeenCalledWith(1);
+    exitSpy.mockRestore();
+  });
+
     it('should call spawnAgentAndCollectResponse with mode ask when ask runs', async () => {
       const { registerAgentCommands } = await import('../agent.commands.js');
       const { Command } = await import('commander');

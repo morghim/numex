@@ -430,6 +430,7 @@ export function registerAgentCommands(program: Command) {
         if (!q) {
           formatError('Question cannot be empty.');
           process.exit(1);
+          return;
         }
 
         formatSection('Agent Ask');
