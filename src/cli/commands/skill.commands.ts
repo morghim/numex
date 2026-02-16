@@ -14,7 +14,8 @@ import {
   formatSection,
   toErrorMessage,
 } from '../utils/output.js';
-import { showPreviewSummary, confirmApproval, buildAddPreview } from '../utils/approval.js';
+import { showPreviewSummary, confirmApproval, buildAddPreview, confirmMultiSelect } from '../utils/approval.js';
+import { discoverSkillsFromRepo } from '../../services/repo-skills.service.js';
 import { resolveWorkspace } from '../utils/workspace.js';
 import { promises as fs } from 'fs';
 import * as path from 'path';
@@ -209,6 +210,12 @@ export function registerSkillCommands(program: Command) {
         const parsed = skillService.parseSkillContent(content);
         const name = parsed?.name || inferredName;
         const description = parsed?.description ?? '(no description)';
+
+        const validation = skillService.validateSkillDefinition(parsed);
+        if (!validation.valid) {
+          formatInfo('Validation: ' + validation.errors.join(' '));
+        }
+
         showPreviewSummary(buildAddPreview(name, sourceUrl, description), 'Skill to add');
 
         const approved = await confirmApproval({
@@ -218,6 +225,9 @@ export function registerSkillCommands(program: Command) {
         });
 
         if (approved) {
+          if (!validation.valid) {
+            formatInfo('Adding anyway (validation warnings above).');
+          }
           const skillFile = await skillService.addSkillFromContent(workspacePath, content, name);
           formatSuccess(`Added skill: ${skillFile}`);
         } else if (!options.dryRun) {
@@ -225,6 +235,104 @@ export function registerSkillCommands(program: Command) {
         }
       } catch (error: unknown) {
         formatError(`Failed to add skill: ${toErrorMessage(error)}`);
+        process.exit(1);
+      }
+    });
+
+  // Add all skills from a GitHub repo (clone → preview → approve selection → add)
+  skillCmd
+    .command('add-repo <owner/repo>')
+    .description('Clone a repo, list all SKILL.md skills, preview and add selected to workspace')
+    .option('--workspace <path>', 'Workspace path')
+    .option('--branch <branch>', 'Branch or tag (default: main)', 'main')
+    .option('--yes', 'Add all skills without prompting')
+    .option('--dry-run', 'Show preview only, do not add')
+    .action(
+      async (
+        ownerRepo: string,
+        options: { workspace?: string; branch?: string; yes?: boolean; dryRun?: boolean }
+      ) => {
+        try {
+          const workspacePath = resolveWorkspace(options);
+          formatSection('Discovering skills from repo');
+          formatInfo(`Repo: ${ownerRepo}  Branch: ${options.branch ?? 'main'}\n`);
+
+          const entries = await discoverSkillsFromRepo(ownerRepo, { branch: options.branch });
+          if (entries.length === 0) {
+            formatInfo('No SKILL.md files found in the repo.');
+            return;
+          }
+
+          const tableData = entries.map((e, i) => ({
+            '#': String(i + 1),
+            Name: e.name,
+            Description: e.description.substring(0, 50) + (e.description.length > 50 ? '...' : ''),
+            Path: e.relativePath,
+          }));
+          formatTable(tableData, ['#', 'Name', 'Description', 'Path']);
+          console.log('');
+
+          if (options.dryRun) {
+            formatInfo('Dry run: no skills will be added. Use --yes to add all.');
+            return;
+          }
+
+          const selectedNames =
+            options.yes ? entries.map((e) => e.name) : await confirmMultiSelect(entries);
+          if (selectedNames.length === 0) {
+            formatInfo('None selected.');
+            return;
+          }
+
+          const toAdd = entries.filter((e) => selectedNames.includes(e.name));
+          for (const entry of toAdd) {
+            const parsed = skillService.parseSkillContent(entry.content);
+            const validation = skillService.validateSkillDefinition(parsed);
+            if (!validation.valid) {
+              formatInfo(`[${entry.name}] Validation: ${validation.errors.join('; ')} — adding anyway.`);
+            }
+            const skillFile = await skillService.addSkillFromContent(
+              workspacePath,
+              entry.content,
+              entry.name
+            );
+            formatSuccess(`Added: ${skillFile}`);
+          }
+        } catch (error: unknown) {
+          formatError(`Failed to add skills from repo: ${toErrorMessage(error)}`);
+          process.exit(1);
+        }
+      }
+    );
+
+  // Validate a skill by name (parse and structure checks)
+  skillCmd
+    .command('validate <name>')
+    .description('Validate an existing skill (parse and structure checks)')
+    .option('--workspace <path>', 'Workspace path')
+    .option('--json', 'Output result as JSON')
+    .action(async (name: string, options: { workspace?: string; json?: boolean }) => {
+      try {
+        const workspacePath = resolveWorkspace(options);
+        const skills = await skillService.discoverSkills(workspacePath);
+        const skill = skills.find((s) => s.name.toLowerCase() === name.toLowerCase());
+        if (!skill) {
+          formatError(`Skill "${name}" not found.`);
+          process.exit(1);
+        }
+        const result = skillService.validateSkillDefinition(skill);
+        if (options.json) {
+          console.log(JSON.stringify(result, null, 2));
+          return;
+        }
+        if (result.valid) {
+          formatSuccess(`Skill "${name}" is valid.`);
+        } else {
+          formatInfo(`Skill "${name}" validation issues:\n  ${result.errors.join('\n  ')}`);
+          process.exit(1);
+        }
+      } catch (error: unknown) {
+        formatError(`Failed to validate skill: ${toErrorMessage(error)}`);
         process.exit(1);
       }
     });

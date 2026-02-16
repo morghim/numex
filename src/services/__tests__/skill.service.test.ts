@@ -3,8 +3,11 @@
  * Tests skill discovery and matching
  */
 
+import { mkdtempSync, rmSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
 import { describe, it, expect } from 'vitest';
-import { SkillDefinition, SkillMatch } from '../skill.service';
+import { SkillDefinition, SkillMatch, skillService } from '../skill.service.js';
 
 describe('Skill Service', () => {
   describe('SkillDefinition interface', () => {
@@ -280,6 +283,80 @@ describe('Skill Service', () => {
       };
 
       expect(skill.description.length).toBeGreaterThan(10);
+    });
+  });
+
+  describe('parseSkillContent with frontmatter', () => {
+    it('parses YAML frontmatter name and description', () => {
+      const content = `---
+name: React Best Practices
+description: Guidelines for writing React components and hooks.
+---
+
+# Body (optional)
+`;
+      const parsed = skillService.parseSkillContent(content);
+      expect(parsed).not.toBeNull();
+      expect(parsed!.name).toBe('React Best Practices');
+      expect(parsed!.description).toBe('Guidelines for writing React components and hooks.');
+    });
+
+    it('parses quoted description in frontmatter', () => {
+      const content = `---
+name: my-skill
+description: "A skill with \\"quotes\\" inside"
+---
+
+`;
+      const parsed = skillService.parseSkillContent(content);
+      expect(parsed).not.toBeNull();
+      expect(parsed!.name).toBe('my-skill');
+      expect(parsed!.description).toContain('quotes');
+    });
+
+    it('prefers frontmatter name when both frontmatter and # heading exist', () => {
+      const content = `---
+name: From Frontmatter
+description: Desc from frontmatter
+---
+
+# Heading Title
+`;
+      const parsed = skillService.parseSkillContent(content);
+      expect(parsed).not.toBeNull();
+      expect(parsed!.name).toBe('From Frontmatter');
+      expect(parsed!.description).toBe('Desc from frontmatter');
+    });
+
+    it('returns null when no description and no instructions', () => {
+      const content = `---
+name: No Body
+---
+
+`;
+      const parsed = skillService.parseSkillContent(content);
+      expect(parsed).toBeNull();
+    });
+  });
+
+  describe('add then list (discover)', () => {
+    it('skills added with addSkillFromContent appear in discoverSkills (skill list)', async () => {
+      const workspacePath = mkdtempSync(join(tmpdir(), 'skill-list-test-'));
+      try {
+        const content = `---
+name: ListedSkill
+description: Used to verify skill list shows added skills.
+---
+`;
+        await skillService.addSkillFromContent(workspacePath, content, 'ListedSkill');
+        const skills = await skillService.discoverSkills(workspacePath);
+        expect(skills.length).toBeGreaterThanOrEqual(1);
+        const found = skills.find((s) => s.name === 'ListedSkill');
+        expect(found).toBeDefined();
+        expect(found!.description).toContain('verify skill list');
+      } finally {
+        rmSync(workspacePath, { recursive: true, force: true });
+      }
     });
   });
 });

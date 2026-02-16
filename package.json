@@ -21,6 +21,8 @@
     "lint:zero-warnings": "eslint . --max-warnings 0",
     "test": "vitest",
     "test:run": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "test:coverage:api-temporal": "vitest run --coverage --config vitest.coverage-api-temporal.config.ts",
     "test:webhook": "vitest run --testPathPattern=webhook",
     "migrate": "tsx scripts/setup/migrate.ts",
     "build:ui": "bash scripts/deploy/build-ui.sh",

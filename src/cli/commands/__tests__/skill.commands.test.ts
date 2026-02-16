@@ -12,11 +12,13 @@ const mockCreateSkill = vi.fn();
 const mockParseSkillContent = vi.fn();
 const mockAddSkillFromContent = vi.fn();
 
+const mockValidateSkillDefinition = vi.fn();
 vi.mock('../../../services/skill.service.js', () => ({
   skillService: {
     discoverSkills: (...args: unknown[]) => mockDiscoverSkills(...args),
     createSkill: (...args: unknown[]) => mockCreateSkill(...args),
     parseSkillContent: (...args: unknown[]) => mockParseSkillContent(...args),
+    validateSkillDefinition: (...args: unknown[]) => mockValidateSkillDefinition(...args),
     addSkillFromContent: (...args: unknown[]) => mockAddSkillFromContent(...args),
     applySkill: vi.fn(),
   },
@@ -46,13 +48,14 @@ describe('Skill CLI Commands', () => {
     registerSkillCommands(program);
     mockDiscoverSkills.mockResolvedValue([]);
     mockCreateSkill.mockResolvedValue('/tmp/.opencode/skills/foo.md');
-    mockAddSkillFromContent.mockResolvedValue('/tmp/.opencode/skills/added.md');
+    mockAddSkillFromContent.mockResolvedValue('/tmp/.opencode/skills/added/SKILL.md');
     mockFetchRemoteContent.mockResolvedValue({
       content: '# My Skill\n\nDescription here.',
       inferredName: 'added',
       sourceUrl: 'https://example.com/skill.md',
     });
     mockParseSkillContent.mockReturnValue({ name: 'added', description: 'Description here.' });
+    mockValidateSkillDefinition.mockReturnValue({ valid: true, errors: [] });
     mockConfirmApproval.mockResolvedValue(true);
   });
 
