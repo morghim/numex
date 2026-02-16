@@ -16,6 +16,7 @@ const mockCreateRule = vi.fn();
 const mockCreateSubagent = vi.fn();
 const mockCreateCommand = vi.fn();
 const mockMigrateToSkills = vi.fn();
+const mockAddRuleFromContent = vi.fn();
 
 vi.mock('../../../services/cursur.service.js', () => ({
   cursurService: {
@@ -25,10 +26,25 @@ vi.mock('../../../services/cursur.service.js', () => ({
     listCommands: (...args: unknown[]) => mockListCommands(...args),
     createSkill: (...args: unknown[]) => mockCreateSkill(...args),
     createRule: (...args: unknown[]) => mockCreateRule(...args),
+    addRuleFromContent: (...args: unknown[]) => mockAddRuleFromContent(...args),
     createSubagent: (...args: unknown[]) => mockCreateSubagent(...args),
     createCommand: (...args: unknown[]) => mockCreateCommand(...args),
     migrateToSkills: (...args: unknown[]) => mockMigrateToSkills(...args),
   },
+}));
+
+const mockFetchRemoteContent = vi.fn();
+const mockParseRuleSummaryForPreview = vi.fn();
+vi.mock('../../../services/remote-fetch.service.js', () => ({
+  fetchRemoteContent: (...args: unknown[]) => mockFetchRemoteContent(...args),
+  parseRuleSummaryForPreview: (...args: unknown[]) => mockParseRuleSummaryForPreview(...args),
+}));
+
+const mockShowPreviewSummary = vi.fn();
+const mockConfirmApproval = vi.fn();
+vi.mock('../../utils/approval.js', () => ({
+  showPreviewSummary: (...args: unknown[]) => mockShowPreviewSummary(...args),
+  confirmApproval: (...args: unknown[]) => mockConfirmApproval(...args),
 }));
 
 describe('Cursur CLI Commands', () => {
@@ -48,6 +64,14 @@ describe('Cursur CLI Commands', () => {
     mockCreateSubagent.mockResolvedValue('/tmp/.cursur/agents/foo.md');
     mockCreateCommand.mockResolvedValue('/tmp/.cursur/commands/foo.md');
     mockMigrateToSkills.mockResolvedValue({ migrated: [] });
+    mockAddRuleFromContent.mockResolvedValue('/tmp/.cursur/rules/added.mdc');
+    mockFetchRemoteContent.mockResolvedValue({
+      content: '---\ndescription: Test rule\n---\n# Body',
+      inferredName: 'added',
+      sourceUrl: 'https://example.com/rule.mdc',
+    });
+    mockParseRuleSummaryForPreview.mockReturnValue({ description: 'Test rule' });
+    mockConfirmApproval.mockResolvedValue(true);
   });
 
   describe('Command structure', () => {
@@ -199,6 +223,36 @@ describe('Cursur CLI Commands', () => {
           disabled: true,
         })
       );
+    });
+  });
+
+  describe('cursur rule add', () => {
+    it('should call fetchRemoteContent and addRuleFromContent when --yes', async () => {
+      const exitSpy = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never);
+      await program.parseAsync([
+        'node',
+        'test',
+        'cursur',
+        'rule',
+        'add',
+        'https://example.com/rule.mdc',
+        '--yes',
+        '--workspace',
+        '/tmp/rule-add-test',
+      ]);
+      expect(mockFetchRemoteContent).toHaveBeenCalledWith(
+        'https://example.com/rule.mdc',
+        expect.objectContaining({ defaultPath: 'rule.mdc' })
+      );
+      expect(mockConfirmApproval).toHaveBeenCalledWith(
+        expect.objectContaining({ yes: true, dryRun: false })
+      );
+      expect(mockAddRuleFromContent).toHaveBeenCalledWith(
+        '/tmp/rule-add-test',
+        '---\ndescription: Test rule\n---\n# Body',
+        'added'
+      );
+      exitSpy.mockRestore();
     });
   });
 
