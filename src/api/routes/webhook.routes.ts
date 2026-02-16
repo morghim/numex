@@ -301,6 +301,7 @@ async function handleIssueCommentEvent(
 
   // Process asynchronously
   // Mention-command only mode: ignore non-command comments.
+  // Supported commands include /plan, /proceed-to-plan (Issue #90), /review, /fix, etc. (see webhook.helpers.parseMentionCommand).
   const mentionCmd = parseMentionCommand((comment as GitHubComment)?.body);
   if (!mentionCmd) {
     logger.info(`ℹ️ Ignoring non-command issue comment for ${repo}#${issueNum}`);
