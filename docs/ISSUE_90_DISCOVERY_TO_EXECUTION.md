@@ -87,6 +87,12 @@ The following design questions are **closed** by the decisions in this doc and r
 
 ---
 
+## Create-issues (from plan)
+
+**Implemented:** The create-issues-from-plan activity (`src/temporal/activities/create-issues-from-plan.activities.ts`) resolves the project via `projectService.getProjectByWorkspace(workspacePath)`. It uses the existing backlog service for new sub-issues: when the project has a GitHub Project (`githubProjectNumber`), it calls `githubProjectBacklogService.createIssueAndAddToBacklog` with **non-existing `issueNumber: 0`** plus `title` and `body` (body includes `Parent: #parentIssueNumber`). When there is no project number, it falls back to `githubService.createIssue(repo, title, body)`. Plan items come from `todoService.getTodosByTask` (todos created by the planning workflow). Creation is gated on validation approval (see Validation storage).
+
+---
+
 ## Validation storage
 
 **Implemented:** DB table `plan_validations` (migration `015_plan_validations.sql`). Stores `validation_result` (pending | approved | rejected | skipped), `validation_result_at`, and `reason` per (project_id, task_id). The workflow saves a row after planning via `savePlanValidationPendingActivity`; human updates via `/approve-plan` / `/reject-plan` call `planValidationService.updateResult`. Create-issues is gated: `createIssuesFromPlanActivity` calls `planValidationService.getOrSetWithTimeout` and only runs when result is `approved` (timeout/skip config applies when no human result yet). See [PLAN_VALIDATION.md](PLAN_VALIDATION.md). Alternative (structured issue comment with marker) was not implemented; DB table chosen.
