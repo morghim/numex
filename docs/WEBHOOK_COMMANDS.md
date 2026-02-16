@@ -167,7 +167,9 @@ After a discussion phase, use this command to start the planning workflow. It ru
 @numrh-saas /proceed-to-plan [optional focus area]
 ```
 
-**Behavior:** Same as `/plan` — starts the planning workflow and posts the plan when complete. **Idempotency:** `/proceed-to-plan` reuses the same command-run key as `/plan`; a second run on the same issue returns "Already processed" unless you add `force` (e.g. `@numrh-saas /proceed-to-plan force`) or use `/rerun`.
+**Behavior:** Same as `/plan` — starts the planning workflow and posts the plan when complete. When enabled, the flow continues with plan validation and (if approved) creation of issues/tasks from the plan. **Idempotency:** `/proceed-to-plan` reuses the same command-run key as `/plan`; a second run on the same issue returns "Already processed" unless you add `force` (e.g. `@numrh-saas /proceed-to-plan force`) or use `/rerun`.
+
+**See also:** Full discovery-to-execution flow (discussion → trigger → plan → validate → create issues → execute) and CLI entry: [ISSUE_90_DISCOVERY_TO_EXECUTION.md](ISSUE_90_DISCOVERY_TO_EXECUTION.md). CLI equivalent: `npm run cli workflow discovery --repo <owner/repo> --issue <number>` (optional `--workspace <path>`); run `npm run cli workflow discovery --help` for options.
 
 ---
 
