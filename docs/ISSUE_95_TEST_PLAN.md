@@ -12,7 +12,7 @@ Test plan for `skill add` and `cursur rule add` (URL/GitHub source + approval fl
 |------|----------------|-------------|-------------------|
 | **Remote fetch** | `resolveSourceToUrl`, `inferNameFromUrl`, `inferNameFromContent`, `parseRuleSummaryForPreview` | No fetch needed for URL/name/summary helpers | ✅ `src/services/__tests__/remote-fetch.service.test.ts` |
 | **Remote fetch (fetchRemoteContent)** | Success path, 404, size over limit | Mock `node-fetch` (or inject fetch) to return fixed response / arrayBuffer | Optional: add in same file with `vi.mock('node-fetch')` |
-| **Approval helper** | `confirmApproval` with `yes`, `dryRun`, non-TTY, TTY prompt | Mock `process.stdin.isTTY` / `process.stdout.isTTY`; mock `inquirer.prompt` to return fixed answer | Optional: `src/cli/utils/__tests__/approval.test.ts` |
+| **Approval helper** | `confirmApproval` with `yes`, `dryRun`, non-TTY, TTY prompt | Mock `process.stdin.isTTY` / `process.stdout.isTTY`; mock `inquirer.prompt` to return fixed answer | ✅ `src/cli/utils/__tests__/approval.test.ts` |
 | **Skill add flow** | Command calls fetch → parse → show → confirm → write | Mock `skillService`, `fetchRemoteContent`, `showPreviewSummary`, `confirmApproval`; assert call order and args | Optional: extend `cursur.commands.test.ts`-style tests for skill.commands |
 | **Rule add flow** | Same for cursur rule add | Mock `cursurService`, `fetchRemoteContent`, approval helpers | Optional: extend `src/cli/commands/__tests__/cursur.commands.test.ts` |
 
@@ -42,7 +42,7 @@ Test plan for `skill add` and `cursur rule add` (URL/GitHub source + approval fl
 - `npx tsx src/cli/index.ts skill add <url> --yes --workspace /tmp/issue95-int`
 - Same for `cursur rule add`.
 
-**Optional:** Automate in a vitest or jest integration test that runs CLI in a subprocess and checks stdout/exit code and filesystem (e.g. in `src/cli/commands/__tests__/` or `src/api/__tests__/integration/`).
+**Automated:** `src/cli/commands/__tests__/skill-add.integration.test.ts` runs `skill add <url> --dry-run` and `cursur rule add <url> --dry-run` via subprocess and asserts stdout contains "Dry run" and preview (requires network for fetch).
 
 ---
 
