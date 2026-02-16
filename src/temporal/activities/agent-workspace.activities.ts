@@ -6,6 +6,7 @@
 import { logger } from '../../utils/logger.js';
 import { agentWorkspaceService } from '../../services/agent-workspace.service.js';
 import { mapWorkspacePath } from '../../utils/workspace-path.js';
+import { errorWithCause } from '../../utils/error-with-cause.js';
 
 /**
  * Create agent-specific workspace

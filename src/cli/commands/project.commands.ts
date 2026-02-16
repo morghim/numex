@@ -278,9 +278,9 @@ export function registerProjectCommands(program: Command) {
                 } catch (listError: unknown) {
                   const ge = getProjectError instanceof Error ? getProjectError.message : String(getProjectError);
                   const le = listError instanceof Error ? listError.message : String(listError);
-                  const err2 = new Error(`Both methods failed: ${ge}, ${le}`);
-                  (err2 as Error & { cause?: unknown }).cause = listError;
-                  throw err2;
+                  const err = new Error(`Both methods failed: ${ge}, ${le}`);
+                  (err as Error & { cause?: unknown }).cause = listError;
+                  throw err;
                 }
               } else {
                 throw getProjectError;

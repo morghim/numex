@@ -108,7 +108,17 @@ npm run cli skill list --workspace ./workspaces/my-project
 
 # Show skill details
 npm run cli skill show <skill-name> --workspace ./workspaces/my-project
+
+# Add skill from URL or GitHub (preview + confirm; use --yes or --dry-run for non-interactive)
+npm run cli skill add https://raw.githubusercontent.com/org/repo/main/skills/foo.md --workspace ./workspaces/my-project
+npm run cli skill add owner/repo --yes --workspace ./workspaces/my-project
+
+# Add rule from URL or GitHub (same flow; writes to .cursur/rules/)
+npm run cli cursur rule add owner/repo/path/to/rule.mdc --dry-run --workspace ./workspaces/my-project
+npm run cli cursur rule add https://example.com/rule.mdc --yes --workspace ./workspaces/my-project
 ```
+
+> Add-from-URL details (options, flow): [CURSUR_USAGE.md](CURSUR_USAGE.md)
 
 ### Learning Loop / حلقة التعلم
 

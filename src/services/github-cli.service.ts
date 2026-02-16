@@ -5,6 +5,7 @@
 
 import { execSync } from 'child_process';
 import { logger } from '../utils/logger.js';
+import { errorWithCause } from '../utils/error-with-cause.js';
 
 export interface GitHubProject {
   id: string;

@@ -5,9 +5,19 @@
 import { Command } from 'commander';
 import inquirer from 'inquirer';
 import { skillService } from '../../services/skill.service.js';
-import { formatTable, formatSuccess, formatError, formatInfo, formatSection } from '../utils/output.js';
+import { fetchRemoteContent } from '../../services/remote-fetch.service.js';
+import {
+  formatTable,
+  formatSuccess,
+  formatError,
+  formatInfo,
+  formatSection,
+  toErrorMessage,
+} from '../utils/output.js';
+import { showPreviewSummary, confirmApproval, buildAddPreview } from '../utils/approval.js';
+import { resolveWorkspace } from '../utils/workspace.js';
 import { promises as fs } from 'fs';
-import path from 'path';
+import * as path from 'path';
 
 export function registerSkillCommands(program: Command) {
   const skillCmd = program
@@ -24,7 +34,7 @@ export function registerSkillCommands(program: Command) {
     .option('--json', 'Output as JSON')
     .action(async (options) => {
       try {
-        const workspacePath = options.workspace || process.cwd();
+        const workspacePath = resolveWorkspace(options);
         const skills = await skillService.discoverSkills(workspacePath);
 
         if (options.json) {
@@ -47,7 +57,7 @@ export function registerSkillCommands(program: Command) {
 
         formatTable(tableData, ['Name', 'Description', 'Instructions', 'Commands']);
       } catch (error: unknown) {
-        formatError(`Failed to list skills: ${error instanceof Error ? error.message : String(error)}`);
+        formatError(`Failed to list skills: ${toErrorMessage(error)}`);
         process.exit(1);
       }
     });
@@ -59,7 +69,7 @@ export function registerSkillCommands(program: Command) {
     .option('--workspace <path>', 'Workspace path')
     .action(async (name, options) => {
       try {
-        const workspacePath = options.workspace || process.cwd();
+        const workspacePath = resolveWorkspace(options);
         const skills = await skillService.discoverSkills(workspacePath);
         const skill = skills.find((s) => s.name.toLowerCase() === name.toLowerCase());
 
@@ -103,7 +113,7 @@ export function registerSkillCommands(program: Command) {
           console.log('');
         }
       } catch (error: unknown) {
-        formatError(`Failed to show skill: ${error instanceof Error ? error.message : String(error)}`);
+        formatError(`Failed to show skill: ${toErrorMessage(error)}`);
         process.exit(1);
       }
     });
@@ -116,7 +126,7 @@ export function registerSkillCommands(program: Command) {
     .option('--template', 'Use template file')
     .action(async (name, options) => {
       try {
-        const workspacePath = options.workspace || process.cwd();
+        const workspacePath = resolveWorkspace(options);
 
         if (options.template) {
           // Copy template
@@ -131,7 +141,7 @@ export function registerSkillCommands(program: Command) {
             await fs.writeFile(skillFile, skillContent, 'utf-8');
             formatSuccess(`Created skill file: ${skillFile}`);
           } catch (templateError: unknown) {
-            formatError(`Failed to use template: ${templateError instanceof Error ? templateError.message : String(templateError)}`);
+            formatError(`Failed to use template: ${toErrorMessage(templateError)}`);
             process.exit(1);
           }
         } else {
@@ -179,7 +189,42 @@ export function registerSkillCommands(program: Command) {
           formatSuccess(`Created skill: ${skillFile}`);
         }
       } catch (error: unknown) {
-        formatError(`Failed to create skill: ${error instanceof Error ? error.message : String(error)}`);
+        formatError(`Failed to create skill: ${toErrorMessage(error)}`);
+        process.exit(1);
+      }
+    });
+
+  // Add skill from URL or GitHub (owner/repo or owner/repo/path)
+  skillCmd
+    .command('add <source>')
+    .description('Add a skill from URL or GitHub (e.g. owner/repo or owner/repo/path/to/SKILL.md)')
+    .option('--workspace <path>', 'Workspace path')
+    .option('--yes', 'Skip confirmation and add')
+    .option('--dry-run', 'Show preview only, do not write')
+    .action(async (source: string, options: { workspace?: string; yes?: boolean; dryRun?: boolean }) => {
+      try {
+        const workspacePath = resolveWorkspace(options);
+        const { content, inferredName, sourceUrl } = await fetchRemoteContent(source);
+
+        const parsed = skillService.parseSkillContent(content);
+        const name = parsed?.name || inferredName;
+        const description = parsed?.description ?? '(no description)';
+        showPreviewSummary(buildAddPreview(name, sourceUrl, description), 'Skill to add');
+
+        const approved = await confirmApproval({
+          yes: options.yes,
+          dryRun: options.dryRun,
+          message: 'Add this skill to the workspace?',
+        });
+
+        if (approved) {
+          const skillFile = await skillService.addSkillFromContent(workspacePath, content, name);
+          formatSuccess(`Added skill: ${skillFile}`);
+        } else if (!options.dryRun) {
+          formatInfo('Skipped.');
+        }
+      } catch (error: unknown) {
+        formatError(`Failed to add skill: ${toErrorMessage(error)}`);
         process.exit(1);
       }
     });
@@ -191,7 +236,7 @@ export function registerSkillCommands(program: Command) {
     .option('--workspace <path>', 'Workspace path')
     .action(async (name, options) => {
       try {
-        const workspacePath = options.workspace || process.cwd();
+        const workspacePath = resolveWorkspace(options);
         const skills = await skillService.discoverSkills(workspacePath);
         const skill = skills.find((s) => s.name.toLowerCase() === name.toLowerCase());
 
@@ -203,7 +248,7 @@ export function registerSkillCommands(program: Command) {
         const applied = skillService.applySkill(skill);
         console.log(applied);
       } catch (error: unknown) {
-        formatError(`Failed to apply skill: ${error instanceof Error ? error.message : String(error)}`);
+        formatError(`Failed to apply skill: ${toErrorMessage(error)}`);
         process.exit(1);
       }
     });
