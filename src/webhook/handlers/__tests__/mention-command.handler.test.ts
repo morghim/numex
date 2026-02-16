@@ -16,6 +16,7 @@ vi.mock('../../../container.js', () => ({
       start: vi.fn().mockResolvedValue({ command: '/plan', status: 'running' }),
       getByKey: vi.fn().mockResolvedValue(null),
       getRecentByTarget: vi.fn().mockResolvedValue([]),
+      getRecentByTargetAndCommand: vi.fn().mockResolvedValue([]),
       markDone: vi.fn(),
       markFailed: vi.fn(),
     },
@@ -63,6 +64,9 @@ vi.mock('../commands/index.js', () => ({
   handleSecurityCommand: vi.fn(),
   handleAgentNLCommand: vi.fn(),
   handleFixCommand: vi.fn(),
+  handleFixPRCommand: vi.fn(),
+  handleValidateImplementationCommand: vi.fn(),
+  handleFixValidateCommand: vi.fn(),
   handleCommitPushCommand: vi.fn(),
 }));
 
@@ -74,6 +78,8 @@ import {
   handleReviewCommand,
   handleFixCommand,
   handleImplementCommand,
+  handleValidateImplementationCommand,
+  handleFixValidateCommand,
 } from '../commands/index.js';
 
 // Access mocked services via the mocked container
@@ -95,6 +101,7 @@ describe('handleMentionCommandFromIssueComment', () => {
     (isBotUser as any).mockReturnValue(false);
     mockCommandRunService.getByKey.mockResolvedValue(null);
     mockCommandRunService.getRecentByTarget.mockResolvedValue([]);
+    mockCommandRunService.getRecentByTargetAndCommand.mockResolvedValue([]);
     mockCommandRunService.start.mockResolvedValue({ command: '/plan', status: 'running' });
     mockCommandRunService.markDone.mockResolvedValue(undefined);
     mockCommandRunService.markFailed.mockResolvedValue(undefined);
@@ -159,6 +166,34 @@ describe('handleMentionCommandFromIssueComment', () => {
     mockCommandRunService.start.mockResolvedValue({ command: '/implement', status: 'running' });
     await handleMentionCommandFromIssueComment(basePayload);
     expect(handleImplementCommand).toHaveBeenCalled();
+  });
+
+  it('should dispatch /validate-implementation to handleValidateImplementationCommand', async () => {
+    (parseMentionCommand as any).mockReturnValue({ command: '/validate-implementation', force: false });
+    mockCommandRunService.start.mockResolvedValue({ command: '/validate-implementation', status: 'running' });
+    await handleMentionCommandFromIssueComment(basePayload);
+    expect(handleValidateImplementationCommand).toHaveBeenCalledWith(
+      expect.objectContaining({
+        repo: 'owner/repo',
+        issueNum: 42,
+        workspacePath: '/test/workspace',
+        isPR: false,
+      })
+    );
+  });
+
+  it('should dispatch /fix-validate to handleFixValidateCommand', async () => {
+    (parseMentionCommand as any).mockReturnValue({ command: '/fix-validate', force: false });
+    mockCommandRunService.start.mockResolvedValue({ command: '/fix-validate', status: 'running' });
+    await handleMentionCommandFromIssueComment(basePayload);
+    expect(handleFixValidateCommand).toHaveBeenCalledWith(
+      expect.objectContaining({
+        repo: 'owner/repo',
+        issueNum: 42,
+        workspacePath: '/test/workspace',
+        isPR: false,
+      })
+    );
   });
 
   it('should set isPR=true when issue has pull_request field', async () => {
