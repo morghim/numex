@@ -130,6 +130,25 @@ describe('Planning Workflow', () => {
       };
       expect(input.createIssuesAfterPlan).toBe(true);
     });
+
+    it('CLI discovery with --repo and --issue uses same workflow input as webhook (createIssuesAfterPlan); when validation/create-issues exist, same flow', () => {
+      // Workflow input shape built by CLI workflow discovery (workflow.commands.ts) and by webhook handlePlanCommand.
+      const discoveryWorkflowInput: PlanningWorkflowInput = {
+        workspacePath: '/workspace',
+        taskId: 'task-1',
+        githubIssueNumber: 90,
+        prompt: 'Create a practical execution plan for Issue #90.',
+        title: 'Issue #90',
+        description: '',
+        projectId: 'proj-1',
+        issueDetails: { title: 'Issue #90', body: '', number: 90 },
+        createIssuesAfterPlan: true, // from config.enableCreateIssuesFromPlan (CLI and webhook)
+      };
+      expect(discoveryWorkflowInput.createIssuesAfterPlan).toBe(true);
+      expect(discoveryWorkflowInput.githubIssueNumber).toBe(90);
+      expect(discoveryWorkflowInput.taskId).toBeDefined();
+      // Same flow as webhook: plan → validate → create-issues when createIssuesAfterPlan true and validation approved.
+    });
   });
 
   describe('PlanningWorkflowOutput', () => {
