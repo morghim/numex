@@ -18,6 +18,19 @@ The epic adds: discussion + trigger → validation → create-issues-from-plan, 
 
 ---
 
+## User access: CLI and Webhook
+
+Users can start the discovery-to-execution flow (discussion → plan → validate → create issues → execute) from two entry points:
+
+| Entry point | How | Reference |
+|-------------|-----|-----------|
+| **Webhook** | Comment on a GitHub issue: `@numrh-saas /proceed-to-plan` (after optional Q&A). Same planning workflow as `/plan`; validation and create-issues apply when enabled. | [WEBHOOK_COMMANDS.md](WEBHOOK_COMMANDS.md) — `/proceed-to-plan` |
+| **CLI** | Run from terminal: `npm run cli workflow discovery --repo <owner/repo> --issue <number>` (optional `--workspace <path>`). Same flow as webhook: creates/finds task, starts planning workflow; validation and create-issues when implemented. | `src/cli/commands/workflow.commands.ts` — `workflow discovery` |
+
+Both paths use the same planning workflow and (when enabled) validation and create-issues-from-plan; only the trigger differs (comment vs CLI).
+
+---
+
 ## Discussion phase and “proceed to planning” trigger
 
 - **Discussion phase:** When `ENABLE_DISCUSSION_QA` is not `false`, non-command issue comments are routed to `handleIssueComment` (Q&A agent). Users can ask questions in the issue and get agent replies until they are ready to plan. Set `ENABLE_DISCUSSION_QA=false` to ignore non-command comments (mention-command only mode).
