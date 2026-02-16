@@ -10,6 +10,7 @@ const mockGetTasksByProject = vi.fn();
 const mockGetTodosByTask = vi.fn();
 const mockCreateIssue = vi.fn();
 const mockCreateIssueAndAddToBacklog = vi.fn();
+const mockListIssuesWithParentLink = vi.fn();
 
 vi.mock('../../../config/index.js', () => ({
   config: { enableCreateIssuesFromPlan: true, createGitHubIssuesFromPlan: true },
@@ -43,6 +44,8 @@ vi.mock('../../../container.js', () => ({
     github: {
       createIssue: (repo: string, title: string, body: string) =>
         mockCreateIssue(repo, title, body),
+      listIssuesWithParentLink: (repo: string, parentNum: number) =>
+        mockListIssuesWithParentLink(repo, parentNum),
     },
   },
 }));
@@ -80,6 +83,7 @@ describe('createIssuesFromPlanActivity', () => {
       { id: 'todo-1', title: 'Step 1', description: 'Do thing' },
       { id: 'todo-2', title: 'Step 2', description: '' },
     ]);
+    mockListIssuesWithParentLink.mockResolvedValue([]);
   });
 
   it('returns project_not_found when project is null', async () => {
@@ -181,5 +185,19 @@ describe('createIssuesFromPlanActivity', () => {
     expect(mockCreateIssue).not.toHaveBeenCalled();
     expect(mockCreateIssueAndAddToBacklog).not.toHaveBeenCalled();
     (config as { createGitHubIssuesFromPlan?: boolean }).createGitHubIssuesFromPlan = true;
+  });
+
+  it('skips creating issue when one exists with same title and parent link (idempotency)', async () => {
+    mockListIssuesWithParentLink.mockResolvedValue([
+      { number: 501, title: 'Step 1' },
+      { number: 502, title: 'Step 2' },
+    ]);
+
+    const out = await createIssuesFromPlanActivity(baseInput);
+
+    expect(mockCreateIssue).not.toHaveBeenCalled();
+    expect(out.created).toBe(0);
+    expect(out.issueNumbers).toEqual([501, 502]);
+    expect(mockListIssuesWithParentLink).toHaveBeenCalledWith('owner/repo', 90);
   });
 });

@@ -93,8 +93,25 @@ export async function createIssuesFromPlanActivity(
   const projectOwner = project.project.githubProjectOwner ?? repo.split('/')[0];
   const useBacklog = projectNumber != null;
 
+  // Issue #90 idempotency: list existing issues with this parent link (by title + parent we skip duplicates).
+  const existingWithParent = await githubService.listIssuesWithParentLink(repo, parentIssueNumber);
+  const existingByTitle = new Map(existingWithParent.map((i) => [i.title.trim().toLowerCase(), i.number]));
+
   const issueNumbers: number[] = [];
+  let createdCount = 0;
   for (const todo of todos) {
+    const titleKey = todo.title.trim().toLowerCase();
+    const existingNum = existingByTitle.get(titleKey);
+    if (existingNum !== undefined) {
+      issueNumbers.push(existingNum);
+      logger.info('📋 [Activity] Skipped duplicate (existing issue with same title + parent)', {
+        todoId: todo.id,
+        title: todo.title,
+        existingIssueNumber: existingNum,
+      });
+      continue;
+    }
+
     const body = [
       todo.description || '',
       '',
@@ -120,6 +137,8 @@ export async function createIssuesFromPlanActivity(
     }
     if (num !== undefined) {
       issueNumbers.push(num);
+      existingByTitle.set(titleKey, num);
+      createdCount += 1;
       logger.info('✅ [Activity] Created issue from plan todo', {
         todoId: todo.id,
         title: todo.title,
@@ -131,8 +150,9 @@ export async function createIssuesFromPlanActivity(
 
   logger.info('✅ [Activity] Create issues from plan completed', {
     taskId: task.id,
-    created: issueNumbers.length,
+    created: createdCount,
+    skipped: issueNumbers.length - createdCount,
     issueNumbers,
   });
-  return { created: issueNumbers.length, issueNumbers };
+  return { created: createdCount, issueNumbers };
 }

@@ -119,6 +119,12 @@ The following design questions are **closed** by the decisions in this doc and r
 
 ---
 
+## Idempotency (duplicate issues)
+
+**Implemented:** Before creating GitHub issues from plan todos, the create-issues-from-plan activity lists existing open issues that contain "Parent: #parentIssueNumber" in the body (via `githubService.listIssuesWithParentLink`, which uses the GitHub Search API). For each plan todo, if an issue already exists with the same title (case-insensitive, trimmed) and that parent link, the activity skips creation and reuses the existing issue number. Thus re-running create-issues does not create duplicate issues. Matching is by parent link + title. The activity returns `created` = number of newly created issues and `issueNumbers` = all sub-issue numbers (existing + new).
+
+---
+
 ## Design decisions — unchanged
 
 The following remain as previously decided; no design change.
@@ -127,7 +133,7 @@ The following remain as previously decided; no design change.
 |------|----------------------|
 | **Discussion vs planning** | Use a clear trigger (e.g. `/proceed-to-plan`) and optional label/state to separate discussion from planning. No change to this split. |
 | **Validation blocking** | Timeout or “skip validation” and store result + timestamp (see `PLAN_VALIDATION_TIMEOUT_MS`, `PLAN_VALIDATION_SKIP_IF_TIMEOUT`, `plan_validations` table). Implemented; approach unchanged. |
-| **Duplicates** | Idempotency for issue creation (e.g. by title/label or parent link). No change. |
+| **Duplicates** | Idempotency for issue creation (e.g. by title/label or parent link). Implemented by parent link + title (see Idempotency section above). |
 | **Scope creep** | Build in order: discussion + trigger → validation → create issues → orchestration. No change. |
 | **Q&A cost** | Discussion-phase Q&A cost accepted as-is or mitigated via config (e.g. optional agent, limits). No change. |
 | **Backlog API** | Use existing backlog service; create sub-issues with non-existing `issueNumber` (e.g. 0) + title/body. No change. |
