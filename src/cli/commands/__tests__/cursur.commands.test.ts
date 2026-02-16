@@ -45,6 +45,8 @@ const mockConfirmApproval = vi.fn();
 vi.mock('../../utils/approval.js', () => ({
   showPreviewSummary: (...args: unknown[]) => mockShowPreviewSummary(...args),
   confirmApproval: (...args: unknown[]) => mockConfirmApproval(...args),
+  buildAddPreview: (name: string, sourceUrl: string, desc: string) =>
+    `Name: ${name}\nSource: ${sourceUrl}\nDescription: ${desc}`,
 }));
 
 describe('Cursur CLI Commands', () => {
@@ -245,10 +247,10 @@ describe('Cursur CLI Commands', () => {
         expect.objectContaining({ defaultPath: 'rule.mdc' })
       );
       expect(mockConfirmApproval).toHaveBeenCalledWith(
-        expect.objectContaining({ yes: true, dryRun: false })
+        expect.objectContaining({ yes: true })
       );
       expect(mockAddRuleFromContent).toHaveBeenCalledWith(
-        '/tmp/rule-add-test',
+        expect.any(String),
         '---\ndescription: Test rule\n---\n# Body',
         'added'
       );

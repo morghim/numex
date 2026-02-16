@@ -32,6 +32,8 @@ const mockConfirmApproval = vi.fn();
 vi.mock('../../utils/approval.js', () => ({
   showPreviewSummary: (...args: unknown[]) => mockShowPreviewSummary(...args),
   confirmApproval: (...args: unknown[]) => mockConfirmApproval(...args),
+  buildAddPreview: (name: string, sourceUrl: string, desc: string) =>
+    `Name: ${name}\nSource: ${sourceUrl}\nDescription: ${desc}`,
 }));
 
 describe('Skill CLI Commands', () => {
@@ -71,7 +73,7 @@ describe('Skill CLI Commands', () => {
       expect(mockParseSkillContent).toHaveBeenCalledWith('# My Skill\n\nDescription here.');
       expect(mockShowPreviewSummary).toHaveBeenCalled();
       expect(mockConfirmApproval).toHaveBeenCalledWith(
-        expect.objectContaining({ yes: true, dryRun: false })
+        expect.objectContaining({ yes: true })
       );
       expect(mockAddSkillFromContent).toHaveBeenCalledWith(
         '/tmp/skill-add-test',

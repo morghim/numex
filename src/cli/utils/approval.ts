@@ -17,6 +17,22 @@ export interface ApprovalOptions {
   previewTitle?: string;
 }
 
+const DEFAULT_PREVIEW_DESC_LEN = 120;
+
+/**
+ * Build preview text for "add from remote" flows (skill add, rule add).
+ */
+export function buildAddPreview(
+  name: string,
+  sourceUrl: string,
+  description: string,
+  maxDescLen = DEFAULT_PREVIEW_DESC_LEN
+): string {
+  const truncated =
+    description.length > maxDescLen ? description.substring(0, maxDescLen) + '...' : description;
+  return `Name: ${name}\nSource: ${sourceUrl}\nDescription: ${truncated}`;
+}
+
 /**
  * Show a preview summary to the user.
  */

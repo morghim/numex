@@ -3,17 +3,32 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { showPreviewSummary, confirmApproval } from '../approval.js';
+import { showPreviewSummary, confirmApproval, buildAddPreview } from '../approval.js';
 
 describe('Approval helper', () => {
-  const consoleSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+  let consoleSpy: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
-    vi.clearAllMocks();
+    consoleSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
   });
 
   afterEach(() => {
     consoleSpy.mockRestore();
+  });
+
+  describe('buildAddPreview', () => {
+    it('returns name, source, and description with default truncation', () => {
+      const out = buildAddPreview('my-skill', 'https://x.com/s.md', 'Short desc');
+      expect(out).toContain('Name: my-skill');
+      expect(out).toContain('Source: https://x.com/s.md');
+      expect(out).toContain('Description: Short desc');
+    });
+
+    it('truncates long description and appends ...', () => {
+      const long = 'a'.repeat(150);
+      const out = buildAddPreview('x', 'http://u', long, 120);
+      expect(out).toContain('Description: ' + 'a'.repeat(120) + '...');
+    });
   });
 
   describe('showPreviewSummary', () => {

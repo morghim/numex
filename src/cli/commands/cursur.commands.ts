@@ -5,13 +5,11 @@
 
 import { Command } from 'commander';
 import inquirer from 'inquirer';
-import * as path from 'path';
 import { cursurService } from '../../services/cursur.service.js';
 import {
   fetchRemoteContent,
   parseRuleSummaryForPreview,
 } from '../../services/remote-fetch.service.js';
-import { showPreviewSummary, confirmApproval } from '../utils/approval.js';
 import {
   formatTable,
   formatSuccess,
@@ -19,12 +17,10 @@ import {
   formatInfo,
   formatSection,
   formatWarning,
+  toErrorMessage,
 } from '../utils/output.js';
-
-function resolveWorkspace(options: { workspace?: string }): string {
-  const raw = options.workspace || process.cwd();
-  return path.resolve(raw);
-}
+import { showPreviewSummary, confirmApproval, buildAddPreview } from '../utils/approval.js';
+import { resolveWorkspace } from '../utils/workspace.js';
 
 export function registerCursurCommands(program: Command) {
   const cursurCmd = program
@@ -101,8 +97,7 @@ export function registerCursurCommands(program: Command) {
           }
         }
       } catch (error: unknown) {
-        const msg = error instanceof Error ? error.message : String(error);
-        formatError(`Failed to list: ${msg}`);
+        formatError(`Failed to list: ${toErrorMessage(error)}`);
         process.exit(1);
       }
     });
@@ -135,8 +130,7 @@ export function registerCursurCommands(program: Command) {
         });
         formatSuccess(`Created skill: ${created}`);
       } catch (error: unknown) {
-        const msg = error instanceof Error ? error.message : String(error);
-        formatError(`Failed to create skill: ${msg}`);
+        formatError(`Failed to create skill: ${toErrorMessage(error)}`);
         process.exit(1);
       }
     });
@@ -164,9 +158,8 @@ export function registerCursurCommands(program: Command) {
             defaultPath: 'rule.mdc',
           });
           const summary = parseRuleSummaryForPreview(content);
-          const description = summary.description?.substring(0, 120) || '(no description)';
-          const preview = `Name: ${inferredName}\nSource: ${sourceUrl}\nDescription: ${description}${(summary.description?.length ?? 0) > 120 ? '...' : ''}`;
-          showPreviewSummary(preview, 'Rule to add');
+          const description = summary.description ?? '(no description)';
+          showPreviewSummary(buildAddPreview(inferredName, sourceUrl, description), 'Rule to add');
 
           const approved = await confirmApproval({
             yes: options.yes,
@@ -185,8 +178,7 @@ export function registerCursurCommands(program: Command) {
             formatInfo('Skipped.');
           }
         } catch (error: unknown) {
-          const msg = error instanceof Error ? error.message : String(error);
-          formatError(`Failed to add rule: ${msg}`);
+          formatError(`Failed to add rule: ${toErrorMessage(error)}`);
           process.exit(1);
         }
       }
@@ -242,8 +234,7 @@ export function registerCursurCommands(program: Command) {
           });
           formatSuccess(`Created rule: ${created}`);
         } catch (error: unknown) {
-          const msg = error instanceof Error ? error.message : String(error);
-          formatError(`Failed to create rule: ${msg}`);
+          formatError(`Failed to create rule: ${toErrorMessage(error)}`);
           process.exit(1);
         }
       }
@@ -273,8 +264,7 @@ export function registerCursurCommands(program: Command) {
         });
         formatSuccess(`Created subagent: ${created}`);
       } catch (error: unknown) {
-        const msg = error instanceof Error ? error.message : String(error);
-        formatError(`Failed to create subagent: ${msg}`);
+        formatError(`Failed to create subagent: ${toErrorMessage(error)}`);
         process.exit(1);
       }
     });
@@ -303,8 +293,7 @@ export function registerCursurCommands(program: Command) {
         });
         formatSuccess(`Created command: ${created}`);
       } catch (error: unknown) {
-        const msg = error instanceof Error ? error.message : String(error);
-        formatError(`Failed to create command: ${msg}`);
+        formatError(`Failed to create command: ${toErrorMessage(error)}`);
         process.exit(1);
       }
     });
@@ -333,8 +322,7 @@ export function registerCursurCommands(program: Command) {
           console.log(`  ${m.type}: ${m.from} -> ${m.to}`);
         }
       } catch (error: unknown) {
-        const msg = error instanceof Error ? error.message : String(error);
-        formatError(`Failed to migrate: ${msg}`);
+        formatError(`Failed to migrate: ${toErrorMessage(error)}`);
         process.exit(1);
       }
     });

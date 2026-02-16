@@ -247,8 +247,9 @@ Optional usage examples.
           items.push({ name: f.replace(/\.mdc$/i, ''), path: filePath });
         }
       }
-    } catch (err: any) {
-      if (err?.code !== 'ENOENT') throw err;
+    } catch (err: unknown) {
+      const code = err && typeof err === 'object' && 'code' in err ? (err as NodeJS.ErrnoException).code : undefined;
+      if (code !== 'ENOENT') throw err;
     }
     return items;
   }
@@ -341,8 +342,9 @@ Add your rule content here...
           items.push({ name: f.replace(/\.md$/i, ''), path: filePath });
         }
       }
-    } catch (err: any) {
-      if (err?.code !== 'ENOENT') throw err;
+    } catch (err: unknown) {
+      const code = err && typeof err === 'object' && 'code' in err ? (err as NodeJS.ErrnoException).code : undefined;
+      if (code !== 'ENOENT') throw err;
     }
     return items;
   }
@@ -400,8 +402,9 @@ When invoked, follow these guidelines:
           items.push({ name, path: filePath });
         }
       }
-    } catch (err: any) {
-      if (err?.code !== 'ENOENT') throw err;
+    } catch (err: unknown) {
+      const code = err && typeof err === 'object' && 'code' in err ? (err as NodeJS.ErrnoException).code : undefined;
+      if (code !== 'ENOENT') throw err;
     }
     return items;
   }
@@ -478,8 +481,9 @@ ${parsed.body}`;
           await fs.unlink(fromPath);
         }
       }
-    } catch (err: any) {
-      if (err?.code !== 'ENOENT') throw err;
+    } catch (err: unknown) {
+      const code = err && typeof err === 'object' && 'code' in err ? (err as NodeJS.ErrnoException).code : undefined;
+      if (code !== 'ENOENT') throw err;
     }
 
     // Migrate commands: all .md files; add name, description from first # heading, disable-model-invocation: true
@@ -509,8 +513,9 @@ ${content}`;
           await fs.unlink(fromPath);
         }
       }
-    } catch (err: any) {
-      if (err?.code !== 'ENOENT') throw err;
+    } catch (err: unknown) {
+      const code = err && typeof err === 'object' && 'code' in err ? (err as NodeJS.ErrnoException).code : undefined;
+      if (code !== 'ENOENT') throw err;
     }
 
     return { migrated };

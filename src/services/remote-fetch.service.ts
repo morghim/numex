@@ -33,14 +33,14 @@ export function resolveSourceToUrl(
   const withBranch = trimmed.match(/^([^/@]+)\/([^/@]+)@([^/]+)(?:\/(.*))?$/);
   if (withBranch) {
     const [, owner, repo, branch, pathPart] = withBranch;
-    const path = pathPart && pathPart.trim() ? pathPart.trim() : defaultPath;
-    return `${GITHUB_RAW_BASE}/${owner}/${repo}/${branch}/${path}`;
+    const pathSegment = pathPart && pathPart.trim() ? pathPart.trim() : defaultPath;
+    return `${GITHUB_RAW_BASE}/${owner}/${repo}/${branch}/${pathSegment}`;
   }
   const noBranch = trimmed.match(/^([^/]+)\/([^/]+)(?:\/(.*))?$/);
   if (noBranch) {
     const [, owner, repo, pathPart] = noBranch;
-    const path = pathPart && pathPart.trim() ? pathPart.trim() : defaultPath;
-    return `${GITHUB_RAW_BASE}/${owner}/${repo}/${defaultBranch}/${path}`;
+    const pathSegment = pathPart && pathPart.trim() ? pathPart.trim() : defaultPath;
+    return `${GITHUB_RAW_BASE}/${owner}/${repo}/${defaultBranch}/${pathSegment}`;
   }
   throw new Error(`Invalid source: "${source}". Use a URL or owner/repo or owner/repo/path`);
 }
