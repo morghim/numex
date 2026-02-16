@@ -93,18 +93,18 @@ export async function verifyTodoCompletionActivity(
         isCompleted: false,
         reason: 'No completion verification found',
       };
-  } catch (error: any) {
+  } catch (error: unknown) {
       return {
         isCompleted: false,
-        reason: `Verification error: ${error.message}`,
+        reason: `Verification error: ${(error as Error).message}`,
       };
     } finally {
       dbManager.close();
     }
-  } catch (error: any) {
+  } catch (error: unknown) {
     return {
       isCompleted: false,
-      reason: `Verification error: ${error.message}`,
+      reason: `Verification error: ${(error as Error).message}`,
     };
   }
 }
@@ -139,7 +139,7 @@ export async function getTodoByIdActivity(
     } finally {
       dbManager.close();
     }
-  } catch (error: any) {
-    throw new Error(`Failed to get todo: ${error.message}`);
+  } catch (error: unknown) {
+    throw new Error(`Failed to get todo: ${(error as Error).message}`);
   }
 }

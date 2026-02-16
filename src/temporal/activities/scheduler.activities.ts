@@ -54,11 +54,11 @@ export async function startAgentCoordinationWorkflowActivity(
     logger.info(`   Task ID: ${input.taskId}`);
 
     return handle.workflowId;
-  } catch (error: any) {
+  } catch (error: unknown) {
     logger.error('❌ [Activity] Failed to start workflow');
     logger.error(`   Task ID: ${input.taskId}`);
-    logger.error(`   Error: ${error.message}`);
-    throw new Error(`Failed to start workflow: ${error.message}`);
+    logger.error(`   Error: ${(error as Error).message}`);
+    throw new Error(`Failed to start workflow: ${(error as Error).message}`);
   }
 }
 
@@ -92,9 +92,9 @@ export async function getRunningWorkflowsActivity(
     logger.info(`   Note: Implement proper workflow listing in production`);
 
     return workflowIds;
-  } catch (error: any) {
+  } catch (error: unknown) {
     logger.error('❌ [Activity] Failed to get running workflows');
-    logger.error(`   Error: ${error.message}`);
+    logger.error(`   Error: ${(error as Error).message}`);
     // Return empty array on error to allow scheduling to continue
     return [];
   }

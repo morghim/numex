@@ -554,7 +554,7 @@ Notes: None`;
   describe('Output formatting', () => {
     it('should format success message', () => {
       const message = '✅ Task successfully added to backlog!';
-      const issueNumber = 42;
+      const _issueNumber = 42;
 
       expect(message).toContain('✅');
       expect(message).toContain('backlog');

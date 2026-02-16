@@ -1,7 +1,47 @@
 /**
  * Webhook Types
- * Shared types for webhook handlers
+ *
+ * Minimal types for GitHub webhook request payloads and handler arguments.
+ * Keep these separate from GraphQL/API types in `src/types/index.ts` — webhook
+ * payloads have different shapes (e.g. optional fields, no `author`/`nodes`).
+ * See docs/TYPE_SOURCES.md for when to use webhook vs GraphQL types.
  */
+
+// ---------------------------------------------------------------------------
+// Raw request body (parsed JSON from GitHub webhook POST)
+// ---------------------------------------------------------------------------
+
+/** Minimal shape of the parsed GitHub webhook request body (action, issue, comment, repository, etc.). */
+export interface GitHubWebhookPayload {
+  action?: string;
+  issue?: {
+    number: number;
+    title?: string;
+    body?: string;
+    state?: string;
+    [key: string]: unknown;
+  };
+  comment?: {
+    body?: string;
+    user?: { login?: string; [key: string]: unknown };
+    [key: string]: unknown;
+  };
+  repository?: {
+    full_name?: string;
+    name?: string;
+    owner?: { login?: string; [key: string]: unknown };
+    [key: string]: unknown;
+  };
+  pull_request?: unknown;
+  label?: { name?: string; [key: string]: unknown };
+  review?: {
+    body?: string;
+    state?: string;
+    user?: { login?: string; [key: string]: unknown };
+    [key: string]: unknown;
+  };
+  [key: string]: unknown;
+}
 
 // ---------------------------------------------------------------------------
 // GitHub Webhook Payload Types (subset used by this app)

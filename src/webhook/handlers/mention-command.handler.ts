@@ -103,11 +103,11 @@ export async function handleMentionCommandFromIssueComment(payload: MentionComma
       commandKeyOverride: rerunKey, forceNew: true,
     });
     await githubService.postComment(repo, issueNum, `🔁 **Rerun started**\n\nCommand: \`${run.command}\`\n\n<!-- numrh-saas:command-run -->`);
-    (parsed as any).command = last.command;
-    (parsed as any).__commandKeyOverride = rerunKey;
+    (parsed as Record<string, unknown>).command = last.command;
+    (parsed as Record<string, unknown>).__commandKeyOverride = rerunKey;
   }
 
-  const commandKeyOverride = (parsed as any).__commandKeyOverride as string | undefined;
+  const commandKeyOverride = (parsed as Record<string, unknown>).__commandKeyOverride as string | undefined;
   const baseKey = buildCommandKey(repo, targetType, targetNumber, parsed.command);
   const forceKey = parsed.force ? `${baseKey}:force:${Date.now()}` : undefined;
   const commandKey = commandKeyOverride || forceKey || baseKey;
@@ -181,7 +181,7 @@ export async function handleMentionCommandFromIssueComment(payload: MentionComma
       default:
         logger.warn(`Unknown command: ${parsed.command}`);
     }
-  } catch (err: any) {
+  } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);
     await commandRunService.markFailed(workspacePath, commandKey, { message });
     await githubService.postComment(repo, issueNum,

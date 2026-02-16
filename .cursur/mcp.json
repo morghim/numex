@@ -13,7 +13,7 @@
         "@numrh/platform"
       ]
     },
-   "keyurgolani-task-list-mcp": {
+   "todo": {
       "args": [
         "task-list-mcp@latest"
       ],

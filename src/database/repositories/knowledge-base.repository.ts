@@ -3,8 +3,7 @@
  * Database operations for knowledge base entries
  */
 
-import type * as BetterSqlite3 from 'better-sqlite3';
-import { DatabaseManager } from '../db.js';
+import { DatabaseManager, type DbInstance } from '../db.js';
 
 export interface KnowledgeBaseEntry {
   id: string;
@@ -35,7 +34,7 @@ export interface CreateKnowledgeBaseInput {
 }
 
 export class KnowledgeBaseRepository {
-  private db: BetterSqlite3.Database;
+  private db: DbInstance;
 
   constructor(dbManager: DatabaseManager) {
     this.db = dbManager.getDatabase();

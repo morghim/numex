@@ -40,8 +40,8 @@ export function registerMetricsCommands(program: Command) {
         console.log(`Total Tasks: ${metrics.totalTasks}`);
         console.log(`Completed: ${metrics.completedTasks}`);
         console.log(`Failed: ${metrics.failedTasks}\n`);
-      } catch (error: any) {
-        formatError(`Failed to get agent metrics: ${error.message}`);
+      } catch (error: unknown) {
+        formatError(`Failed to get agent metrics: ${error instanceof Error ? error.message : String(error)}`);
         process.exit(1);
       }
     });
@@ -81,8 +81,8 @@ export function registerMetricsCommands(program: Command) {
           }
         }
         console.log('');
-      } catch (error: any) {
-        formatError(`Failed to get task metrics: ${error.message}`);
+      } catch (error: unknown) {
+        formatError(`Failed to get task metrics: ${error instanceof Error ? error.message : String(error)}`);
         process.exit(1);
       }
     });
@@ -119,7 +119,7 @@ export function registerMetricsCommands(program: Command) {
         console.log(`Cost per successful task: $${(totals.costPerSuccessfulTask || 0).toFixed(4)}\n`);
 
         const byTaskType = Array.isArray(dashboard.byTaskType)
-          ? dashboard.byTaskType.map((row: any) => ({
+          ? dashboard.byTaskType.map((row: Record<string, unknown>) => ({
               Type: row.taskType,
               Total: row.total,
               'First-pass %': Number(row.firstPassSuccessRate || 0).toFixed(2),
@@ -130,8 +130,8 @@ export function registerMetricsCommands(program: Command) {
           formatInfo('By task type');
           formatTable(byTaskType, ['Type', 'Total', 'First-pass %', 'Reopen %']);
         }
-      } catch (error: any) {
-        formatError(`Failed to get KPI dashboard: ${error.message}`);
+      } catch (error: unknown) {
+        formatError(`Failed to get KPI dashboard: ${error instanceof Error ? error.message : String(error)}`);
         process.exit(1);
       }
     });
@@ -163,8 +163,8 @@ export function registerMetricsCommands(program: Command) {
           'Success Rate': `${a.successRate.toFixed(2)}%`,
         }));
         formatTable(agentTable, ['Agent', 'Success Rate']);
-      } catch (error: any) {
-        formatError(`Failed to get dashboard: ${error.message}`);
+      } catch (error: unknown) {
+        formatError(`Failed to get dashboard: ${error instanceof Error ? error.message : String(error)}`);
         process.exit(1);
       }
     });
@@ -201,8 +201,8 @@ export function registerMetricsCommands(program: Command) {
         }
 
         formatSuccess(`Exported metrics to ${output}`);
-      } catch (error: any) {
-        formatError(`Failed to export metrics: ${error.message}`);
+      } catch (error: unknown) {
+        formatError(`Failed to export metrics: ${error instanceof Error ? error.message : String(error)}`);
         process.exit(1);
       }
     });

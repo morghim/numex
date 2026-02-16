@@ -69,9 +69,10 @@ export async function handlePullRequest(
         );
       }
     }
-  } catch (err: any) {
-    logger.error('Error handling PR', { error: err.message, stack: err.stack });
-    await githubService.postErrorComment(repo, pr.number, err);
+  } catch (err: unknown) {
+    const e = err as Error;
+    logger.error('Error handling PR', { error: e.message, stack: e.stack });
+    await githubService.postErrorComment(repo, pr.number, e);
   }
 }
 
@@ -99,7 +100,7 @@ export async function handlePRReview(
     if (body.includes('fix') || body.includes('bug')) {
       logger.info('Bug fix requested via review comment');
     }
-  } catch (err: any) {
-    logger.error('Error handling PR review', { error: err.message });
+  } catch (err: unknown) {
+    logger.error('Error handling PR review', { error: (err as Error).message });
   }
 }

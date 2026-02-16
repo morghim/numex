@@ -1,5 +1,9 @@
 /**
  * Shared types for the OpenCode GitHub Bridge
+ *
+ * These types describe GraphQL/API response shapes (e.g. from @octokit/graphql).
+ * Do not use them for webhook request payloads — use `src/webhook/webhook.types.ts`
+ * for minimal webhook payload types. See docs/TYPE_SOURCES.md for when to use which.
  */
 
 export type SessionMapping = {

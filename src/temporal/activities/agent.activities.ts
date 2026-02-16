@@ -37,8 +37,8 @@ export async function spawnAgentActivity(
       sessionId: result.sessionId,
       processId: result.process.pid || 0,
     };
-  } catch (error: any) {
-    throw new Error(`Failed to spawn agent: ${error.message}`);
+  } catch (error: unknown) {
+    throw new Error(`Failed to spawn agent: ${(error as Error).message}`, { cause: error });
   }
 }
 
@@ -49,6 +49,7 @@ export type GetAgentResponseResult = string | { text: string; sessionId?: string
  * Get agent response (spawn and collect).
  * When the agent stream emits session_id, the result includes sessionId so workflows
  * can use the actual Cursor session ID (e.g. for connectSessionToIssueActivity).
+ * modelStage routes via model-routing.service (triage, planning, coding, review, planValidation).
  */
 export async function getAgentResponseActivity(
   prompt: string,
@@ -109,13 +110,13 @@ export async function getAgentResponseActivity(
       return { text: responseText, sessionId };
     }
     return responseText;
-  } catch (error: any) {
+  } catch (error: unknown) {
     const duration = Date.now() - startTime;
     logger.error('❌ [Activity] Agent execution failed');
     logger.error(`   Status: AGENT_FAILED`);
-    logger.error(`   Error: ${error.message}`);
+    logger.error(`   Error: ${(error as Error).message}`);
     logger.error(`   Duration before failure: ${Math.round(duration / 1000)}s`);
-    throw new Error(`Failed to get agent response: ${error.message}`);
+    throw new Error(`Failed to get agent response: ${(error as Error).message}`, { cause: error });
   }
 }
 
@@ -129,7 +130,7 @@ export async function matchAgentToTaskActivity(
   agentId: string | null;
   score: number;
   reason: string;
-  agent?: any;
+  agent?: unknown;
 }> {
   logger.info('🔍 [Activity] Matching agent to task...');
   logger.info(`   Task ID: ${task.id}`);
@@ -173,11 +174,11 @@ export async function matchAgentToTaskActivity(
       reason: result.reason,
       agent: result.agent || undefined,
     };
-  } catch (error: any) {
+  } catch (error: unknown) {
     logger.error('❌ [Activity] Agent matching failed');
-    logger.error(`   Error: ${error.message}`);
+    logger.error(`   Error: ${(error as Error).message}`);
     logger.error(`   Status: MATCHING_FAILED`);
-    throw new Error(`Failed to match agent: ${error.message}`);
+    throw new Error(`Failed to match agent: ${(error as Error).message}`, { cause: error });
   }
 }
 
@@ -187,12 +188,12 @@ export async function matchAgentToTaskActivity(
 export async function getAgentByTypeActivity(
   workspacePath: string,
   agentType: string
-): Promise<any> {
+): Promise<unknown> {
   try {
     // Map workspace path for Docker container
     const actualWorkspacePath = mapWorkspacePath(workspacePath);
     return await agentService.getAgentByType(actualWorkspacePath, agentType);
-  } catch (error: any) {
-    throw new Error(`Failed to get agent: ${error.message}`);
+  } catch (error: unknown) {
+    throw new Error(`Failed to get agent: ${(error as Error).message}`, { cause: error });
   }
 }

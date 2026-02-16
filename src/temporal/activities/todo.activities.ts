@@ -33,8 +33,8 @@ export async function createTodosFromPlanActivity(
         priority: todo.priority,
       })),
     };
-  } catch (error: any) {
-    throw new Error(`Failed to create todos from plan: ${error.message}`);
+  } catch (error: unknown) {
+    throw new Error(`Failed to create todos from plan: ${(error as Error).message}`, { cause: error });
   }
 }
 
@@ -55,8 +55,8 @@ export async function getPendingTodosActivity(
       priority: todo.priority,
       status: todo.status,
     }));
-  } catch (error: any) {
-    throw new Error(`Failed to get pending todos: ${error.message}`);
+  } catch (error: unknown) {
+    throw new Error(`Failed to get pending todos: ${(error as Error).message}`, { cause: error });
   }
 }
 
@@ -84,8 +84,8 @@ export async function updateTodoStatusActivity(
       id: todo.id,
       status: todo.status,
     };
-  } catch (error: any) {
-    throw new Error(`Failed to update todo status: ${error.message}`);
+  } catch (error: unknown) {
+    throw new Error(`Failed to update todo status: ${(error as Error).message}`, { cause: error });
   }
 }
 
@@ -99,8 +99,8 @@ export async function checkTodosCompletionActivity(
   try {
     const actualWorkspacePath = mapWorkspacePath(workspacePath);
     return await todoService.checkTodosCompletion(actualWorkspacePath, taskId);
-  } catch (error: any) {
-    throw new Error(`Failed to check todos completion: ${error.message}`);
+  } catch (error: unknown) {
+    throw new Error(`Failed to check todos completion: ${(error as Error).message}`, { cause: error });
   }
 }
 
@@ -128,8 +128,8 @@ export async function assignTodoToAgentActivity(
       id: todo.id,
       assignedAgent: todo.assignedAgent,
     };
-  } catch (error: any) {
-    throw new Error(`Failed to assign todo to agent: ${error.message}`);
+  } catch (error: unknown) {
+    throw new Error(`Failed to assign todo to agent: ${(error as Error).message}`, { cause: error });
   }
 }
 
@@ -150,8 +150,8 @@ export async function getReadyTodosActivity(
       priority: todo.priority,
       status: todo.status,
     }));
-  } catch (error: any) {
-    throw new Error(`Failed to get ready todos: ${error.message}`);
+  } catch (error: unknown) {
+    throw new Error(`Failed to get ready todos: ${(error as Error).message}`, { cause: error });
   }
 }
 
@@ -174,8 +174,8 @@ export async function checkTodoDependenciesActivity(
       hasAllDependenciesCompleted: hasAllCompleted,
       dependencyCount: dependencies.length,
     };
-  } catch (error: any) {
-    throw new Error(`Failed to check todo dependencies: ${error.message}`);
+  } catch (error: unknown) {
+    throw new Error(`Failed to check todo dependencies: ${(error as Error).message}`, { cause: error });
   }
 }
 
@@ -197,8 +197,8 @@ export async function resetStaleTodosActivity(
     );
 
     return { resetCount };
-  } catch (error: any) {
-    throw new Error(`Failed to reset stale todos: ${error.message}`);
+  } catch (error: unknown) {
+    throw new Error(`Failed to reset stale todos: ${(error as Error).message}`, { cause: error });
   }
 }
 
@@ -219,7 +219,7 @@ export async function getTodosByTaskActivity(
       priority: todo.priority,
       status: todo.status,
     }));
-  } catch (error: any) {
-    throw new Error(`Failed to get todos by task: ${error.message}`);
+  } catch (error: unknown) {
+    throw new Error(`Failed to get todos by task: ${(error as Error).message}`, { cause: error });
   }
 }

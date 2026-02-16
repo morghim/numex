@@ -50,11 +50,13 @@ async function detectProject(workspacePath: string): Promise<ProjectInfo> {
   } catch { /* no Makefile */ }
 
   // Check for package.json
-  let rootPkg: any = null;
+  let rootPkg: Record<string, unknown>;
   try {
     const raw = await fs.readFile(join(workspacePath, 'package.json'), 'utf-8');
     rootPkg = JSON.parse(raw);
-    info.scripts = rootPkg.scripts || {};
+    info.scripts = (rootPkg.scripts && typeof rootPkg.scripts === 'object' && !Array.isArray(rootPkg.scripts))
+      ? (rootPkg.scripts as Record<string, string>)
+      : {};
   } catch {
     // No package.json — might be a non-Node project
     if (info.hasMakefile) info.pm = 'make';
@@ -81,11 +83,15 @@ async function detectProject(workspacePath: string): Promise<ProjectInfo> {
   }
 
   // Detect monorepo
-  if (rootPkg?.workspaces) {
-    if (Array.isArray(rootPkg.workspaces)) {
-      info.workspaceGlobs = rootPkg.workspaces;
-    } else if (Array.isArray(rootPkg.workspaces?.packages)) {
-      info.workspaceGlobs = rootPkg.workspaces.packages;
+  const workspaces = rootPkg?.workspaces;
+  if (workspaces) {
+    if (Array.isArray(workspaces)) {
+      info.workspaceGlobs = workspaces;
+    } else {
+      const packages = (workspaces as { packages?: string[] })?.packages;
+      if (Array.isArray(packages)) {
+        info.workspaceGlobs = packages;
+      }
     }
     info.isMonorepo = info.workspaceGlobs.length > 0;
   }
@@ -154,8 +160,8 @@ async function ensureDependencies(workspacePath: string): Promise<void> {
       await fs.unlink(nodeModulesPath);
       needsInstall = true;
     }
-  } catch (e: any) {
-    if (e.code === 'ENOENT') {
+  } catch (e: unknown) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
       logger.info(`   📦 node_modules missing — installing dependencies`);
       needsInstall = true;
     }
@@ -277,9 +283,10 @@ export async function runBuildChecksActivity(input: {
       );
       steps.push({ label: c.label, ok: true, stdout: res.stdout || '', stderr: res.stderr || '' });
       logger.info(`   ✅ ${c.label} completed`);
-    } catch (e: any) {
-      const stdout = typeof e?.stdout === 'string' ? e.stdout : '';
-      const stderr = typeof e?.stderr === 'string' ? e.stderr : '';
+    } catch (e: unknown) {
+      const errObj = e as { stdout?: string; stderr?: string };
+      const stdout = typeof errObj?.stdout === 'string' ? errObj.stdout : '';
+      const stderr = typeof errObj?.stderr === 'string' ? errObj.stderr : '';
       steps.push({
         label: c.label,
         ok: false,
@@ -331,9 +338,9 @@ export async function runLintActivity(input: {
       'yarn lint'
     );
     logger.info(`   ✅ yarn lint completed`);
-    return { ok: true, stdout: res.stdout || '', stderr: res.stderr || '' };
+    return { ok: true, stdout: res.stdout ?? '', stderr: res.stderr ?? '' };
   } catch (e: unknown) {
-    const stderr = typeof (e as any)?.stderr === 'string' ? (e as any).stderr : (e instanceof Error ? e.message : String(e));
+    const stderr: string = typeof (e as Error & { stderr?: string; stdout?: string })?.stderr === 'string' ? (e as Error & { stderr?: string; stdout?: string }).stderr ?? '' : (e instanceof Error ? e.message : String(e));
     const tryNpm = isMissingLintScript(stderr) || isYarnNotFound(stderr);
 
     if (tryNpm) {
@@ -345,9 +352,9 @@ export async function runLintActivity(input: {
           'npm run lint'
         );
         logger.info(`   ✅ npm run lint completed`);
-        return { ok: true, stdout: res.stdout || '', stderr: res.stderr || '' };
+        return { ok: true, stdout: res.stdout ?? '', stderr: res.stderr ?? '' };
       } catch (npmErr: unknown) {
-        const npmStderr = typeof (npmErr as any)?.stderr === 'string' ? (npmErr as any).stderr : (npmErr instanceof Error ? npmErr.message : String(npmErr));
+        const npmStderr: string = typeof (npmErr as Error & { stderr?: string; stdout?: string })?.stderr === 'string' ? (npmErr as Error & { stderr?: string; stdout?: string }).stderr ?? '' : (npmErr instanceof Error ? npmErr.message : String(npmErr));
         if (isMissingLintScript(npmStderr)) {
           // 3. Fallback: eslint@8 (works with no config or .eslintrc)
           try {
@@ -357,21 +364,21 @@ export async function runLintActivity(input: {
               'eslint'
             );
             logger.info(`   ✅ eslint (fallback) completed`);
-            return { ok: true, stdout: fallback.stdout || '', stderr: fallback.stderr || '' };
+            return { ok: true, stdout: fallback.stdout ?? '', stderr: fallback.stderr ?? '' };
           } catch (eslintErr: unknown) {
-            const fbStdout = typeof (eslintErr as any)?.stdout === 'string' ? (eslintErr as any).stdout : '';
-            const fbStderr = typeof (eslintErr as any)?.stderr === 'string' ? (eslintErr as any).stderr : (eslintErr instanceof Error ? eslintErr.message : String(eslintErr));
+            const fbStdout: string = typeof (eslintErr as Error & { stderr?: string; stdout?: string })?.stdout === 'string' ? (eslintErr as Error & { stderr?: string; stdout?: string }).stdout ?? '' : '';
+            const fbStderr: string = typeof (eslintErr as Error & { stderr?: string; stdout?: string })?.stderr === 'string' ? (eslintErr as Error & { stderr?: string; stdout?: string }).stderr ?? '' : (eslintErr instanceof Error ? eslintErr.message : String(eslintErr));
             logger.error(`   ❌ eslint fallback failed`);
             return { ok: false, stdout: fbStdout, stderr: fbStderr };
           }
         }
-        const npmStdout = typeof (npmErr as any)?.stdout === 'string' ? (npmErr as any).stdout : '';
+        const npmStdout: string = typeof (npmErr as Error & { stderr?: string; stdout?: string })?.stdout === 'string' ? (npmErr as Error & { stderr?: string; stdout?: string }).stdout ?? '' : '';
         logger.error(`   ❌ npm run lint failed: ${npmStderr}`);
         return { ok: false, stdout: npmStdout, stderr: npmStderr };
       }
     }
 
-    const stdout = typeof (e as any)?.stdout === 'string' ? (e as any).stdout : '';
+    const stdout: string = typeof (e as Error & { stderr?: string; stdout?: string })?.stdout === 'string' ? (e as Error & { stderr?: string; stdout?: string }).stdout ?? '' : '';
     logger.error(`   ❌ yarn lint failed: ${stderr}`);
     return { ok: false, stdout, stderr };
   }
@@ -494,10 +501,11 @@ export async function runTargetedBuildCheckActivity(input: {
       );
       allStdout.push(res.stdout || '');
       logger.info(`   ✅ ${wsDir}: tsc passed`);
-    } catch (e: any) {
+    } catch (e: unknown) {
       allOk = false;
-      const stdout = typeof e?.stdout === 'string' ? e.stdout : '';
-      const stderr = typeof e?.stderr === 'string' ? e.stderr : (e instanceof Error ? e.message : String(e));
+      const err = e as Error & { stderr?: string; stdout?: string };
+      const stdout = typeof err?.stdout === 'string' ? err.stdout : '';
+      const stderr = typeof err?.stderr === 'string' ? err.stderr : (e instanceof Error ? e.message : String(e));
       allStdout.push(stdout);
       allStderr.push(`[${wsDir}] ${stderr}`);
       logger.error(`   ❌ ${wsDir}: tsc failed`);
@@ -523,10 +531,11 @@ export async function runTargetedBuildCheckActivity(input: {
         );
         allStdout.push(res.stdout || '');
         logger.info(`   ✅ root: tsc passed`);
-      } catch (e: any) {
+      } catch (e: unknown) {
         allOk = false;
-        const stdout = typeof e?.stdout === 'string' ? e.stdout : '';
-        const stderr = typeof e?.stderr === 'string' ? e.stderr : (e instanceof Error ? e.message : String(e));
+        const err = e as Error & { stderr?: string; stdout?: string };
+        const stdout = typeof err?.stdout === 'string' ? err.stdout : '';
+        const stderr = typeof err?.stderr === 'string' ? err.stderr : (e instanceof Error ? e.message : String(e));
         allStdout.push(stdout);
         allStderr.push(`[root] ${stderr}`);
         logger.error(`   ❌ root: tsc failed`);
@@ -573,9 +582,10 @@ async function runTscOnFiles(
     );
     logger.info(`   ✅ Targeted build check passed`);
     return { ok: true, changedFiles, tsFiles, stdout: res.stdout || '', stderr: res.stderr || '', skipped: false };
-  } catch (e: any) {
-    const stdout = typeof e?.stdout === 'string' ? e.stdout : '';
-    const stderr = typeof e?.stderr === 'string' ? e.stderr : (e instanceof Error ? e.message : String(e));
+  } catch (e: unknown) {
+    const err = e as Error & { stderr?: string; stdout?: string };
+    const stdout = typeof err?.stdout === 'string' ? err.stdout : '';
+    const stderr = typeof err?.stderr === 'string' ? err.stderr : (e instanceof Error ? e.message : String(e));
     logger.error(`   ❌ Targeted build check failed`);
     logger.error(`   Checked files: ${tsFiles.join(', ')}`);
     return { ok: false, changedFiles, tsFiles, stdout, stderr, skipped: false };
@@ -764,10 +774,11 @@ export async function runSmartBuildCheckActivity(input: {
       );
       steps.push({ label, ok: true, stdout: res.stdout || '', stderr: res.stderr || '' });
       logger.info(`   ✅ ${label} passed`);
-    } catch (e: any) {
+    } catch (e: unknown) {
       allOk = false;
-      const stdout = typeof e?.stdout === 'string' ? e.stdout : '';
-      const stderr = typeof e?.stderr === 'string' ? e.stderr : (e instanceof Error ? e.message : String(e));
+      const err = e as Error & { stderr?: string; stdout?: string };
+      const stdout = typeof err?.stdout === 'string' ? err.stdout : '';
+      const stderr = typeof err?.stderr === 'string' ? err.stderr : (e instanceof Error ? e.message : String(e));
       steps.push({ label, ok: false, stdout, stderr });
       logger.error(`   ❌ ${label} failed`);
       // Stop on first failure — agent needs to fix this workspace first
@@ -867,9 +878,10 @@ async function runFullBuildFallback(
     steps.push({ label: fullBuildCmd, ok: true, stdout: res.stdout || '', stderr: res.stderr || '' });
     logger.info(`   ✅ Full build passed`);
     return { ok: true, steps, affectedWorkspaces, changedFiles, isMonorepo };
-  } catch (e: any) {
-    const stdout = typeof e?.stdout === 'string' ? e.stdout : '';
-    const stderr = typeof e?.stderr === 'string' ? e.stderr : (e instanceof Error ? e.message : String(e));
+  } catch (e: unknown) {
+    const err = e as Error & { stderr?: string; stdout?: string };
+    const stdout = typeof err?.stdout === 'string' ? err.stdout : '';
+    const stderr = typeof err?.stderr === 'string' ? err.stderr : (e instanceof Error ? e.message : String(e));
     steps.push({ label: fullBuildCmd, ok: false, stdout, stderr });
     logger.error(`   ❌ Full build failed`);
     return { ok: false, steps, affectedWorkspaces, changedFiles, isMonorepo };

@@ -20,10 +20,11 @@ describe('Workspace Path Utilities', () => {
   beforeEach(() => {
     // Save original environment
     originalEnv = { ...process.env };
-    // Clear environment variables
+    // Clear environment variables that affect path mapping
     delete process.env.WORKSPACE_PATH;
     delete process.env.DOCKER_CONTAINER;
     delete process.env.CONTAINER;
+    delete process.env.WORKSPACES_DIR;
     // Reset mocks
     vi.clearAllMocks();
   });

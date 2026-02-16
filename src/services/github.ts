@@ -173,7 +173,7 @@ export class GitHubService {
     } catch (e: any) {
       logger.error('❌ Error submitting PR review:', e);
       logger.error('Command output:', e.stdout || e.stderr || e.message);
-      throw new Error(`Failed to submit PR review: ${e.message || e}`);
+      throw new Error(`Failed to submit PR review: ${e.message || e}`, { cause: e });
     }
   }
 
@@ -604,22 +604,55 @@ export class GitHubService {
         return { number: existing.number, url: existing.url, title: existing.title };
       }
 
-      // Check if there are changes to commit
-      const hasChanges = await this.hasUncommittedChanges(workspacePath);
-      if (!hasChanges) {
-        logger.info(`ℹ️ No uncommitted changes found in workspace, skipping PR creation`);
+      // Check if there are uncommitted changes OR already-committed changes ahead of base
+      const hasUncommitted = await this.hasUncommittedChanges(workspacePath);
+      const baseBranch = options.baseBranch || 'main';
+
+      // Get current branch name (might already be on a feature branch)
+      let currentBranch: string;
+      try {
+        const branchResult = await execCommand(`cd ${escapeShell(workspacePath)} && git rev-parse --abbrev-ref HEAD`);
+        currentBranch = branchResult.stdout.trim();
+      } catch {
+        currentBranch = 'main'; // Default fallback
+      }
+
+      // Check if the current branch has commits ahead of the base branch
+      // This handles the case where the agent already committed and pushed changes
+      // before createDraftPullRequest is called (e.g. via commitAndPushTodoChangesActivity)
+      let hasCommittedChangesAhead = false;
+      if (!hasUncommitted && currentBranch !== 'main' && currentBranch !== 'master') {
+        try {
+          // Fetch latest base branch to ensure accurate comparison
+          await execCommand(`cd ${escapeShell(workspacePath)} && git fetch origin ${escapeShell(baseBranch)} 2>/dev/null || true`);
+          const aheadCmd = `cd ${escapeShell(workspacePath)} && git rev-list --count origin/${escapeShell(baseBranch)}..HEAD 2>/dev/null || echo 0`;
+          const aheadResult = await execCommand(aheadCmd);
+          const commitsAhead = parseInt(aheadResult.stdout.trim(), 10) || 0;
+          hasCommittedChangesAhead = commitsAhead > 0;
+          logger.info(`🔍 Branch ${currentBranch} is ${commitsAhead} commit(s) ahead of origin/${baseBranch}`, {
+            hasUncommitted,
+            hasCommittedChangesAhead,
+            currentBranch,
+            baseBranch,
+          });
+        } catch (e: any) {
+          logger.warn(`⚠️ Could not check commits ahead of base: ${e.message}`);
+        }
+      }
+
+      if (!hasUncommitted && !hasCommittedChangesAhead) {
+        logger.info(`ℹ️ No uncommitted changes and no commits ahead of ${baseBranch}, skipping PR creation`);
         return null;
       }
 
       // Get changed files for PR description
-      // After commit, use git diff to compare with base branch
+      // Use git diff to compare with base branch (works for both uncommitted and committed changes)
       let changedFiles: string[] = [];
       try {
-        const baseBranch = options.baseBranch || 'main';
-        const diffCmd = `cd ${escapeShell(workspacePath)} && git diff --name-only ${baseBranch}..HEAD`;
+        const diffCmd = `cd ${escapeShell(workspacePath)} && git diff --name-only origin/${escapeShell(baseBranch)}..HEAD`;
         const diffResult = await execCommand(diffCmd);
         changedFiles = diffResult.stdout.trim().split('\n').filter(f => f && f.trim().length > 0);
-        logger.info(`📋 Found ${changedFiles.length} changed files (via git diff ${baseBranch}..HEAD)`);
+        logger.info(`📋 Found ${changedFiles.length} changed files (via git diff origin/${baseBranch}..HEAD)`);
       } catch (e: any) {
         logger.warn(`⚠️ Could not get changed files from diff: ${e.message}`);
         // Fallback to uncommitted changes
@@ -630,15 +663,6 @@ export class GitHubService {
         logger.info(`📋 Sample files: ${changedFiles.slice(0, 5).join(', ')}`);
       } else {
         logger.warn(`⚠️ No changed files detected for PR`);
-      }
-      
-      // Get current branch name (might already be on a branch)
-      let currentBranch: string;
-      try {
-        const branchResult = await execCommand(`cd ${escapeShell(workspacePath)} && git rev-parse --abbrev-ref HEAD`);
-        currentBranch = branchResult.stdout.trim();
-      } catch {
-        currentBranch = 'main'; // Default fallback
       }
 
       // Create branch name from issue number
@@ -661,45 +685,60 @@ export class GitHubService {
       // Ensure git user config is set before committing
       await this.ensureGitUserConfig();
 
-      // Stage all changes
-      logger.info(`📋 Staging all changes...`);
-      await execCommand(`cd ${escapeShell(workspacePath)} && git add -A`);
-      
-      // Verify there are still changes after staging (in case they were already staged)
-      const statusAfterStage = await execCommand(`cd ${escapeShell(workspacePath)} && git status --porcelain`);
-      if (!statusAfterStage.stdout.trim()) {
-        logger.info(`ℹ️ No changes to commit after staging`);
-        return null;
-      }
-      
-      // Commit changes — use smart commit message when context is available
-      let commitMessage = options.commitMessage;
-      if (!commitMessage) {
-        if (options.issueContext) {
-          commitMessage = buildSmartCommitMessage({
-            issue: options.issueContext,
-            triggerCommand: options.triggerCommand,
-            changedFiles: changedFiles.length > 0 ? changedFiles : undefined,
-            agentSummary: options.agentContext?.responseSummary,
-            taskTitle: options.issueContext.title,
-          });
-        } else {
-          commitMessage = options.title || `Fix for issue #${issueNum}`;
+      // Only stage + commit if there are uncommitted changes
+      // (skip if changes were already committed by a previous step like commitAndPushTodoChangesActivity)
+      if (hasUncommitted) {
+        // Stage all changes
+        logger.info(`📋 Staging all changes...`);
+        await execCommand(`cd ${escapeShell(workspacePath)} && git add -A`);
+        
+        // Verify there are still changes after staging (in case they were already staged)
+        const statusAfterStage = await execCommand(`cd ${escapeShell(workspacePath)} && git status --porcelain`);
+        if (!statusAfterStage.stdout.trim() && !hasCommittedChangesAhead) {
+          logger.info(`ℹ️ No changes to commit after staging and no commits ahead`);
+          return null;
         }
+
+        if (statusAfterStage.stdout.trim()) {
+          // Commit changes — use smart commit message when context is available
+          let commitMessage = options.commitMessage;
+          if (!commitMessage) {
+            if (options.issueContext) {
+              commitMessage = buildSmartCommitMessage({
+                issue: options.issueContext,
+                triggerCommand: options.triggerCommand,
+                changedFiles: changedFiles.length > 0 ? changedFiles : undefined,
+                agentSummary: options.agentContext?.responseSummary,
+                taskTitle: options.issueContext.title,
+              });
+            } else {
+              commitMessage = options.title || `Fix for issue #${issueNum}`;
+            }
+          }
+          logger.info(`💾 Committing changes: ${commitMessage.split('\n')[0]}`);
+          await execCommand(`cd ${escapeShell(workspacePath)} && git commit -m ${escapeShell(commitMessage)}`);
+        } else {
+          logger.info(`ℹ️ No uncommitted changes to commit, but branch has commits ahead — proceeding to create PR`);
+        }
+      } else {
+        logger.info(`ℹ️ No uncommitted changes, but branch has ${hasCommittedChangesAhead ? 'commits ahead' : 'no commits ahead'} — proceeding to create PR from existing commits`);
       }
-      logger.info(`💾 Committing changes: ${commitMessage.split('\n')[0]}`);
-      await execCommand(`cd ${escapeShell(workspacePath)} && git commit -m ${escapeShell(commitMessage)}`);
       
       await this.ensureOriginRemote(repo, workspacePath);
       
-      // Push branch
+      // Push branch (ensure remote is up to date)
       logger.info(`📤 Pushing branch: ${branchName}`);
       try {
         await execCommand(`cd ${escapeShell(workspacePath)} && git push -u origin ${branchName}`);
       } catch (pushError: any) {
         // If push fails, try to set upstream
         logger.warn(`⚠️ Push failed, trying to set upstream: ${pushError.message}`);
-        await execCommand(`cd ${escapeShell(workspacePath)} && git push --set-upstream origin ${branchName}`);
+        try {
+          await execCommand(`cd ${escapeShell(workspacePath)} && git push --set-upstream origin ${branchName}`);
+        } catch (upstreamError: any) {
+          // If push still fails, it might be because everything is already pushed
+          logger.warn(`⚠️ Upstream push also failed: ${upstreamError.message}. Branch may already be pushed.`);
+        }
       }
 
       // Create PR body — use rich template when context is available
@@ -721,7 +760,6 @@ export class GitHubService {
       }
       
       // Create draft PR — use structured title when context is available
-      const baseBranch = options.baseBranch || 'main';
       let prTitle = options.title;
       if (!prTitle) {
         if (options.issueContext) {

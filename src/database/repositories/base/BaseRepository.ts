@@ -3,12 +3,11 @@
  * Abstract base class providing common CRUD operations
  */
 
-import type * as BetterSqlite3 from 'better-sqlite3';
+import type { DbInstance } from '../../db.js';
 import {
   QueryOptions,
   PaginatedResult,
   IEntity,
-  NotFoundError,
   ValidationRepositoryError,
   ValidationError,
 } from './types.js';
@@ -23,7 +22,7 @@ export abstract class BaseRepository<T extends IEntity<TId>, TId = string>
   implements IRepository<T, TId>
 {
   constructor(
-    protected readonly db: BetterSqlite3.Database,
+    protected readonly db: DbInstance,
     protected readonly tableName: string
   ) {}
 

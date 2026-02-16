@@ -55,14 +55,14 @@ export class ProjectService {
     try {
       await dbManager.runMigrations(migrationsPath);
     } catch (error: unknown) {
-      // If migrations fail, try relative path from process.cwd()
+      // If migrations fail, try relative path from process cwd (avoids import.meta for type-check)
       const altMigrationsPath = path.join(process.cwd(), 'src', 'database', 'migrations');
       try {
         await dbManager.runMigrations(altMigrationsPath);
       } catch (altError: unknown) {
         const errorMessage = error instanceof Error ? error.message : String(error);
         const altErrorMessage = altError instanceof Error ? altError.message : String(altError);
-        throw new Error(`Failed to run migrations: ${errorMessage}. Alternative path also failed: ${altErrorMessage}`);
+        throw new Error(`Failed to run migrations: ${errorMessage}. Alternative path also failed: ${altErrorMessage}`, { cause: altError });
       }
     }
 

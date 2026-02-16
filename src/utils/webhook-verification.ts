@@ -74,7 +74,7 @@ export function verifyGitHubWebhook(
  * @returns Express middleware function
  */
 export function githubWebhookVerification(secret: string | undefined) {
-  return (req: any, res: any, next: any) => {
+  return (req: import('express').Request, res: import('express').Response, next: import('express').NextFunction) => {
     // Get the signature from headers
     const signature = req.headers['x-hub-signature-256'] || req.headers['X-Hub-Signature-256'];
 

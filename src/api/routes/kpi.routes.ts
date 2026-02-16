@@ -12,8 +12,8 @@ router.get('/dashboard', authenticate, async (req: AuthenticatedRequest, res: Re
     const projectId = (req.query.projectId as string) || undefined;
     const data = await kpiDashboardService.getDashboard(workspacePath, Number.isFinite(days) ? days : 30, projectId);
     res.json({ success: true, data });
-  } catch (error: any) {
-    res.status(500).json({ success: false, error: error.message });
+  } catch (error: unknown) {
+    res.status(500).json({ success: false, error: (error as Error).message });
   }
 });
 
@@ -24,8 +24,8 @@ router.post('/snapshot', authenticate, async (req: AuthenticatedRequest, res: Re
     const projectId = (req.body.projectId as string) || undefined;
     await kpiDashboardService.snapshot(workspacePath, Number.isFinite(days) ? days : 30, projectId);
     res.json({ success: true, message: 'KPI snapshot saved' });
-  } catch (error: any) {
-    res.status(500).json({ success: false, error: error.message });
+  } catch (error: unknown) {
+    res.status(500).json({ success: false, error: (error as Error).message });
   }
 });
 

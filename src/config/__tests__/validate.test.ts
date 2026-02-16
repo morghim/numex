@@ -2,7 +2,7 @@
  * Tests for config validation
  */
 
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 
 // Mock logger to avoid side effects
 vi.mock('../../utils/logger.js', () => ({

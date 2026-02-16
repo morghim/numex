@@ -3,7 +3,7 @@
  * Formatters for console output
  */
 
-export function formatTable(data: any[], columns: string[]): void {
+export function formatTable(data: Record<string, unknown>[], columns: string[]): void {
   if (data.length === 0) {
     console.log('No data to display');
     return;
@@ -30,7 +30,7 @@ export function formatTable(data: any[], columns: string[]): void {
   }
 }
 
-export function formatJSON(data: any, pretty = true): void {
+export function formatJSON(data: unknown, pretty = true): void {
   if (pretty) {
     console.log(JSON.stringify(data, null, 2));
   } else {

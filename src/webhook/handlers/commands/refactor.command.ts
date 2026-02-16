@@ -4,7 +4,6 @@
 
 import { container } from '../../../container.js';
 import { execCommand } from '../../../utils/shell.js';
-import { logger } from '../../../utils/logger.js';
 import { stripMentionAndCommand, truncateForGitHub } from '../../utils/webhook.helpers.js';
 import { runAllowlistedChecks, getIssueDetailsForPrompt } from '../../utils/activity-wrappers.js';
 import { startAgentWorkflowForIssue } from '../workflow.handler.js';

@@ -11,6 +11,8 @@ import * as path from 'path';
 
 const DatabaseConstructor = (BetterSqlite3 as unknown as { default: typeof BetterSqlite3 }).default ?? BetterSqlite3;
 
+export type DbInstance = BetterSqlite3.Database;
+
 // Directory containing this module (for migrations path); avoid import.meta for strict tsconfig compatibility
 const __dirname = path.join(process.cwd(), 'src', 'database');
 
@@ -57,58 +59,61 @@ export class DatabaseManager {
 
           // Verify directory is writable
           await fs.access(dbDir, fs.constants.W_OK);
-        } catch (mkdirError: any) {
+        } catch (mkdirError: unknown) {
+          const err = mkdirError as NodeJS.ErrnoException;
           // If directory already exists, that's fine
-          if (mkdirError.code !== 'EEXIST') {
+          if (err.code !== 'EEXIST') {
             // Check if it's a permission error
-            if (mkdirError.code === 'EACCES' || mkdirError.code === 'EPERM') {
+            if (err.code === 'EACCES' || err.code === 'EPERM') {
               throw new Error(
-                `Permission denied creating database directory: ${dbDir}. Check directory permissions.`
+                `Permission denied creating database directory: ${dbDir}. Check directory permissions.`,
+                { cause: mkdirError }
               );
             }
-            throw mkdirError;
+            throw err;
           }
         }
       }
 
       // Create database connection
       this.db = new DatabaseConstructor(this.dbPath);
+      const db = this.db;
 
       // Load sqlite-vec extension for vector search
       try {
-        sqliteVec.load(this.db);
-      } catch (vecError: any) {
-        logger.warn(`⚠️ Could not load sqlite-vec extension: ${vecError.message}`);
+        sqliteVec.load(db as unknown as Parameters<typeof sqliteVec.load>[0]);
+      } catch (vecError: unknown) {
+        logger.warn(`⚠️ Could not load sqlite-vec extension: ${vecError instanceof Error ? vecError.message : String(vecError)}`);
       }
 
       // Enable WAL mode for better concurrency
-      this.db.pragma('journal_mode = WAL');
+      db.pragma('journal_mode = WAL');
 
       // Keep FK checks strict in runtime, but disable in test runs where
       // many repository unit tests use isolated fixtures without full graph setup.
       const enableForeignKeys = process.env.NODE_ENV !== 'test';
-      this.db.pragma(`foreign_keys = ${enableForeignKeys ? 'ON' : 'OFF'}`);
+      db.pragma(`foreign_keys = ${enableForeignKeys ? 'ON' : 'OFF'}`);
 
       // Auto-run migrations if required tables don't exist.
       // Note: Existing DBs might already have core tables, but miss newer ones (e.g. command_runs, todos, subagents, skills, metrics).
-      const projectsTable = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='projects'").get();
-      const tasksTable = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='tasks'").get();
-      const commandRunsTable = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='command_runs'").get();
-      const todosTable = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='todos'").get();
-      const todoDependenciesTable = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='todo_dependencies'").get();
-      const subagentsTable = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='subagents'").get();
-      const skillsTable = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='skills'").get();
-      const agentMetricsTable = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='agent_metrics'").get();
-      const autoSkillsTable = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='auto_skills'").get();
-      const memoryScopesTable = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='memory_scopes'").get();
-      const experiencesTable = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='experiences'").get();
-      const retrievalEventsTable = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='retrieval_events'").get();
-      const skillVersionsTable = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='skill_versions'").get();
-      const ruleConflictEventsTable = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='rule_conflict_events'").get();
-      const kpiTaskOutcomesTable = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='kpi_task_outcomes'").get();
-      const suggestionEventsTable = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='suggestion_events'").get();
-      const ruleEffectivenessEventsTable = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='rule_effectiveness_events'").get();
-      const skillRoiEventsTable = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='skill_roi_events'").get();
+      const projectsTable = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='projects'").get();
+      const tasksTable = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='tasks'").get();
+      const commandRunsTable = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='command_runs'").get();
+      const todosTable = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='todos'").get();
+      const todoDependenciesTable = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='todo_dependencies'").get();
+      const subagentsTable = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='subagents'").get();
+      const skillsTable = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='skills'").get();
+      const agentMetricsTable = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='agent_metrics'").get();
+      const autoSkillsTable = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='auto_skills'").get();
+      const memoryScopesTable = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='memory_scopes'").get();
+      const experiencesTable = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='experiences'").get();
+      const retrievalEventsTable = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='retrieval_events'").get();
+      const skillVersionsTable = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='skill_versions'").get();
+      const ruleConflictEventsTable = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='rule_conflict_events'").get();
+      const kpiTaskOutcomesTable = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='kpi_task_outcomes'").get();
+      const suggestionEventsTable = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='suggestion_events'").get();
+      const ruleEffectivenessEventsTable = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='rule_effectiveness_events'").get();
+      const skillRoiEventsTable = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='skill_roi_events'").get();
       
       if (!projectsTable || !tasksTable || !commandRunsTable || !todosTable || !todoDependenciesTable || 
           !subagentsTable || !skillsTable || !agentMetricsTable || !autoSkillsTable ||
@@ -150,24 +155,24 @@ export class DatabaseManager {
         }
         
         // Verify tables were created after migrations
-        const projectsTableAfter = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='projects'").get();
-        const tasksTableAfter = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='tasks'").get();
-        const commandRunsTableAfter = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='command_runs'").get();
-        const todosTableAfter = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='todos'").get();
-        const todoDependenciesTableAfter = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='todo_dependencies'").get();
-        const subagentsTableAfter = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='subagents'").get();
-        const skillsTableAfter = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='skills'").get();
-        const agentMetricsTableAfter = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='agent_metrics'").get();
-        const autoSkillsTableAfter = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='auto_skills'").get();
-        const memoryScopesTableAfter = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='memory_scopes'").get();
-        const experiencesTableAfter = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='experiences'").get();
-        const retrievalEventsTableAfter = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='retrieval_events'").get();
-        const skillVersionsTableAfter = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='skill_versions'").get();
-        const ruleConflictEventsTableAfter = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='rule_conflict_events'").get();
-        const kpiTaskOutcomesTableAfter = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='kpi_task_outcomes'").get();
-        const suggestionEventsTableAfter = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='suggestion_events'").get();
-        const ruleEffectivenessEventsTableAfter = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='rule_effectiveness_events'").get();
-        const skillRoiEventsTableAfter = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='skill_roi_events'").get();
+        const projectsTableAfter = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='projects'").get();
+        const tasksTableAfter = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='tasks'").get();
+        const commandRunsTableAfter = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='command_runs'").get();
+        const todosTableAfter = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='todos'").get();
+        const todoDependenciesTableAfter = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='todo_dependencies'").get();
+        const subagentsTableAfter = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='subagents'").get();
+        const skillsTableAfter = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='skills'").get();
+        const agentMetricsTableAfter = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='agent_metrics'").get();
+        const autoSkillsTableAfter = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='auto_skills'").get();
+        const memoryScopesTableAfter = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='memory_scopes'").get();
+        const experiencesTableAfter = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='experiences'").get();
+        const retrievalEventsTableAfter = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='retrieval_events'").get();
+        const skillVersionsTableAfter = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='skill_versions'").get();
+        const ruleConflictEventsTableAfter = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='rule_conflict_events'").get();
+        const kpiTaskOutcomesTableAfter = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='kpi_task_outcomes'").get();
+        const suggestionEventsTableAfter = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='suggestion_events'").get();
+        const ruleEffectivenessEventsTableAfter = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='rule_effectiveness_events'").get();
+        const skillRoiEventsTableAfter = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='skill_roi_events'").get();
         
         if (!projectsTableAfter || !tasksTableAfter || !commandRunsTableAfter || !todosTableAfter || !todoDependenciesTableAfter ||
             !subagentsTableAfter || !skillsTableAfter || !agentMetricsTableAfter || !autoSkillsTableAfter ||
@@ -200,14 +205,14 @@ export class DatabaseManager {
       logger.info(`✅ Database initialized: ${this.dbPath}`);
     } catch (error: unknown) {
       const errorMessage = error instanceof Error ? error.message : String(error);
-      throw new Error(`Failed to initialize database: ${errorMessage}`);
+      throw new Error(`Failed to initialize database: ${errorMessage}`, { cause: error });
     }
   }
 
   /**
    * Get database instance
    */
-  getDatabase(): BetterSqlite3.Database {
+  getDatabase(): DbInstance {
     if (!this.db) {
       throw new Error('Database not initialized. Call initialize() first.');
     }
@@ -215,7 +220,9 @@ export class DatabaseManager {
   }
 
   /**
-   * Execute SQL statements individually, handling duplicate column errors
+   * Execute SQL statements individually, handling compatibility errors.
+   * This keeps startup resilient when optional features (like sqlite-vec/vec0)
+   * are not available in a given runtime image.
    */
   private executeMigrationSQL(sql: string): void {
     if (!this.db) {
@@ -226,19 +233,25 @@ export class DatabaseManager {
     try {
       this.db.exec(sql);
       return; // Success, no need to split
-    } catch (error: any) {
-      // If it's a duplicate column error, we need to split and handle individually
+    } catch (error: unknown) {
+      const err = error as Error;
       const isDuplicateColumnError =
-        error?.message?.includes('duplicate column name') ||
-        error?.message?.includes('duplicate column');
+        err?.message?.includes('duplicate column name') ||
+        err?.message?.includes('duplicate column');
+      const isMissingVecModuleError =
+        err?.message?.includes('no such module: vec0');
 
-      if (!isDuplicateColumnError) {
+      if (!isDuplicateColumnError && !isMissingVecModuleError) {
         // For other errors, re-throw immediately
-        throw error;
+        throw err;
       }
 
-      // If we get here, it's a duplicate column error - split and execute individually
-      logger.info('⚠️  Duplicate column detected, executing statements individually...');
+      if (isDuplicateColumnError) {
+        logger.info('⚠️  Duplicate column detected, executing statements individually...');
+      }
+      if (isMissingVecModuleError) {
+        logger.warn('⚠️  sqlite-vec (vec0) is unavailable; continuing migrations without vector tables.');
+      }
     }
 
     // Split SQL by semicolons, handling comments properly
@@ -274,18 +287,29 @@ export class DatabaseManager {
         // prepare().run() works for both DDL and DML statements
         // and doesn't manage transactions automatically
         this.db.prepare(statement).run();
-      } catch (error: any) {
+      } catch (error: unknown) {
+        const err = error as Error;
         // Ignore duplicate column errors
         if (
-          error?.message?.includes('duplicate column name') ||
-          error?.message?.includes('duplicate column')
+          err?.message?.includes('duplicate column name') ||
+          err?.message?.includes('duplicate column')
         ) {
-          const columnName = error.message.split("'")[1] || 'unknown';
+          const columnName = err.message.split("'")[1] || 'unknown';
           logger.info(`⚠️  Skipping duplicate column: ${columnName}`);
           continue;
         }
+
+        // sqlite-vec is optional at runtime; skip vec0 statements if extension is unavailable
+        if (
+          err?.message?.includes('no such module: vec0') &&
+          /\bvec0\b/i.test(statement)
+        ) {
+          logger.warn('⚠️  Skipping vec0 statement because sqlite-vec is not loaded in this runtime.');
+          continue;
+        }
+
         // Re-throw other errors
-        throw error;
+        throw err;
       }
     }
   }
@@ -316,7 +340,7 @@ export class DatabaseManager {
       }
     } catch (error: unknown) {
       const errorMessage = error instanceof Error ? error.message : String(error);
-      throw new Error(`Migration failed: ${errorMessage}`);
+      throw new Error(`Migration failed: ${errorMessage}`, { cause: error });
     }
   }
 
@@ -410,7 +434,7 @@ class DatabasePool {
       clearInterval(this.cleanupInterval);
       this.cleanupInterval = null;
     }
-    for (const [key, entry] of Array.from(this.pool.entries())) {
+    for (const [_key, entry] of Array.from(this.pool.entries())) {
       try {
         entry.manager.close();
       } catch {

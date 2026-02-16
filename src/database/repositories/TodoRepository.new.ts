@@ -3,15 +3,12 @@
  * Clean, organized repository following best practices
  */
 
-import type * as BetterSqlite3 from 'better-sqlite3';
 import { BaseRepository } from './base/BaseRepository.js';
 import {
   ITodoRepository,
   Todo,
   TodoStatus,
   TodoPriority,
-  CreateTodoInput,
-  UpdateTodoInput,
   TodoWithDependencies,
   TodoStatistics,
 } from './interfaces/ITodoRepository.js';
@@ -252,7 +249,7 @@ export class TodoRepository
 
   async getStatistics(projectId?: string): Promise<TodoStatistics> {
     let whereClause = '';
-    const params: any[] = [];
+    const params: (string | number)[] = [];
 
     if (projectId) {
       whereClause = 'WHERE project_id = ?';

@@ -15,20 +15,21 @@ export function cn(...inputs: ClassValue[]) {
 /**
  * Format error message from API response
  */
-export function getErrorMessage(error: any): string {
+export function getErrorMessage(error: unknown): string {
   if (typeof error === 'string') {
     return error;
   }
   
-  if (error?.response?.data?.error) {
-    return error.response.data.error;
+  const err = error as { response?: { data?: { error?: string; message?: string } } };
+  if (err?.response?.data?.error) {
+    return err.response.data.error;
   }
   
-  if (error?.response?.data?.message) {
-    return error.response.data.message;
+  if (err?.response?.data?.message) {
+    return err.response.data.message;
   }
   
-  if (error?.message) {
+  if (error instanceof Error && error.message) {
     return error.message;
   }
   

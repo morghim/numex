@@ -2,7 +2,7 @@
  * Application Constants
  */
 
-export const API_BASE_URL = (import.meta as any).env?.VITE_API_URL || '/api';
+export const API_BASE_URL = (import.meta as { env?: { VITE_API_URL?: string } }).env?.VITE_API_URL || '/api';
 
 export const ROUTES = {
   LOGIN: '/login',

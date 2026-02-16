@@ -19,6 +19,7 @@ export type {
   MentionCommand,
   MentionCommandPayload,
   CommandTargetType,
+  GitHubWebhookPayload,
   GitHubUser,
   GitHubIssue,
   GitHubComment,

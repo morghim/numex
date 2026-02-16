@@ -4,7 +4,7 @@
 
 import { Command } from 'commander';
 import { knowledgeBaseService } from '../../services/knowledge-base.service.js';
-import { formatTable, formatSuccess, formatError, formatInfo, formatSection } from '../utils/output.js';
+import { formatTable, formatError, formatInfo, formatSection } from '../utils/output.js';
 import { selectProject } from '../utils/prompts.js';
 
 export function registerKBCommands(program: Command) {
@@ -54,8 +54,8 @@ export function registerKBCommands(program: Command) {
         }));
 
         formatTable(tableData, ['ID', 'Type', 'Task ID', 'Agent ID', 'Created']);
-      } catch (error: any) {
-        formatError(error.message);
+      } catch (error: unknown) {
+        formatError(error instanceof Error ? error.message : String(error));
         process.exit(1);
       }
     });
@@ -78,8 +78,8 @@ export function registerKBCommands(program: Command) {
         // Search for entry across all projects (simplified - would need global search)
         formatInfo('Entry search');
         formatInfo('Use --json flag to see full entry details');
-      } catch (error: any) {
-        formatError(error.message);
+      } catch (error: unknown) {
+        formatError(error instanceof Error ? error.message : String(error));
         process.exit(1);
       }
     });
@@ -123,8 +123,8 @@ export function registerKBCommands(program: Command) {
           console.log(`   Task: ${entry.taskId || 'N/A'}`);
           console.log(`   Created: ${entry.createdAt.toISOString()}`);
         });
-      } catch (error: any) {
-        formatError(error.message);
+      } catch (error: unknown) {
+        formatError(error instanceof Error ? error.message : String(error));
         process.exit(1);
       }
     });
@@ -167,14 +167,15 @@ export function registerKBCommands(program: Command) {
         }
 
         console.log(`Found ${entries.length} semantically similar entries:`);
-        entries.forEach((entry: any, index: number) => {
-          const distance = entry.distance !== undefined ? ` (distance: ${entry.distance.toFixed(4)})` : '';
-          console.log(`\n${index + 1}. [${entry.contentType}] ${entry.id}${distance}`);
-          console.log(`   Task: ${entry.taskId || 'N/A'}`);
-          console.log(`   Created: ${entry.createdAt.toISOString()}`);
+        entries.forEach((entry: unknown, index: number) => {
+          const e = entry as { distance?: number; contentType?: string; id?: string; taskId?: string; createdAt?: { toISOString(): string } };
+          const distance = e.distance !== undefined ? ` (distance: ${e.distance.toFixed(4)})` : '';
+          console.log(`\n${index + 1}. [${e.contentType}] ${e.id}${distance}`);
+          console.log(`   Task: ${e.taskId || 'N/A'}`);
+          console.log(`   Created: ${e.createdAt?.toISOString?.() ?? 'N/A'}`);
         });
-      } catch (error: any) {
-        formatError(error.message);
+      } catch (error: unknown) {
+        formatError(error instanceof Error ? error.message : String(error));
         process.exit(1);
       }
     });

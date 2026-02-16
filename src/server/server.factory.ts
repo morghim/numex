@@ -51,9 +51,11 @@ export function createServer(opts: ServerOptions = {}): Express {
 
   // Request logger (first middleware)
   app.use((req: Request, _res: Response, next: NextFunction) => {
+    const ua = req.headers['user-agent'];
+    const uaStr = typeof ua === 'string' ? ua : ua?.[0];
     logger.http(`${req.method} ${req.originalUrl}`, {
       ip: req.ip,
-      userAgent: req.headers['user-agent']?.substring(0, 80),
+      userAgent: uaStr?.substring(0, 80),
       githubEvent: req.headers['x-github-event'] || undefined,
     });
     next();
@@ -65,8 +67,8 @@ export function createServer(opts: ServerOptions = {}): Express {
       ? process.env.ALLOWED_ORIGINS.split(',')
       : options.allowedOrigins
   );
-  app.use((req, res, next) => {
-    if (shouldUseRawBody(req.path, options.rawBodyPaths)) return next();
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    if (shouldUseRawBody(req.path ?? '', options.rawBodyPaths)) return next();
     corsMiddleware(req, res, next);
   });
 
@@ -80,25 +82,27 @@ export function createServer(opts: ServerOptions = {}): Express {
   const jsonParser = express.json({ limit: options.bodyLimit });
   const urlencodedParser = express.urlencoded({ extended: true, limit: options.bodyLimit });
 
-  app.use((req, res, next) => {
-    if (shouldUseRawBody(req.originalUrl || req.path, options.rawBodyPaths)) {
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    if (shouldUseRawBody(req.originalUrl || (req.path ?? ''), options.rawBodyPaths)) {
       rawParser(req, res, next);
     } else {
       jsonParser(req, res, () => {
+        // Body parsers expect Node IncomingMessage; Express Request is compatible at runtime
         urlencodedParser(req, res, next);
       });
     }
   });
 
   // Input sanitization (skip webhook paths)
-  app.use((req, res, next) => {
-    if (shouldUseRawBody(req.originalUrl || req.path, options.rawBodyPaths)) return next();
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    if (shouldUseRawBody(req.originalUrl || (req.path ?? ''), options.rawBodyPaths)) return next();
     sanitizeInput(req, res, next);
   });
 
   // Security headers (skip webhook paths)
-  app.use((req, res, next) => {
-    if (shouldUseRawBody(req.originalUrl || req.path, options.rawBodyPaths)) return next();
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    if (shouldUseRawBody(req.originalUrl || (req.path ?? ''), options.rawBodyPaths)) return next();
+    // @ts-expect-error - Express Request compatible with IncomingMessage at runtime
     securityHeaders(req, res, next);
   });
 
@@ -109,12 +113,13 @@ export function createServer(opts: ServerOptions = {}): Express {
  * Apply rate limiting to API routes.
  */
 export function applyRateLimiting(app: Express, apiPrefix = '/api'): void {
-  app.use((req, res, next) => {
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    const path = req.path ?? '';
     if (
-      req.path.startsWith('/health') ||
-      req.path.startsWith('/assets') ||
-      req.path === '/' ||
-      !req.path.startsWith(apiPrefix)
+      path.startsWith('/health') ||
+      path.startsWith('/assets') ||
+      path === '/' ||
+      !path.startsWith(apiPrefix)
     ) {
       return next();
     }

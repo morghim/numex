@@ -3,7 +3,7 @@
  * Tests the complete flow of agent loop enforcing todo completion
  */
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { TestDatabase, createTestWorkspace, cleanupTestWorkspace } from '../helpers/test-db';
 import {
   createTestProject,
@@ -11,6 +11,11 @@ import {
   createTestTodo,
   createTestTodos,
 } from '../helpers/test-fixtures';
+
+vi.mock('../../utils/workspace-path.js', () => ({
+  mapWorkspacePath: (p: string) => p,
+}));
+
 import { todoService } from '../../services/todo.service';
 import {
   getPendingTodosActivity,

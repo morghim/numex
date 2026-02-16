@@ -14,7 +14,7 @@ import {
   handlePRReview,
   handleMentionCommandFromIssueComment,
 } from '../../webhook/index.js';
-import type { GitHubIssue, GitHubComment, GitHubPullRequest } from '../../webhook/index.js';
+import type { GitHubIssue, GitHubComment, GitHubPullRequest, GitHubWebhookPayload } from '../../webhook/index.js';
 import { parseMentionCommand } from '../../webhook/utils/webhook.helpers.js';
 import { GitHubEventAutomationRegistry } from '../../webhook/automation/registry.js';
 import { registerAutomationHandlers } from '../../webhook/automation/route-handlers.js';
@@ -72,7 +72,7 @@ function verifyWebhookSignature(
   // Parse JSON body after verification
   try {
     req.body = JSON.parse(rawBody.toString('utf8'));
-  } catch (parseError: any) {
+  } catch (parseError: unknown) {
     logger.error('❌ Failed to parse webhook body as JSON:', parseError);
     res.status(400).json({
       error: 'Invalid JSON payload',
@@ -82,43 +82,6 @@ function verifyWebhookSignature(
   }
 
   next();
-}
-
-/**
- * Webhook event type guard
- */
-interface GitHubWebhookPayload {
-  action?: string;
-  issue?: {
-    number: number;
-    title?: string;
-    body?: string;
-    state?: string;
-  };
-  comment?: {
-    body?: string;
-    user?: {
-      login?: string;
-    };
-  };
-  repository?: {
-    full_name?: string;
-    name?: string;
-    owner?: {
-      login?: string;
-    };
-  };
-  pull_request?: any;
-  label?: {
-    name?: string;
-  };
-  review?: {
-    body?: string;
-    state?: string;
-    user?: {
-      login?: string;
-    };
-  };
 }
 
 /**
@@ -147,7 +110,7 @@ async function handlePullRequestEvent(
   req: Request<Record<string, string>, unknown, GitHubWebhookPayload>,
   res: Response
 ): Promise<void> {
-  const { action, pull_request, repository } = req.body;
+  const { action, pull_request, repository } = req.body ?? {};
   const repo = repository?.full_name;
 
   if (!repo || !pull_request) {
@@ -168,7 +131,7 @@ async function handlePullRequestEvent(
   });
 
   // Process asynchronously
-  handlePullRequest(repo, pull_request, action || 'unknown').catch((err: Error) => {
+  handlePullRequest(repo, pull_request as GitHubPullRequest, action || 'unknown').catch((err: Error) => {
     logger.error('❌ Unhandled error in handlePullRequest:', err);
   });
 }
@@ -180,7 +143,7 @@ async function handlePRReviewEvent(
   req: Request<Record<string, string>, unknown, GitHubWebhookPayload>,
   res: Response
 ): Promise<void> {
-  const { action, pull_request, repository, comment, review } = req.body;
+  const { action, pull_request, repository, comment, review } = req.body ?? {};
   const repo = repository?.full_name;
 
   if (!repo || !pull_request) {
@@ -206,7 +169,7 @@ async function handlePRReviewEvent(
   Promise.all([
     Promise.resolve(handleMentionCommandFromIssueComment({
       repo,
-      issue: { number: pull_request.number, pull_request: {} } as GitHubIssue,
+      issue: { number: (pull_request as GitHubPullRequest).number, pull_request: {} } as GitHubIssue,
       comment: reviewComment as GitHubComment,
     })).catch((err: Error) => {
       logger.error('❌ Unhandled error in mention-command handler (PR review event):', err);
@@ -226,7 +189,7 @@ async function handleIssueEvent(
   req: Request<Record<string, string>, unknown, GitHubWebhookPayload>,
   res: Response
 ): Promise<void> {
-  const { action, issue, repository, label } = req.body;
+  const { action, issue, repository, label } = req.body ?? {};
   const repo = repository?.full_name;
   const issueNum = issue?.number;
 
@@ -284,7 +247,7 @@ async function handleIssueEvent(
             issueNum,
             `🤖 **Agent Workflow Started**\n\nWorkflow ID: \`${workflowId}\`\nLabel: \`${labelName}\``
           );
-        } catch (commentError: any) {
+        } catch (commentError: unknown) {
           logger.warn('⚠️ Could not post start comment:', commentError);
         }
       })
@@ -293,7 +256,7 @@ async function handleIssueEvent(
         try {
           const { githubService } = await import('../../services/github.js');
           await githubService.postErrorComment(repo!, issueNum, err);
-        } catch (commentError: any) {
+        } catch (commentError: unknown) {
           logger.error('❌ Failed to post error comment:', commentError);
         }
       });
@@ -315,7 +278,7 @@ async function handleIssueCommentEvent(
   req: Request<Record<string, string>, unknown, GitHubWebhookPayload>,
   res: Response
 ): Promise<void> {
-  const { action, issue, comment, repository } = req.body;
+  const { action, issue, comment, repository } = req.body ?? {};
   const repo = repository?.full_name;
   const issueNum = issue?.number;
 
@@ -357,7 +320,7 @@ router.post(
   '/',
   webhookRateLimit,
   verifyWebhookSignature,
-  async (req: Request<Record<string, string>, unknown, GitHubWebhookPayload>, res: Response, next: NextFunction) => {
+  async (req: Request<Record<string, string>, unknown, GitHubWebhookPayload>, res: Response, _next: NextFunction) => {
     try {
       const eventHeader = req.headers['x-github-event'] || req.headers['X-GitHub-Event'];
       const event = Array.isArray(eventHeader) ? eventHeader[0] : eventHeader;
@@ -390,14 +353,14 @@ router.post(
         status: 'ignored',
         message: `Event type '${event}' not handled`,
       });
-    } catch (error: any) {
+    } catch (error: unknown) {
       logger.error('❌ Error handling webhook:', error);
       
       // Don't call next() if response already sent
       if (!res.headersSent) {
         res.status(500).json({
           error: 'Internal server error',
-          message: process.env.NODE_ENV === 'development' ? error.message : 'An error occurred processing the webhook',
+          message: process.env.NODE_ENV === 'development' ? (error as Error).message : 'An error occurred processing the webhook',
         });
       }
     }

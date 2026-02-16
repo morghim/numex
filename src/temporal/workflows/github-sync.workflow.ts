@@ -5,17 +5,13 @@
 
 import { proxyActivities, log, sleep } from '@temporalio/workflow';
 import type * as activities from '../activities/github.activities.js';
+import { workflowOptions } from './workflow-options.js';
 
 const {
   syncFromGitHubActivity,
   getSyncStateActivity,
 } = proxyActivities<typeof activities>({
-  startToCloseTimeout: '5 minutes',
-  retry: {
-    initialInterval: '10s',
-    maximumAttempts: 3,
-    backoffCoefficient: 2,
-  },
+  ...workflowOptions.medium5mRetry3Backoff,
 });
 
 export interface GitHubSyncInput {
@@ -38,7 +34,7 @@ export async function githubSyncWorkflow(
     try {
       log.info('Syncing from GitHub', { workspacePath: input.workspacePath });
 
-      const result = await syncFromGitHubActivity(input.workspacePath);
+      const result = await syncFromGitHubActivity(input.workspacePath) as { itemsProcessed: number; itemsCreated: number; itemsUpdated: number; errors: unknown[] };
 
       log.info('Sync completed', {
         itemsProcessed: result.itemsProcessed,
@@ -70,7 +66,7 @@ export async function githubSyncOnceWorkflow(
   log.info('Starting one-time GitHub sync', { workspacePath });
 
   try {
-    const result = await syncFromGitHubActivity(workspacePath);
+    const result = await syncFromGitHubActivity(workspacePath) as { itemsProcessed: number; itemsCreated: number; itemsUpdated: number; errors?: unknown[] };
     
     log.info('One-time sync completed', {
       itemsProcessed: result.itemsProcessed,

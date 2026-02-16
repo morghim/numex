@@ -100,8 +100,8 @@ export async function buildPromptContext(
       if (resolved.dropped.length > 0) {
         logger.info(`⚖️ Rule conflict resolution dropped ${resolved.dropped.length} conflicting rule(s)`);
       }
-    } catch (error: any) {
-      logger.warn(`⚠️ Could not fetch auto-rules for context: ${error.message}`);
+    } catch (error: unknown) {
+      logger.warn(`⚠️ Could not fetch auto-rules for context: ${(error as Error).message}`);
     }
   }
 
@@ -120,8 +120,8 @@ export async function buildPromptContext(
           skillsIncluded = relevantSkills.length;
         }
       }
-    } catch (error: any) {
-      logger.warn(`⚠️ Could not fetch auto-skills for context: ${error.message}`);
+    } catch (error: unknown) {
+      logger.warn(`⚠️ Could not fetch auto-skills for context: ${(error as Error).message}`);
     }
   }
 
@@ -139,8 +139,8 @@ export async function buildPromptContext(
           knowledgeIncluded = topEntries.length;
         }
       }
-    } catch (error: any) {
-      logger.warn(`⚠️ Could not fetch KB entries for context: ${error.message}`);
+    } catch (error: unknown) {
+      logger.warn(`⚠️ Could not fetch KB entries for context: ${(error as Error).message}`);
     }
   }
 
@@ -222,7 +222,7 @@ function formatSkills(skills: AutoSkill[]): string {
   return lines.join('\n');
 }
 
-function formatKnowledgeEntries(entries: Array<{ id: string; contentType: string; content: any; createdAt: Date | string }>): string {
+function formatKnowledgeEntries(entries: Array<{ id: string; contentType: string; content: unknown; createdAt: Date | string }>): string {
   const lines = ['### Past Resolutions (from knowledge base)'];
   for (const entry of entries) {
     const content = typeof entry.content === 'string'

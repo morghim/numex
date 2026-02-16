@@ -3,31 +3,32 @@
  * Shared utilities for API route testing
  */
 
-import { Request, Response, NextFunction } from 'express';
+import { NextFunction } from 'express';
 import { AuthenticatedRequest } from '../../../middleware/auth.middleware.js';
 import { vi } from 'vitest';
 
-export interface MockRequest extends Partial<Request> {
-  body?: any;
-  query?: any;
-  params?: any;
-  headers?: any;
-  cookies?: any;
+export interface MockRequest {
+  body?: unknown;
+  query?: Record<string, string | string[] | undefined>;
+  params?: Record<string, string>;
+  headers?: Record<string, string | string[] | undefined>;
+  cookies?: unknown;
   userId?: string;
-  user?: any;
+  user?: unknown;
+  [key: string]: unknown;
 }
 
 export interface MockResponse {
   status: (code: number) => MockResponse;
-  json: (body: any) => MockResponse;
-  send: (body?: any) => MockResponse;
+  json: (body: unknown) => MockResponse;
+  send: (body?: unknown) => MockResponse;
   sendStatus: (code: number) => MockResponse;
   setHeader: (name: string, value: string | string[]) => MockResponse;
   statusCode?: number;
   headersSent?: boolean;
   writableEnded?: boolean;
   finished?: boolean;
-  [key: string]: any;
+  [key: string]: unknown;
 }
 
 export function createMockRequest(overrides: Partial<MockRequest> = {}): MockRequest {
@@ -43,11 +44,11 @@ export function createMockRequest(overrides: Partial<MockRequest> = {}): MockReq
 
 export function createMockResponse(): MockResponse {
   const res: MockResponse = {
-    status: vi.fn().mockReturnThis(),
-    json: vi.fn().mockReturnThis(),
-    send: vi.fn().mockReturnThis(),
-    sendStatus: vi.fn().mockReturnThis(),
-    setHeader: vi.fn().mockReturnThis(),
+    status: vi.fn().mockReturnThis() as (code: number) => MockResponse,
+    json: vi.fn().mockReturnThis() as (body: unknown) => MockResponse,
+    send: vi.fn().mockReturnThis() as (body?: unknown) => MockResponse,
+    sendStatus: vi.fn().mockReturnThis() as (code: number) => MockResponse,
+    setHeader: vi.fn().mockReturnThis() as (name: string, value: string | string[]) => MockResponse,
     statusCode: 200,
     headersSent: false,
     writableEnded: false,
@@ -57,14 +58,12 @@ export function createMockResponse(): MockResponse {
 }
 
 export function createMockNext(): NextFunction {
-  return vi.fn((deferToNext?: 'route' | 'router') => {
-    // Mock implementation
-  }) as NextFunction;
+  return vi.fn() as NextFunction;
 }
 
 export function createAuthenticatedRequest(
   userId: string = 'test-user-id',
-  user: any = { id: userId, status: 'active' }
+  user: unknown = { id: userId, status: 'active' }
 ): AuthenticatedRequest {
   return {
     ...createMockRequest(),

@@ -3,7 +3,7 @@
  */
 
 import { Command } from 'commander';
-import { formatSuccess, formatError, formatInfo, formatSection } from '../utils/output.js';
+import { formatError, formatInfo, formatSection } from '../utils/output.js';
 import { getTemporalConfig } from '../../config/temporal.config.js';
 import { execSync } from 'child_process';
 
@@ -53,8 +53,8 @@ export function registerSystemCommands(program: Command) {
         } catch {
           console.log(`Cursor CLI: ⚠️  Check AGENT_CMD environment variable`);
         }
-      } catch (error: any) {
-        formatError(error.message);
+      } catch (error: unknown) {
+        formatError(error instanceof Error ? error.message : String(error));
         process.exit(1);
       }
     });
@@ -65,13 +65,13 @@ export function registerSystemCommands(program: Command) {
     .description('View system logs')
     .option('--tail <n>', 'Number of lines to show', '50')
     .option('--follow', 'Follow log output')
-    .action(async (options) => {
+    .action(async (_options) => {
       try {
         formatInfo('System logs');
         formatInfo('Logs are output to console');
         formatInfo('For Temporal logs, check: docker-compose logs -f temporal');
-      } catch (error: any) {
-        formatError(error.message);
+      } catch (error: unknown) {
+        formatError(error instanceof Error ? error.message : String(error));
         process.exit(1);
       }
     });
@@ -95,8 +95,8 @@ export function registerSystemCommands(program: Command) {
         console.log(`  TEMPORAL_NAMESPACE: ${process.env.TEMPORAL_NAMESPACE || 'not set'}`);
         console.log(`  TEMPORAL_TASK_QUEUE: ${process.env.TEMPORAL_TASK_QUEUE || 'not set'}`);
         console.log(`  AGENT_CMD: ${process.env.AGENT_CMD || 'not set'}`);
-      } catch (error: any) {
-        formatError(error.message);
+      } catch (error: unknown) {
+        formatError(error instanceof Error ? error.message : String(error));
         process.exit(1);
       }
     });

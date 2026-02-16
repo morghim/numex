@@ -40,8 +40,8 @@ describe('DecisionPolicyService', () => {
     expect(result.score).toBeLessThanOrEqual(1);
     expect(result.confidence).toBeGreaterThanOrEqual(0);
     expect(result.confidence).toBeLessThanOrEqual(1);
-    expect(result.routing).toHaveLength(4);
-    expect(result.routing.map((r) => r.stage)).toEqual(['triage', 'planning', 'coding', 'review']);
+    expect(result.routing).toHaveLength(5);
+    expect(result.routing.map((r) => r.stage)).toEqual(['triage', 'planning', 'coding', 'review', 'planValidation']);
     expect(result.traceId).toMatch(/^decision-/);
   });
 

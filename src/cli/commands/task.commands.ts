@@ -5,7 +5,7 @@
 import { Command } from 'commander';
 import { taskService } from '../../services/task.service.js';
 import { formatTable, formatSuccess, formatError, formatInfo, formatSection } from '../utils/output.js';
-import { selectProject, selectTask, selectState, selectAgent } from '../utils/prompts.js';
+import { selectProject, selectState, selectAgent } from '../utils/prompts.js';
 import { validateState } from '../utils/validators.js';
 
 export function registerTaskCommands(program: Command) {
@@ -62,8 +62,8 @@ export function registerTaskCommands(program: Command) {
         }));
 
         formatTable(tableData, ['ID', 'Title', 'State', 'Priority', 'Agent']);
-      } catch (error: any) {
-        formatError(error.message);
+      } catch (error: unknown) {
+        formatError(error instanceof Error ? error.message : String(error));
         process.exit(1);
       }
     });
@@ -111,8 +111,8 @@ export function registerTaskCommands(program: Command) {
                 console.log(`   ... and ${allTasks.length - 5} more (use 'task list' to see all)`);
               }
             }
-          } catch (listError: any) {
-            console.log(`   Error listing tasks: ${listError.message}`);
+          } catch (listError: unknown) {
+            console.log(`   Error listing tasks: ${listError instanceof Error ? listError.message : String(listError)}`);
           }
           
           process.exit(1);
@@ -136,8 +136,8 @@ export function registerTaskCommands(program: Command) {
         console.log(`Blockers: ${task.blockers.length > 0 ? task.blockers.join(', ') : 'None'}`);
         console.log(`Created: ${task.createdAt}`);
         console.log(`Updated: ${task.updatedAt}`);
-      } catch (error: any) {
-        formatError(error.message);
+      } catch (error: unknown) {
+        formatError(error instanceof Error ? error.message : String(error));
         process.exit(1);
       }
     });
@@ -180,8 +180,8 @@ export function registerTaskCommands(program: Command) {
 
         await taskService.updateTaskState(workspacePath, taskId, state);
         formatSuccess(`Task ${taskId} moved to ${state}`);
-      } catch (error: any) {
-        formatError(error.message);
+      } catch (error: unknown) {
+        formatError(error instanceof Error ? error.message : String(error));
         process.exit(1);
       }
     });
@@ -214,8 +214,8 @@ export function registerTaskCommands(program: Command) {
         await taskService.assignTask(workspacePath, taskId, selectedAgentId);
         const agent = agents.find((a) => a.id === selectedAgentId);
         formatSuccess(`Task ${taskId} assigned to ${agent?.name || selectedAgentId}`);
-      } catch (error: any) {
-        formatError(error.message);
+      } catch (error: unknown) {
+        formatError(error instanceof Error ? error.message : String(error));
         process.exit(1);
       }
     });
@@ -287,9 +287,9 @@ export function registerTaskCommands(program: Command) {
         console.log(`\n📊 Monitor workflow:`);
         console.log(`   Temporal UI: http://localhost:8080`);
         console.log(`   CLI: npm run cli workflow status ${handle.workflowId}`);
-      } catch (error: any) {
-        formatError(error.message);
-        if (error.stack) {
+      } catch (error: unknown) {
+        formatError(error instanceof Error ? error.message : String(error));
+        if (error instanceof Error && error.stack) {
           console.error(error.stack);
         }
         process.exit(1);
@@ -356,8 +356,8 @@ export function registerTaskCommands(program: Command) {
               console.log('\n📝 To analyze a task:');
               console.log(`   npm run cli task analyze <task-id> --workspace ${workspacePath}`);
             }
-          } catch (listError: any) {
-            console.log(`   Error listing tasks: ${listError.message}`);
+          } catch (listError: unknown) {
+            console.log(`   Error listing tasks: ${listError instanceof Error ? listError.message : String(listError)}`);
           }
           
           process.exit(1);
@@ -431,7 +431,7 @@ export function registerTaskCommands(program: Command) {
               console.log(`   ✅ Workflow Found:`);
               console.log(`      ID: ${description.workflowId}`);
               console.log(`      Status: ${workflowStatus}`);
-              console.log(`      Type: ${(description as any).workflowType?.name || 'agentCoordinationWorkflow'}`);
+              console.log(`      Type: ${(description as { workflowType?: { name?: string } }).workflowType?.name || 'agentCoordinationWorkflow'}`);
               console.log(`      Start Time: ${description.startTime || 'Unknown'}`);
               
               if (description.closeTime) {
@@ -465,7 +465,7 @@ export function registerTaskCommands(program: Command) {
                       : result.response;
                     console.log(`      Agent Response Preview: ${responsePreview}`);
                   }
-                } catch (resultError: any) {
+                } catch {
                   // Result might not be available yet
                   console.log(`      Result: Not available (workflow may still be processing)`);
                 }
@@ -493,7 +493,7 @@ export function registerTaskCommands(program: Command) {
               }
               
               break; // Found workflow, exit loop
-            } catch (wfError: any) {
+            } catch {
               // Continue to next possible ID
               continue;
             }
@@ -516,8 +516,8 @@ export function registerTaskCommands(program: Command) {
               console.log(`      - Check Temporal UI for all running workflows`);
             }
           }
-        } catch (error: any) {
-          console.log(`   ❌ Error connecting to Temporal: ${error.message}`);
+        } catch (error: unknown) {
+          console.log(`   ❌ Error connecting to Temporal: ${error instanceof Error ? error.message : String(error)}`);
           console.log(`      Make sure Temporal is running: docker-compose up -d`);
           console.log(`      Or check: docker ps | grep temporal`);
         }
@@ -554,7 +554,7 @@ export function registerTaskCommands(program: Command) {
         
         // Determine which steps are completed based on task state and workflow status
         const isWorkflowRunning = workflowStatus === 'RUNNING';
-        const isWorkflowCompleted = workflowStatus === 'COMPLETED';
+        const _isWorkflowCompleted = workflowStatus === 'COMPLETED';
         const isWorkflowFailed = workflowStatus === 'FAILED' || workflowStatus === 'TIMED_OUT';
         
         const steps = [
@@ -678,9 +678,9 @@ export function registerTaskCommands(program: Command) {
             },
           }, null, 2));
         }
-      } catch (error: any) {
-        formatError(error.message);
-        if (error.stack) {
+      } catch (error: unknown) {
+        formatError(error instanceof Error ? error.message : String(error));
+        if (error instanceof Error && error.stack) {
           console.error(error.stack);
         }
         process.exit(1);
@@ -767,8 +767,8 @@ export function registerTaskCommands(program: Command) {
             });
 
             formatSuccess(`   ✅ Started: ${handle.workflowId}`);
-          } catch (error: any) {
-            formatError(`   ❌ Failed for task ${task.id}: ${error.message}`);
+          } catch (error: unknown) {
+            formatError(`   ❌ Failed for task ${task.id}: ${error instanceof Error ? error.message : String(error)}`);
           }
         }
 
@@ -782,9 +782,9 @@ export function registerTaskCommands(program: Command) {
             : (wf.title || '');
           console.log(`   - ${titlePreview}: ${wf.workflowId}`);
         });
-      } catch (error: any) {
-        formatError(error.message);
-        if (error.stack) {
+      } catch (error: unknown) {
+        formatError(error instanceof Error ? error.message : String(error));
+        if (error instanceof Error && error.stack) {
           console.error(error.stack);
         }
         process.exit(1);

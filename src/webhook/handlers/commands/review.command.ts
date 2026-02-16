@@ -3,7 +3,6 @@
  */
 
 import { container } from '../../../container.js';
-import { logger } from '../../../utils/logger.js';
 import type { CmdContext } from './types.js';
 
 export async function handleReviewCommand(ctx: CmdContext): Promise<void> {

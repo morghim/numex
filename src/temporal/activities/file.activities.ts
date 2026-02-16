@@ -46,8 +46,8 @@ export async function createWorkspaceSnapshotActivity(
     }
 
     return destinationPath;
-  } catch (error: any) {
-    throw new Error(`Failed to create workspace snapshot: ${error.message}`);
+  } catch (error: unknown) {
+    throw new Error(`Failed to create workspace snapshot: ${(error as Error).message}`, { cause: error });
   }
 }
 
@@ -126,12 +126,12 @@ export async function verifyWorkspaceActivity(
       accessible: true,
       fileCount: files.length,
     };
-  } catch (error: any) {
+  } catch (error: unknown) {
     return {
       exists: false,
       accessible: false,
       fileCount: 0,
-      error: error.message,
+      error: (error as Error).message,
     };
   }
 }
@@ -245,9 +245,9 @@ export async function cleanupWorkspaceSnapshotActivity(
       // Not a worktree, use regular deletion
       await fs.rm(snapshotPath, { recursive: true, force: true });
     }
-  } catch (error: any) {
+  } catch (error: unknown) {
     // Don't throw - cleanup failures shouldn't break the flow
-    logger.warn(`Failed to cleanup snapshot ${snapshotPath}: ${error.message}`);
+    logger.warn(`Failed to cleanup snapshot ${snapshotPath}: ${(error as Error).message}`);
   }
 }
 
@@ -337,7 +337,7 @@ export async function resolveSnapshotWorkspaceForIssueActivity(
     logger.error(`   Repo: ${repo}`);
     logger.error(`   Issue #: ${issueNum}`);
     logger.error(`   Error: ${errorMessage}`);
-    throw new Error(`Failed to resolve snapshot workspace: ${errorMessage}`);
+    throw new Error(`Failed to resolve snapshot workspace: ${errorMessage}`, { cause: error });
   }
 }
 

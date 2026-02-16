@@ -19,7 +19,7 @@ export interface MatchSkillsToTaskInput {
 
 export interface MatchSkillsToTaskOutput {
   matchedSkills: Array<{
-    skill: any;
+    skill: unknown;
     score: number;
     reasons: string[];
   }>;
@@ -30,7 +30,7 @@ export interface MatchSkillsToTaskOutput {
  */
 export async function discoverSkillsActivity(
   input: DiscoverSkillsInput
-): Promise<any[]> {
+): Promise<unknown[]> {
   const { workspacePath } = input;
   const skills = await skillService.discoverSkills(workspacePath);
   logger.info(`✅ Discovered ${skills.length} skill(s) in ${workspacePath}`);
@@ -93,8 +93,8 @@ export async function applySkillsToPromptActivity(
     if (autoSkills.length > 0) {
       logger.info(`📚 Merged ${autoSkills.length} auto-skill(s) from learning loop`);
     }
-  } catch (autoSkillError: any) {
-    logger.warn(`⚠️ Could not fetch auto-skills: ${autoSkillError.message}`);
+  } catch (autoSkillError: unknown) {
+    logger.warn(`⚠️ Could not fetch auto-skills: ${(autoSkillError as Error).message}`);
   }
 
   const matches = skillService.matchSkillsToTask(

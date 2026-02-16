@@ -17,8 +17,8 @@ console.log('='.repeat(60));
 console.log();
 
 async function test() {
-  let sessionId = null;
-  
+  let sessionId;
+
   try {
     // Test 1: Health Check
     console.log('[1] Testing server health...');

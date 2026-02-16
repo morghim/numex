@@ -117,7 +117,7 @@ export async function handleCommitPushCommand(ctx: CmdContext): Promise<void> {
     logger.info(`📤 [/commit-push] Pushing to origin/${branchName}...`);
     try {
       await execCommand(`cd ${escapeShell(runPath)} && git push origin ${escapeShell(branchName)}`);
-    } catch (pushError: any) {
+    } catch (pushError: unknown) {
       const pushErrorMsg = pushError instanceof Error ? pushError.message : String(pushError);
       logger.error(`❌ [/commit-push] Push failed: ${pushErrorMsg}`, { branchName, runPath });
       await githubService.postComment(repo, issueNum,
@@ -132,7 +132,7 @@ export async function handleCommitPushCommand(ctx: CmdContext): Promise<void> {
       `✅ **Commit and push successful**\n\n- **Commit message:** \`${commitMessage}\`\n- **Branch:** \`${branchName}\`\n\n<!-- numrh-saas:command-run -->`
     );
     await commandRunService.markDone(workspacePath, commandKey, { url: null, json: { kind: 'commit-push', branchName, commitMessage, success: true } });
-  } catch (err: any) {
+  } catch (err: unknown) {
     const errorMsg = err instanceof Error ? err.message : String(err);
     logger.error(`❌ [/commit-push] Command failed: ${errorMsg}`, { runPath, repo, issueNum });
     await githubService.postComment(repo, issueNum, `❌ **Commit-push failed**\n\nError: ${errorMsg}\n\n<!-- numrh-saas:command-run -->`);
