@@ -1,12 +1,13 @@
 /**
  * Create issues from plan (Issue #90)
- * Gates on plan validation result; creates GitHub issues from plan todos and links to parent issue.
+ * Gates on plan validation result; creates GitHub issues (reuse createIssueAndAddToBacklog when project has GitHub Project) and/or uses existing MCP todos from plan items; links to parent issue.
  */
 
 import { logger } from '../../utils/logger.js';
 import { config } from '../../config/index.js';
 import { container } from '../../container.js';
 import { planValidationService } from '../../services/plan-validation.service.js';
+import { githubProjectBacklogService } from '../../services/github-project-backlog.service.js';
 import { mapWorkspacePath } from '../../utils/workspace-path.js';
 
 export interface CreateIssuesFromPlanInput {
@@ -76,6 +77,10 @@ export async function createIssuesFromPlanActivity(
     return { created: 0, issueNumbers: [] };
   }
 
+  const projectNumber = project.project.githubProjectNumber ?? null;
+  const projectOwner = project.project.githubProjectOwner ?? repo.split('/')[0];
+  const useBacklog = projectNumber != null;
+
   const issueNumbers: number[] = [];
   for (const todo of todos) {
     const body = [
@@ -86,13 +91,28 @@ export async function createIssuesFromPlanActivity(
     ]
       .filter(Boolean)
       .join('\n');
-    const num = await githubService.createIssue(repo, todo.title, body);
+
+    let num: number | undefined;
+    if (useBacklog && projectNumber != null) {
+      const result = await githubProjectBacklogService.createIssueAndAddToBacklog({
+        projectNumber,
+        projectOwner,
+        issueNumber: 0,
+        repo,
+        title: todo.title,
+        body,
+      });
+      num = result.success ? result.issueNumber : undefined;
+    } else {
+      num = await githubService.createIssue(repo, todo.title, body);
+    }
     if (num !== undefined) {
       issueNumbers.push(num);
       logger.info('✅ [Activity] Created issue from plan todo', {
         todoId: todo.id,
         title: todo.title,
         issueNumber: num,
+        addedToProject: useBacklog,
       });
     }
   }
