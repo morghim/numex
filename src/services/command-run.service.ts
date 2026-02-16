@@ -13,6 +13,14 @@ export type CommandRunState = 'processing' | 'done' | 'failed';
 export function buildCommandKey(repo: string, targetType: CommandTargetType, targetNumber: number, command: CommandType): string {
   return `${repo}:${targetType}:${targetNumber}:${command}`;
 }
+
+/**
+ * Canonical command for idempotency key (Issue #90).
+ * /proceed-to-plan reuses the same command-run key as /plan so we do not start duplicate planning unless force.
+ */
+export function getCommandKeyCommand(command: CommandType): CommandType {
+  return command === '/proceed-to-plan' ? '/plan' : command;
+}
  
 export class CommandRunService {
   private async resolveProjectId(dbManager: ReturnType<typeof createProjectDatabase>, workspacePath: string): Promise<string> {

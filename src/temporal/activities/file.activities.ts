@@ -337,7 +337,9 @@ export async function resolveSnapshotWorkspaceForIssueActivity(
     logger.error(`   Repo: ${repo}`);
     logger.error(`   Issue #: ${issueNum}`);
     logger.error(`   Error: ${errorMessage}`);
-    throw new Error(`Failed to resolve snapshot workspace: ${errorMessage}`, { cause: error });
+    const err = new Error(`Failed to resolve snapshot workspace: ${errorMessage}`);
+    (err as Error & { cause?: unknown }).cause = error;
+    throw err;
   }
 }
 

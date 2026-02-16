@@ -82,6 +82,36 @@ export class GitHubService {
   }
 
   /**
+   * List open issues in the repo that contain "Parent: #parentIssueNumber" in the body (Issue #90 idempotency).
+   * Uses GitHub Search API. Returns issue number and title so we can skip creating duplicates by title + parent link.
+   */
+  async listIssuesWithParentLink(repo: string, parentIssueNumber: number): Promise<Array<{ number: number; title: string }>> {
+    try {
+      // GitHub search: repo:owner/repo "Parent: #90" is:issue is:open
+      const q = `repo:${repo} "Parent: #${parentIssueNumber}" is:issue is:open`;
+      const cmd = `gh api "search/issues?q=${encodeURIComponent(q)}&per_page=100" --jq '.items[] | {number: .number, title: .title}'`;
+      const result = await execCommand(cmd);
+      if (!result.stdout?.trim()) return [];
+      const lines = result.stdout.trim().split('\n');
+      const out: Array<{ number: number; title: string }> = [];
+      for (const line of lines) {
+        try {
+          const obj = JSON.parse(line) as { number?: number; title?: string };
+          if (typeof obj?.number === 'number' && typeof obj?.title === 'string') {
+            out.push({ number: obj.number, title: obj.title });
+          }
+        } catch {
+          // skip malformed line
+        }
+      }
+      return out;
+    } catch (e: any) {
+      logger.warn('⚠️ Could not list issues with parent link (idempotency check skipped)', { repo, parentIssueNumber, error: e?.message ?? e });
+      return [];
+    }
+  }
+
+  /**
    * Create a GitHub issue (title + body). Returns issue number or undefined on failure.
    * Used by event-driven automation (e.g. action-failure → create issue).
    */
@@ -105,6 +135,20 @@ export class GitHubService {
       logger.error('Command output:', e.stdout || e.stderr || e.message);
     }
     return undefined;
+  }
+
+  /**
+   * Add a label to a GitHub issue (or PR, since issues and PRs share the same number space).
+   * Issue #90: optional label when /proceed-to-plan is used.
+   */
+  async addIssueLabel(repo: string, issueNum: number, label: string): Promise<void> {
+    try {
+      const cmd = `gh issue edit ${issueNum} --repo ${escapeShell(repo)} --add-label ${escapeShell(label)}`;
+      await execCommand(cmd);
+      logger.info(`✅ Added label "${label}" to #${issueNum} in ${repo}`);
+    } catch (e: any) {
+      logger.warn(`⚠️ Could not add label to issue (non-fatal): ${e?.message ?? e}`);
+    }
   }
 
   /**
@@ -173,7 +217,9 @@ export class GitHubService {
     } catch (e: any) {
       logger.error('❌ Error submitting PR review:', e);
       logger.error('Command output:', e.stdout || e.stderr || e.message);
-      throw new Error(`Failed to submit PR review: ${e.message || e}`, { cause: e });
+      const err = new Error(`Failed to submit PR review: ${e.message || e}`);
+      (err as Error & { cause?: unknown }).cause = e;
+      throw err;
     }
   }
 

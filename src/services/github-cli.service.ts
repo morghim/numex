@@ -65,7 +65,9 @@ export class GitHubCLIService {
         logger.error(`STDOUT: ${stdout}`);
       }
       
-      throw new Error(`GitHub CLI error: ${errorMessage}`, { cause: error });
+      const err = new Error(`GitHub CLI error: ${errorMessage}`);
+      (err as Error & { cause?: unknown }).cause = error;
+      throw err;
     }
   }
 
@@ -91,7 +93,9 @@ export class GitHubCLIService {
         logger.error(`STDOUT: ${stdout}`);
       }
       
-      throw new Error(`GitHub CLI error: ${errorMessage}`, { cause: error });
+      const err = new Error(`GitHub CLI error: ${errorMessage}`);
+      (err as Error & { cause?: unknown }).cause = error;
+      throw err;
     }
   }
 
@@ -129,7 +133,9 @@ export class GitHubCLIService {
       // Fallback: return empty array
       return [];
     } catch (error: any) {
-      throw new Error(`Failed to list projects for ${owner}: ${error.message}`, { cause: error });
+      const err = new Error(`Failed to list projects for ${owner}: ${error.message}`);
+      (err as Error & { cause?: unknown }).cause = error;
+      throw err;
     }
   }
 
@@ -203,7 +209,9 @@ export class GitHubCLIService {
       // Last resort: try direct view command (might work if projectId is actually a number)
       return this.execGh(`project view ${projectId} --format json`);
     } catch (error: any) {
-      throw new Error(`Failed to get project ${projectId}: ${error.message}`, { cause: error });
+      const err = new Error(`Failed to get project ${projectId}: ${error.message}`);
+      (err as Error & { cause?: unknown }).cause = error;
+      throw err;
     }
   }
 
@@ -221,7 +229,9 @@ export class GitHubCLIService {
       }
       return Array.isArray(response) ? response : [];
     } catch (error: any) {
-      throw new Error(`Failed to list items for project ${projectId}: ${error.message}`, { cause: error });
+      const err = new Error(`Failed to list items for project ${projectId}: ${error.message}`);
+      (err as Error & { cause?: unknown }).cause = error;
+      throw err;
     }
   }
 
@@ -232,7 +242,9 @@ export class GitHubCLIService {
     try {
       return this.execGh(`project item-view ${projectId} --item-id ${itemId} --format json`);
     } catch (error: any) {
-      throw new Error(`Failed to get item ${itemId} from project ${projectId}: ${error.message}`, { cause: error });
+      const err = new Error(`Failed to get item ${itemId} from project ${projectId}: ${error.message}`);
+      (err as Error & { cause?: unknown }).cause = error;
+      throw err;
     }
   }
 
@@ -286,38 +298,44 @@ export class GitHubCLIService {
           throw addError;
         }
       }
-      
-      // Get the newly added item by listing project items
-      // We need to find the item by matching the issue URL
-      const items = await this.listProjectItems(projectNumber.toString(), owner);
-      
-      // Try exact URL match first
-      let addedItem = items.find(item => item.content?.url === issueUrl);
-      
-      // If not found, try matching by issue number from URL
-      if (!addedItem) {
-        const issueNumberMatch = issueUrl.match(/issues\/(\d+)/);
-        if (issueNumberMatch) {
-          const issueNumber = parseInt(issueNumberMatch[1], 10);
-          addedItem = items.find(item => item.content?.number === issueNumber);
+
+      const findItem = (items: GitHubProjectItem[]): GitHubProjectItem | undefined => {
+        let added = items.find(item => item.content?.url === issueUrl);
+        if (!added) {
+          const issueNumberMatch = issueUrl.match(/issues\/(\d+)/);
+          if (issueNumberMatch) {
+            const num = parseInt(issueNumberMatch[1], 10);
+            added = items.find(item => item.content?.number === num);
+          }
+        }
+        if (!added) {
+          const normalizedUrl = issueUrl.toLowerCase();
+          added = items.find(item => item.content?.url?.toLowerCase() === normalizedUrl);
+        }
+        return added;
+      };
+
+      const maxAttempts = 3;
+      const delayMs = 1500;
+      let addedItem: GitHubProjectItem | undefined;
+
+      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        const items = await this.listProjectItems(projectNumber.toString(), owner);
+        addedItem = findItem(items);
+        if (addedItem) break;
+        if (attempt < maxAttempts) {
+          logger.info(`⏳ Item not yet visible in API, retrying in ${delayMs}ms (attempt ${attempt}/${maxAttempts})...`);
+          await new Promise(resolve => setTimeout(resolve, delayMs));
         }
       }
-      
-      // If still not found, try case-insensitive URL match
-      if (!addedItem) {
-        const normalizedUrl = issueUrl.toLowerCase();
-        addedItem = items.find(item => 
-          item.content?.url?.toLowerCase() === normalizedUrl
-        );
-      }
-      
+
       if (!addedItem) {
         throw new Error(
           `Failed to find added item in project. ` +
           `Issue URL: ${issueUrl}. The item may have been added but is not yet visible in the API.`
         );
       }
-      
+
       return addedItem;
     } catch (error: any) {
       throw new Error(
@@ -446,7 +464,9 @@ export class GitHubCLIService {
       const escapedBody = body.replace(/"/g, '\\"').replace(/\n/g, '\\n');
       this.execGhRaw(`issue comment ${issueNumber} --repo ${repo} --body "${escapedBody}"`);
     } catch (error: any) {
-      throw new Error(`Failed to create comment on issue ${issueNumber}: ${error.message}`, { cause: error });
+      const err = new Error(`Failed to create comment on issue ${issueNumber}: ${error.message}`);
+      (err as Error & { cause?: unknown }).cause = error;
+      throw err;
     }
   }
 
@@ -457,7 +477,9 @@ export class GitHubCLIService {
     try {
       return this.execGh(`issue view ${issueNumber} --repo ${repo} --json number,title,body,state,url`);
     } catch (error: any) {
-      throw new Error(`Failed to get issue ${issueNumber}: ${error.message}`, { cause: error });
+      const err = new Error(`Failed to get issue ${issueNumber}: ${error.message}`);
+      (err as Error & { cause?: unknown }).cause = error;
+      throw err;
     }
   }
 
@@ -480,7 +502,9 @@ export class GitHubCLIService {
         `pr create --repo ${repo} --title "${escapedTitle}" --body "${escapedBody}" --head ${head} --base ${base} ${draftFlag} --format json`
       );
     } catch (error: any) {
-      throw new Error(`Failed to create PR: ${error.message}`, { cause: error });
+      const err = new Error(`Failed to create PR: ${error.message}`);
+      (err as Error & { cause?: unknown }).cause = error;
+      throw err;
     }
   }
 
@@ -497,7 +521,9 @@ export class GitHubCLIService {
         `pr list --repo ${repo} --state ${state} --limit ${limit} --json number,title,url,state,isDraft,draft`
       );
     } catch (error: any) {
-      throw new Error(`Failed to list pull requests for ${repo}: ${error.message}`, { cause: error });
+      const err = new Error(`Failed to list pull requests for ${repo}: ${error.message}`);
+      (err as Error & { cause?: unknown }).cause = error;
+      throw err;
     }
   }
 
@@ -510,7 +536,9 @@ export class GitHubCLIService {
         stdio: 'inherit',
       });
     } catch (error: any) {
-      throw new Error(`Failed to clone repository ${repo}: ${error.message}`, { cause: error });
+      const err = new Error(`Failed to clone repository ${repo}: ${error.message}`);
+      (err as Error & { cause?: unknown }).cause = error;
+      throw err;
     }
   }
 
@@ -521,7 +549,9 @@ export class GitHubCLIService {
     try {
       return this.execGh(`repo view ${repo} --format json`);
     } catch (error: any) {
-      throw new Error(`Failed to get repository ${repo}: ${error.message}`, { cause: error });
+      const err = new Error(`Failed to get repository ${repo}: ${error.message}`);
+      (err as Error & { cause?: unknown }).cause = error;
+      throw err;
     }
   }
 }

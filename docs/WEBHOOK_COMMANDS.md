@@ -10,6 +10,8 @@ Trigger commands by mentioning the bot in **GitHub Issue or PR comments**:
 
 **Idempotency:** Repeating the same command returns "Already processed". Use `/rerun` or add `force` to re-run.
 
+**Discovery-to-execution (discussion → plan → validate → create issues):** See **[HOW_TO_USE_DISCOVERY_TO_EXECUTION.md](HOW_TO_USE_DISCOVERY_TO_EXECUTION.md)** for step-by-step usage of `/proceed-to-plan`, `/approve-plan`, `/reject-plan`, and the CLI.
+
 ---
 
 ## Quick Reference Table / جدول مرجعي سريع
@@ -21,6 +23,9 @@ Trigger commands by mentioning the bot in **GitHub Issue or PR comments**:
 | `/continue` | Issues, PRs | Resume existing session, continue work |
 | `/review` | PRs only | Comprehensive AI code review with inline comments |
 | `/plan` | Issues, PRs | Generate implementation plan with todos |
+| `/proceed-to-plan` | Issues, PRs | After discussion: proceed to planning (runs same planning workflow as `/plan`) |
+| `/approve-plan` | Issues, PRs | Approve the plan so sub-issues can be created from it (see [HOW_TO_USE_DISCOVERY_TO_EXECUTION.md](HOW_TO_USE_DISCOVERY_TO_EXECUTION.md)) |
+| `/reject-plan` | Issues, PRs | Reject the plan; sub-issues will not be created from it |
 | `/build-and-fix` | Issues, PRs | Run build; if it fails, agent fixes and re-runs |
 | `/check` | Issues, PRs | Run safe checks (default: `yarn build`) |
 | `/tests` | Issues, PRs | Run tests; add `full` for `yarn test` too |
@@ -154,6 +159,40 @@ Creates a structured implementation plan with steps, todos, and file references.
 ```
 @numrh-saas /plan Focus on database schema changes
 ```
+
+---
+
+### `/proceed-to-plan` — Proceed to Planning (Issue #90)
+
+After a discussion phase, use this command to start the planning workflow. It runs the same planning workflow as `/plan` and is intended as the explicit “done with discussion, proceed to planning” trigger.
+
+**Usage:**
+```
+@numrh-saas /proceed-to-plan [optional focus area]
+```
+
+**Behavior:** Same as `/plan` — starts the planning workflow and posts the plan when complete. When enabled, the flow continues with plan validation and (if approved) creation of issues/tasks from the plan. **Idempotency:** `/proceed-to-plan` reuses the same command-run key as `/plan`; a second run on the same issue returns "Already processed" unless you add `force` (e.g. `@numrh-saas /proceed-to-plan force`) or use `/rerun`.
+
+**How to use (step-by-step):** See **[HOW_TO_USE_DISCOVERY_TO_EXECUTION.md](HOW_TO_USE_DISCOVERY_TO_EXECUTION.md)** for the full flow (discussion → /proceed-to-plan → /approve-plan or /reject-plan → create issues).  
+**See also:** Design and CLI: [ISSUE_90_DISCOVERY_TO_EXECUTION.md](ISSUE_90_DISCOVERY_TO_EXECUTION.md). CLI: `npx tsx src/cli/index.ts workflow discovery --repo <owner/repo> --issue <number>` (optional `--workspace <path>`); run `workflow discovery --help` for options.
+
+---
+
+### `/approve-plan` and `/reject-plan` — Plan validation (Issue #90)
+
+After a plan is posted (from `/plan` or `/proceed-to-plan`), you can approve or reject it so the system knows whether to create sub-issues from the plan.
+
+**Approve (allow creating sub-issues):**
+```
+@numrh-saas /approve-plan
+```
+
+**Reject (do not create sub-issues):**
+```
+@numrh-saas /reject-plan
+```
+
+If you do nothing, a timeout applies (e.g. 24h); then behavior depends on config (e.g. skip creating issues and post instructions). Full flow: [HOW_TO_USE_DISCOVERY_TO_EXECUTION.md](HOW_TO_USE_DISCOVERY_TO_EXECUTION.md).
 
 ---
 
