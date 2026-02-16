@@ -48,8 +48,13 @@ interface WorkspaceContext {
 
 /**
  * Extended request with workspace context
+ * Explicit path/params/headers/body for type-check across Express type variants.
  */
 interface WorkspaceWebhookRequest extends Request {
+  path?: string;
+  params?: Record<string, string | string[]>;
+  headers?: Record<string, string | string[] | undefined>;
+  body?: unknown;
   rawBody?: Buffer;
   workspaceContext?: WorkspaceContext;
 }
@@ -156,9 +161,10 @@ function verifyWebhookSignature(
   let rawBody = req.body; // This should be a Buffer from express.raw()
 
   // Handle case where Buffer was serialized to JSON (shouldn't happen, but be defensive)
-  if (rawBody && typeof rawBody === 'object' && !Buffer.isBuffer(rawBody) && rawBody.type === 'Buffer' && Array.isArray(rawBody.data)) {
+  const rawObj = rawBody as unknown as { type?: string; data?: number[] } | undefined;
+  if (rawObj && typeof rawObj === 'object' && !Buffer.isBuffer(rawBody) && rawObj.type === 'Buffer' && Array.isArray(rawObj.data)) {
     logger.warn('⚠️ Buffer was serialized, reconstructing from JSON');
-    rawBody = Buffer.from(rawBody.data);
+    rawBody = Buffer.from(rawObj.data);
   }
 
   if (!rawBody || !Buffer.isBuffer(rawBody)) {

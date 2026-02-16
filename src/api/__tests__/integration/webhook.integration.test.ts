@@ -2,22 +2,30 @@
  * Integration Tests for Webhook Routes
  * Tests webhook handling with signature verification
  */
+/// <reference path="../../../vitest.d.ts" />
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import * as supertest from 'supertest';
+import supertest from 'supertest';
 import * as expressNs from 'express';
 import webhookRoutes from '../../routes/webhook.routes.js';
 import * as crypto from 'crypto';
 
-const request = (supertest as unknown as { default: typeof supertest }).default ?? supertest;
+interface SuperTestChain {
+  post(p: string): SuperTestChain;
+  set(a: string, b: string): SuperTestChain;
+  send(b: string | object): SuperTestChain;
+  get(p: string): SuperTestChain;
+  expect(n: number): Promise<{ body: any }>;
+}
+const request = supertest as (app: any) => SuperTestChain;
 const express = (expressNs as unknown as { default: typeof expressNs }).default ?? expressNs;
 import { config } from '../../../config/index.js';
 import * as webhookHandlers from '../../../webhook/index.js';
 
 vi.mock('../../../webhook/index.js', async () => {
-  const actual = await vi.importActual('../../../webhook/index.js');
+  const actual = await vi.importActual<Record<string, unknown>>('../../../webhook/index.js');
   return {
-    ...actual,
+    ...(actual as object),
     startAgentWorkflowForIssue: vi.fn(),
     handlePullRequest: vi.fn(),
     handlePRReview: vi.fn(),

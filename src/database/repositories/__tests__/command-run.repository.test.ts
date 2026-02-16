@@ -2,6 +2,7 @@
  * Unit Tests for CommandRunRepository
  * Tests command run tracking and idempotency
  */
+/// <reference path="../../../vitest.d.ts" />
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { TestDatabase, createTestWorkspace, cleanupTestWorkspace } from '../../../__tests__/helpers/test-db';

@@ -1,6 +1,7 @@
 /**
  * Unit tests for Agent CLI commands, including agent ask (codebase + KB context)
  */
+/// <reference path="../../../vitest.d.ts" />
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -48,15 +49,17 @@ describe('Agent CLI ask command', () => {
 
   it('should have ask subcommand registered on agent', async () => {
     const { registerAgentCommands } = await import('../agent.commands.js');
-    const program = (await import('commander')).Command;
-    const cmd = new program();
-    registerAgentCommands(cmd);
+    const commander = await import('commander');
+    type CommanderCmd = { name: () => string; description: () => string; commands: CommanderCmd[] };
+    const Program = (commander as { Command: new () => { commands: CommanderCmd[] } }).Command;
+    const cmd = new Program();
+    registerAgentCommands(cmd as Parameters<typeof registerAgentCommands>[0]);
     const agentCmd = cmd.commands.find((c: { name: () => string }) => c.name() === 'agent');
     expect(agentCmd).toBeDefined();
-    const askCmd = agentCmd.commands.find((c: { name: () => string }) => c.name() === 'ask');
+    const askCmd = agentCmd!.commands.find((c: { name: () => string }) => c.name() === 'ask');
     expect(askCmd).toBeDefined();
-    expect(askCmd.description()).toContain('Ask');
-    expect(askCmd.description()).toContain('workspace');
+    expect(askCmd!.description()).toContain('Ask');
+    expect(askCmd!.description()).toContain('workspace');
   });
 
   it('should support --workspace and --no-kb options', () => {
