@@ -42,6 +42,9 @@ export const config = {
   planValidationSkipIfTimeout: (process.env.PLAN_VALIDATION_SKIP_IF_TIMEOUT || 'skip-create') as 'approve' | 'reject' | 'skip-create',
   // Create GitHub issues from plan todos when validation is approved. Set ENABLE_CREATE_ISSUES_FROM_PLAN=false to disable.
   enableCreateIssuesFromPlan: process.env.ENABLE_CREATE_ISSUES_FROM_PLAN !== 'false',
+  // Issue #90: When to create GitHub issues from plan (MCP todos always come from existing createTodosFromPlanActivity).
+  // true = always create GH issues when validation approved; false = never (MCP todos only); undefined = auto: true when project has githubProjectNumber.
+  createGitHubIssuesFromPlan: process.env.CREATE_GITHUB_ISSUES_FROM_PLAN === 'false' ? false : process.env.CREATE_GITHUB_ISSUES_FROM_PLAN === 'true' ? true : undefined,
   // Model configuration
   // Default to 'auto' if MODEL env var is not set (agent will use its default model)
   model: process.env.MODEL || 'auto',

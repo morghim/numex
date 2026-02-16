@@ -93,6 +93,14 @@ The following design questions are **closed** by the decisions in this doc and r
 
 ---
 
+## MCP vs GitHub
+
+**MCP todos** come from the existing planning workflow activity: `createTodosFromPlanActivity` (in `planningWorkflow`) creates todos from the plan and links them to the task; they are available via the MCP todo server by `taskId`. No separate “create MCP todos from plan” step is needed.
+
+**GitHub issues** are created when validation is approved and config allows it. Config `createGitHubIssuesFromPlan` (env `CREATE_GITHUB_ISSUES_FROM_PLAN`) controls whether to create GitHub issues from plan todos: `true` = always create when validation approved; `false` = never (MCP todos only); unset = **default true when project has `githubProjectNumber`** (so by default we create GitHub issues only when the project has a GitHub Project). The create-issues-from-plan activity reads this config and, when it disallows GitHub creation, returns `created: 0`, `reason: 'github_issues_disabled'` without creating any issues.
+
+---
+
 ## Integration: Comment → Q&A → /proceed-to-plan → plan → validate → create issues; validation rejected path
 
 **Implemented end-to-end:**

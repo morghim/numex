@@ -12,7 +12,7 @@ const mockCreateIssue = vi.fn();
 const mockCreateIssueAndAddToBacklog = vi.fn();
 
 vi.mock('../../../config/index.js', () => ({
-  config: { enableCreateIssuesFromPlan: true },
+  config: { enableCreateIssuesFromPlan: true, createGitHubIssuesFromPlan: true },
 }));
 
 vi.mock('../../../services/plan-validation.service.js', () => ({
@@ -51,6 +51,7 @@ vi.mock('../../../utils/workspace-path.js', () => ({
   mapWorkspacePath: (p: string) => p,
 }));
 
+import { config } from '../../../config/index.js';
 import { createIssuesFromPlanActivity } from '../create-issues-from-plan.activities.js';
 
 const baseInput = {
@@ -166,5 +167,19 @@ describe('createIssuesFromPlanActivity', () => {
     expect(mockCreateIssue).not.toHaveBeenCalled();
     expect(out.created).toBe(2);
     expect(out.issueNumbers).toEqual([201, 202]);
+  });
+
+  it('returns github_issues_disabled when createGitHubIssuesFromPlan is false', async () => {
+    (config as { createGitHubIssuesFromPlan?: boolean }).createGitHubIssuesFromPlan = false;
+    mockGetProjectByWorkspace.mockResolvedValue({
+      project: { id: 'proj-1', githubProjectNumber: 2, githubProjectOwner: 'owner' },
+    });
+
+    const out = await createIssuesFromPlanActivity(baseInput);
+
+    expect(out).toEqual({ created: 0, issueNumbers: [], reason: 'github_issues_disabled' });
+    expect(mockCreateIssue).not.toHaveBeenCalled();
+    expect(mockCreateIssueAndAddToBacklog).not.toHaveBeenCalled();
+    (config as { createGitHubIssuesFromPlan?: boolean }).createGitHubIssuesFromPlan = true;
   });
 });

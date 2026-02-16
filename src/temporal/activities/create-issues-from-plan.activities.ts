@@ -77,7 +77,19 @@ export async function createIssuesFromPlanActivity(
     return { created: 0, issueNumbers: [] };
   }
 
+  // Issue #90: MCP todos come from existing createTodosFromPlanActivity; GitHub issues only when createGitHubIssuesFromPlan allows (default true when project has githubProjectNumber).
   const projectNumber = project.project.githubProjectNumber ?? null;
+  const createGitHub =
+    config.createGitHubIssuesFromPlan === true ||
+    (config.createGitHubIssuesFromPlan !== false && projectNumber != null);
+  if (!createGitHub) {
+    logger.info('🔒 [Activity] Create issues from plan: GitHub issues disabled (createGitHubIssuesFromPlan or no githubProjectNumber)', {
+      createGitHubIssuesFromPlan: config.createGitHubIssuesFromPlan,
+      hasProjectNumber: projectNumber != null,
+    });
+    return { created: 0, issueNumbers: [], reason: 'github_issues_disabled' };
+  }
+
   const projectOwner = project.project.githubProjectOwner ?? repo.split('/')[0];
   const useBacklog = projectNumber != null;
 
