@@ -3,7 +3,7 @@
  * Business logic for task management
  */
 
-import path from 'path';
+import * as path from 'path';
 import { logger } from '../utils/logger.js';
 import { createProjectDatabase } from '../database/db.js';
 import { TaskRepository, CreateTaskInput, Task } from '../database/repositories/task.repository.js';

@@ -42,6 +42,28 @@ opencode-bridge cursur skill create api-review --description "Review API routes"
 opencode-bridge cursur skill create my-skill
 ```
 
+### Adding external skills from Git
+
+To add a skill from an external repo (e.g. [netresearch/git-workflow-skill](https://github.com/netresearch/git-workflow-skill)):
+
+1. Clone the repository and copy the skill folder into `.cursur/skills/`:
+
+```bash
+# Example: git-workflow-skill
+git clone --depth 1 https://github.com/netresearch/git-workflow-skill.git /tmp/git-workflow-skill
+cp -r /tmp/git-workflow-skill/skills/git-workflow .cursur/skills/
+```
+
+2. The skill must contain a `SKILL.md` file (with `name` and `description` in YAML frontmatter). References and scripts in subfolders (e.g. `references/`, `scripts/`) are kept alongside `SKILL.md`.
+
+3. Verify with:
+
+```bash
+opencode-bridge cursur list skills
+```
+
+The **git-workflow** skill is already added in this repo under `.cursur/skills/git-workflow/`. It provides patterns for branching, Conventional Commits, PR workflows, and CI/CD.
+
 ### Create rule
 
 Create a rule in `.cursur/rules/<name>.mdc`:
@@ -97,7 +119,7 @@ The CLI always uses `CURSUR_DIR` (default `.cursur`) relative to the workspace p
 
 After implementation, the repo includes:
 
-- **Skills**: `api-review`, `commit-message` (in `.cursur/skills/`).
+- **Skills**: `api-review`, `commit-message`, `git-workflow` (in `.cursur/skills/`). `git-workflow` is from [netresearch/git-workflow-skill](https://github.com/netresearch/git-workflow-skill).
 - **Rule**: `typescript-standards.mdc` (applies to `**/*.ts`) in `.cursur/rules/`.
 - **Subagent**: `code-reviewer.md` in `.cursur/agents/`.
 

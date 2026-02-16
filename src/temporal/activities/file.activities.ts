@@ -5,7 +5,7 @@
 
 import { logger } from '../../utils/logger.js';
 import { promises as fs } from 'fs';
-import path from 'path';
+import * as path from 'path';
 import { execCommand } from '../../utils/shell.js';
 import { removeWorktree, worktreeExists, listWorktrees } from '../../utils/git-worktree.js';
 import { mapWorkspacePath } from '../../utils/workspace-path.js';
@@ -299,10 +299,9 @@ export async function resolveSnapshotWorkspaceForIssueActivity(
     const sessionInfo = await sessionManager.getSessionInfo(repo, issueNum);
     if (sessionInfo?.snapshotWorkspacePath) {
       // Safety check: the stored snapshot path must NOT be the main project repo
-      const pathMod = await import('path');
-      const resolvedSnapshot = pathMod.default.resolve(sessionInfo.snapshotWorkspacePath);
+      const resolvedSnapshot = path.resolve(sessionInfo.snapshotWorkspacePath);
       const resolvedProject = workspacePathOverride
-        ? pathMod.default.resolve(mapWorkspacePath(workspacePathOverride))
+        ? path.resolve(mapWorkspacePath(workspacePathOverride))
         : null;
 
       if (resolvedProject && resolvedSnapshot === resolvedProject) {
@@ -391,8 +390,8 @@ export async function findExistingIssueWorktreeActivity(
 
     if (bestMatch) {
       // Safety check: the found worktree must NOT be the main project repo
-      const resolvedBestMatch = (await import('path')).default.resolve(bestMatch.path);
-      const resolvedWorkspace = (await import('path')).default.resolve(actualWorkspacePath);
+      const resolvedBestMatch = path.resolve(bestMatch.path);
+      const resolvedWorkspace = path.resolve(actualWorkspacePath);
       if (resolvedBestMatch === resolvedWorkspace) {
         logger.warn(`❌ [Activity] SAFETY: Found worktree path equals project root — ignoring: ${bestMatch.path}`);
         return null;

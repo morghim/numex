@@ -82,6 +82,32 @@ export class GitHubService {
   }
 
   /**
+   * Create a GitHub issue (title + body). Returns issue number or undefined on failure.
+   * Used by event-driven automation (e.g. action-failure → create issue).
+   */
+  async createIssue(repo: string, title: string, body: string): Promise<number | undefined> {
+    try {
+      const tmp = await this.withTempFile(body, 'gh-issue-create');
+      try {
+        const cmd = `gh issue create --repo ${escapeShell(repo)} --title ${escapeShell(title)} --body-file ${escapeShell(tmp.filePath)}`;
+        const result = await execCommand(cmd);
+        const match = result.stdout?.match(/issues\/(\d+)/);
+        if (match) {
+          const num = parseInt(match[1], 10);
+          logger.info(`✅ Created issue #${num} in ${repo}`);
+          return num;
+        }
+      } finally {
+        await tmp.cleanup();
+      }
+    } catch (e: any) {
+      logger.error('❌ Error creating GitHub issue:', e);
+      logger.error('Command output:', e.stdout || e.stderr || e.message);
+    }
+    return undefined;
+  }
+
+  /**
    * Post a comment to GitHub PR
    */
   async postPRComment(repo: string, prNumber: number, body: string): Promise<void> {

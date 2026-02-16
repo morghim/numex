@@ -5,6 +5,7 @@
 import { Command } from 'commander';
 import { projectService } from '../../services/project.service.js';
 import type { GitHubProject } from '../../services/github-cli.service.js';
+import { parseAutomationConfigFromObject } from '../../webhook/automation/workspace-config.js';
 import { formatSuccess, formatError, formatInfo, formatSection } from '../utils/output.js';
 import { selectProject } from '../utils/prompts.js';
 import { validateProjectName, validateGitHubRepo } from '../utils/validators.js';
@@ -338,6 +339,108 @@ export function registerProjectCommands(program: Command) {
         if (error instanceof Error && error.stack) {
           console.error(error.stack);
         }
+        process.exit(1);
+      }
+    });
+
+  // Automation (per-workspace: action-failure-to-issue)
+  const automationCmd = projectCmd
+    .command('automation')
+    .description('Enable or disable webhook automations for this workspace (e.g. create issue on Actions failure)');
+
+  automationCmd
+    .command('show')
+    .description('Show current automation settings for the workspace')
+    .option('--workspace <path>', 'Workspace path')
+    .action(async (options) => {
+      try {
+        const workspacePath = options.workspace || (await selectProject());
+        if (!workspacePath) {
+          formatError('No project selected');
+          process.exit(1);
+        }
+
+        const project = await projectService.getProjectByWorkspace(workspacePath);
+        if (!project) {
+          formatError('Project not found');
+          process.exit(1);
+        }
+
+        let parsed: ReturnType<typeof parseAutomationConfigFromObject>;
+        if (project.project.config) {
+          try {
+            parsed = parseAutomationConfigFromObject(JSON.parse(project.project.config));
+          } catch {
+            parsed = parseAutomationConfigFromObject(null);
+          }
+        } else {
+          parsed = parseAutomationConfigFromObject(null);
+        }
+
+        formatSection('Automation (webhook)');
+        console.log(`  action-failure-to-issue: ${parsed.actionFailureToIssue ? 'on' : 'off'}`);
+        console.log('');
+        formatInfo('To change: project automation action-failure-to-issue on|off [--workspace <path>]');
+      } catch (error: unknown) {
+        formatError(error instanceof Error ? error.message : String(error));
+        process.exit(1);
+      }
+    });
+
+  automationCmd
+    .command('action-failure-to-issue <state>')
+    .description('Turn action-failure-to-issue automation on or off (create GitHub issue when Actions run fails)')
+    .option('--workspace <path>', 'Workspace path')
+    .action(async (state, options) => {
+      try {
+        const workspacePath = options.workspace || (await selectProject());
+        if (!workspacePath) {
+          formatError('No project selected');
+          process.exit(1);
+        }
+
+        const project = await projectService.getProjectByWorkspace(workspacePath);
+        if (!project) {
+          formatError('Project not found');
+          process.exit(1);
+        }
+
+        const enable = state === 'on' || state === 'enable' || state === 'true';
+        const disable = state === 'off' || state === 'disable' || state === 'false';
+        if (!enable && !disable) {
+          formatError('Use on|off (or enable|disable). Example: project automation action-failure-to-issue on');
+          process.exit(1);
+        }
+
+        let currentConfig: Record<string, unknown>;
+        try {
+          currentConfig = project.project.config
+            ? (JSON.parse(project.project.config) as Record<string, unknown>)
+            : {};
+        } catch {
+          currentConfig = {};
+        }
+        const automations = (currentConfig.automations as Record<string, unknown>) || {};
+        automations.actionFailureToIssue = enable;
+        currentConfig.automations = automations;
+
+        const { createProjectDatabase } = await import('../../database/db.js');
+        const { ProjectRepository } = await import('../../database/repositories/project.repository.js');
+
+        const dbManager = createProjectDatabase(workspacePath);
+        await dbManager.initialize();
+
+        try {
+          const projectRepo = new ProjectRepository(dbManager);
+          projectRepo.update(project.project.id, { config: JSON.stringify(currentConfig) });
+
+          formatSuccess(enable ? '✅ action-failure-to-issue automation enabled' : '✅ action-failure-to-issue automation disabled');
+          console.log(`  Workspace: ${workspacePath}`);
+        } finally {
+          dbManager.close();
+        }
+      } catch (error: unknown) {
+        formatError(error instanceof Error ? error.message : String(error));
         process.exit(1);
       }
     });

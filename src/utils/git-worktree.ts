@@ -6,7 +6,7 @@
 import { logger } from './logger.js';
 import { execCommand, escapeShell } from './shell.js';
 import { promises as fs } from 'fs';
-import path from 'path';
+import * as path from 'path';
 
 /**
  * Sanitize branch name for git (remove invalid characters)

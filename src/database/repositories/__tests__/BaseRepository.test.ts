@@ -4,7 +4,9 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import Database from 'better-sqlite3';
+import type * as BetterSqlite3 from 'better-sqlite3';
+import * as BetterSqlite3Value from 'better-sqlite3';
+const DatabaseConstructor = (BetterSqlite3Value as unknown as { default: typeof BetterSqlite3Value }).default ?? BetterSqlite3Value;
 import { BaseRepository } from '../base/BaseRepository';
 import { IEntity, ValidationError } from '../base/types';
 
@@ -69,12 +71,12 @@ class TestRepository extends BaseRepository<TestEntity, string> {
 }
 
 describe('BaseRepository', () => {
-  let db: Database.Database;
+  let db: BetterSqlite3.Database;
   let repository: TestRepository;
 
   beforeEach(() => {
     // Create in-memory database
-    db = new Database(':memory:');
+    db = new DatabaseConstructor(':memory:');
 
     // Create test table
     db.exec(`

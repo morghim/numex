@@ -1,0 +1,73 @@
+# Event-driven automation (Issue #88)
+
+Event-driven automation layer for GitHub webhooks: factory-style registry, per-workspace enable/disable, and the first handler (action failure → create issue).
+
+## Factory / registry
+
+- **Registry:** `GitHubEventAutomationRegistry` in `src/webhook/automation/registry.ts` maps event types to route handlers.
+- **Routes:** `webhook.routes.ts` and `workspace-webhook.routes.ts` dispatch by event type via the registry (no long if/else).
+- **Handlers:** Registered for `workflow_run` and `check_suite`; new event types can be added by registering handlers without changing the router.
+
+## Per-workspace config
+
+- **Source:** Project config JSON (e.g. `project.config` from `getProjectByWorkspace`). Key: `automations.actionFailureToIssue` (boolean).
+- **Missing or malformed:** Default to **disabled**. Safe parsing: invalid JSON, missing `automations`, or non-object → defaults (all automations off). Only `actionFailureToIssue === true` enables the automation; string `"true"`, number `1`, or any other value leaves it disabled.
+- **Resolution:** Workspace webhook uses `workspaceContext.workspacePath`; global webhook uses `getProjectByGithubRepo(repo)` then that project’s workspace path.
+
+### Enabling action-failure automation
+
+Store the following in your project’s config (e.g. in the database as `project.config` or equivalent). Only `actionFailureToIssue: true` turns the automation on:
+
+```json
+{
+  "automations": {
+    "actionFailureToIssue": true
+  }
+}
+```
+
+If `automations` is missing or `actionFailureToIssue` is not exactly `true`, the automation stays disabled for that workspace.
+
+### Enabling or disabling via CLI
+
+You can turn the automation **on** or **off** per workspace from the CLI:
+
+```bash
+# Show current automation settings for the workspace
+npm run cli -- project automation show [--workspace <path>]
+
+# Enable: create an issue when an Actions run fails (when it looks like a code problem)
+npm run cli -- project automation action-failure-to-issue on [--workspace <path>]
+
+# Disable
+npm run cli -- project automation action-failure-to-issue off [--workspace <path>]
+```
+
+If you omit `--workspace`, the CLI will prompt you to select a workspace (or use the default). The setting is stored in the project’s config in the database and is applied the next time a `workflow_run` or `check_suite` webhook is received for that workspace.
+
+## Payload types
+
+- **Library:** `@octokit/webhooks-types`.
+- **Used in handler:** `WorkflowRunCompletedEvent` for `workflow_run`, `CheckSuiteCompletedEvent` for `check_suite`. Payload differences between events are handled via these types.
+
+## Code-problem heuristic
+
+Used to avoid creating issues for non-code workflows (e.g. deploy, notify). **Start simple;** can be refined later.
+
+- **workflow_run:** Consider “code problem” if the workflow **name** or **path** (case-insensitive) contains any of: `test`, `build`, `ci`, `lint`, `check`. Otherwise skip (no issue created).
+- **check_suite:** Consider “code problem” when the **app name** (case-insensitive) contains any of the same keywords. If app name is empty and doesn’t match, skip.
+
+**Examples (match):** `CI`, `Run Tests`, `.github/workflows/build.yml`. **Examples (no match, skip):** `Deploy to staging`, `Notify Slack`, empty app name.
+
+Defined in `src/webhook/automation/handlers/action-failure-to-issue.handler.ts` (`CODE_PROBLEM_INDICATORS`, `looksLikeCodeProblem`).
+
+## Duplicate issues (optional dedup)
+
+To avoid creating multiple issues for the same failed run/suite, the handler supports **optional dedup by run/check_suite id** (follow-up): we remember recent `(repo, run_id)` / `(repo, suite_id)` and skip creation if we already created an issue for that id.
+
+- **Keys:** `workflow_run:repo:id` and `check_suite:repo:id` (e.g. `workflow_run:owner/repo:12345`).
+- **When we skip:** Before creating an issue we check whether that key is already in the cache; if so, we skip and log.
+- **When we add:** Only after a successful `createIssue` do we add the key to the cache.
+- **Cache:** In-memory, bounded (max 500 entries); when full, the cache is cleared. Follow-up work could add persistence or TTL/size tuning.
+
+Implemented in `src/webhook/automation/handlers/action-failure-to-issue.handler.ts` (`dedupKey`, `shouldSkipDedup`, `markCreated`, `recentCreatedKeys`, `MAX_DEDUP_ENTRIES`).

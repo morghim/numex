@@ -3,7 +3,7 @@
  * Identifies independent todos that can be processed in parallel
  */
 
-import path from 'path';
+import * as path from 'path';
 import { createProjectDatabase } from '../database/db.js';
 import { TodoRepository, Todo } from '../database/repositories/todo.repository.js';
 

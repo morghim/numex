@@ -6,7 +6,7 @@
 import { createProjectDatabase } from '../../database/db.js';
 import { TodoRepository } from '../../database/repositories/todo.repository.js';
 import { mapWorkspacePath } from '../../utils/workspace-path.js';
-import path from 'path';
+import * as path from 'path';
 
 export interface TodoVerificationResult {
   isCompleted: boolean;

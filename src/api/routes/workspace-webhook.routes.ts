@@ -21,8 +21,19 @@ import type { GitHubIssue, GitHubComment, GitHubPullRequest, GitHubWebhookPayloa
 import { parseMentionCommand } from '../../webhook/utils/webhook.helpers.js';
 import { logger } from '../../utils/logger.js';
 import * as path from 'path';
+import { GitHubEventAutomationRegistry } from '../../webhook/automation/registry.js';
+import { registerAutomationHandlers } from '../../webhook/automation/route-handlers.js';
 
 const router = Router({ mergeParams: true });
+
+/** Event-to-handler registry for workspace webhooks (Issue #88). */
+const workspaceWebhookRegistry = new GitHubEventAutomationRegistry();
+workspaceWebhookRegistry.register('pull_request', handlePullRequestEvent);
+workspaceWebhookRegistry.register('pull_request_review', handlePRReviewEvent);
+workspaceWebhookRegistry.register('pull_request_review_comment', handlePRReviewEvent);
+workspaceWebhookRegistry.register('issues', handleIssueEvent);
+workspaceWebhookRegistry.register('issue_comment', handleIssueCommentEvent);
+registerAutomationHandlers(workspaceWebhookRegistry);
 
 /**
  * Workspace context interface
@@ -582,37 +593,18 @@ router.post(
         event,
       });
 
-      // Handle ping event
+      // Handle ping event (no registry)
       if (event === 'ping' || event.toLowerCase() === 'ping') {
         await handlePingEvent(req, res);
         return;
       }
 
-      // Handle pull request events
-      if (event === 'pull_request') {
-        await handlePullRequestEvent(req, res);
+      // Dispatch by event type via registry (Issue #88)
+      const handled = await workspaceWebhookRegistry.handle(event, req, res);
+      if (handled) {
         return;
       }
 
-      // Handle PR review events
-      if (event === 'pull_request_review_comment' || event === 'pull_request_review') {
-        await handlePRReviewEvent(req, res);
-        return;
-      }
-
-      // Handle issue events
-      if (event === 'issues') {
-        await handleIssueEvent(req, res);
-        return;
-      }
-
-      // Handle issue comment events
-      if (event === 'issue_comment') {
-        await handleIssueCommentEvent(req, res);
-        return;
-      }
-
-      // Unknown event type
       logger.info('⚠️ Unknown event type', {
         workspace: workspaceContext?.workspaceName,
         event,
