@@ -259,8 +259,8 @@ describe('Planning Workflow', () => {
     });
   });
 
-  describe('Cover-gaps loop', () => {
-    it('no gaps: when validation returns no gaps, no extra planner or validation calls (single plan path)', () => {
+  describe('Output shape (single validation; no cover-gaps loop)', () => {
+    it('when validation returns no gaps, output has plan and empty validationGaps', () => {
       const output: PlanningWorkflowOutput = {
         success: true,
         taskId: 'task-1',
@@ -273,89 +273,25 @@ describe('Planning Workflow', () => {
       expect(output.success).toBe(true);
       expect(output.validationGaps).toEqual([]);
       expect(output.plan).toBeDefined();
-      // Behavior: one plan → one validation → no gaps → final plan is first plan; no revise loop
+      // Behavior: one plan → one validation → no gaps → output plan + empty validationGaps
     });
 
-    it('1 iteration: after one revise round validation returns no gaps, output has empty validationGaps', () => {
+    it('when validation returns gaps, output has plan and validationGaps', () => {
       const output: PlanningWorkflowOutput = {
         success: true,
         taskId: 'task-1',
-        plan: '## Plan\nRevised once, no gaps left.',
-        todos: [],
-        plannerAgentId: 'agent-1',
-        plannerAgentName: 'Planner',
-        validationGaps: [],
-      };
-      expect(output.success).toBe(true);
-      expect(output.validationGaps).toEqual([]);
-      expect(output.plan).toBeDefined();
-      // Behavior: initial gaps → one revise → re-validate returns no gaps → loop exits; final plan used
-    });
-
-    it('1–2 iterations: when validation returns gaps after revise, output has final plan and remaining gaps', () => {
-      const output: PlanningWorkflowOutput = {
-        success: true,
-        taskId: 'task-1',
-        plan: '## Plan\nRevised after one round.',
+        plan: '## Plan\n...',
         todos: [],
         plannerAgentId: 'agent-1',
         plannerAgentName: 'Planner',
         validationGaps: [
-          { description: 'Remaining gap after 1 revise', severity: 'low', suggestedFix: 'Optional' },
+          { description: 'Missing rollback', severity: 'medium', suggestedFix: 'Add rollback section' },
         ],
       };
       expect(output.success).toBe(true);
       expect(output.plan).toBeDefined();
       expect(output.validationGaps).toHaveLength(1);
-      // Behavior: gaps → revise → re-validate; may run 1 or 2 times; output = final plan + final gaps
-    });
-
-    it('2 iterations: after two revise rounds still has gaps, output has final plan and remaining gaps', () => {
-      const output: PlanningWorkflowOutput = {
-        success: true,
-        taskId: 'task-1',
-        plan: '## Plan\nRevised twice.',
-        todos: [],
-        plannerAgentId: 'agent-1',
-        plannerAgentName: 'Planner',
-        validationGaps: [
-          { description: 'Still missing rollback', severity: 'medium' },
-        ],
-      };
-      expect(output.success).toBe(true);
-      expect(output.plan).toBeDefined();
-      expect(output.validationGaps).toHaveLength(1);
-      // Behavior: loop runs up to 2 times; after 2nd re-validate still has gaps → final plan + remaining gaps
-    });
-
-    it('errors: when revise or re-validate throws, workflow still succeeds with last good plan', () => {
-      const output: PlanningWorkflowOutput = {
-        success: true,
-        taskId: 'task-1',
-        plan: '## Plan\nLast good plan.',
-        todos: [],
-        plannerAgentId: 'agent-1',
-        plannerAgentName: 'Planner',
-        validationGaps: [],
-      };
-      expect(output.success).toBe(true);
-      expect(output.plan).toBeDefined();
-      // Behavior: on revise call failure or parse failure or re-validation failure, loop breaks; keep current plan
-    });
-
-    it('errors: when parse fails on revised output, workflow succeeds with previous plan (validationGaps from last success)', () => {
-      const output: PlanningWorkflowOutput = {
-        success: true,
-        taskId: 'task-1',
-        plan: '## Plan\nUnchanged after parse failure.',
-        todos: [],
-        plannerAgentId: 'agent-1',
-        plannerAgentName: 'Planner',
-        validationGaps: [{ description: 'Gaps from before failed revise', severity: 'low' }],
-      };
-      expect(output.success).toBe(true);
-      expect(output.plan).toBeDefined();
-      // Behavior: revise returns unparseable output → break loop; keep current plan and last validationGaps
+      // Behavior: one plan → one validation → gaps returned → output plan + validationGaps (no revise loop)
     });
   });
 });
