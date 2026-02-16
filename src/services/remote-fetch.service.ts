@@ -102,6 +102,10 @@ export async function fetchRemoteContent(
   }
 
   const content = Buffer.from(arrayBuffer).toString('utf-8');
+  const trimmed = content.trim();
+  if (trimmed.length === 0) {
+    throw new Error('Fetched content is empty or whitespace-only. Refusing to add.');
+  }
   const urlName = inferNameFromUrl(sourceUrl);
   const inferredName = inferNameFromContent(content, urlName);
 

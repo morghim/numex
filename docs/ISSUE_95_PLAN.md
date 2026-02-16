@@ -36,9 +36,9 @@ CLI to add skills/rules from URL or GitHub with approval flow.
 
 | Deliverable | Status | Notes |
 |-------------|--------|--------|
-| Document or implement agent-triggered add | 🔵 Optional | E.g. agent runs `skill add <url> --yes` or `cursur rule add <url> --yes` after approval; see ISSUE_95_BACKLOG.md item 9. |
-| Size limit and validation | 🟡 Partial / LOW | 512 KB limit in fetch; further validation optional; see backlog item 10. |
+| Document or implement agent-triggered add | ✅ Documented | CURSUR_USAGE.md § "Scripts and agent-triggered add": scripts/CI use `--yes`; agent can run CLI with `--yes` after user approval outside CLI. |
+| Size limit and validation | ✅ Done | 512 KB limit in `remote-fetch.service.ts`; basic validation: empty or whitespace-only content is rejected (throws before write). See ISSUE_95_RISKS.md. |
 
 ---
 
-*Phases 1 and 2 are complete. Phase 3 remains optional and is tracked in ISSUE_95_BACKLOG.md (LOW).*
+*Phases 1 and 2 are complete. Phase 3: agent-triggered add is documented; size limit and basic validation are implemented.*

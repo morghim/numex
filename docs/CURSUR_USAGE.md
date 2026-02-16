@@ -157,6 +157,15 @@ If your Cursor IDE reads from `.cursor/` instead of `.cursur/`, you can:
 
 The CLI always uses `CURSUR_DIR` (default `.cursur`) relative to the workspace path.
 
+## Scripts and agent-triggered add
+
+You can run `skill add` and `cursur rule add` from scripts or from an agent after a human has approved the source:
+
+- **Scripts / CI:** Use `--yes` so the CLI does not prompt (e.g. `opencode-bridge skill add <url> --yes --workspace /path`). Ensure the source is trusted; the CLI shows a preview when run interactively with `--dry-run` first.
+- **Agent-triggered add (optional):** After a user approves adding a skill or rule (e.g. in a UI or chat), an agent or automation can run the CLI with `--yes` to perform the add without prompting. Example: `opencode-bridge skill add https://example.com/skill.md --yes --workspace /path/to/repo`. The same flow applies to `cursur rule add`. Approval should happen outside the CLI (e.g. user confirms in your app) before invoking the CLI with `--yes`.
+
+Fetched content is limited to **512 KB** and must be non-empty; see ISSUE_95_RISKS.md for more on safety and rate limits.
+
 ## Initial content
 
 After implementation, the repo includes:
