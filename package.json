@@ -22,6 +22,7 @@
     "test": "vitest",
     "test:run": "vitest run",
     "test:webhook": "vitest run --testPathPattern=webhook",
+    "verify:install-devdeps": "tsx scripts/dev/verify-install-devdeps.ts",
     "migrate": "tsx scripts/setup/migrate.ts",
     "build:ui": "bash scripts/deploy/build-ui.sh",
     "start:all": "npm run build && npm run webhook",

@@ -8,6 +8,16 @@ Run the integration test that confirms `npm install` with `NODE_ENV=development`
 npm run test:run -- src/temporal/activities/__tests__/install-devdeps.integration.test.ts
 ```
 
+## Manual: run install and confirm devDependencies (no full workflow)
+
+Create a workspace and run the same install path the app uses; confirm devDependencies are present:
+
+```bash
+npm run verify:install-devdeps
+```
+
+This script creates a temp directory with a `package.json` that has devDependencies, runs `npm install` with `NODE_ENV=development` (same env as `ensureDependencies` / `installDependencies`), and checks that a devDependency is present. Exit code 0 = success.
+
 ## Manual verification (full workflow)
 
 To confirm devDependencies are installed when the agent runs in a workspace:
