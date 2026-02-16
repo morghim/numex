@@ -1,3 +1,4 @@
+/// <reference path="../../../vitest.d.ts" />
 /**
  * Unit Tests for Planning Workflow
  * Tests PlanningWorkflowInput/Output types and session flow expectations

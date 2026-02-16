@@ -1,16 +1,16 @@
+/// <reference path="../../../vitest.d.ts" />
 /**
  * Integration Tests for Webhook Routes
  * Tests webhook handling with signature verification
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import * as supertest from 'supertest';
+import request from 'supertest';
 import * as expressNs from 'express';
 import webhookRoutes from '../../routes/webhook.routes.js';
 import * as crypto from 'crypto';
 
-const request = (supertest as unknown as { default: typeof supertest }).default ?? supertest;
-const express = (expressNs as unknown as { default: typeof expressNs }).default ?? expressNs;
+const express = ((expressNs as unknown as { default?: () => expressNs.Application }).default ?? expressNs) as () => expressNs.Application;
 import { config } from '../../../config/index.js';
 import * as webhookHandlers from '../../../webhook/index.js';
 

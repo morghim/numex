@@ -10,6 +10,13 @@ import { authService } from '../services/auth.service.js';
 export interface AuthenticatedRequest extends Request {
   userId?: string;
   user?: any;
+  path: string;
+  params: Record<string, string>;
+  headers: Request['headers'];
+  method: string;
+  route?: { path?: string };
+  cookies?: Record<string, string>;
+  socket?: { remoteAddress?: string };
 }
 
 /**

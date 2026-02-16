@@ -1,3 +1,4 @@
+/// <reference path="../../../vitest.d.ts" />
 /**
  * Unit tests for action-failure-to-issue handler (Issue #88)
  * Verifies create vs skip under different config, payload, and dedup.

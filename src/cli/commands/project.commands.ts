@@ -271,12 +271,16 @@ export function registerProjectCommands(program: Command) {
                     projectOwner = foundProject.owner?.login || repoOwner;
                     formatInfo(`   Found: Project #${projectNumber}, Owner: ${projectOwner}`);
                   } else {
-                    throw new Error('Project not found in list', { cause: getProjectError });
+                    const err = new Error('Project not found in list');
+                    (err as Error & { cause?: unknown }).cause = getProjectError;
+                    throw err;
                   }
                 } catch (listError: unknown) {
                   const ge = getProjectError instanceof Error ? getProjectError.message : String(getProjectError);
                   const le = listError instanceof Error ? listError.message : String(listError);
-                  throw new Error(`Both methods failed: ${ge}, ${le}`, { cause: listError });
+                  const err2 = new Error(`Both methods failed: ${ge}, ${le}`);
+                  (err2 as Error & { cause?: unknown }).cause = listError;
+                  throw err2;
                 }
               } else {
                 throw getProjectError;
