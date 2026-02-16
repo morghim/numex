@@ -3,7 +3,7 @@
  * Business logic for todo management
  */
 
-import path from 'path';
+import * as path from 'path';
 import { createProjectDatabase } from '../database/db.js';
 import {
   TodoRepository,
@@ -94,8 +94,8 @@ export class TodoService {
       return false;
     }
     
-    const intersection = new Set([...words1].filter((w) => words2.has(w)));
-    const union = new Set([...words1, ...words2]);
+    const intersection = new Set(Array.from(words1).filter((w) => words2.has(w)));
+    const union = new Set([...Array.from(words1), ...Array.from(words2)]);
     
     // Jaccard similarity > 0.7 means similar
     const similarity = intersection.size / union.size;

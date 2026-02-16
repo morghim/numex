@@ -192,7 +192,7 @@ export class SubagentService {
 
     // Also check for JSON format: {"subagents": [{"name": "...", "output": "..."}]}
     try {
-      const jsonMatch = output.match(/\{"subagents":\s*\[.*?\]\}/s);
+      const jsonMatch = output.match(/\{"subagents":\s*\[[\s\S]*?\]\}/);
       if (jsonMatch) {
         const parsed = JSON.parse(jsonMatch[0]);
         if (Array.isArray(parsed.subagents)) {

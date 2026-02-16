@@ -4,11 +4,12 @@
  */
 
 import { logger } from '../utils/logger.js';
-import Database from 'better-sqlite3';
+import * as BetterSqlite3 from 'better-sqlite3';
 import * as sqliteVec from 'sqlite-vec';
 import { promises as fs } from 'fs';
 import * as path from 'path';
 
+const Database = BetterSqlite3;
 export type DbInstance = InstanceType<typeof Database>;
 
 // Migrations dir: prefer project-relative path so type-check works without import.meta
@@ -63,8 +64,8 @@ export class DatabaseManager {
           if (err.code !== 'EEXIST') {
             // Check if it's a permission error
             if (err.code === 'EACCES' || err.code === 'EPERM') {
-              throw new Error(
-                `Permission denied creating database directory: ${dbDir}. Check directory permissions.`,
+              throw Object.assign(
+                new Error(`Permission denied creating database directory: ${dbDir}. Check directory permissions.`),
                 { cause: mkdirError }
               );
             }
@@ -203,7 +204,7 @@ export class DatabaseManager {
       logger.info(`✅ Database initialized: ${this.dbPath}`);
     } catch (error: unknown) {
       const errorMessage = error instanceof Error ? error.message : String(error);
-      throw new Error(`Failed to initialize database: ${errorMessage}`, { cause: error });
+      throw Object.assign(new Error(`Failed to initialize database: ${errorMessage}`), { cause: error });
     }
   }
 
@@ -338,7 +339,7 @@ export class DatabaseManager {
       }
     } catch (error: unknown) {
       const errorMessage = error instanceof Error ? error.message : String(error);
-      throw new Error(`Migration failed: ${errorMessage}`, { cause: error });
+      throw Object.assign(new Error(`Migration failed: ${errorMessage}`), { cause: error });
     }
   }
 

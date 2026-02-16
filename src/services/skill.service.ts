@@ -5,7 +5,7 @@
 
 import { promises as fs } from 'fs';
 import { logger } from '../utils/logger.js';
-import path from 'path';
+import * as path from 'path';
 import { glob } from 'glob';
 
 export interface SkillDefinition {
@@ -82,7 +82,7 @@ export class SkillService {
       const content = await fs.readFile(filePath, 'utf-8');
       return this.parseSkillContent(content, filePath);
     } catch (error: any) {
-      throw new Error(`Failed to read skill file: ${error.message}`, { cause: error });
+      throw Object.assign(new Error(`Failed to read skill file: ${error.message}`), { cause: error });
     }
   }
 
