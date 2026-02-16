@@ -33,7 +33,7 @@ function createAsyncEventRouteHandler(
     });
     const workspacePath = (req as RequestWithWorkspace).workspaceContext?.workspacePath;
     const payload = req.body;
-    handler(payload, workspacePath).catch((err: Error) => {
+    void Promise.resolve(handler(payload, workspacePath)).catch((err: Error) => {
       logger.error(`❌ Unhandled error in ${eventType} automation:`, err);
     });
   };
