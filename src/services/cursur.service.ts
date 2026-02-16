@@ -254,6 +254,19 @@ Optional usage examples.
   }
 
   /**
+   * Add a rule from raw content (e.g. from remote fetch).
+   * Writes to .cursur/rules/<name>.mdc.
+   */
+  async addRuleFromContent(workspacePath: string, content: string, ruleName: string): Promise<string> {
+    const root = this.getCursurRoot(workspacePath);
+    const rulesDir = path.join(root, 'rules');
+    await fs.mkdir(rulesDir, { recursive: true });
+    const rulePath = path.join(rulesDir, `${ruleName}.mdc`);
+    await fs.writeFile(rulePath, content, 'utf-8');
+    return rulePath;
+  }
+
+  /**
    * Create a rule file .cursur/rules/<name>.mdc.
    */
   async createRule(workspacePath: string, name: string, options: CreateRuleOptions): Promise<string> {

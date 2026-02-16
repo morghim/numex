@@ -8,6 +8,11 @@ import inquirer from 'inquirer';
 import path from 'path';
 import { cursurService } from '../../services/cursur.service.js';
 import {
+  fetchRemoteContent,
+  parseRuleSummaryForPreview,
+} from '../../services/remote-fetch.service.js';
+import { showPreviewSummary, confirmApproval } from '../utils/approval.js';
+import {
   formatTable,
   formatSuccess,
   formatError,
@@ -138,6 +143,55 @@ export function registerCursurCommands(program: Command) {
 
   // Rule create: cursur rule create <name>
   const ruleCmd = cursurCmd.command('rule').description('Rule operations');
+
+  // Rule add: cursur rule add <source> (URL or owner/repo/path/to/rule.mdc)
+  ruleCmd
+    .command('add <source>')
+    .description('Add a rule from URL or GitHub (e.g. owner/repo/path/to/rule.mdc)')
+    .option('--workspace <path>', 'Workspace path')
+    .option('--cursur-dir <path>', 'Cursur directory name', '.cursur')
+    .option('--yes', 'Skip confirmation and add')
+    .option('--dry-run', 'Show preview only, do not write')
+    .action(
+      async (
+        source: string,
+        options: { workspace?: string; cursurDir?: string; yes?: boolean; dryRun?: boolean }
+      ) => {
+        try {
+          if (options.cursurDir) process.env.CURSUR_DIR = options.cursurDir;
+          const workspacePath = resolveWorkspace(options);
+          const { content, inferredName, sourceUrl } = await fetchRemoteContent(source, {
+            defaultPath: 'rule.mdc',
+          });
+          const summary = parseRuleSummaryForPreview(content);
+          const description = summary.description?.substring(0, 120) || '(no description)';
+          const preview = `Name: ${inferredName}\nSource: ${sourceUrl}\nDescription: ${description}${(summary.description?.length ?? 0) > 120 ? '...' : ''}`;
+          showPreviewSummary(preview, 'Rule to add');
+
+          const approved = await confirmApproval({
+            yes: options.yes,
+            dryRun: options.dryRun,
+            message: 'Add this rule to the workspace?',
+          });
+
+          if (approved) {
+            const rulePath = await cursurService.addRuleFromContent(
+              workspacePath,
+              content,
+              inferredName
+            );
+            formatSuccess(`Added rule: ${rulePath}`);
+          } else if (!options.dryRun) {
+            formatInfo('Skipped.');
+          }
+        } catch (error: unknown) {
+          const msg = error instanceof Error ? error.message : String(error);
+          formatError(`Failed to add rule: ${msg}`);
+          process.exit(1);
+        }
+      }
+    );
+
   ruleCmd
     .command('create <name>')
     .description('Create a new rule in .cursur/rules/<name>.mdc')

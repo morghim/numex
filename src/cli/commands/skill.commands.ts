@@ -5,7 +5,9 @@
 import { Command } from 'commander';
 import inquirer from 'inquirer';
 import { skillService } from '../../services/skill.service.js';
+import { fetchRemoteContent } from '../../services/remote-fetch.service.js';
 import { formatTable, formatSuccess, formatError, formatInfo, formatSection } from '../utils/output.js';
+import { showPreviewSummary, confirmApproval } from '../utils/approval.js';
 import { promises as fs } from 'fs';
 import path from 'path';
 
@@ -180,6 +182,42 @@ export function registerSkillCommands(program: Command) {
         }
       } catch (error: unknown) {
         formatError(`Failed to create skill: ${error instanceof Error ? error.message : String(error)}`);
+        process.exit(1);
+      }
+    });
+
+  // Add skill from URL or GitHub (owner/repo or owner/repo/path)
+  skillCmd
+    .command('add <source>')
+    .description('Add a skill from URL or GitHub (e.g. owner/repo or owner/repo/path/to/SKILL.md)')
+    .option('--workspace <path>', 'Workspace path')
+    .option('--yes', 'Skip confirmation and add')
+    .option('--dry-run', 'Show preview only, do not write')
+    .action(async (source: string, options: { workspace?: string; yes?: boolean; dryRun?: boolean }) => {
+      try {
+        const workspacePath = options.workspace || process.cwd();
+        const { content, inferredName, sourceUrl } = await fetchRemoteContent(source);
+
+        const parsed = skillService.parseSkillContent(content);
+        const name = parsed?.name || inferredName;
+        const description = parsed?.description?.substring(0, 120) || '(no description)';
+        const preview = `Name: ${name}\nSource: ${sourceUrl}\nDescription: ${description}${description.length >= 120 ? '...' : ''}`;
+        showPreviewSummary(preview, 'Skill to add');
+
+        const approved = await confirmApproval({
+          yes: options.yes,
+          dryRun: options.dryRun,
+          message: 'Add this skill to the workspace?',
+        });
+
+        if (approved) {
+          const skillFile = await skillService.addSkillFromContent(workspacePath, content, name);
+          formatSuccess(`Added skill: ${skillFile}`);
+        } else if (!options.dryRun) {
+          formatInfo('Skipped.');
+        }
+      } catch (error: unknown) {
+        formatError(`Failed to add skill: ${error instanceof Error ? error.message : String(error)}`);
         process.exit(1);
       }
     });

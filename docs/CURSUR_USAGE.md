@@ -44,9 +44,24 @@ opencode-bridge cursur skill create my-skill
 
 ### Adding external skills from Git
 
-To add a skill from an external repo (e.g. [netresearch/git-workflow-skill](https://github.com/netresearch/git-workflow-skill)):
+You can add skills in two ways:
 
-1. Clone the repository and copy the skill folder into `.cursur/skills/`:
+**Option A – CLI (recommended):** Use `skill add` to fetch from a URL or GitHub and add to `.opencode/skills/` with a preview and confirmation step:
+
+```bash
+# From URL
+opencode-bridge skill add https://raw.githubusercontent.com/org/repo/main/skills/foo.md
+
+# From GitHub (path defaults to SKILL.md at repo root)
+opencode-bridge skill add owner/repo
+opencode-bridge skill add owner/repo/path/to/SKILL.md
+
+# Non-interactive / dry run
+opencode-bridge skill add owner/repo --yes
+opencode-bridge skill add https://example.com/skill.md --dry-run
+```
+
+**Option B – Manual copy:** Clone the repository and copy the skill folder into `.cursur/skills/`:
 
 ```bash
 # Example: git-workflow-skill
@@ -54,15 +69,32 @@ git clone --depth 1 https://github.com/netresearch/git-workflow-skill.git /tmp/g
 cp -r /tmp/git-workflow-skill/skills/git-workflow .cursur/skills/
 ```
 
-2. The skill must contain a `SKILL.md` file (with `name` and `description` in YAML frontmatter). References and scripts in subfolders (e.g. `references/`, `scripts/`) are kept alongside `SKILL.md`.
+The skill must contain a `SKILL.md` file (with `name` and `description` in YAML frontmatter). References and scripts in subfolders (e.g. `references/`, `scripts/`) are kept alongside `SKILL.md`.
 
-3. Verify with:
+Verify with:
 
 ```bash
 opencode-bridge cursur list skills
 ```
 
 The **git-workflow** skill is already added in this repo under `.cursur/skills/git-workflow/`. It provides patterns for branching, Conventional Commits, PR workflows, and CI/CD.
+
+### Add rule from URL or GitHub
+
+Add a rule from a URL or GitHub repo (with optional path). You get a preview and confirmation before writing; use `--yes` to skip confirmation or `--dry-run` to only preview.
+
+```bash
+# From URL
+opencode-bridge cursur rule add https://raw.githubusercontent.com/org/repo/main/rules/ts.mdc
+
+# From GitHub (path defaults to rule.mdc at repo root)
+opencode-bridge cursur rule add owner/repo
+opencode-bridge cursur rule add owner/repo/path/to/rule.mdc
+
+# Non-interactive / dry run
+opencode-bridge cursur rule add owner/repo/rules/foo.mdc --yes
+opencode-bridge cursur rule add https://example.com/rule.mdc --dry-run
+```
 
 ### Create rule
 
