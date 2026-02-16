@@ -38,12 +38,16 @@ Table of files for agent-coordination, build activities, planning, automation, w
 
 ## 2. Risks
 
+Risks and mitigations for extending agent coordination and planning with lint/build, automation events, and PR-ready + review:
+
 | Risk | Mitigation |
 |------|-------------|
 | **Lint/build time** | Lint and build add latency to agent-coordination and (if added) to planning. Use timeouts (e.g. existing 10m for build checks), optional lint step (feature flag or only when branch has code changes), and keep planning validation best-effort. |
 | **Planner workspace failures** | Planning workflow runs in a planner workspace; running real build/lint/tests there may fail (no code, different env). Use optional validation step that can be disabled; or run in a dedicated "validation" workspace only when configured. |
 | **Auto mark-ready vs team policy** | Automatically marking draft PR "ready for review" may conflict with team policy (e.g. require human sign-off first). Make auto mark-ready **opt-in** via config (e.g. `enableAutoMarkPrReady`) and gate on build/test/lint success. |
 | **Event ordering** | Webhook events (e.g. `pull_request` action `ready_for_review`) can race with workflow steps. Design handlers to be idempotent; optional: use workflow signals or queue "mark ready" from within the workflow after checks pass. |
+
+**Summary:** All four risks are addressable via feature flags, optional steps, timeouts, and idempotent handling. Default auto mark-ready off; default planning build/lint validation optional or off.
 
 ---
 
