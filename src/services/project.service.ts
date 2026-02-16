@@ -62,9 +62,7 @@ export class ProjectService {
       } catch (altError: unknown) {
         const errorMessage = error instanceof Error ? error.message : String(error);
         const altErrorMessage = altError instanceof Error ? altError.message : String(altError);
-        const err = new Error(`Failed to run migrations: ${errorMessage}. Alternative path also failed: ${altErrorMessage}`);
-        (err as Error & { cause?: unknown }).cause = altError;
-        throw err;
+        throw Object.assign(new Error(`Failed to run migrations: ${errorMessage}. Alternative path also failed: ${altErrorMessage}`), { cause: altError });
       }
     }
 

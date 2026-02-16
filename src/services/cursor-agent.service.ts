@@ -120,9 +120,7 @@ export class CursorAgentService {
       await fs.access(workspacePath);
       logger.info(`✅ Workspace path verified: ${workspacePath}`);
     } catch (e) {
-      const err = new Error(`Workspace path does not exist or is not accessible: ${workspacePath}`);
-      (err as Error & { cause?: unknown }).cause = e;
-      throw err;
+      throw Object.assign(new Error(`Workspace path does not exist or is not accessible: ${workspacePath}`), { cause: e });
     }
 
     // Build args safely (no shell parsing, no string-splitting).
@@ -350,9 +348,7 @@ export class CursorAgentService {
       await fs.access(workspacePath);
       logger.info(`✅ Workspace path verified: ${workspacePath}`);
     } catch (e) {
-      const err = new Error(`Workspace path does not exist or is not accessible: ${workspacePath}`);
-      (err as Error & { cause?: unknown }).cause = e;
-      throw err;
+      throw Object.assign(new Error(`Workspace path does not exist or is not accessible: ${workspacePath}`), { cause: e });
     }
 
     // Build args safely (no shell parsing, no string-splitting).
