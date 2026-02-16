@@ -94,7 +94,7 @@ export async function validatePlanActivity(
   input: ValidatePlanActivityInput
 ): Promise<ValidatePlanActivityOutput> {
   if (!config.planValidationEnabled) {
-    logger.info('🔍 [Activity] Plan validation disabled (PLAN_VALIDATION_ENABLED=false)');
+    logger.info('🔍 [Activity] Plan validation disabled (ENABLE_PLAN_VALIDATION=false or PLAN_VALIDATION_ENABLED=false)');
     return {
       gaps: [],
       decision: 'approved' as PlanValidationDecisionResult,

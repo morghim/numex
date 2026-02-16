@@ -34,8 +34,8 @@ export const config = {
   enableDiscussionQa: process.env.ENABLE_DISCUSSION_QA !== 'false',
   // Issue #90: When set, add this label to the issue when /proceed-to-plan is used (e.g. "ready-for-planning"). Optional.
   proceedToPlanLabel: process.env.PROCEED_TO_PLAN_LABEL || undefined,
-  // Plan validation (second model step in planning workflow). Set PLAN_VALIDATION_ENABLED=false to disable without code revert.
-  planValidationEnabled: process.env.PLAN_VALIDATION_ENABLED !== 'false',
+  // Plan validation (second model step in planning workflow). Set ENABLE_PLAN_VALIDATION=false or PLAN_VALIDATION_ENABLED=false to disable.
+  planValidationEnabled: (process.env.ENABLE_PLAN_VALIDATION ?? process.env.PLAN_VALIDATION_ENABLED) !== 'false',
   // Human validation timeout/skip (Issue #90): wait this long for human approval before applying skip behavior.
   planValidationTimeoutMs: parseInt(process.env.PLAN_VALIDATION_TIMEOUT_MS || '86400000', 10), // default 24h
   // When timeout is reached: 'approve' = treat as approved and allow create-issues; 'reject' = treat as rejected; 'skip-create' = do not run create-issues, post comment.

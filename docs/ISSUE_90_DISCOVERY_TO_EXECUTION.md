@@ -69,6 +69,20 @@ Both paths use the same planning workflow and (when enabled) validation and crea
 
 ---
 
+## Feature flags
+
+Issue #90 adds three feature flags; **`/plan` is unchanged**: it still runs the same planning workflow. New behavior (discussion Q&A, plan validation, create-issues-from-plan) is additive and gated so disabling flags restores prior behavior.
+
+| Env | Config | Effect when `false` (or unset for create-issues) |
+|-----|--------|---------------------------------------------------|
+| `ENABLE_DISCUSSION_QA` | `config.enableDiscussionQa` | Non-command issue comments are ignored; no Q&A agent. |
+| `ENABLE_PLAN_VALIDATION` or `PLAN_VALIDATION_ENABLED` | `config.planValidationEnabled` | Plan validation activity returns approved immediately; no second-model validation. |
+| `ENABLE_CREATE_ISSUES_FROM_PLAN` | `config.enableCreateIssuesFromPlan` | Workflow does not run create-issues-from-plan; only MCP todos from plan. |
+
+All default to enabled (no env or env not `false`). Set any to `false` to disable that part of the discovery-to-execution flow. `/plan` and `/proceed-to-plan` both use the same handler and workflow; only the optional label differs for `/proceed-to-plan`.
+
+---
+
 ## Gaps covered (open design questions — closed)
 
 The following design questions are **closed** by the decisions in this doc and related implementation. No open design questions remain for the epic scope.
