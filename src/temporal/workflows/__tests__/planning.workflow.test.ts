@@ -27,6 +27,8 @@ interface PlanningWorkflowInput {
       deletions: number;
     }>;
   };
+  /** Issue #90: when true, workflow runs create-issues-from-plan after validation (E2E discovery-to-execution). */
+  createIssuesAfterPlan?: boolean;
 }
 
 interface PlanValidationGap {
@@ -116,6 +118,17 @@ describe('Planning Workflow', () => {
       };
       expect(input.title).toBe('My Task');
       expect(input.description).toBe('Task description');
+    });
+
+    it('should support optional createIssuesAfterPlan for E2E discovery-to-execution', () => {
+      const input: PlanningWorkflowInput = {
+        workspacePath: '/workspace',
+        prompt: 'Plan',
+        githubIssueNumber: 90,
+        projectId: 'proj-1',
+        createIssuesAfterPlan: true,
+      };
+      expect(input.createIssuesAfterPlan).toBe(true);
     });
   });
 

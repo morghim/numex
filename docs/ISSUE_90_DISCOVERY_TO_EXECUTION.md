@@ -101,6 +101,25 @@ The following design questions are **closed** by the decisions in this doc and r
 
 ---
 
+## E2E: Full path from discussion to execution
+
+**Full path (when all features enabled):**
+
+1. **Discussion** — User comments on a GitHub issue (non-command). If `ENABLE_DISCUSSION_QA` is not `false`, `handleIssueComment` runs (Q&A agent) and posts a reply. Repeat until ready to plan.
+2. **Trigger** — User runs **webhook:** `@numrh-saas /proceed-to-plan` in a comment, or **CLI:** `npm run cli workflow discovery --repo <owner/repo> --issue <number>` (optional `--workspace <path>`). Both invoke `handlePlanCommand` (webhook) or the discovery command action (CLI), which creates/finds the task and starts `planningWorkflow` with `createIssuesAfterPlan: config.enableCreateIssuesFromPlan`.
+3. **Plan** — `planningWorkflow` runs: planner agent produces a plan; `createTodosFromPlanActivity` creates MCP todos linked to the task.
+4. **Validate** — `validatePlanActivity` runs; result (approved/rejected) is stored via `savePlanValidationPendingActivity`. Human can override via `/approve-plan` or `/reject-plan` comments.
+5. **Create issues** — When validation is approved and `createIssuesAfterPlan` is true, `createIssuesFromPlanActivity` runs: creates GitHub issues from plan todos (gated by `createGitHubIssuesFromPlan`), with idempotency by parent link + title.
+6. **Execution** — Existing todo-loop / agent-coordination workflows can run against the created issues/tasks (or MCP todos). No new workflow; execution is unchanged.
+
+**How to verify E2E:**
+
+- **Webhook:** Send an `issue_comment` event with body `@numrh-saas /proceed-to-plan` to the webhook endpoint; ensure Temporal worker is running and check that the planning workflow runs and (when validation is approved) create-issues runs. Optionally use a real repo/issue and confirm plan comment and sub-issues appear.
+- **CLI:** Run `npm run cli workflow discovery --repo owner/repo --issue N --workspace /path/to/project` with a workspace that has a project; ensure Temporal worker is running; check workflow list for the started planning workflow and (after it completes and validation is approved) that sub-issues exist.
+- **Feature flags for full path:** `ENABLE_DISCUSSION_QA` (default true), `ENABLE_CREATE_ISSUES_FROM_PLAN` (default true), and (for GitHub issues) project has `githubProjectNumber` or `CREATE_GITHUB_ISSUES_FROM_PLAN=true`. Plan validation is always run; use `/approve-plan` or timeout/skip config to get approval.
+
+---
+
 ## Integration: Comment → Q&A → /proceed-to-plan → plan → validate → create issues; validation rejected path
 
 **Implemented end-to-end:**
