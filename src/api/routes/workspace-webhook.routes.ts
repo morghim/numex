@@ -22,10 +22,7 @@ import { parseMentionCommand } from '../../webhook/utils/webhook.helpers.js';
 import { logger } from '../../utils/logger.js';
 import * as path from 'path';
 import { GitHubEventAutomationRegistry } from '../../webhook/automation/registry.js';
-import {
-  createWorkflowRunRouteHandler,
-  createCheckSuiteRouteHandler,
-} from '../../webhook/automation/route-handlers.js';
+import { registerAutomationHandlers } from '../../webhook/automation/route-handlers.js';
 
 const router = Router({ mergeParams: true });
 
@@ -36,8 +33,7 @@ workspaceWebhookRegistry.register('pull_request_review', handlePRReviewEvent);
 workspaceWebhookRegistry.register('pull_request_review_comment', handlePRReviewEvent);
 workspaceWebhookRegistry.register('issues', handleIssueEvent);
 workspaceWebhookRegistry.register('issue_comment', handleIssueCommentEvent);
-workspaceWebhookRegistry.register('workflow_run', createWorkflowRunRouteHandler());
-workspaceWebhookRegistry.register('check_suite', createCheckSuiteRouteHandler());
+registerAutomationHandlers(workspaceWebhookRegistry);
 
 /**
  * Workspace context interface

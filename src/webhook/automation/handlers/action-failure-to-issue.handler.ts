@@ -11,6 +11,7 @@
 
 import type { WorkflowRunCompletedEvent, CheckSuiteCompletedEvent } from '@octokit/webhooks-types';
 import { logger } from '../../../utils/logger.js';
+import type { WorkspaceAutomationConfig } from '../types.js';
 import { getWorkspaceAutomationConfig } from '../workspace-config.js';
 import { projectService } from '../../../services/project.service.js';
 import { container } from '../../../container.js';
@@ -45,6 +46,44 @@ function looksLikeCodeProblem(nameOrPath: string): boolean {
 
 function getRepoFromPayload(payload: { repository?: { full_name?: string } }): string | null {
   return payload.repository?.full_name ?? null;
+}
+
+const AUTO_ISSUE_FOOTER =
+  `This issue was auto-created by the event-driven automation. Add label \`ready\` or \`agent:ready\` to start the agent.`;
+
+function buildWorkflowRunIssueBody(
+  workflowName: string,
+  workflowPath: string,
+  run: { run_number: number; id: number; head_branch?: string | null; head_sha?: string | null; html_url?: string | null; url?: string | null }
+): string {
+  return [
+    `**Workflow run failed**`,
+    ``,
+    `- Workflow: ${workflowName || workflowPath || 'N/A'}`,
+    `- Run: #${run.run_number} (ID: ${run.id})`,
+    `- Branch: ${run.head_branch ?? 'N/A'}`,
+    `- Commit: ${run.head_sha ?? 'N/A'}`,
+    `- URL: ${run.html_url ?? run.url ?? 'N/A'}`,
+    ``,
+    AUTO_ISSUE_FOOTER,
+  ].join('\n');
+}
+
+function buildCheckSuiteIssueBody(
+  appName: string,
+  suite: { id: number; head_branch?: string | null; head_sha?: string | null; url?: string | null }
+): string {
+  return [
+    `**Check suite failed**`,
+    ``,
+    `- App: ${appName || 'N/A'}`,
+    `- Suite ID: ${suite.id}`,
+    `- Branch: ${suite.head_branch ?? 'N/A'}`,
+    `- SHA: ${suite.head_sha ?? 'N/A'}`,
+    `- URL: ${suite.url ?? 'N/A'}`,
+    ``,
+    AUTO_ISSUE_FOOTER,
+  ].join('\n');
 }
 
 /**
@@ -88,17 +127,7 @@ export async function handleWorkflowRunCompleted(
   }
 
   const title = `[CI] Fix failing workflow: ${workflowName || workflowPath || 'Unknown'}`;
-  const body = [
-    `**Workflow run failed**`,
-    ``,
-    `- Workflow: ${workflowName || workflowPath || 'N/A'}`,
-    `- Run: #${run.run_number} (ID: ${run.id})`,
-    `- Branch: ${run.head_branch ?? 'N/A'}`,
-    `- Commit: ${run.head_sha ?? 'N/A'}`,
-    `- URL: ${run.html_url ?? run.url ?? 'N/A'}`,
-    ``,
-    `This issue was auto-created by the event-driven automation. Add label \`ready\` or \`agent:ready\` to start the agent.`,
-  ].join('\n');
+  const body = buildWorkflowRunIssueBody(workflowName, workflowPath, run);
 
   const githubService = container.github;
   const issueNum = await githubService.createIssue(repo, title, body);
@@ -147,17 +176,7 @@ export async function handleCheckSuiteCompleted(
   }
 
   const title = `[CI] Fix failing checks: ${appName || 'Check suite'}`;
-  const body = [
-    `**Check suite failed**`,
-    ``,
-    `- App: ${appName || 'N/A'}`,
-    `- Suite ID: ${suite.id}`,
-    `- Branch: ${suite.head_branch ?? 'N/A'}`,
-    `- SHA: ${suite.head_sha ?? 'N/A'}`,
-    `- URL: ${suite.url ?? 'N/A'}`,
-    ``,
-    `This issue was auto-created by the event-driven automation. Add label \`ready\` or \`agent:ready\` to start the agent.`,
-  ].join('\n');
+  const body = buildCheckSuiteIssueBody(appName, suite);
 
   const githubService = container.github;
   const issueNum = await githubService.createIssue(repo, title, body);
@@ -170,14 +189,10 @@ export async function handleCheckSuiteCompleted(
 async function resolveAutomationConfig(
   repo: string,
   workspacePath?: string
-): Promise<{ actionFailureToIssue: boolean }> {
-  let config: Awaited<ReturnType<typeof getWorkspaceAutomationConfig>>;
+): Promise<WorkspaceAutomationConfig> {
   if (workspacePath) {
-    config = await getWorkspaceAutomationConfig(workspacePath);
-  } else {
-    const projectData = await projectService.getProjectByGithubRepo(repo);
-    const path = projectData?.project?.workspacePath;
-    config = await getWorkspaceAutomationConfig(path);
+    return getWorkspaceAutomationConfig(workspacePath);
   }
-  return { actionFailureToIssue: config.actionFailureToIssue === true };
+  const projectData = await projectService.getProjectByGithubRepo(repo);
+  return getWorkspaceAutomationConfig(projectData?.project?.workspacePath);
 }

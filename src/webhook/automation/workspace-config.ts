@@ -5,10 +5,32 @@
 
 import { logger } from '../../utils/logger.js';
 import { projectService } from '../../services/project.service.js';
-import type {
-  WorkspaceAutomationConfig,
-} from './types.js';
+import type { WorkspaceAutomationConfig } from './types.js';
 import { DEFAULT_WORKSPACE_AUTOMATION_CONFIG } from './types.js';
+
+const CONFIG_KEY_AUTOMATIONS = 'automations' as const;
+const AUTOMATION_KEY_ACTION_FAILURE_TO_ISSUE = 'actionFailureToIssue' as const;
+
+/**
+ * Parses parsed project config (object) into WorkspaceAutomationConfig.
+ * Invalid or missing data returns defaults (all disabled). Never throws.
+ */
+export function parseAutomationConfigFromObject(parsed: unknown): WorkspaceAutomationConfig {
+  if (parsed === null || typeof parsed !== 'object') {
+    return { ...DEFAULT_WORKSPACE_AUTOMATION_CONFIG };
+  }
+
+  const obj = parsed as Record<string, unknown>;
+  const automations = obj[CONFIG_KEY_AUTOMATIONS];
+  if (automations === null || typeof automations !== 'object') {
+    return { ...DEFAULT_WORKSPACE_AUTOMATION_CONFIG };
+  }
+
+  const a = automations as Record<string, unknown>;
+  return {
+    actionFailureToIssue: a[AUTOMATION_KEY_ACTION_FAILURE_TO_ISSUE] === true,
+  };
+}
 
 /**
  * Get automation config for a workspace. Uses project.config JSON.
@@ -42,21 +64,7 @@ export async function getWorkspaceAutomationConfig(
       });
       return { ...DEFAULT_WORKSPACE_AUTOMATION_CONFIG };
     }
-
-    if (parsed === null || typeof parsed !== 'object') {
-      return { ...DEFAULT_WORKSPACE_AUTOMATION_CONFIG };
-    }
-
-    const obj = parsed as Record<string, unknown>;
-    const automations = obj.automations;
-    if (automations === null || typeof automations !== 'object') {
-      return { ...DEFAULT_WORKSPACE_AUTOMATION_CONFIG };
-    }
-
-    const a = automations as Record<string, unknown>;
-    return {
-      actionFailureToIssue: a.actionFailureToIssue === true,
-    };
+    return parseAutomationConfigFromObject(parsed);
   } catch (err) {
     logger.warn('Workspace automation config: error resolving project, using defaults', {
       workspacePath,

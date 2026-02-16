@@ -17,10 +17,7 @@ import {
 import type { GitHubIssue, GitHubComment, GitHubPullRequest } from '../../webhook/index.js';
 import { parseMentionCommand } from '../../webhook/utils/webhook.helpers.js';
 import { GitHubEventAutomationRegistry } from '../../webhook/automation/registry.js';
-import {
-  createWorkflowRunRouteHandler,
-  createCheckSuiteRouteHandler,
-} from '../../webhook/automation/route-handlers.js';
+import { registerAutomationHandlers } from '../../webhook/automation/route-handlers.js';
 
 const router = Router();
 
@@ -31,8 +28,7 @@ webhookRegistry.register('pull_request_review', handlePRReviewEvent);
 webhookRegistry.register('pull_request_review_comment', handlePRReviewEvent);
 webhookRegistry.register('issues', handleIssueEvent);
 webhookRegistry.register('issue_comment', handleIssueCommentEvent);
-webhookRegistry.register('workflow_run', createWorkflowRunRouteHandler());
-webhookRegistry.register('check_suite', createCheckSuiteRouteHandler());
+registerAutomationHandlers(webhookRegistry);
 
 /**
  * Webhook signature verification middleware

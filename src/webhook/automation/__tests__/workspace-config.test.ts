@@ -4,7 +4,10 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { getWorkspaceAutomationConfig } from '../workspace-config.js';
+import {
+  getWorkspaceAutomationConfig,
+  parseAutomationConfigFromObject,
+} from '../workspace-config.js';
 import { projectService } from '../../../services/project.service.js';
 
 vi.mock('../../../services/project.service.js', () => ({
@@ -125,6 +128,25 @@ describe('getWorkspaceAutomationConfig', () => {
 
     const config = await getWorkspaceAutomationConfig('/workspaces/my-workspace');
 
+    expect(config.actionFailureToIssue).toBe(false);
+  });
+});
+
+describe('parseAutomationConfigFromObject', () => {
+  it('should return actionFailureToIssue true when set', () => {
+    const config = parseAutomationConfigFromObject({
+      automations: { actionFailureToIssue: true },
+    });
+    expect(config.actionFailureToIssue).toBe(true);
+  });
+
+  it('should return defaults for null or non-object', () => {
+    expect(parseAutomationConfigFromObject(null).actionFailureToIssue).toBe(false);
+    expect(parseAutomationConfigFromObject(42).actionFailureToIssue).toBe(false);
+  });
+
+  it('should return defaults when automations missing', () => {
+    const config = parseAutomationConfigFromObject({});
     expect(config.actionFailureToIssue).toBe(false);
   });
 });
