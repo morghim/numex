@@ -44,6 +44,8 @@ Users can start the discovery-to-execution flow (discussion → plan → validat
 
 Both paths use the same planning workflow and (when enabled) validation and create-issues-from-plan; only the trigger differs (comment vs CLI).
 
+**Webhook flow (implemented):** Comment on issue → Q&A (when enabled) → `@numrh-saas /proceed-to-plan` → plan → validate → create issues → execution. Routes (`webhook.routes.ts`, `workspace-webhook.routes.ts`) and handlers support `/proceed-to-plan`: `parseMentionCommand` and `mention-command.handler` dispatch it to `handlePlanCommand` (same as `/plan`).
+
 ---
 
 ## Discussion phase and “proceed to planning” trigger
