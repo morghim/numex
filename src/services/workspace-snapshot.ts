@@ -259,7 +259,7 @@ async function installDependencies(workspacePath: string): Promise<void> {
     }
   }
 
-  // Run install with NODE_ENV=development so devDependencies are installed.
+  // Only this install subprocess gets NODE_ENV=development (so devDependencies are installed); agent spawn is configured separately.
   const installEnv = { ...process.env, NODE_ENV: 'development' };
   logger.info(`   📦 Installing dependencies: ${installCmd}`);
   try {
