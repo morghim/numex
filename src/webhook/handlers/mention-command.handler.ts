@@ -20,7 +20,8 @@ import {
   formatHelp,
 } from '../utils/webhook.helpers.js';
 import { planValidationService } from '../../services/plan-validation.service.js';
-import { buildCommandKey } from '../../services/command-run.service.js';
+import { buildCommandKey, getCommandKeyCommand } from '../../services/command-run.service.js';
+import type { CommandType } from '../../database/repositories/command-run.repository.js';
 
 // Import all command handlers from the commands directory
 import {
@@ -139,7 +140,9 @@ export async function handleMentionCommandFromIssueComment(payload: MentionComma
   }
 
   const commandKeyOverride = (parsed as Record<string, unknown>).__commandKeyOverride as string | undefined;
-  const baseKey = buildCommandKey(repo, targetType, targetNumber, parsed.command);
+  // Reuse same command-run key for /plan and /proceed-to-plan (Issue #90 idempotency; no duplicate unless force)
+  const keyCommand = getCommandKeyCommand(parsed.command as CommandType);
+  const baseKey = buildCommandKey(repo, targetType, targetNumber, keyCommand);
   const forceKey = parsed.force ? `${baseKey}:force:${Date.now()}` : undefined;
   const commandKey = commandKeyOverride || forceKey || baseKey;
 

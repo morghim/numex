@@ -167,7 +167,7 @@ After a discussion phase, use this command to start the planning workflow. It ru
 @numrh-saas /proceed-to-plan [optional focus area]
 ```
 
-**Behavior:** Same as `/plan` — starts the planning workflow and posts the plan when complete. Idempotency is per command key (`/proceed-to-plan` is distinct from `/plan` for the same issue).
+**Behavior:** Same as `/plan` — starts the planning workflow and posts the plan when complete. **Idempotency:** `/proceed-to-plan` reuses the same command-run key as `/plan`; a second run on the same issue returns "Already processed" unless you add `force` (e.g. `@numrh-saas /proceed-to-plan force`) or use `/rerun`.
 
 ---
 

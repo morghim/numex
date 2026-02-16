@@ -4,7 +4,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { buildCommandKey } from '../command-run.service';
+import { buildCommandKey, getCommandKeyCommand } from '../command-run.service';
 
 describe('Command Run Service', () => {
   describe('buildCommandKey', () => {
@@ -92,6 +92,21 @@ describe('Command Run Service', () => {
       const key = buildCommandKey('owner/repo', 'issue', 123, 'start_task_flow');
 
       expect(key).toContain(':start_task_flow');
+    });
+  });
+
+  describe('getCommandKeyCommand (Issue #90 idempotency)', () => {
+    it('should return /plan for /proceed-to-plan so both share the same command-run key', () => {
+      expect(getCommandKeyCommand('/proceed-to-plan')).toBe('/plan');
+    });
+
+    it('should return /plan unchanged for /plan', () => {
+      expect(getCommandKeyCommand('/plan')).toBe('/plan');
+    });
+
+    it('should return other commands unchanged', () => {
+      expect(getCommandKeyCommand('/review')).toBe('/review');
+      expect(getCommandKeyCommand('/fix')).toBe('/fix');
     });
   });
 });

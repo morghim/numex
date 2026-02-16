@@ -47,6 +47,7 @@ vi.mock('../../../services/command-run.service.js', () => ({
   buildCommandKey: vi.fn(
     (repo: string, type: string, num: number, cmd: string) => `${repo}:${type}:${num}:${cmd}`
   ),
+  getCommandKeyCommand: vi.fn((cmd: string) => (cmd === '/proceed-to-plan' ? '/plan' : cmd)),
 }));
 
 // Mock all command handlers
@@ -152,6 +153,18 @@ describe('handleMentionCommandFromIssueComment', () => {
         isPR: false,
       })
     );
+  });
+
+  it('should return Already processed for /proceed-to-plan when /plan already ran (same command-run key)', async () => {
+    (parseMentionCommand as any).mockReturnValue({ command: '/proceed-to-plan', force: false });
+    const planningKey = 'owner/repo:issue:42:/plan';
+    mockCommandRunService.getByKey.mockImplementation((_wp: string, key: string) =>
+      Promise.resolve(key === planningKey ? { command: '/plan', status: 'done' } : null)
+    );
+    await handleMentionCommandFromIssueComment(basePayload);
+    expect(mockGithubService.postComment).toHaveBeenCalledWith('owner/repo', 42, 'already processed');
+    expect(handlePlanCommand).not.toHaveBeenCalled();
+    expect(mockCommandRunService.start).not.toHaveBeenCalled();
   });
 
   it('should dispatch /review to handleReviewCommand', async () => {
