@@ -14,6 +14,7 @@ import {
   removeWorktree,
   generateSnapshotBranchName,
   worktreeExists,
+  pullWorkspaceRoot,
 } from '../utils/git-worktree.js';
 
 /**
@@ -143,50 +144,53 @@ async function ensureMCPWorkspaceFiles(snapshotPath: string): Promise<void> {
       logger.info(`✅ Created .workspace-trusted for ${projectDirName}`);
     }
 
-    // 2. Write mcp-approvals.json — read mcp.json to get server names, then generate
-    //    approval entries. The format is ["serverName-<hash>", ...] but the exact hash
-    //    is opaque to us. We'll copy from an existing working project if available,
-    //    otherwise generate with a dummy hash (Cursor accepts both when --approve-mcps is used).
+    // 2. Write mcp-approvals.json — prefer current mcp.json server names so new/renamed
+    //    MCPs (e.g. "todo") are always included; copy from another project only if mcp.json
+    //    is missing. Placeholder hashes are accepted by Cursor when --approve-mcps is used.
     const approvalsPath = join(projectDir, 'mcp-approvals.json');
     try {
       await fs.access(approvalsPath);
       // Already exists — skip
     } catch {
-      // Try to find an existing mcp-approvals.json from any other project dir
-      let approvals: string[] | null = null;
+      let approvals: string[] = [];
+
+      // Prefer generating from mcp.json so the list stays in sync with current config
+      // (avoids stale list when MCPs are added/renamed, e.g. in Docker with .cursur mounted)
       try {
-        const projectsDir = join(cursorConfigDir, 'projects');
-        const entries = await fs.readdir(projectsDir, { withFileTypes: true });
-        for (const entry of entries) {
-          if (!entry.isDirectory() || entry.name === projectDirName) continue;
-          const candidatePath = join(projectsDir, entry.name, 'mcp-approvals.json');
-          try {
-            const content = await fs.readFile(candidatePath, 'utf-8');
-            const parsed = JSON.parse(content);
-            if (Array.isArray(parsed) && parsed.length > 0) {
-              approvals = parsed;
-              logger.info(`✅ Copied mcp-approvals from project ${entry.name}`);
-              break;
-            }
-          } catch {
-            continue;
-          }
+        const mcpJsonPath = join(cursorConfigDir, 'mcp.json');
+        const mcpContent = await fs.readFile(mcpJsonPath, 'utf-8');
+        const mcpConfig = JSON.parse(mcpContent);
+        const serverNames = Object.keys(mcpConfig.mcpServers || mcpConfig || {});
+        if (serverNames.length > 0) {
+          approvals = serverNames.map(name => `${name}-0000000000000000`);
+          logger.info(`✅ Generated mcp-approvals from mcp.json for ${projectDirName} (${approvals.length} servers)`);
         }
       } catch {
-        // Ignore errors scanning projects
+        // mcp.json missing or invalid — try copy below
       }
 
-      if (!approvals) {
-        // Fallback: read mcp.json and generate approvals with placeholder hashes
+      // Fallback: copy from an existing project if we have no list from mcp.json
+      if (approvals.length === 0) {
         try {
-          const mcpJsonPath = join(cursorConfigDir, 'mcp.json');
-          const mcpContent = await fs.readFile(mcpJsonPath, 'utf-8');
-          const mcpConfig = JSON.parse(mcpContent);
-          const serverNames = Object.keys(mcpConfig.mcpServers || mcpConfig || {});
-          approvals = serverNames.map(name => `${name}-0000000000000000`);
+          const projectsDir = join(cursorConfigDir, 'projects');
+          const entries = await fs.readdir(projectsDir, { withFileTypes: true });
+          for (const entry of entries) {
+            if (!entry.isDirectory() || entry.name === projectDirName) continue;
+            const candidatePath = join(projectsDir, entry.name, 'mcp-approvals.json');
+            try {
+              const content = await fs.readFile(candidatePath, 'utf-8');
+              const parsed = JSON.parse(content);
+              if (Array.isArray(parsed) && parsed.length > 0) {
+                approvals = parsed;
+                logger.info(`✅ Copied mcp-approvals from project ${entry.name}`);
+                break;
+              }
+            } catch {
+              continue;
+            }
+          }
         } catch {
-          // No mcp.json — empty approvals
-          approvals = [];
+          // Ignore errors scanning projects
         }
       }
 
@@ -589,13 +593,14 @@ export class WorkspaceSnapshotService {
         ? await findGitRepository(baseRepoPathOverride)
         : await this.getBaseRepoPath();
 
-      // Fetch latest from origin before creating worktree to ensure base repo is up-to-date
+      // Fetch and pull workspace root so PR worktree is created from latest code (avoids conflicts)
       try {
         logger.info(`📥 Fetching latest from origin on base repo: ${baseRepoPathToUse}`);
         await execCommand(`git -C ${escapeShell(baseRepoPathToUse)} fetch origin`, { cwd: baseRepoPathToUse });
         logger.info(`✅ Base repo fetched latest from origin`);
+        await pullWorkspaceRoot(baseRepoPathToUse);
       } catch (fetchErr) {
-        logger.warn(`⚠️  git fetch origin failed (non-fatal): ${fetchErr instanceof Error ? fetchErr.message : String(fetchErr)}`);
+        logger.warn(`⚠️  git fetch/pull on base repo failed (non-fatal): ${fetchErr instanceof Error ? fetchErr.message : String(fetchErr)}`);
       }
 
       // Prune stale worktrees before creating a new one to avoid BRANCH_ALREADY_CHECKED_OUT

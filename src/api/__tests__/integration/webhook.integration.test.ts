@@ -1,4 +1,3 @@
-/// <reference path="../../../vitest.d.ts" />
 /**
  * Integration Tests for Webhook Routes
  * Tests webhook handling with signature verification

@@ -1,4 +1,3 @@
-/// <reference path="../../../vitest.d.ts" />
 /**
  * Unit tests for per-workspace automation config (Issue #88)
  * Missing/malformed config → default to disabled; parse safely.

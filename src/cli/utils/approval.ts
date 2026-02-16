@@ -52,7 +52,7 @@ export function showPreviewSummary(summary: string, title?: string): void {
  * - If !TTY and !yes: returns false and does not write.
  */
 export async function confirmApproval(options: ApprovalOptions): Promise<boolean> {
-  const { yes = false, dryRun = false, message = 'Add to workspace?', previewTitle } = options;
+  const { yes = false, dryRun = false, message = 'Add to workspace?', previewTitle: _previewTitle } = options;
 
   if (dryRun) {
     formatInfo('Dry run: no files will be written.');

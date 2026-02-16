@@ -192,7 +192,7 @@ export function registerBacklogCommands(program: Command) {
           try {
             await container.github.postComment(repo, result.issueNumber, discussionComment);
             formatInfo('   Discussion opener comment posted on the issue.');
-          } catch (err) {
+          } catch {
             formatInfo('   (Could not post discussion comment; you can comment on the issue manually.)');
           }
         }
@@ -221,7 +221,7 @@ export function registerBacklogCommands(program: Command) {
               try {
                 await container.github.postComment(repo, result.issueNumber, comment);
                 formatSuccess('Discussion result posted to issue.');
-              } catch (err) {
+              } catch {
                 formatInfo('Could not post discussion to issue (non-fatal).');
               }
             } else if (discussResult.agentTurns?.length) {

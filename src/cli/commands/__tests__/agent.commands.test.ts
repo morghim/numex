@@ -1,9 +1,6 @@
-/// <reference path="../../../vitest.d.ts" />
 /**
  * Unit tests for Agent CLI commands, including agent ask (codebase + KB context)
  */
-/// <reference path="../../../vitest.d.ts" />
-
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const mockSpawnAgent = vi.fn();
