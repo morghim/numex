@@ -3,8 +3,7 @@
  * Winston-based file logging for API server
  */
 
-import * as winstonNamespace from 'winston';
-const winston = (winstonNamespace as { default?: typeof winstonNamespace }).default ?? winstonNamespace;
+import * as winston from 'winston';
 import { join } from 'path';
 import { existsSync, mkdirSync } from 'fs';
 

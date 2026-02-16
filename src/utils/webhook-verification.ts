@@ -4,7 +4,7 @@
  */
 
 import { logger } from './logger.js';
-import crypto from 'crypto';
+import * as crypto from 'crypto';
 
 /**
  * Verify GitHub webhook signature

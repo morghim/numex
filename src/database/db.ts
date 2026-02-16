@@ -9,14 +9,15 @@ import * as sqliteVec from 'sqlite-vec';
 import { promises as fs } from 'fs';
 import * as path from 'path';
 
-const Database = BetterSqlite3;
-export type DbInstance = InstanceType<typeof Database>;
+const DatabaseConstructor = (BetterSqlite3 as unknown as { default: typeof BetterSqlite3 }).default ?? BetterSqlite3;
 
-// Migrations dir: prefer project-relative path so type-check works without import.meta
+export type DbInstance = BetterSqlite3.Database;
+
+// Directory containing this module (for migrations path); avoid import.meta for strict tsconfig compatibility
 const __dirname = path.join(process.cwd(), 'src', 'database');
 
 export class DatabaseManager {
-  private db: DbInstance | null = null;
+  private db: BetterSqlite3.Database | null = null;
   private dbPath: string;
 
   constructor(dbPath: string) {
@@ -75,8 +76,9 @@ export class DatabaseManager {
       }
 
       // Create database connection
+      const Database = (DatabaseConstructor as unknown as new (path: string) => BetterSqlite3.Database);
       this.db = new Database(this.dbPath);
-      const db = this.db;
+      const db = this.db!;
 
       // Load sqlite-vec extension for vector search
       try {

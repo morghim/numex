@@ -3,7 +3,7 @@
  * Analyzes PR changes to determine if todos are covered
  */
 
-import path from 'path';
+import * as path from 'path';
 import { logger } from '../utils/logger.js';
 import { createProjectDatabase } from '../database/db.js';
 import { TodoRepository, Todo } from '../database/repositories/todo.repository.js';
@@ -290,7 +290,7 @@ export class TodoCoverageService {
     const keywords = this.extractKeywords(todoText);
     const matchedFiles: string[] = [];
 
-    for (const [file, patch] of prDiff.entries()) {
+    for (const [file, patch] of Array.from(prDiff.entries())) {
       const patchLower = patch.toLowerCase();
       const matched = keywords.some(keyword => 
         patchLower.includes(keyword) && keyword.length > 4

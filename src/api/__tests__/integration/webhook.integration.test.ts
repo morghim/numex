@@ -4,10 +4,13 @@
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import request from 'supertest';
-import express from 'express';
+import * as supertest from 'supertest';
+import * as expressNs from 'express';
 import webhookRoutes from '../../routes/webhook.routes.js';
-import crypto from 'crypto';
+import * as crypto from 'crypto';
+
+const request = (supertest as unknown as { default: typeof supertest }).default ?? supertest;
+const express = (expressNs as unknown as { default: typeof expressNs }).default ?? expressNs;
 import { config } from '../../../config/index.js';
 import * as webhookHandlers from '../../../webhook/index.js';
 
@@ -23,7 +26,7 @@ vi.mock('../../../webhook/index.js', async () => {
 });
 
 describe('Webhook Integration Tests', () => {
-  let app: express.Application;
+  let app: expressNs.Application;
   const secret = config.githubWebhookSecret || 'test-webhook-secret';
 
   // Helper to generate valid signature
@@ -117,6 +120,28 @@ describe('Webhook Integration Tests', () => {
       expect(response.body.status).toBe('ok');
     });
 
+    it('should ignore issue labeled with non-trigger label', async () => {
+      const payload = JSON.stringify({
+        action: 'labeled',
+        issue: { number: 123, title: 'Test' },
+        repository: { full_name: 'owner/repo' },
+        label: { name: 'bug' },
+      });
+      const signature = generateSignature(payload);
+
+      const response = await request(app)
+        .post('/')
+        .set('Content-Type', 'application/json')
+        .set('X-GitHub-Event', 'issues')
+        .set('X-Hub-Signature-256', signature)
+        .send(payload)
+        .expect(200);
+
+      expect(response.body.status).toBe('ignored');
+      expect(response.body.message).toContain('not a trigger');
+      expect(webhookHandlers.startAgentWorkflowForIssue).not.toHaveBeenCalled();
+    });
+
     it('should trigger workflow on issue labeled with ready', async () => {
       vi.mocked(webhookHandlers.startAgentWorkflowForIssue).mockResolvedValue('workflow-id-123');
 
@@ -149,6 +174,30 @@ describe('Webhook Integration Tests', () => {
   });
 
   describe('Pull Request Events', () => {
+    it('should handle pull_request_review and call handlePRReview', async () => {
+      vi.mocked(webhookHandlers.handlePRReview).mockResolvedValue(undefined);
+      vi.mocked(webhookHandlers.handleMentionCommandFromIssueComment).mockResolvedValue(undefined);
+
+      const payload = JSON.stringify({
+        action: 'submitted',
+        pull_request: { number: 10, title: 'Test PR' },
+        repository: { full_name: 'owner/repo' },
+        review: { body: 'LGTM', state: 'approved' },
+      });
+      const signature = generateSignature(payload);
+
+      const response = await request(app)
+        .post('/')
+        .set('Content-Type', 'application/json')
+        .set('X-GitHub-Event', 'pull_request_review')
+        .set('X-Hub-Signature-256', signature)
+        .send(payload)
+        .expect(202);
+
+      expect(response.body.status).toBe('accepted');
+      expect(webhookHandlers.handlePRReview).toHaveBeenCalled();
+    });
+
     it('should handle pull request opened', async () => {
       vi.mocked(webhookHandlers.handlePullRequest).mockResolvedValue(undefined);
 
@@ -178,6 +227,27 @@ describe('Webhook Integration Tests', () => {
   });
 
   describe('Issue Comment Events', () => {
+    it('should accept issue_comment without command and not call mention handler', async () => {
+      const payload = JSON.stringify({
+        action: 'created',
+        issue: { number: 123 },
+        comment: { body: 'Just a regular comment, no @bot command' },
+        repository: { full_name: 'owner/repo' },
+      });
+      const signature = generateSignature(payload);
+
+      const response = await request(app)
+        .post('/')
+        .set('Content-Type', 'application/json')
+        .set('X-GitHub-Event', 'issue_comment')
+        .set('X-Hub-Signature-256', signature)
+        .send(payload)
+        .expect(202);
+
+      expect(response.body.status).toBe('accepted');
+      expect(webhookHandlers.handleMentionCommandFromIssueComment).not.toHaveBeenCalled();
+    });
+
     it('should handle issue comment created', async () => {
       vi.mocked(webhookHandlers.handleMentionCommandFromIssueComment).mockResolvedValue(undefined);
 
@@ -205,6 +275,79 @@ describe('Webhook Integration Tests', () => {
 
       expect(response.body.status).toBe('accepted');
       expect(webhookHandlers.handleMentionCommandFromIssueComment).toHaveBeenCalled();
+    });
+  });
+
+  describe('Event-driven automation (Issue #88)', () => {
+    it('should accept workflow_run and respond 202', async () => {
+      const payload = JSON.stringify({
+        action: 'completed',
+        workflow_run: {
+          conclusion: 'failure',
+          name: 'CI',
+          path: '.github/workflows/ci.yml',
+          run_number: 1,
+          id: 123,
+          head_branch: 'main',
+          head_sha: 'abc',
+          html_url: 'https://github.com/owner/repo/actions/runs/123',
+          url: 'https://api.github.com/owner/repo/actions/runs/123',
+        },
+        repository: { full_name: 'owner/repo' },
+      });
+      const signature = generateSignature(payload);
+
+      const response = await request(app)
+        .post('/')
+        .set('Content-Type', 'application/json')
+        .set('X-GitHub-Event', 'workflow_run')
+        .set('X-Hub-Signature-256', signature)
+        .send(payload)
+        .expect(202);
+
+      expect(response.body.status).toBe('accepted');
+    });
+
+    it('should accept check_suite and respond 202', async () => {
+      const payload = JSON.stringify({
+        action: 'completed',
+        check_suite: {
+          conclusion: 'failure',
+          id: 1,
+          head_branch: 'main',
+          head_sha: 'abc',
+          url: 'https://api.github.com/owner/repo/check-suites/1',
+          app: { name: 'GitHub Actions' },
+        },
+        repository: { full_name: 'owner/repo' },
+      });
+      const signature = generateSignature(payload);
+
+      const response = await request(app)
+        .post('/')
+        .set('Content-Type', 'application/json')
+        .set('X-GitHub-Event', 'check_suite')
+        .set('X-Hub-Signature-256', signature)
+        .send(payload)
+        .expect(202);
+
+      expect(response.body.status).toBe('accepted');
+    });
+
+    it('should return 200 ignored for unknown event type', async () => {
+      const payload = JSON.stringify({ repository: { full_name: 'owner/repo' } });
+      const signature = generateSignature(payload);
+
+      const response = await request(app)
+        .post('/')
+        .set('Content-Type', 'application/json')
+        .set('X-GitHub-Event', 'deployment_status')
+        .set('X-Hub-Signature-256', signature)
+        .send(payload)
+        .expect(200);
+
+      expect(response.body.status).toBe('ignored');
+      expect(response.body.message).toContain('not handled');
     });
   });
 

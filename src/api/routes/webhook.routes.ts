@@ -16,8 +16,19 @@ import {
 } from '../../webhook/index.js';
 import type { GitHubIssue, GitHubComment, GitHubPullRequest, GitHubWebhookPayload } from '../../webhook/index.js';
 import { parseMentionCommand } from '../../webhook/utils/webhook.helpers.js';
+import { GitHubEventAutomationRegistry } from '../../webhook/automation/registry.js';
+import { registerAutomationHandlers } from '../../webhook/automation/route-handlers.js';
 
 const router = Router();
+
+/** Event-to-handler registry (Issue #88). Dispatch via registry instead of if/else. */
+const webhookRegistry = new GitHubEventAutomationRegistry();
+webhookRegistry.register('pull_request', handlePullRequestEvent);
+webhookRegistry.register('pull_request_review', handlePRReviewEvent);
+webhookRegistry.register('pull_request_review_comment', handlePRReviewEvent);
+webhookRegistry.register('issues', handleIssueEvent);
+webhookRegistry.register('issue_comment', handleIssueCommentEvent);
+registerAutomationHandlers(webhookRegistry);
 
 /**
  * Webhook signature verification middleware
@@ -325,37 +336,18 @@ router.post(
 
       logger.info(`📥 Received webhook event: ${event}`);
 
-      // Handle ping event
+      // Handle ping event (no registry)
       if (event === 'ping' || event.toLowerCase() === 'ping') {
         handlePingEvent(req, res);
         return;
       }
 
-      // Handle pull request events
-      if (event === 'pull_request') {
-        handlePullRequestEvent(req, res);
+      // Dispatch by event type via registry (Issue #88)
+      const handled = await webhookRegistry.handle(event, req, res);
+      if (handled) {
         return;
       }
 
-      // Handle PR review events
-      if (event === 'pull_request_review_comment' || event === 'pull_request_review') {
-        handlePRReviewEvent(req, res);
-        return;
-      }
-
-      // Handle issue events
-      if (event === 'issues') {
-        handleIssueEvent(req, res);
-        return;
-      }
-
-      // Handle issue comment events
-      if (event === 'issue_comment') {
-        handleIssueCommentEvent(req, res);
-        return;
-      }
-
-      // Unknown event type
       logger.info(`⚠️ Unknown event type: ${event}`);
       res.status(200).json({
         status: 'ignored',
