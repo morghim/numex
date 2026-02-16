@@ -83,6 +83,8 @@ Users can start the discovery-to-execution flow (discussion → plan → validat
 
 Both paths use the same planning workflow and (when enabled) validation and create-issues-from-plan; only the trigger differs (comment vs CLI).
 
+**Help text and docs:** The CLI command `workflow discovery` has a description and option help (`--repo`, `--issue`, `--workspace`); run `npm run cli workflow discovery --help` for usage. The discovery-to-execution flow is documented in this file and in [WEBHOOK_COMMANDS.md](WEBHOOK_COMMANDS.md) (`/proceed-to-plan`, CLI entry). **Parent workflow:** A single workflow that chains discussion → plan → validate → create → execution as one entry point is an optional follow-on (see Ready-to-work tasks); the current design uses the existing planning workflow plus webhook/CLI triggers.
+
 **Webhook flow (implemented):** Comment on issue → Q&A (when enabled) → `@numrh-saas /proceed-to-plan` → plan → validate → create issues → execution. Routes (`webhook.routes.ts`, `workspace-webhook.routes.ts`) and handlers support `/proceed-to-plan`: `parseMentionCommand` and `mention-command.handler` dispatch it to `handlePlanCommand` (same as `/plan`).
 
 ---
