@@ -5,12 +5,12 @@
 
 import { logger } from '../utils/logger.js';
 import { Request, Response, NextFunction } from 'express';
-import { authService } from '../services/auth.service.js';
+import { authService, User } from '../services/auth.service.js';
 
 /** Intersection with Request so Express props (path, params, headers, socket, method, route, etc.) are preserved */
 export type AuthenticatedRequest = Request & {
   userId?: string;
-  user?: unknown;
+  user?: User;
   cookies?: Record<string, string>;
 };
 
