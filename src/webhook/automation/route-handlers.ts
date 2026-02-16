@@ -1,12 +1,12 @@
 /**
  * Route handlers for workflow_run and check_suite (Issue #88).
  * Used by webhook and workspace-webhook routes to dispatch via registry.
- * Payloads are typed with @octokit/webhooks-types (WorkflowRunCompletedEvent, CheckSuiteCompletedEvent).
+ * Payloads are typed with @octokit/webhooks-types.
  */
 
 import type { Request, Response } from 'express';
-import type { WorkflowRunCompletedEvent, CheckSuiteCompletedEvent } from '@octokit/webhooks-types';
 import { logger } from '../../utils/logger.js';
+import type { AsyncPayloadHandler } from './types.js';
 import type { GitHubEventAutomationRegistry, WebhookRouteHandler } from './registry.js';
 import {
   handleWorkflowRunCompleted,
@@ -17,8 +17,6 @@ import {
 interface RequestWithWorkspace extends Request {
   workspaceContext?: { workspacePath?: string };
 }
-
-type AsyncPayloadHandler = (payload: unknown, workspacePath?: string) => Promise<void>;
 
 /**
  * Creates a 202-accepted route handler that runs the given async handler in the background.

@@ -14,6 +14,37 @@ Event-driven automation layer for GitHub webhooks: factory-style registry, per-w
 - **Missing or malformed:** Default to **disabled**. Safe parsing: invalid JSON, missing `automations`, or non-object → defaults (all automations off). Only `actionFailureToIssue === true` enables the automation; string `"true"`, number `1`, or any other value leaves it disabled.
 - **Resolution:** Workspace webhook uses `workspaceContext.workspacePath`; global webhook uses `getProjectByGithubRepo(repo)` then that project’s workspace path.
 
+### Enabling action-failure automation
+
+Store the following in your project’s config (e.g. in the database as `project.config` or equivalent). Only `actionFailureToIssue: true` turns the automation on:
+
+```json
+{
+  "automations": {
+    "actionFailureToIssue": true
+  }
+}
+```
+
+If `automations` is missing or `actionFailureToIssue` is not exactly `true`, the automation stays disabled for that workspace.
+
+### Enabling or disabling via CLI
+
+You can turn the automation **on** or **off** per workspace from the CLI:
+
+```bash
+# Show current automation settings for the workspace
+npm run cli -- project automation show [--workspace <path>]
+
+# Enable: create an issue when an Actions run fails (when it looks like a code problem)
+npm run cli -- project automation action-failure-to-issue on [--workspace <path>]
+
+# Disable
+npm run cli -- project automation action-failure-to-issue off [--workspace <path>]
+```
+
+If you omit `--workspace`, the CLI will prompt you to select a workspace (or use the default). The setting is stored in the project’s config in the database and is applied the next time a `workflow_run` or `check_suite` webhook is received for that workspace.
+
 ## Payload types
 
 - **Library:** `@octokit/webhooks-types`.

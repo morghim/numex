@@ -14,7 +14,7 @@ export const DEFAULT_WORKSPACE_AUTOMATION_CONFIG: WorkspaceAutomationConfig = {
   actionFailureToIssue: false,
 };
 
-/** Context passed to automation handlers. */
+/** Context passed to automation handlers (logical view). */
 export interface AutomationContext {
   /** Repository full name (owner/repo). */
   repo: string;
@@ -23,6 +23,17 @@ export interface AutomationContext {
   /** Resolved per-workspace automation config (defaults applied). */
   automation: WorkspaceAutomationConfig;
 }
+
+/**
+ * Actual handler signature used by the registry: (payload, workspacePath?).
+ * Handlers receive the raw webhook body and optional workspace path; they resolve
+ * config inside (e.g. getWorkspaceAutomationConfig(workspacePath) or getProjectByGithubRepo(repo)).
+ * See route-handlers.ts createAsyncEventRouteHandler and action-failure-to-issue.handler.ts.
+ */
+export type AsyncPayloadHandler = (
+  payload: unknown,
+  workspacePath?: string
+) => Promise<void> | void;
 
 /** Handler for a GitHub webhook event. Receives parsed body and context; may run async. */
 export type GitHubEventAutomationHandler = (

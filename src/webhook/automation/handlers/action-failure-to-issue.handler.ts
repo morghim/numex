@@ -1,5 +1,10 @@
 /**
  * Action-failure → create issue handler (Issue #88)
+ *
+ * Contract: called with (payload: unknown, workspacePath?: string). Config is resolved inside
+ * via getWorkspaceAutomationConfig(workspacePath) or getProjectByGithubRepo(repo) when
+ * workspacePath is not provided. See AsyncPayloadHandler in types.ts and route-handlers.ts.
+ *
  * When a GitHub Actions run or check_suite fails, optionally create an issue to fix it
  * when the failure looks like a code problem. Per-workspace enable via automation config.
  *
