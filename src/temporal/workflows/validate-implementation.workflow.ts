@@ -2,6 +2,14 @@
  * Validate-Implementation Workflow
  * Runs agent to check if implementation (PR or branch context) covers issue requirements.
  * Persists result in CommandRun.resultJson for /fix-validate to consume.
+ *
+ * Implementation context (what we pass to the validation agent):
+ * - **PR context:** When the command is run on a PR comment (isPR=true), context is the
+ *   PR changed-files list: filename, +additions, -deletions per file (from getPRFilesSummaryActivity),
+ *   plus total file count and line stats. We use the file list (not full diff) to keep prompt size bounded.
+ * - **Issue only (no PR):** When run on an issue comment, there is no PR or branch data available;
+ *   we set context to a message directing the user to run the command on a PR comment for validation.
+ *   Branch-only context (e.g. issue branch without a PR) is not implemented; run on the PR once opened.
  */
 
 import { proxyActivities, log } from '@temporalio/workflow';
@@ -51,6 +59,7 @@ export async function validateImplementationWorkflow(
 
   try {
     const details = await getIssueDetailsForPromptActivity(input.repo, input.issueNumber);
+    /** PR context = file list + stats; issue-only = no implementation data (see file doc). */
     let implementationContext = '';
 
     if (input.isPR) {
@@ -63,7 +72,8 @@ export async function validateImplementationWorkflow(
         implementationContext = `PR #${input.issueNumber} (could not load file list: ${(e as Error).message})`;
       }
     } else {
-      implementationContext = 'Issue only (no PR). Run this command on a PR comment to validate against PR diff.';
+      implementationContext =
+        'Issue only (no PR). Run this command on a PR comment to validate against the PR changed-files list.';
     }
 
     const output = await runValidateImplementationActivity({

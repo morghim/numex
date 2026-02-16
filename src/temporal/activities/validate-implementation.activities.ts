@@ -1,7 +1,10 @@
 /**
  * Validate-Implementation Activities
- * Temporal activities for /validate-implementation: agent reads issue + PR/branch context
+ * Temporal activities for /validate-implementation: agent reads issue + implementation context
  * and produces a coverage report and gaps. Result is stored in CommandRun.resultJson for /fix-validate.
+ *
+ * Implementation context is supplied by the workflow: for PRs, a changed-files list (filename, +additions, -deletions);
+ * for issues, a message that no PR context is available. See validate-implementation.workflow.ts for the definition.
  */
 
 import { logger } from '../../utils/logger.js';
@@ -22,7 +25,7 @@ export interface ValidateImplementationActivityInput {
   issueTitle: string;
   /** Issue/PR body (requirements) */
   issueBody: string;
-  /** Implementation context: e.g. PR diff summary or list of changed files with snippets */
+  /** Implementation context from workflow: PR = changed-files list (+/- lines); issue = message that no PR context available */
   implementationContext: string;
 }
 
