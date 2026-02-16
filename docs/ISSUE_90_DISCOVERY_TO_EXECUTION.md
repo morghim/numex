@@ -38,6 +38,22 @@ The epic is structured in four phases:
 
 To limit scope creep, the epic is built **in order**: (1) **discussion + trigger** → (2) **validation** → (3) **create issues** → (4) **orchestration**. Each phase depends on the previous; no phase is skipped. Implementation follows this order: discussion (Q&A in issue comments) and `/proceed-to-plan` (and CLI discovery) first; then plan validation activity and storage; then create-issues-from-plan activity gated on validation; orchestration is the existing todo-loop/agent-coordination with no new workflow. This keeps the scope bounded and avoids building execution changes before the trigger and validation are in place.
 
+### Implementation order (11 steps)
+
+| Step | Description |
+|------|-------------|
+| 1 | **Discussion** — Route non-command issue comments to Q&A agent (`handleIssueComment` in `issue-comment.handler.ts`); webhook routes call it when `enableDiscussionQa` and no mention-command. |
+| 2 | **/proceed-to-plan** — Add trigger in webhook helpers (`parseMentionCommand`, `stripMentionAndCommand`) and mention-command handler (dispatch to `handlePlanCommand`). |
+| 3 | **Plan validation activity + storage** — `validatePlanActivity` (second model); `plan_validations` table; `savePlanValidationPendingActivity`; decision + reason stored. |
+| 4 | **Gate on validation** — Create-issues only when validation result is approved; `getOrSetWithTimeout` in create-issues activity; optional human validation (timeout, `/approve-plan`, `/reject-plan`). |
+| 5 | **Create-issues-from-plan activity** — Create GitHub issues from plan todos (reuse `createIssueAndAddToBacklog` or `createIssue`); link to parent issue; idempotency by parent + title. |
+| 6 | **Wire into planning workflow** — Planning workflow: after plan → validate → save pending → when `createIssuesAfterPlan`, call `createIssuesFromPlanActivity`. |
+| 7 | **CLI command for discovery flow** — `workflow discovery --repo <repo> --issue <number>`; same flow as webhook (create/find task, start planning workflow with `createIssuesAfterPlan`). |
+| 8 | **Optional labels/config** — e.g. `PROCEED_TO_PLAN_LABEL`; add label to issue when `/proceed-to-plan` used. |
+| 9 | **Feature flags and validation timeout/skip** — `ENABLE_DISCUSSION_QA`, `ENABLE_PLAN_VALIDATION`, `ENABLE_CREATE_ISSUES_FROM_PLAN`; `PLAN_VALIDATION_TIMEOUT_MS`, `PLAN_VALIDATION_SKIP_IF_TIMEOUT`. |
+| 10 | **Idempotency** — Reuse command-run key for `/proceed-to-plan` (same as `/plan`); no duplicate planning unless force; duplicate issues avoided by parent link + title. |
+| 11 | **Docs and tests** — Issue #90 doc (this file), unit tests (validation activity, create-issues-from-plan, trigger parsing), E2E description, help text. |
+
 ---
 
 ## Current state (baseline)
