@@ -61,9 +61,9 @@ router.get(
   auditLog('get_workflow'),
   async (req: AuthenticatedRequest, res: Response) => {
     try {
-      const workflowIdParam = Array.isArray(req.params.workflowId) 
-        ? req.params.workflowId[0] 
-        : req.params.workflowId;
+      const workflowIdParam = Array.isArray(req.params?.workflowId) 
+        ? req.params?.workflowId[0] 
+        : req.params?.workflowId;
       const workflowId = workflowIdParam;
       const temporalClient = await createTemporalClient();
 
@@ -110,9 +110,9 @@ router.get(
   auditLog('get_workflow_status'),
   async (req: AuthenticatedRequest, res: Response) => {
     try {
-      const workflowIdParam = Array.isArray(req.params.workflowId) 
-        ? req.params.workflowId[0] 
-        : req.params.workflowId;
+      const workflowIdParam = Array.isArray(req.params?.workflowId) 
+        ? req.params?.workflowId[0] 
+        : req.params?.workflowId;
       const workflowId = workflowIdParam;
       const temporalClient = await createTemporalClient();
 
@@ -145,9 +145,9 @@ router.post(
   auditLog('terminate_workflow'),
   async (req: AuthenticatedRequest, res: Response) => {
     try {
-      const workflowIdParam = Array.isArray(req.params.workflowId) 
-        ? req.params.workflowId[0] 
-        : req.params.workflowId;
+      const workflowIdParam = Array.isArray(req.params?.workflowId) 
+        ? req.params?.workflowId[0] 
+        : req.params?.workflowId;
       const { reason } = req.body;
       
       const temporalClient = await createTemporalClient();

@@ -48,13 +48,8 @@ interface WorkspaceContext {
 
 /**
  * Extended request with workspace context
- * Explicit request-like properties for type-check when Request is narrowed.
  */
 interface WorkspaceWebhookRequest extends Request {
-  path: string;
-  params: Record<string, string>;
-  headers: Request['headers'];
-  body: unknown;
   rawBody?: Buffer;
   workspaceContext?: WorkspaceContext;
 }
