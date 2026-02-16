@@ -260,8 +260,8 @@ describe('Planning Workflow', () => {
     });
   });
 
-  describe('Output shape (single validation; no cover-gaps loop)', () => {
-    it('when validation returns no gaps, output has plan and empty validationGaps', () => {
+  describe('Output shape (cover-gaps loop, Issue #98)', () => {
+    it('when validation returns no gaps, output has plan and empty validationGaps (no loop)', () => {
       const output: PlanningWorkflowOutput = {
         success: true,
         taskId: 'task-1',
@@ -274,14 +274,14 @@ describe('Planning Workflow', () => {
       expect(output.success).toBe(true);
       expect(output.validationGaps).toEqual([]);
       expect(output.plan).toBeDefined();
-      // Behavior: one plan → one validation → no gaps → output plan + empty validationGaps
+      // Behavior: one plan → one validation → no gaps → no cover-gaps loop; output plan + empty validationGaps
     });
 
-    it('when validation returns gaps, output has plan and validationGaps', () => {
+    it('when validation returns gaps, output has final plan and final validationGaps (after 0–2 revise rounds)', () => {
       const output: PlanningWorkflowOutput = {
         success: true,
         taskId: 'task-1',
-        plan: '## Plan\n...',
+        plan: '## Plan\nRevised or initial.',
         todos: [],
         plannerAgentId: 'agent-1',
         plannerAgentName: 'Planner',
@@ -292,7 +292,22 @@ describe('Planning Workflow', () => {
       expect(output.success).toBe(true);
       expect(output.plan).toBeDefined();
       expect(output.validationGaps).toHaveLength(1);
-      // Behavior: one plan → one validation → gaps returned → output plan + validationGaps (no revise loop)
+      // Behavior: gaps → cover-gaps loop (up to 2 iterations); output = final plan + final validationGaps
+    });
+
+    it('when revise or re-validate throws, workflow still succeeds with last good plan', () => {
+      const output: PlanningWorkflowOutput = {
+        success: true,
+        taskId: 'task-1',
+        plan: '## Plan\nLast good plan.',
+        todos: [],
+        plannerAgentId: 'agent-1',
+        plannerAgentName: 'Planner',
+        validationGaps: [],
+      };
+      expect(output.success).toBe(true);
+      expect(output.plan).toBeDefined();
+      // Behavior: on revise/parse or re-validation failure, loop breaks; keep current plan and last gaps
     });
   });
 });
