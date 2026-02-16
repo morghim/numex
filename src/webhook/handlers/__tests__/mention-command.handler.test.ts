@@ -6,6 +6,10 @@
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
+const mockUpdateResult = vi.fn();
+const mockGetProjectByWorkspace = vi.fn();
+const mockGetTasksByProject = vi.fn();
+
 // vi.mock factories are hoisted — cannot reference external variables
 vi.mock('../../../container.js', () => ({
   container: {
@@ -19,6 +23,18 @@ vi.mock('../../../container.js', () => ({
       markDone: vi.fn(),
       markFailed: vi.fn(),
     },
+    projectService: {
+      getProjectByWorkspace: (path: string) => mockGetProjectByWorkspace(path),
+    },
+    taskService: {
+      getTasksByProject: (path: string) => mockGetTasksByProject(path),
+    },
+  },
+}));
+
+vi.mock('../../../services/plan-validation.service.js', () => ({
+  planValidationService: {
+    updateResult: (...args: unknown[]) => mockUpdateResult(...args),
   },
 }));
 
@@ -35,6 +51,7 @@ vi.mock('../../../utils/logger.js', () => ({
 
 vi.mock('../../utils/webhook.helpers.js', () => ({
   parseMentionCommand: vi.fn(),
+  stripMentionAndCommand: vi.fn(),
   isBotUser: vi.fn().mockReturnValue(false),
   formatAlreadyProcessed: vi.fn().mockReturnValue('already processed'),
   formatProcessing: vi.fn().mockReturnValue('processing'),
@@ -68,7 +85,7 @@ vi.mock('../commands/index.js', () => ({
 }));
 
 import { handleMentionCommandFromIssueComment } from '../mention-command.handler.js';
-import { parseMentionCommand, isBotUser } from '../../utils/webhook.helpers.js';
+import { parseMentionCommand, stripMentionAndCommand, isBotUser } from '../../utils/webhook.helpers.js';
 import { container } from '../../../container.js';
 import {
   handlePlanCommand,
@@ -89,10 +106,16 @@ describe('handleMentionCommandFromIssueComment', () => {
     workspacePath: '/test/workspace',
   };
 
+  const mockProject = {
+    project: { id: 'proj-1', githubProjectNumber: null, githubProjectOwner: 'owner' },
+  };
+  const mockTask = { id: 'task-1', githubIssueNumber: 42, title: 'Issue #42' };
+
   beforeEach(() => {
     vi.clearAllMocks();
     // Re-set mock return values after clearAllMocks
     (parseMentionCommand as any).mockReturnValue({ command: '/plan', force: false });
+    (stripMentionAndCommand as any).mockReturnValue('');
     (isBotUser as any).mockReturnValue(false);
     mockCommandRunService.getByKey.mockResolvedValue(null);
     mockCommandRunService.getRecentByTarget.mockResolvedValue([]);
@@ -100,6 +123,9 @@ describe('handleMentionCommandFromIssueComment', () => {
     mockCommandRunService.markDone.mockResolvedValue(undefined);
     mockCommandRunService.markFailed.mockResolvedValue(undefined);
     mockGithubService.postComment.mockResolvedValue(undefined);
+    mockGetProjectByWorkspace.mockResolvedValue(mockProject);
+    mockGetTasksByProject.mockResolvedValue([mockTask]);
+    mockUpdateResult.mockResolvedValue({ id: 'v1', validationResult: 'approved' });
   });
 
   it('should return early if comment is null', async () => {
@@ -240,5 +266,55 @@ describe('handleMentionCommandFromIssueComment', () => {
       'owner/repo', 42,
       expect.stringContaining('Command failed')
     );
+  });
+
+  it('should update stored validation result and post comment for /approve-plan (human validation path)', async () => {
+    (parseMentionCommand as any).mockReturnValue({ command: '/approve-plan', force: false });
+    (stripMentionAndCommand as any).mockReturnValue('looks good');
+
+    await handleMentionCommandFromIssueComment(basePayload);
+
+    expect(mockGetProjectByWorkspace).toHaveBeenCalledWith('/test/workspace');
+    expect(mockGetTasksByProject).toHaveBeenCalledWith('/test/workspace');
+    expect(mockUpdateResult).toHaveBeenCalledWith(
+      '/test/workspace',
+      'proj-1',
+      'task-1',
+      'approved',
+      'looks good'
+    );
+    expect(mockGithubService.postComment).toHaveBeenCalledWith(
+      'owner/repo',
+      42,
+      expect.stringContaining('Plan validation')
+    );
+    expect(mockGithubService.postComment).toHaveBeenCalledWith(
+      'owner/repo',
+      42,
+      expect.stringContaining('approved')
+    );
+    expect(handlePlanCommand).not.toHaveBeenCalled();
+  });
+
+  it('should update stored validation result and post comment for /reject-plan (human validation path)', async () => {
+    (parseMentionCommand as any).mockReturnValue({ command: '/reject-plan', force: false });
+    (stripMentionAndCommand as any).mockReturnValue('missing rollback step');
+    mockUpdateResult.mockResolvedValue({ id: 'v1', validationResult: 'rejected' });
+
+    await handleMentionCommandFromIssueComment(basePayload);
+
+    expect(mockUpdateResult).toHaveBeenCalledWith(
+      '/test/workspace',
+      'proj-1',
+      'task-1',
+      'rejected',
+      'missing rollback step'
+    );
+    expect(mockGithubService.postComment).toHaveBeenCalledWith(
+      'owner/repo',
+      42,
+      expect.stringContaining('rejected')
+    );
+    expect(handlePlanCommand).not.toHaveBeenCalled();
   });
 });

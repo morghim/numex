@@ -175,6 +175,16 @@ The following design questions are **closed** by the decisions in this doc and r
 
 **Implemented:** DB table `plan_validations` (migration `015_plan_validations.sql`). Stores `validation_result` (pending | approved | rejected | skipped), `validation_result_at`, and `reason` per (project_id, task_id). The workflow saves a row after planning via `savePlanValidationPendingActivity`; human updates via `/approve-plan` / `/reject-plan` call `planValidationService.updateResult`. Create-issues is gated: `createIssuesFromPlanActivity` calls `planValidationService.getOrSetWithTimeout` and only runs when result is `approved` (timeout/skip config applies when no human result yet). See [PLAN_VALIDATION.md](PLAN_VALIDATION.md). Alternative (structured issue comment with marker) was not implemented; DB table chosen.
 
+### Integration: Human validation path
+
+The human validation path is integrated so that **comment or timeout updates the stored result**, and the **workflow gates create-issues** on that result.
+
+1. **Comment path** — When a user comments `@numrh-saas /approve-plan` or `@numrh-saas /reject-plan` on the issue, the mention-command handler (`mention-command.handler.ts`) resolves the project and task for the issue, calls `planValidationService.updateResult(workspacePath, projectId, taskId, result, reason)`, and posts a confirmation comment. The stored row in `plan_validations` is updated (e.g. from `pending` to `approved` or `rejected`). A later run of create-issues-from-plan (e.g. via CLI or a re-run) will then see the updated result via `getOrSetWithTimeout` and create issues only when `approved`.
+
+2. **Timeout path** — When no human comment has set a result and the configured timeout has elapsed, `getOrSetWithTimeout` (in `plan-validation.repository.ts`) computes the result from `PLAN_VALIDATION_SKIP_IF_TIMEOUT` (approve | reject | skip-create), **writes it to the same table** via `updateResult`, and returns the decision with `fromTimeout: true`. So the stored result is updated by the timeout path as well. Create-issues activity then gates on that result (e.g. does not create issues when result is `skipped` or `rejected`).
+
+3. **Workflow gates create-issues** — The create-issues-from-plan activity does not run create-issues until the stored result is `approved`. It calls `planValidationService.getOrSetWithTimeout`; if the result is `null` (still pending), `rejected`, or `skipped`, it returns early with `created: 0` and the appropriate `reason`. Only when the result is `approved` (from human `/approve-plan`, from timeout with skip=approve, or from automated validation) does it proceed to create GitHub issues from plan todos.
+
 ---
 
 ## Idempotency (duplicate issues)
