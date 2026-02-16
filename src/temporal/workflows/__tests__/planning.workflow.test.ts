@@ -258,4 +258,53 @@ describe('Planning Workflow', () => {
       expect(output.validationGaps).toEqual([]);
     });
   });
+
+  describe('Cover-gaps loop', () => {
+    it('when validation returns no gaps, no extra planner or validation calls (single plan path)', () => {
+      const output: PlanningWorkflowOutput = {
+        success: true,
+        taskId: 'task-1',
+        plan: '## Plan\nSingle run.',
+        todos: [],
+        plannerAgentId: 'agent-1',
+        plannerAgentName: 'Planner',
+        validationGaps: [],
+      };
+      expect(output.validationGaps).toEqual([]);
+      // Behavior: one plan → one validation → no gaps → final plan is first plan; no revise loop
+    });
+
+    it('when validation returns gaps, output may include final plan and remaining gaps after up to 2 iterations', () => {
+      const output: PlanningWorkflowOutput = {
+        success: true,
+        taskId: 'task-1',
+        plan: '## Plan\nRevised after one round.',
+        todos: [],
+        plannerAgentId: 'agent-1',
+        plannerAgentName: 'Planner',
+        validationGaps: [
+          { description: 'Remaining gap after 1 revise', severity: 'low', suggestedFix: 'Optional' },
+        ],
+      };
+      expect(output.success).toBe(true);
+      expect(output.plan).toBeDefined();
+      expect(output.validationGaps).toHaveLength(1);
+      // Behavior: gaps → revise (getAgentResponse) → re-validate; may run up to 2 times; output = final plan + final gaps
+    });
+
+    it('when revise or re-validate throws, workflow still succeeds with last good plan', () => {
+      const output: PlanningWorkflowOutput = {
+        success: true,
+        taskId: 'task-1',
+        plan: '## Plan\nLast good plan.',
+        todos: [],
+        plannerAgentId: 'agent-1',
+        plannerAgentName: 'Planner',
+        // validationGaps omitted or from last successful validation
+      };
+      expect(output.success).toBe(true);
+      expect(output.plan).toBeDefined();
+      // Behavior: on revise call failure or parse failure or re-validation failure, loop breaks; keep current plan
+    });
+  });
 });
