@@ -76,7 +76,8 @@ export class AgentProcessService {
   }
 
   /**
-   * Spawn agent process and capture session ID from stream
+   * Spawn agent process and capture session ID from stream.
+   * NODE_ENV: Process runs with NODE_ENV=development by default (so npm install gets devDependencies); use options.customEnv to override.
    */
   async spawnAgent(
     prompt: string,
@@ -249,7 +250,8 @@ export class AgentProcessService {
   }
 
   /**
-   * Spawn agent and collect response text from assistant messages
+   * Spawn agent and collect response text from assistant messages.
+   * NODE_ENV: Process runs with NODE_ENV=development by default (so npm install gets devDependencies); use options.customEnv to override.
    */
   async spawnAgentAndCollectResponse(
     prompt: string,

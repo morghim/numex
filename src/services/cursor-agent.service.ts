@@ -27,13 +27,18 @@ export interface AgentStreamEvent {
   };
 }
 
+/**
+ * Options for spawning the agent.
+ * NODE_ENV: The spawned process runs with NODE_ENV=development by default so that npm install
+ * in the workspace installs devDependencies. Use customEnv to override (e.g. NODE_ENV=production).
+ */
 export interface SpawnAgentOptions {
   resumeSessionId?: string;
   mode?: 'plan' | 'ask';
   model?: string; // Model to use (e.g., "anthropic/claude-3-5-sonnet-20241022")
   onSessionId?: (sessionId: string) => void;
   onError?: (error: Error) => void;
-  /** Custom environment variables to merge. Applied after NODE_ENV=development, so can override it. Agent runs with NODE_ENV=development by default so npm install includes devDependencies. */
+  /** Custom environment variables to merge. Applied after NODE_ENV=development, so can override it. */
   customEnv?: Record<string, string>;
 }
 
@@ -107,7 +112,8 @@ export class CursorAgentService {
   }
 
   /**
-   * Spawn agent process and capture session ID from stream
+   * Spawn agent process and capture session ID from stream.
+   * NODE_ENV: Process runs with NODE_ENV=development by default (see SpawnAgentOptions); use options.customEnv to override.
    */
   async spawnAgent(
     prompt: string,
@@ -274,7 +280,8 @@ export class CursorAgentService {
   }
 
   /**
-   * Spawn agent and collect response text from assistant messages
+   * Spawn agent and collect response text from assistant messages.
+   * NODE_ENV: Process runs with NODE_ENV=development by default (so npm install gets devDependencies); use options.customEnv to override.
    */
   async spawnAgentAndCollectResponse(
     prompt: string,
@@ -287,7 +294,7 @@ export class CursorAgentService {
       taskId?: string;
       returnToolCallInfo?: boolean; // If true, return AgentResponse instead of string
       subagentConfigs?: SubagentConfig[]; // Subagent configurations for parallel execution
-      customEnv?: Record<string, string>; // Custom environment variables to merge
+      customEnv?: Record<string, string>; // Custom environment variables to merge (can override NODE_ENV)
     }
   ): Promise<string | AgentResponse> {
     await this.verifyAgent();
