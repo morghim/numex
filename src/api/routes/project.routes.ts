@@ -167,9 +167,9 @@ router.get(
   authenticate,
   auditLog('get_project_by_workspace'),
   asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
-    const workspacePathParam = Array.isArray(req.params.workspacePath) 
-      ? req.params.workspacePath[0] 
-      : req.params.workspacePath;
+    const workspacePathParam = Array.isArray(req.params?.workspacePath) 
+      ? req.params?.workspacePath[0] 
+      : req.params?.workspacePath;
     const workspacePath = decodeURIComponent(workspacePathParam);
     const project = await projectService.getProjectByWorkspace(workspacePath);
     if (!project) {
@@ -195,7 +195,7 @@ router.get(
     if (!workspacePath) {
       // Try to find project across all known workspaces
       const projects = await getAllProjects();
-      const project = projects.find((p: ProjectListItem) => p.id === req.params.id);
+      const project = projects.find((p: ProjectListItem) => p.id === req.params?.id);
       
       if (!project) {
         throw new ApiError('Project not found', 404, 'PROJECT_NOT_FOUND');
@@ -206,7 +206,7 @@ router.get(
     }
 
     const project = await projectService.getProjectByWorkspace(workspacePath as string);
-    if (!project || project.project.id !== req.params.id) {
+    if (!project || project.project.id !== req.params?.id) {
       throw new ApiError('Project not found', 404, 'PROJECT_NOT_FOUND');
     }
     res.json({ project });
@@ -465,7 +465,7 @@ router.delete(
     }
 
     const project = await projectService.getProjectByWorkspace(workspacePath as string);
-    if (!project || project.project.id !== req.params.id) {
+    if (!project || project.project.id !== req.params?.id) {
       throw new ApiError('Project not found', 404, 'PROJECT_NOT_FOUND');
     }
 

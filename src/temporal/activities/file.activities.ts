@@ -47,7 +47,9 @@ export async function createWorkspaceSnapshotActivity(
 
     return destinationPath;
   } catch (error: unknown) {
-    throw new Error(`Failed to create workspace snapshot: ${(error as Error).message}`, { cause: error });
+    const err = new Error(`Failed to create workspace snapshot: ${(error as Error).message}`);
+    (err as Error & { cause?: unknown }).cause = error;
+    throw err;
   }
 }
 

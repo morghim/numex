@@ -157,9 +157,10 @@ function verifyWebhookSignature(
   let rawBody = req.body; // This should be a Buffer from express.raw()
 
   // Handle case where Buffer was serialized to JSON (shouldn't happen, but be defensive)
-  if (rawBody && typeof rawBody === 'object' && !Buffer.isBuffer(rawBody) && rawBody.type === 'Buffer' && Array.isArray(rawBody.data)) {
+  const rawObj = rawBody as unknown;
+  if (rawObj && typeof rawObj === 'object' && !Buffer.isBuffer(rawObj) && (rawObj as { type?: string }).type === 'Buffer' && Array.isArray((rawObj as { data?: number[] }).data)) {
     logger.warn('⚠️ Buffer was serialized, reconstructing from JSON');
-    rawBody = Buffer.from(rawBody.data);
+    rawBody = Buffer.from((rawObj as { data: number[] }).data);
   }
 
   if (!rawBody || !Buffer.isBuffer(rawBody)) {

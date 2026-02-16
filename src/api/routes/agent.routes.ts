@@ -73,7 +73,7 @@ router.get(
       }
 
       const workspacePathStr = Array.isArray(workspacePath) ? workspacePath[0] : workspacePath;
-      const agentId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+      const agentId = Array.isArray(req.params?.id) ? req.params?.id[0] : req.params?.id;
       const agent = await agentService.getAgent(workspacePathStr as string, agentId);
       if (!agent) {
         return res.status(404).json({ error: 'Agent not found' });

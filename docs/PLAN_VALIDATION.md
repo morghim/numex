@@ -83,7 +83,7 @@ To avoid validation blocking indefinitely: (1) When the planning workflow comple
 
 ## Related files
 
-- **Workflow:** `src/temporal/workflows/planning.workflow.ts` — Step 6a, `validationGaps` on output, optional “Plan validation gaps” section in GitHub comment.
+- **Workflow:** `src/temporal/workflows/planning.workflow.ts` — Step 6a (validation), Step 6b (cover-gaps loop), `validationGaps` on output, optional “Plan validation gaps” section in GitHub comment.
 - **Activity:** `src/temporal/activities/plan-validation.activities.ts`
 - **Contract:** `src/contracts/plan-validation.contract.ts`
 - **Config:** `src/config/index.ts` — `planValidationEnabled`, `modelRouting.planValidation`

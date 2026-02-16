@@ -262,10 +262,9 @@ export class GitHubCLIService {
         `project item-edit ${projectId} --item-id ${itemId} --field-id ${fieldId} --single-select-option-id ${optionId}`
       );
     } catch (error: any) {
-      throw new Error(
-        `Failed to update field ${fieldId} for item ${itemId}: ${error.message}`,
-        { cause: error }
-      );
+      const err = new Error(`Failed to update field ${fieldId} for item ${itemId}: ${error.message}`);
+      (err as Error & { cause?: unknown }).cause = error;
+      throw err;
     }
   }
 
@@ -338,10 +337,9 @@ export class GitHubCLIService {
 
       return addedItem;
     } catch (error: any) {
-      throw new Error(
-        `Failed to add issue to project ${projectNumber}: ${error.message}`,
-        { cause: error }
-      );
+      const err = new Error(`Failed to add issue to project ${projectNumber}: ${error.message}`);
+      (err as Error & { cause?: unknown }).cause = error;
+      throw err;
     }
   }
 
@@ -363,10 +361,9 @@ export class GitHubCLIService {
         // Fields might be in a different format, try alternative
         return this.execGh(`project field-list ${projectId} --format json`);
       } catch (fallbackError: any) {
-        throw new Error(
-          `Failed to get project fields for ${projectId}: ${error.message}`,
-          { cause: fallbackError }
-        );
+        const err = new Error(`Failed to get project fields for ${projectId}: ${error.message}`);
+        (err as Error & { cause?: unknown }).cause = fallbackError;
+        throw err;
       }
     }
   }
@@ -402,10 +399,9 @@ export class GitHubCLIService {
       
       await this.updateItemField(projectId, itemId, statusField.id, statusOption.id);
     } catch (error: any) {
-      throw new Error(
-        `Failed to set item ${itemId} status to ${status}: ${error.message}`,
-        { cause: error }
-      );
+      const err = new Error(`Failed to set item ${itemId} status to ${status}: ${error.message}`);
+      (err as Error & { cause?: unknown }).cause = error;
+      throw err;
     }
   }
 
@@ -448,10 +444,9 @@ export class GitHubCLIService {
       // Update item field to backlog
       await this.updateItemField(projectId, itemId, statusFieldId, backlogOptionId);
     } catch (error: any) {
-      throw new Error(
-        `Failed to set item ${itemId} to backlog: ${error.message}`,
-        { cause: error }
-      );
+      const err = new Error(`Failed to set item ${itemId} to backlog: ${error.message}`);
+      (err as Error & { cause?: unknown }).cause = error;
+      throw err;
     }
   }
 
