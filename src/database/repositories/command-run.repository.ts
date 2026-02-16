@@ -10,6 +10,7 @@ export type CommandTargetType = 'issue' | 'pr';
 export type CommandType =
   | '/review'
   | '/plan'
+  | '/proceed-to-plan'
   | '/fix'
   | '/fix-pr'
   | '/implement'

@@ -7,6 +7,7 @@ import { Command } from 'commander';
 import inquirer from 'inquirer';
 import { githubProjectBacklogService } from '../../services/github-project-backlog.service.js';
 import { projectService } from '../../services/project.service.js';
+import { container } from '../../container.js';
 import { cursorAgentService } from '../../services/cursor-agent.service.js';
 import { analyzeCodebase } from '../../services/codebase-analysis.service.js';
 import { formatTable, formatSuccess, formatError, formatInfo, formatSection } from '../utils/output.js';
@@ -21,6 +22,7 @@ import {
   parseSectionsFromResponse,
   mergeLabels as mergeTypeAndLabels,
 } from '../../services/backlog-issue-templates.js';
+import { runDiscussionForIssue } from '../../services/discussion-runner.service.js';
 
 export function registerBacklogCommands(program: Command) {
   const backlogCmd = program
@@ -107,6 +109,136 @@ export function registerBacklogCommands(program: Command) {
           formatError(`Failed to add task: ${result.error}`);
           process.exit(1);
         }
+      } catch (error: unknown) {
+        const errorMessage = error instanceof Error ? error.message : String(error);
+        formatError(errorMessage);
+        process.exit(1);
+      }
+    });
+
+  // Start epic: create issue, add to backlog, post discussion opener (Issue #90); optional agent-led discussion
+  backlogCmd
+    .command('epic')
+    .description('Start an epic: create a new issue, add it to the backlog, and post a comment to open discussion. Use when ready, run workflow discovery for this issue to generate the plan.')
+    .option('--workspace <path>', 'Project workspace path')
+    .option('--repo <repo>', 'GitHub repository (owner/repo)')
+    .option('--title <title>', 'Epic title (e.g. "Epic: Add SSO")')
+    .option('--body <body>', 'Epic description')
+    .option('--no-comment', 'Do not post the discussion opener comment on the issue')
+    .option('--start-discuss', 'After creating the epic, run agent-led discussion and post the result (optional --multi-agent, --post-final)')
+    .option('--multi-agent', 'With --start-discuss: use multiple role-based agents for discussion')
+    .option('--post-final', 'With --start-discuss: post only the final summary (default). Use --no-post-final to post each agent turn')
+    .option('--no-post-final', 'With --start-discuss and --multi-agent: post each agent turn as a separate comment')
+    .action(async (options) => {
+      try {
+        const workspacePath = options.workspace || (await selectProject());
+        if (!workspacePath) {
+          formatError('No project selected. Use --workspace <path> or run from a project directory.');
+          process.exit(1);
+        }
+
+        const project = await projectService.getProjectByWorkspace(workspacePath);
+        if (!project) {
+          formatError('Project not found');
+          process.exit(1);
+        }
+
+        const repo = options.repo || project.project.githubRepo;
+        if (!repo) {
+          formatError('GitHub repository not specified. Set repo in project or use --repo.');
+          process.exit(1);
+        }
+
+        const title = options.title?.trim();
+        if (!title) {
+          formatError('Epic title is required. Use --title "Epic: ..."');
+          process.exit(1);
+        }
+
+        const projectNumber = project.project.githubProjectNumber;
+        const projectOwner = project.project.githubProjectOwner || repo.split('/')[0];
+        if (!projectNumber) {
+          formatError('GitHub Project not configured. Run project sync or init first.');
+          process.exit(1);
+        }
+
+        formatSection('Start epic (add to backlog + open discussion)');
+        formatInfo(`Creating issue and adding to backlog: ${title}`);
+
+        const result = await githubProjectBacklogService.createIssueAndAddToBacklog({
+          projectNumber,
+          projectOwner,
+          repo,
+          issueNumber: 0,
+          title,
+          body: options.body || '',
+        });
+
+        if (!result.success || result.issueNumber == null) {
+          formatError(result.error ?? 'Failed to create epic or add to backlog');
+          process.exit(1);
+        }
+
+        formatSuccess(`✅ Epic added to backlog`);
+        console.log(`   Issue: #${result.issueNumber}`);
+        if (result.projectItemId) {
+          console.log(`   Project Item ID: ${result.projectItemId}`);
+        }
+
+        const postComment = options.comment !== false;
+        if (postComment) {
+          const discussionComment =
+            '**Epic opened for discussion.**\n\nComment here to discuss scope and requirements. When ready, mention the bot with `/proceed-to-plan` to generate the plan and create sub-issues.';
+          try {
+            await container.github.postComment(repo, result.issueNumber, discussionComment);
+            formatInfo('   Discussion opener comment posted on the issue.');
+          } catch (err) {
+            formatInfo('   (Could not post discussion comment; you can comment on the issue manually.)');
+          }
+        }
+
+        const startDiscuss = options.startDiscuss === true;
+        const multiAgent = options.multiAgent === true;
+        const postOnlyFinal = options.postFinal !== false;
+
+        if (startDiscuss) {
+          formatSection('Agent-led discussion');
+          formatInfo(`Running discussion for new epic issue #${result.issueNumber}...`);
+          const discussResult = await runDiscussionForIssue({
+            repo,
+            issueNumber: result.issueNumber,
+            workspacePath,
+            multiAgent,
+            postOnlyFinal,
+          });
+          if (discussResult.success && discussResult.discussionMarkdown) {
+            const markdown = discussResult.discussionMarkdown;
+            console.log('\n--- Discussion result ---\n');
+            console.log(markdown);
+            console.log('\n--- End ---\n');
+            if (postOnlyFinal || !discussResult.agentTurns?.length) {
+              const comment = `**Agent-led discussion** (from \`backlog epic --start-discuss\`)${multiAgent ? ' — final summary' : ''}\n\n${markdown}`;
+              try {
+                await container.github.postComment(repo, result.issueNumber, comment);
+                formatSuccess('Discussion result posted to issue.');
+              } catch (err) {
+                formatInfo('Could not post discussion to issue (non-fatal).');
+              }
+            } else if (discussResult.agentTurns?.length) {
+              for (let i = 0; i < discussResult.agentTurns.length; i++) {
+                await container.github.postComment(repo, result.issueNumber, `**Discussion turn ${i + 1}**\n\n${discussResult.agentTurns[i]}`);
+              }
+              formatSuccess(`Posted ${discussResult.agentTurns.length} discussion turn(s) to issue.`);
+            }
+          } else {
+            formatError(discussResult.error ?? 'Discussion failed (non-fatal).');
+          }
+        }
+
+        console.log('');
+        formatInfo('Next steps:');
+        console.log(`   • Open the issue on GitHub to discuss.`);
+        console.log(`   • When ready to plan: npx tsx src/cli/index.ts workflow discovery --repo ${repo} --issue ${result.issueNumber} --workspace ${workspacePath}`);
       } catch (error: unknown) {
         const errorMessage = error instanceof Error ? error.message : String(error);
         formatError(errorMessage);

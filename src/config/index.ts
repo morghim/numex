@@ -30,8 +30,23 @@ export const config = {
   opencodeHost: process.env.OPENCODE_HOST || '127.0.0.1',
   opencodePort: parseInt(process.env.OPENCODE_PORT || '4096', 10),
   
-  // Plan validation (second model step in planning workflow). Set PLAN_VALIDATION_ENABLED=false to disable without code revert.
-  planValidationEnabled: process.env.PLAN_VALIDATION_ENABLED !== 'false',
+  // Issue #90: Discussion phase — when true, non-command issue comments get agent Q&A reply. Set ENABLE_DISCUSSION_QA=false to disable.
+  enableDiscussionQa: process.env.ENABLE_DISCUSSION_QA !== 'false',
+  // Issue #90: Optional agent type for discussion/Q&A (e.g. "discussion", "qa"). When set, agent resolution uses this type (getAgentByType); if not set or agent not found, Q&A uses default behavior. Planner remains used for planning.
+  discussionAgentType: process.env.DISCUSSION_AGENT_TYPE || undefined,
+  // Issue #90: When set, add this label to the issue when /proceed-to-plan is used (e.g. "ready-for-planning"). Optional.
+  proceedToPlanLabel: process.env.PROCEED_TO_PLAN_LABEL || undefined,
+  // Plan validation (second model step in planning workflow). Set ENABLE_PLAN_VALIDATION=false or PLAN_VALIDATION_ENABLED=false to disable.
+  planValidationEnabled: (process.env.ENABLE_PLAN_VALIDATION ?? process.env.PLAN_VALIDATION_ENABLED) !== 'false',
+  // Human validation timeout/skip (Issue #90): wait this long for human approval before applying skip behavior.
+  planValidationTimeoutMs: parseInt(process.env.PLAN_VALIDATION_TIMEOUT_MS || '86400000', 10), // default 24h
+  // When timeout is reached: 'approve' = treat as approved and allow create-issues; 'reject' = treat as rejected; 'skip-create' = do not run create-issues, post comment.
+  planValidationSkipIfTimeout: (process.env.PLAN_VALIDATION_SKIP_IF_TIMEOUT || 'skip-create') as 'approve' | 'reject' | 'skip-create',
+  // Create GitHub issues from plan todos when validation is approved. Set ENABLE_CREATE_ISSUES_FROM_PLAN=false to disable.
+  enableCreateIssuesFromPlan: process.env.ENABLE_CREATE_ISSUES_FROM_PLAN !== 'false',
+  // Issue #90: When to create GitHub issues from plan (MCP todos always come from existing createTodosFromPlanActivity).
+  // true = always create GH issues when validation approved; false = never (MCP todos only); undefined = auto: true when project has githubProjectNumber.
+  createGitHubIssuesFromPlan: process.env.CREATE_GITHUB_ISSUES_FROM_PLAN === 'false' ? false : process.env.CREATE_GITHUB_ISSUES_FROM_PLAN === 'true' ? true : undefined,
   // Model configuration
   // Default to 'auto' if MODEL env var is not set (agent will use its default model)
   model: process.env.MODEL || 'auto',

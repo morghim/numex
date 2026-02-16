@@ -6,6 +6,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 
 const mockSpawnAgentAndCollectResponse = vi.fn();
 const mockRoute = vi.fn();
+const mockSavePending = vi.fn();
 
 vi.mock('../../../services/cursor-agent.service.js', () => ({
   cursorAgentService: {
@@ -20,12 +21,22 @@ vi.mock('../../../services/model-routing.service.js', () => ({
   },
 }));
 
+vi.mock('../../../services/plan-validation.service.js', () => ({
+  planValidationService: {
+    savePending: (...args: unknown[]) => mockSavePending(...args),
+  },
+}));
+
 vi.mock('../../../config/index.js', () => ({
   config: { planValidationEnabled: true },
 }));
 
 // Import after mocks
-import { validatePlanActivity } from '../plan-validation.activities.js';
+import { config } from '../../../config/index.js';
+import {
+  validatePlanActivity,
+  savePlanValidationPendingActivity,
+} from '../plan-validation.activities.js';
 
 const baseInput = {
   planText: '## Plan\nDo something.',
@@ -87,5 +98,77 @@ describe('validatePlanActivity', () => {
     const result = await validatePlanActivity(baseInput);
 
     expect(result.gaps).toEqual([]);
+  });
+
+  it('returns approved without calling agent when planValidationEnabled is false', async () => {
+    const original = (config as { planValidationEnabled?: boolean }).planValidationEnabled;
+    (config as { planValidationEnabled?: boolean }).planValidationEnabled = false;
+
+    const result = await validatePlanActivity(baseInput);
+
+    expect(result).toEqual({
+      gaps: [],
+      decision: 'approved',
+      reason: 'Approved: plan validation disabled.',
+    });
+    expect(mockSpawnAgentAndCollectResponse).not.toHaveBeenCalled();
+    (config as { planValidationEnabled?: boolean }).planValidationEnabled = original;
+  });
+});
+
+describe('savePlanValidationPendingActivity', () => {
+  const saveInput = {
+    workspacePath: '/workspace',
+    projectId: 'proj-1',
+    taskId: 'task-1',
+    repo: 'owner/repo',
+    issueNumber: 90,
+    validationResult: 'pending' as const,
+    reason: null as string | null,
+    skipHumanValidation: false,
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('returns saved: true when savePending resolves', async () => {
+    mockSavePending.mockResolvedValue(undefined);
+
+    const result = await savePlanValidationPendingActivity(saveInput);
+
+    expect(result).toEqual({ saved: true });
+    expect(mockSavePending).toHaveBeenCalledTimes(1);
+    expect(mockSavePending).toHaveBeenCalledWith({
+      workspacePath: '/workspace',
+      projectId: 'proj-1',
+      taskId: 'task-1',
+      repo: 'owner/repo',
+      issueNumber: 90,
+      validationResult: 'pending',
+      reason: null,
+    });
+  });
+
+  it('returns saved: true with validationResult approved when skipHumanValidation is true', async () => {
+    mockSavePending.mockResolvedValue(undefined);
+
+    const result = await savePlanValidationPendingActivity({
+      ...saveInput,
+      skipHumanValidation: true,
+    });
+
+    expect(result).toEqual({ saved: true });
+    expect(mockSavePending).toHaveBeenCalledWith(
+      expect.objectContaining({ validationResult: 'approved' })
+    );
+  });
+
+  it('returns saved: false when savePending rejects', async () => {
+    mockSavePending.mockRejectedValue(new Error('DB error'));
+
+    const result = await savePlanValidationPendingActivity(saveInput);
+
+    expect(result).toEqual({ saved: false });
   });
 });
