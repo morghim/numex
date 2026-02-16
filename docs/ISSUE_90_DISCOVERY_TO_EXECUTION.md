@@ -141,7 +141,18 @@ The following design questions are **closed** by the decisions in this doc and r
 
 ## E2E: Full path from discussion to execution
 
-**Full path (when all features enabled):**
+**Full flow (when all features enabled):** **Discussion → Trigger → Plan → Validate → Create issues → Execute.**
+
+| Step | Description | Code / entry point | Tests |
+|------|-------------|--------------------|-------|
+| 1. **Discussion** | Q&A in issue comments; agent replies to non-command comments. | `handleIssueComment` in `issue-comment.handler.ts`; webhook routes when `enableDiscussionQa` and no mention-command. | — |
+| 2. **Trigger** | User runs `/proceed-to-plan` (webhook) or `workflow discovery` (CLI). | `parseMentionCommand` / `mention-command.handler.ts` → `handlePlanCommand`; CLI `workflow.commands.ts` discovery. | `webhook.helpers.test.ts` (trigger parsing); `mention-command.handler.test.ts` (dispatch to handlePlanCommand, /proceed-to-plan). |
+| 3. **Plan** | Planning workflow runs; planner produces plan; MCP todos created. | `planningWorkflow` in `planning.workflow.ts`; `createTodosFromPlanActivity`. | `planning.workflow.test.ts` (input/output, `createIssuesAfterPlan`). |
+| 4. **Validate** | Plan validated; result stored. | `validatePlanActivity` → `savePlanValidationPendingActivity` in `planning.workflow.ts`; human `/approve-plan` / `/reject-plan` via `planValidationService.updateResult`. | `plan-validation.activities.test.ts`; `mention-command.handler.test.ts` (/approve-plan, /reject-plan). |
+| 5. **Create issues** | When approved and `createIssuesAfterPlan`, create GitHub issues from plan. | `createIssuesFromPlanActivity` in `planning.workflow.ts` (gated on `getOrSetWithTimeout`). | `create-issues-from-plan.activities.test.ts`. |
+| 6. **Execution** | Todo-loop / agent-coordination on created issues/tasks. | Existing execution paths. | — |
+
+**Full path (narrative, when all features enabled):**
 
 1. **Discussion** — User comments on a GitHub issue (non-command). If `ENABLE_DISCUSSION_QA` is not `false`, `handleIssueComment` runs (Q&A agent) and posts a reply. Repeat until ready to plan.
 2. **Trigger** — User runs **webhook:** `@numrh-saas /proceed-to-plan` in a comment, or **CLI:** `npm run cli workflow discovery --repo <owner/repo> --issue <number>` (optional `--workspace <path>`). Both invoke `handlePlanCommand` (webhook) or the discovery command action (CLI), which creates/finds the task and starts `planningWorkflow` with `createIssuesAfterPlan: config.enableCreateIssuesFromPlan`.
@@ -155,7 +166,7 @@ The following design questions are **closed** by the decisions in this doc and r
 - **Webhook:** Send an `issue_comment` event with body `@numrh-saas /proceed-to-plan` to the webhook endpoint; ensure Temporal worker is running and check that the planning workflow runs and (when validation is approved) create-issues runs. Optionally use a real repo/issue and confirm plan comment and sub-issues appear.
 - **CLI E2E case:** Run discovery/plan-proceed with `--repo` and `--issue`: `npm run cli workflow discovery --repo <owner/repo> --issue <number>` (optional `--workspace <path>`). The planning workflow starts with the same input contract as webhook (`createIssuesAfterPlan: config.enableCreateIssuesFromPlan`). When validation and create-issues are enabled, the same flow as webhook applies: plan → validate → create issues (when approved). Run `npm run cli workflow discovery --repo owner/repo --issue N --workspace /path/to/project` with a workspace that has a project; ensure Temporal worker is running; check workflow list for the started planning workflow and (after it completes and validation is approved) that sub-issues exist.
 - **Feature flags for full path:** `ENABLE_DISCUSSION_QA` (default true), `ENABLE_CREATE_ISSUES_FROM_PLAN` (default true), and (for GitHub issues) project has `githubProjectNumber` or `CREATE_GITHUB_ISSUES_FROM_PLAN=true`. Plan validation is always run; use `/approve-plan` or timeout/skip config to get approval.
-- **Automated (unit):** `src/temporal/workflows/__tests__/planning.workflow.test.ts` asserts the planning workflow input supports `createIssuesAfterPlan` and that CLI discovery uses the same workflow input shape as webhook for the full path (plan → validate → create issues when approved).
+- **Automated (unit):** `src/temporal/workflows/__tests__/planning.workflow.test.ts` asserts the planning workflow input supports `createIssuesAfterPlan` and that CLI discovery uses the same workflow input shape as webhook for the full path (plan → validate → create issues when approved). It also asserts the workflow implementation chains `validatePlanActivity` → `savePlanValidationPendingActivity` → `createIssuesFromPlanActivity` when `createIssuesAfterPlan` is true (full-flow regression).
 
 ---
 

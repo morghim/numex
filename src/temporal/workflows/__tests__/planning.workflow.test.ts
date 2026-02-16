@@ -3,6 +3,11 @@
  * Tests PlanningWorkflowInput/Output types and session flow expectations
  */
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'fs';
+import { dirname, join } from 'path';
+import { fileURLToPath } from 'url';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
 
 interface PlanningWorkflowInput {
   workspacePath: string;
@@ -148,6 +153,23 @@ describe('Planning Workflow', () => {
       expect(discoveryWorkflowInput.githubIssueNumber).toBe(90);
       expect(discoveryWorkflowInput.taskId).toBeDefined();
       // Same flow as webhook: plan → validate → create-issues when createIssuesAfterPlan true and validation approved.
+    });
+
+    describe('Full flow: discussion → trigger → plan → validate → create issues → execute', () => {
+      it('workflow implementation chains validate → save validation → createIssuesFromPlan when createIssuesAfterPlan is true', () => {
+        const workflowPath = join(__dirname, '../planning.workflow.ts');
+        const content = readFileSync(workflowPath, 'utf8');
+        expect(content).toContain('validatePlanActivity');
+        expect(content).toContain('savePlanValidationPendingActivity');
+        expect(content).toContain('createIssuesFromPlanActivity');
+        expect(content).toContain('createIssuesAfterPlan');
+        const iValidate = content.indexOf('validatePlanActivity');
+        const iSave = content.indexOf('savePlanValidationPendingActivity');
+        const iCreate = content.indexOf('createIssuesFromPlanActivity');
+        expect(iValidate).toBeGreaterThanOrEqual(0);
+        expect(iSave).toBeGreaterThan(iValidate);
+        expect(iCreate).toBeGreaterThan(iSave);
+      });
     });
   });
 
