@@ -56,6 +56,8 @@ To limit scope creep, the epic is built **in order**: (1) **discussion + trigger
 
 Step 7 is the **CLI command for discovery flow**; steps 8–9 are **optional config** (labels, feature flags/timeout); steps 10–11 are **idempotency** and **docs/tests**.
 
+**Ready-to-work tasks (no incomplete dependencies):** When building in the order above, each step becomes ready as soon as its predecessors are done. The work items with no blocking dependencies at their turn are: **discussion phase** (step 1), **/proceed-to-plan trigger** (step 2), **plan validation activity** (step 3), **gate on validation** (step 4), **create-issues-from-plan activity** (step 5), **wire into planning workflow** (step 6), **CLI command for discovery flow** (step 7), **optional config** (steps 8–9: labels, feature flags/timeout), **idempotency** (step 10), **docs/tests** (step 11). Optional/follow-on items that can be picked up when ready: **optional Q&A agent config** (e.g. separate discussion agent type), **help text** for the discovery command and flow, **parent workflow** that chains discussion → plan → validate → create → execution as a single entry point.
+
 ---
 
 ## Current state (baseline)
