@@ -5,7 +5,7 @@
 
 import { Command } from 'commander';
 import inquirer from 'inquirer';
-import path from 'path';
+import * as path from 'path';
 import { cursurService } from '../../services/cursur.service.js';
 import {
   fetchRemoteContent,

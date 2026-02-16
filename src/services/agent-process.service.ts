@@ -94,7 +94,7 @@ export class AgentProcessService {
       await fs.access(workspacePath);
       logger.info(`✅ Workspace path verified: ${workspacePath}`);
     } catch (e) {
-      throw new Error(`Workspace path does not exist or is not accessible: ${workspacePath}`, { cause: e });
+      throw (() => { const err = new Error(`Workspace path does not exist or is not accessible: ${workspacePath}`); (err as Error & { cause?: unknown }).cause = e; return err; })();
     }
 
     // Build args safely (no shell parsing). This prevents markdown backticks
@@ -262,7 +262,7 @@ export class AgentProcessService {
       await fs.access(workspacePath);
       logger.info(`✅ Workspace path verified: ${workspacePath}`);
     } catch (e) {
-      throw new Error(`Workspace path does not exist or is not accessible: ${workspacePath}`, { cause: e });
+      throw (() => { const err = new Error(`Workspace path does not exist or is not accessible: ${workspacePath}`); (err as Error & { cause?: unknown }).cause = e; return err; })();
     }
 
     // Build args safely (no shell parsing).

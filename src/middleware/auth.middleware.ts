@@ -7,10 +7,12 @@ import { logger } from '../utils/logger.js';
 import { Request, Response, NextFunction } from 'express';
 import { authService } from '../services/auth.service.js';
 
-export interface AuthenticatedRequest extends Request {
+/** Intersection with Request so Express props (path, params, headers, socket, method, route, etc.) are preserved */
+export type AuthenticatedRequest = Request & {
   userId?: string;
-  user?: any;
-}
+  user?: unknown;
+  cookies?: Record<string, string>;
+};
 
 /**
  * Extract token from request

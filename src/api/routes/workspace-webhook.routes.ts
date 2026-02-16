@@ -47,12 +47,12 @@ interface WorkspaceContext {
 }
 
 /**
- * Extended request with workspace context
+ * Extended request with workspace context (intersection so Express Request path/params/headers/body are preserved)
  */
-interface WorkspaceWebhookRequest extends Request {
+type WorkspaceWebhookRequest = Request & {
   rawBody?: Buffer;
   workspaceContext?: WorkspaceContext;
-}
+};
 
 /**
  * Validate and resolve workspace from URL parameter

@@ -173,7 +173,7 @@ export class GitHubService {
     } catch (e: any) {
       logger.error('❌ Error submitting PR review:', e);
       logger.error('Command output:', e.stdout || e.stderr || e.message);
-      throw new Error(`Failed to submit PR review: ${e.message || e}`, { cause: e });
+      throw (() => { const err = new Error(`Failed to submit PR review: ${e.message || e}`); (err as Error & { cause?: unknown }).cause = e; return err; })();
     }
   }
 

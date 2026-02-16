@@ -9,7 +9,7 @@ import { fetchRemoteContent } from '../../services/remote-fetch.service.js';
 import { formatTable, formatSuccess, formatError, formatInfo, formatSection } from '../utils/output.js';
 import { showPreviewSummary, confirmApproval } from '../utils/approval.js';
 import { promises as fs } from 'fs';
-import path from 'path';
+import * as path from 'path';
 
 export function registerSkillCommands(program: Command) {
   const skillCmd = program
