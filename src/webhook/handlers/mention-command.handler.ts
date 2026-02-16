@@ -12,12 +12,14 @@ import { logger } from '../../utils/logger.js';
 import type { MentionCommandPayload } from '../webhook.types.js';
 import {
   parseMentionCommand,
+  stripMentionAndCommand,
   isBotUser,
   formatAlreadyProcessed,
   formatProcessing,
   formatStatus,
   formatHelp,
 } from '../utils/webhook.helpers.js';
+import { planValidationService } from '../../services/plan-validation.service.js';
 import { buildCommandKey } from '../../services/command-run.service.js';
 
 // Import all command handlers from the commands directory
@@ -84,6 +86,35 @@ export async function handleMentionCommandFromIssueComment(payload: MentionComma
   // /help — show available commands
   if (parsed.command === '/help') {
     await githubService.postComment(repo, issueNum, formatHelp());
+    return;
+  }
+
+  // /approve-plan and /reject-plan — human validation path (Issue #90): update stored plan validation result
+  if (parsed.command === '/approve-plan' || parsed.command === '/reject-plan') {
+    const { projectService, taskService } = container;
+    const result = parsed.command === '/approve-plan' ? 'approved' : 'rejected';
+    const reason = stripMentionAndCommand(comment.body || '') || undefined;
+    const project = await projectService.getProjectByWorkspace(workspacePath);
+    if (!project) {
+      await githubService.postComment(repo, issueNum,
+        `⚠️ **Plan validation**\n\nProject not found for workspace. Cannot update validation result.\n\n<!-- numrh-saas:command-run -->`);
+      return;
+    }
+    const tasks = await taskService.getTasksByProject(workspacePath);
+    const task = tasks.find((t) => t.githubIssueNumber === issueNum);
+    if (!task) {
+      await githubService.postComment(repo, issueNum,
+        `⚠️ **Plan validation**\n\nNo task found for this issue. Run planning first (e.g. \`/proceed-to-plan\`), then approve or reject.\n\n<!-- numrh-saas:command-run -->`);
+      return;
+    }
+    const updated = await planValidationService.updateResult(workspacePath, project.project.id, task.id, result, reason || null);
+    if (updated) {
+      await githubService.postComment(repo, issueNum,
+        `✅ **Plan validation**\n\nResult: **${result}**${reason ? `\nReason: ${reason}` : ''}\n\nCreate-issues can now run when approved.\n\n<!-- numrh-saas:command-run -->`);
+    } else {
+      await githubService.postComment(repo, issueNum,
+        `⚠️ **Plan validation**\n\nNo plan validation record found for this task. Run planning first, then approve or reject.\n\n<!-- numrh-saas:command-run -->`);
+    }
     return;
   }
 

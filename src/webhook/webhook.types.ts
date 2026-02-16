@@ -124,7 +124,9 @@ export type MentionCommand =
   | '/summarize'
   | '/closeout'
   | '/commit-push'
-  | '/help';
+  | '/help'
+  | '/approve-plan'
+  | '/reject-plan';
 
 export type ParsedCommand = {
   command: Exclude<MentionCommand, '/impolement'>;
