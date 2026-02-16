@@ -103,6 +103,8 @@ Issue #90 adds three feature flags; **`/plan` is unchanged**: it still runs the 
 
 **Validation timeout/skip:** `PLAN_VALIDATION_TIMEOUT_MS` (default 24h) is how long to wait for human approval before applying skip behavior. `PLAN_VALIDATION_SKIP_IF_TIMEOUT` can be `approve` (treat as approved, run create-issues), `reject` (treat as rejected), or `skip-create` (default): do **not** run create-issues and post a comment on the issue explaining that validation timed out and how to approve and run create-issues later (e.g. `/approve-plan` then CLI `workflow create-issues-from-plan`).
 
+**Human validation path:** In addition to automated validation (`validatePlanActivity`), humans can set the result via **comments** `@numrh-saas /approve-plan` or `@numrh-saas /reject-plan` (handled in `mention-command.handler.ts`; calls `planValidationService.updateResult`). If no human result is set before the timeout, **timeout config** applies: `getOrSetWithTimeout` in `plan-validation.repository.ts` uses `config.planValidationTimeoutMs` and `config.planValidationSkipIfTimeout` to compute and store the result (approve | reject | skip-create). So: feature flags gate discussion, validation, and create-issues; validation timeout config + human comments complete the validation path.
+
 All default to enabled (no env or env not `false`). Set any to `false` to disable that part of the discovery-to-execution flow. `/plan` and `/proceed-to-plan` both use the same handler and workflow; only the optional label differs for `/proceed-to-plan`.
 
 ---
