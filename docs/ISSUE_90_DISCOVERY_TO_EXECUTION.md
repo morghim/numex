@@ -74,6 +74,12 @@ The following design questions are **closed** by the decisions in this doc and r
 
 ---
 
+## Validation storage
+
+**Implemented:** DB table `plan_validations` (migration `015_plan_validations.sql`). Stores `validation_result` (pending | approved | rejected | skipped), `validation_result_at`, and `reason` per (project_id, task_id). The workflow saves a row after planning via `savePlanValidationPendingActivity`; human updates via `/approve-plan` / `/reject-plan` call `planValidationService.updateResult`. Create-issues is gated: `createIssuesFromPlanActivity` calls `planValidationService.getOrSetWithTimeout` and only runs when result is `approved` (timeout/skip config applies when no human result yet). See [PLAN_VALIDATION.md](PLAN_VALIDATION.md). Alternative (structured issue comment with marker) was not implemented; DB table chosen.
+
+---
+
 ## Design decisions — unchanged
 
 The following remain as previously decided; no design change.
