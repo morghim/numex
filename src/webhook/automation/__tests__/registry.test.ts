@@ -1,3 +1,4 @@
+/// <reference path="../../../vitest.d.ts" />
 /**
  * Unit tests for GitHubEventAutomationRegistry (Issue #88)
  */

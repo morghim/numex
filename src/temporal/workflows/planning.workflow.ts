@@ -13,6 +13,7 @@ import type * as githubActivities from '../activities/github.activities.js';
 import type * as contextPackActivities from '../activities/context-pack.activities.js';
 import type * as sessionActivities from '../activities/session.activities.js';
 import type * as planValidationActivities from '../activities/plan-validation.activities.js';
+import type * as createIssuesFromPlanActivities from '../activities/create-issues-from-plan.activities.js';
 import {
   parsePlanningOutput,
   planningContractToMarkdown,
@@ -85,13 +86,23 @@ const {
   retry: { maximumAttempts: 2 },
 });
 
-const { validatePlanActivity } = proxyActivities<typeof planValidationActivities>({
+const {
+  validatePlanActivity,
+  savePlanValidationPendingActivity,
+} = proxyActivities<typeof planValidationActivities>({
   startToCloseTimeout: '3 minutes',
+  retry: { maximumAttempts: 1 },
+});
+
+const { createIssuesFromPlanActivity } = proxyActivities<typeof createIssuesFromPlanActivities>({
+  startToCloseTimeout: '5 minutes',
   retry: { maximumAttempts: 1 },
 });
 
 const GITHUB_COMMENT_SAFE_MAX = 50000;
 const PLAN_CHUNK_MAX = 47000;
+/** Max iterations for cover-gaps loop (revise plan then re-validate). Issue #98 */
+const PLAN_COVER_GAPS_MAX_ITERATIONS = 2;
 
 function splitPlanIntoChunks(text: string, maxLength = PLAN_CHUNK_MAX): string[] {
   const source = String(text || '').trim();
@@ -135,6 +146,31 @@ function splitPlanIntoChunks(text: string, maxLength = PLAN_CHUNK_MAX): string[]
   return chunks;
 }
 
+/**
+ * Build a deterministic "revise plan" prompt for the cover-gaps loop (Issue #98).
+ * Workflow-safe: no I/O, no non-determinism.
+ */
+function buildRevisePlanPrompt(currentPlan: string, gaps: PlanValidationGap[]): string {
+  const gapLines = gaps
+    .map(
+      (g, i) =>
+        `${i + 1}. ${g.description}${g.suggestedFix ? ` — Suggested fix: ${g.suggestedFix}` : ''}`
+    )
+    .join('\n');
+  return [
+    'Revise the following plan to address the validation gaps listed below.',
+    'Keep the same structure (Plan section, Todos section). Output the revised plan only.',
+    '',
+    '--- Current plan ---',
+    currentPlan,
+    '',
+    '--- Validation gaps to address ---',
+    gapLines,
+    '',
+    '--- End ---',
+  ].join('\n');
+}
+
 export interface PlanningWorkflowInput {
   workspacePath: string;
   taskId?: string; // If provided, use existing task
@@ -164,6 +200,10 @@ export interface PlanningWorkflowInput {
       deletions: number;
     }>;
   };
+  /** When true, run create-issues-from-plan after saving validation pending (gated on approval). */
+  createIssuesAfterPlan?: boolean;
+  /** When true, store validation as approved so create-issues can run without human approval. */
+  skipHumanValidation?: boolean;
 }
 
 export interface PlanningWorkflowOutput {
@@ -548,8 +588,11 @@ export async function planningWorkflow(
     });
 
     // Step 6a: Plan validation (best-effort; second model, gaps vs goal/issues).
+    // Output: gaps + decision (approved/rejected) + reason; stored later so create-issues can gate on it.
     // CRITICAL: Validation must never fail the workflow — catch all errors and continue with empty gaps.
     let validationGaps: PlanValidationGap[] = [];
+    let validationDecision: 'approved' | 'rejected' = 'approved';
+    let validationReason: string = 'Approved: no validation run.';
     try {
       const validationResult = await validatePlanActivity({
         planText: safePlanForTodoExtraction,
@@ -562,11 +605,69 @@ export async function planningWorkflow(
         workspacePath: plannerWorkspacePath,
       });
       validationGaps = validationResult.gaps ?? [];
-      log.info('✅ Plan validation completed', { gapCount: validationGaps.length });
+      validationDecision = validationResult.decision ?? 'approved';
+      validationReason = validationResult.reason ?? (validationDecision === 'approved' ? 'Approved.' : 'Rejected.');
+      log.info('✅ Plan validation completed', {
+        gapCount: validationGaps.length,
+        decision: validationDecision,
+        reason: validationReason.slice(0, 60),
+      });
     } catch (err: any) {
       log.warn('⚠️ Plan validation failed (continuing without gaps)', { error: err?.message ?? String(err) });
-      validationGaps = []; // ensure empty on any failure
+      validationGaps = [];
+      validationDecision = 'approved';
+      validationReason = 'Approved: validation step failed (no gaps).';
     }
+
+    // Step 6b: Cover-gaps loop (Issue #98) — up to 2 revise + re-validate rounds when gaps exist.
+    let currentPlan = safePlanForTodoExtraction;
+    let iteration = 0;
+    while (validationGaps.length > 0 && iteration < PLAN_COVER_GAPS_MAX_ITERATIONS) {
+      iteration += 1;
+      try {
+        const revisePrompt = buildRevisePlanPrompt(currentPlan, validationGaps);
+        const reviseResult = await getAgentResponseActivity(
+          revisePrompt,
+          plannerWorkspacePath,
+          {
+            taskId,
+            timeout: 15 * 60 * 1000,
+            modelStage: 'planning',
+            resumeSessionId: sessionIdFromStream ?? sessionInfo?.sessionId,
+          }
+        );
+        const reviseText = typeof reviseResult === 'string' ? reviseResult : reviseResult.text;
+        const parsedRevised = parsePlanningOutput(reviseText || '');
+        const revisedPlanMarkdown = parsedRevised
+          ? planningContractToMarkdown(parsedRevised)
+          : (reviseText || '').trim();
+        if (!revisedPlanMarkdown) {
+          log.warn('⚠️ Cover-gaps: revised output empty or unparseable; keeping current plan');
+          break;
+        }
+        const reValidateResult = await validatePlanActivity({
+          planText: revisedPlanMarkdown,
+          goalContext: {
+            title: task.title,
+            description: task.description ?? input.description,
+            prompt: input.prompt,
+          },
+          issueDetails: input.issueDetails,
+          workspacePath: plannerWorkspacePath,
+        });
+        currentPlan = revisedPlanMarkdown;
+        validationGaps = reValidateResult.gaps ?? [];
+        log.info('✅ Cover-gaps iteration completed', { iteration, gapCount: validationGaps.length });
+      } catch (err: any) {
+        log.warn('⚠️ Cover-gaps: revise or re-validate failed; keeping current plan', {
+          iteration,
+          error: err?.message ?? String(err),
+        });
+        break;
+      }
+    }
+
+    const finalPlan = currentPlan;
 
     // Step 7: Extract and create todos from plan
     log.info('📋 Step 6: Extracting todos from plan', { taskId });
@@ -574,7 +675,7 @@ export async function planningWorkflow(
     const todosResult = await createTodosFromPlanActivity(
       input.workspacePath,
       taskId, // ← Todos are linked to taskId
-      safePlanForTodoExtraction
+      finalPlan
     );
 
     const todos = todosResult.todos || [];
@@ -592,7 +693,7 @@ export async function planningWorkflow(
 
     // Step 9: Post plan to GitHub (if issue number provided)
     if (input.githubIssueNumber && githubRepo) {
-      const fullPlan = safePlanForTodoExtraction;
+      const fullPlan = finalPlan;
       const planChunks = splitPlanIntoChunks(fullPlan);
       const todosList = todos
         .map((todo, idx) => {
@@ -682,7 +783,7 @@ export async function planningWorkflow(
     const result: PlanningWorkflowOutput = {
       success: true,
       taskId, // ← This is the "todo list ID" - todos are shared via taskId
-      plan: safePlanForTodoExtraction,
+      plan: finalPlan,
       todos: fullTodos.map((todo: any) => ({
         id: todo.id,
         title: todo.title,
@@ -701,6 +802,42 @@ export async function planningWorkflow(
       todoCount: result.todos.length,
       note: 'Todos are accessible via MCP using taskId',
     });
+
+    // Issue #90: Store validation result (decision + reason) so create-issues can gate on approval.
+    const skipHumanValidation = input.skipHumanValidation ?? false;
+    if (task.projectId && githubRepo && input.githubIssueNumber) {
+      try {
+        await savePlanValidationPendingActivity({
+          workspacePath: input.workspacePath,
+          projectId: task.projectId,
+          taskId,
+          repo: githubRepo,
+          issueNumber: input.githubIssueNumber,
+          skipHumanValidation,
+          validationResult: skipHumanValidation ? undefined : validationDecision,
+          reason: skipHumanValidation ? undefined : validationReason,
+        });
+      } catch (err: any) {
+        log.warn('Could not save plan validation (non-fatal)', { error: err?.message });
+      }
+
+      // Issue #90: Optionally run create-issues-from-plan (gated on validation approval inside activity).
+      if (input.createIssuesAfterPlan && githubRepo && input.githubIssueNumber) {
+        try {
+          const createResult = await createIssuesFromPlanActivity({
+            workspacePath: input.workspacePath,
+            repo: githubRepo,
+            parentIssueNumber: input.githubIssueNumber,
+          });
+          log.info('Create issues from plan', {
+            created: createResult.created,
+            reason: createResult.reason,
+          });
+        } catch (err: any) {
+          log.warn('Create issues from plan failed (non-fatal)', { error: err?.message });
+        }
+      }
+    }
 
     return result;
   } catch (error: any) {

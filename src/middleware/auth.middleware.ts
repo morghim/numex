@@ -63,8 +63,8 @@ export async function authenticate(
       const refreshToken = req.cookies?.refreshToken;
       if (refreshToken) {
         try {
-          const forwarded = req.headers['x-forwarded-for'];
-          const ua = req.headers['user-agent'];
+          const forwarded = req.headers?.['x-forwarded-for'];
+          const ua = req.headers?.['user-agent'];
           const newTokens = await authService.refreshAccessToken(refreshToken, {
             ipAddress: (typeof forwarded === 'string' ? forwarded : forwarded?.[0]) || req.socket?.remoteAddress,
             userAgent: typeof ua === 'string' ? ua : ua?.[0]

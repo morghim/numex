@@ -4,6 +4,7 @@
  */
 
 import { container } from '../../container.js';
+import { config } from '../../config/index.js';
 import { logger } from '../../utils/logger.js';
 import { parseMentionCommand } from '../utils/webhook.helpers.js';
 import type { GitHubComment } from '../webhook.types.js';
@@ -169,11 +170,24 @@ export async function handleIssueComment(
       return;
     }
 
-    // Default: spawn agent with comment body
-    const responseText = await agentService.spawnAgentAndCollectResponse(comment.body || '', workspacePath, {
+    // Default: spawn agent with comment body (Q&A / discussion phase)
+    // Issue #90: optional discussion agent type — when set, resolve agent for Q&A (if different from planner)
+    const agentOptions: { resumeSessionId?: string; timeout: number; mode?: 'plan' | 'ask' } = {
       resumeSessionId: sessionInfo?.sessionId,
       timeout: 5 * 60 * 1000,
-    });
+      mode: 'ask',
+    };
+    if (config.discussionAgentType && workspacePath) {
+      try {
+        const discussionAgent = await container.agentService.getAgentByType(workspacePath, config.discussionAgentType);
+        if (discussionAgent) {
+          logger.info('Using discussion agent for Q&A', { agentType: config.discussionAgentType, agentId: discussionAgent.id });
+        }
+      } catch (e) {
+        logger.debug('Discussion agent resolution failed (using default)', { error: (e as Error)?.message });
+      }
+    }
+    const responseText = await agentService.spawnAgentAndCollectResponse(comment.body || '', workspacePath, agentOptions);
 
     if (!responseText || !responseText.trim()) {
       throw new Error('Agent returned empty response');

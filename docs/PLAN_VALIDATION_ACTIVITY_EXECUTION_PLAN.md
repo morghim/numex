@@ -100,14 +100,14 @@
 
 ## Todos
 
-- [ ] **CRITICAL**: Define plan-validation gaps contract (`contracts/plan-validation.contract.ts`) – schema (description required; severity, category, suggestedFix optional), parser, export from `contracts/index.ts`, and unit tests for parser.
-- [ ] **CRITICAL**: Add planValidation model stage – config `modelRouting.planValidation` and `ModelStage` in model-routing service; keep existing planning/review stages unchanged.
-- [ ] **CRITICAL**: Implement validatePlanActivity – new activity (plan + goal + issueDetails), call agent with `modelStage: 'planValidation'`, return structured gaps; on parse/error return empty gaps; register in main.worker.
-- [ ] **CRITICAL**: Invoke validatePlanActivity in planning workflow after plan production – call after normalize, add `validationGaps` to output, catch errors so workflow never fails on validation.
-- [ ] **HIGH**: Unit tests for contract parser and validatePlanActivity – valid/invalid/empty cases; mock agent; assert modelStage.
-- [ ] **HIGH**: Planning workflow test – validatePlanActivity invoked after plan, output shape includes validationGaps; workflow succeeds when validation throws.
-- [ ] **MEDIUM**: Optional: include validation gaps in GitHub plan comment when gaps exist (e.g. “### Plan validation gaps” section).
-- [ ] **LOW**: Documentation – document `MODEL_PLAN_VALIDATION`, validation step, output shape, and non-blocking behavior.
+- [x] **CRITICAL**: Define plan-validation gaps contract (`contracts/plan-validation.contract.ts`) – schema (description required; severity, category, suggestedFix optional), parser, export from `contracts/index.ts`, and unit tests for parser.
+- [x] **CRITICAL**: Add planValidation model stage – config `modelRouting.planValidation` and `ModelStage` in model-routing service; keep existing planning/review stages unchanged.
+- [x] **CRITICAL**: Implement validatePlanActivity – new activity (plan + goal + issueDetails), call agent with `modelStage: 'planValidation'`, return structured gaps; on parse/error return empty gaps; register in main.worker.
+- [x] **CRITICAL**: Invoke validatePlanActivity in planning workflow after plan production – call after normalize, add `validationGaps` to output, catch errors so workflow never fails on validation.
+- [x] **HIGH**: Unit tests for contract parser and validatePlanActivity – valid/invalid/empty cases; mock agent; assert modelStage.
+- [x] **HIGH**: Planning workflow test – validatePlanActivity invoked after plan, output shape includes validationGaps; workflow succeeds when validation throws.
+- [x] **MEDIUM**: Optional: include validation gaps in GitHub plan comment when gaps exist *(implemented in planning.workflow.ts — "### ⚠️ Plan validation gaps" section)* (e.g. “### Plan validation gaps” section).
+- [x] **LOW**: Documentation – document `MODEL_PLAN_VALIDATION`, validation step, output shape, and non-blocking behavior. *(See PLAN_VALIDATION.md and Configuration section above.)*
 
 ---
 

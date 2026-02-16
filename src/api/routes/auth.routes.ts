@@ -102,7 +102,7 @@ router.post(
   '/logout',
   authenticate,
   asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
-    const authHeader = req.headers.authorization;
+    const authHeader = req.headers?.authorization;
     const token = req.cookies?.accessToken || (typeof authHeader === 'string' ? authHeader.substring(7) : authHeader?.[0]?.substring(7));
 
     if (token) {
