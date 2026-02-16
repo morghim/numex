@@ -54,6 +54,8 @@ To limit scope creep, the epic is built **in order**: (1) **discussion + trigger
 | 10 | **Idempotency** — Reuse command-run key for `/proceed-to-plan` (same as `/plan`); no duplicate planning unless force; duplicate issues avoided by parent link + title. |
 | 11 | **Docs and tests** — Issue #90 doc (this file), unit tests (validation activity, create-issues-from-plan, trigger parsing), E2E description, help text. |
 
+Step 7 is the **CLI command for discovery flow**; steps 8–9 are **optional config** (labels, feature flags/timeout); steps 10–11 are **idempotency** and **docs/tests**.
+
 ---
 
 ## Current state (baseline)
