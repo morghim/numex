@@ -204,6 +204,7 @@ export function registerWorkflowCommands(program: Command) {
         console.log(`   Workflow ID: ${workflowId}`);
         console.log(`   Task ID: ${task.id}`);
         console.log(`   Monitor: npm run cli workflow status ${workflowId}`);
+        console.log(`   After plan completes (and validation approved): npm run cli workflow create-issues-from-plan --repo ${repo} --issue ${issueNum}`);
       } catch (error: unknown) {
         formatError(error instanceof Error ? error.message : String(error));
         process.exit(1);
