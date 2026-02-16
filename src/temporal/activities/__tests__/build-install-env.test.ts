@@ -65,4 +65,27 @@ describe('Install path env.NODE_ENV=development', () => {
     const options = firstInstallCall?.[1] as { cwd?: string; env?: NodeJS.ProcessEnv };
     expect(options?.env?.NODE_ENV).toBe('development');
   });
+
+  it('calls fallback install execCommand with env.NODE_ENV === "development"', async () => {
+    // Override default mock: first install fails, fallback succeeds, then build succeeds
+    mockExecCommand.mockReset();
+    mockExecCommand
+      .mockRejectedValueOnce(new Error('frozen lockfile'))
+      .mockResolvedValueOnce({ stdout: 'Dependencies installed (fallback)', stderr: '' })
+      .mockResolvedValueOnce({ stdout: 'Build output', stderr: '' });
+
+    await runBuildChecksActivity({
+      workspacePath,
+      mode: 'check',
+      timeoutMs: 30000,
+    });
+
+    const installCalls = mockExecCommand.mock.calls.filter(
+      (call: unknown[]) => (call[0] as string).includes('install') || (call[0] as string).includes('ci')
+    );
+    expect(installCalls.length).toBeGreaterThanOrEqual(2); // primary + fallback
+    const fallbackCall = installCalls[1];
+    const options = fallbackCall?.[1] as { cwd?: string; env?: NodeJS.ProcessEnv };
+    expect(options?.env?.NODE_ENV).toBe('development');
+  });
 });
