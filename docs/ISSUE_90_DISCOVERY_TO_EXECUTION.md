@@ -111,6 +111,8 @@ Issue #90 adds three feature flags; **`/plan` is unchanged**: it still runs the 
 
 **Human validation path:** In addition to automated validation (`validatePlanActivity`), humans can set the result via **comments** `@numrh-saas /approve-plan` or `@numrh-saas /reject-plan` (handled in `mention-command.handler.ts`; calls `planValidationService.updateResult`). If no human result is set before the timeout, **timeout config** applies: `getOrSetWithTimeout` in `plan-validation.repository.ts` uses `config.planValidationTimeoutMs` and `config.planValidationSkipIfTimeout` to compute and store the result (approve | reject | skip-create). So: feature flags gate discussion, validation, and create-issues; validation timeout config + human comments complete the validation path.
 
+**Human validation latency (risk and mitigation):** Relying on human approval can add latency—reviewers may respond slowly or forget. **Mitigations:** (1) **Timeout** — `PLAN_VALIDATION_TIMEOUT_MS` ensures the system does not block indefinitely; after the timeout, `getOrSetWithTimeout` applies the configured skip behavior. (2) **Skip-create (default)** — With `PLAN_VALIDATION_SKIP_IF_TIMEOUT=skip-create`, create-issues does not run on timeout; a comment is posted explaining that validation timed out and how to approve later (e.g. `/approve-plan` then re-run create-issues via CLI). (3) **Optional reminder** — A reminder comment (e.g. shortly before timeout) can be added as a future enhancement to nudge reviewers.
+
 All default to enabled (no env or env not `false`). Set any to `false` to disable that part of the discovery-to-execution flow. `/plan` and `/proceed-to-plan` both use the same handler and workflow; only the optional label differs for `/proceed-to-plan`.
 
 ---
