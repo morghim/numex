@@ -2,6 +2,9 @@
  * Agent Process Service
  * Handles spawning and managing agent processes (CLI subprocess management).
  * Renamed from agent.ts to avoid naming conflict with agent.service.ts (DB-backed agent management).
+ *
+ * The agent process runs with NODE_ENV=development by default (so npm install includes devDependencies).
+ * Do not rely on inheriting the worker's NODE_ENV (e.g. production); use customEnv to override if needed.
  */
 
 import { spawn, ChildProcess } from 'child_process';

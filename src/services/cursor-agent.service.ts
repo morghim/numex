@@ -2,6 +2,9 @@
  * Cursor Agent Service
  * Wrapper around Cursor CLI for agent operations
  * Uses the existing agent.ts implementation but adapted for new structure
+ *
+ * The agent process runs with NODE_ENV=development by default (so npm install includes devDependencies).
+ * Do not rely on inheriting the worker's NODE_ENV (e.g. production); use customEnv to override if needed.
  */
 
 import { spawn, ChildProcess } from 'child_process';
