@@ -372,7 +372,7 @@ npm run cli system logs --tail 50 --follow
 npm run cli system config
 ```
 
-**For complete command reference, see [Quick Reference Guide](docs/QUICK_REFERENCE.md)**
+**For complete command reference (including agent ask/todos/check-mcp/complex-workflow, workflow discovery/discuss/scheduler, status, session, workspace, backlog, backlog-processor), see [Quick Reference Guide](docs/QUICK_REFERENCE.md).**
 
 ---
 

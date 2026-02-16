@@ -22,9 +22,9 @@
 
 ### Implementation / التنفيذ
 
-- **[IMPLEMENTATION_STATUS.md](../IMPLEMENTATION_STATUS.md)** - Detailed implementation status
-- **[IMPLEMENTATION_COMPLETE.md](../IMPLEMENTATION_COMPLETE.md)** - Implementation completion guide
-- **[CODEBASE_ANALYSIS.md](../CODEBASE_ANALYSIS.md)** - Original codebase analysis
+- **[IMPLEMENTATION_STATUS.md](archive/IMPLEMENTATION_STATUS.md)** - Detailed implementation status
+- **[IMPLEMENTATION_COMPLETE.md](archive/IMPLEMENTATION_COMPLETE.md)** - Implementation completion guide
+- **[CODEBASE_ANALYSIS.md](archive/CODEBASE_ANALYSIS.md)** - Original codebase analysis
 
 ### Technical Documentation / التوثيق التقني
 
@@ -32,6 +32,7 @@
 - **[DEVELOPER_GUIDE.md](DEVELOPER_GUIDE.md)** - Developer guide and best practices
 - **[API_REFERENCE.md](API_REFERENCE.md)** - API reference for services and repositories
 - **[PLAN_VALIDATION.md](PLAN_VALIDATION.md)** - Plan-validation activity (second model, env vars, `validationGaps` shape, non-blocking)
+- **[DOCS_AUDIT.md](DOCS_AUDIT.md)** - Documentation audit: gaps found and fixes applied (webhook commands, CLI, links)
 
 ### Legacy Documentation / التوثيق القديم
 

@@ -4,16 +4,19 @@
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
-const mockPostComment = vi.fn().mockResolvedValue(undefined);
-const mockGetRecentByTargetAndCommand = vi.fn().mockResolvedValue([]);
-const mockMarkDone = vi.fn().mockResolvedValue(undefined);
+const mocks = vi.hoisted(() => ({
+  mockPostComment: vi.fn().mockResolvedValue(undefined),
+  mockGetRecentByTargetAndCommand: vi.fn().mockResolvedValue([]),
+  mockMarkDone: vi.fn().mockResolvedValue(undefined),
+}));
 
-vi.mock('../../../container.js', () => ({
+// Mock path must match what fix-validate.command.ts imports: from commands/ ../../../ = src
+vi.mock('../../../../container.js', () => ({
   container: {
-    github: { postComment: mockPostComment },
+    github: { postComment: mocks.mockPostComment },
     commandRunService: {
-      getRecentByTargetAndCommand: mockGetRecentByTargetAndCommand,
-      markDone: mockMarkDone,
+      getRecentByTargetAndCommand: mocks.mockGetRecentByTargetAndCommand,
+      markDone: mocks.mockMarkDone,
     },
   },
 }));
@@ -36,29 +39,29 @@ describe('handleFixValidateCommand', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    mockGetRecentByTargetAndCommand.mockResolvedValue([]);
-    mockPostComment.mockResolvedValue(undefined);
-    mockMarkDone.mockResolvedValue(undefined);
+    mocks.mockGetRecentByTargetAndCommand.mockResolvedValue([]);
+    mocks.mockPostComment.mockResolvedValue(undefined);
+    mocks.mockMarkDone.mockResolvedValue(undefined);
   });
 
   it('should post "Run /validate-implementation first" when no prior validate result', async () => {
-    mockGetRecentByTargetAndCommand.mockResolvedValue([]);
+    mocks.mockGetRecentByTargetAndCommand.mockResolvedValue([]);
 
     await handleFixValidateCommand(baseCtx);
 
-    expect(mockGetRecentByTargetAndCommand).toHaveBeenCalledWith('/workspace', {
+    expect(mocks.mockGetRecentByTargetAndCommand).toHaveBeenCalledWith('/workspace', {
       repo: 'owner/repo',
       targetType: 'issue',
       targetNumber: 42,
       command: '/validate-implementation',
       limit: 1,
     });
-    expect(mockPostComment).toHaveBeenCalledWith(
+    expect(mocks.mockPostComment).toHaveBeenCalledWith(
       'owner/repo',
       42,
       expect.stringContaining('Run /validate-implementation first')
     );
-    expect(mockMarkDone).toHaveBeenCalledWith(
+    expect(mocks.mockMarkDone).toHaveBeenCalledWith(
       '/workspace',
       baseCtx.commandKey,
       expect.objectContaining({
@@ -73,7 +76,7 @@ describe('handleFixValidateCommand', () => {
 
   it('should start agent workflow when prior validate result exists', async () => {
     const { startAgentWorkflowForIssue } = await import('../../workflow.handler.js');
-    mockGetRecentByTargetAndCommand.mockResolvedValue([
+    mocks.mockGetRecentByTargetAndCommand.mockResolvedValue([
       {
         resultJson: {
           kind: 'validate-implementation',
@@ -94,12 +97,12 @@ describe('handleFixValidateCommand', () => {
       '/fix-validate',
       '/workspace'
     );
-    expect(mockPostComment).toHaveBeenCalledWith(
+    expect(mocks.mockPostComment).toHaveBeenCalledWith(
       'owner/repo',
       42,
       expect.stringContaining('Fix-validate started')
     );
-    expect(mockMarkDone).toHaveBeenCalledWith(
+    expect(mocks.mockMarkDone).toHaveBeenCalledWith(
       '/workspace',
       baseCtx.commandKey,
       expect.objectContaining({

@@ -4,6 +4,7 @@
  */
 
 import { container } from '../../../container.js';
+import { commandRunComment } from '../../utils/webhook.helpers.js';
 import type { CmdContext } from './types.js';
 
 export async function handleFixPRCommand(ctx: CmdContext): Promise<void> {
@@ -15,7 +16,7 @@ export async function handleFixPRCommand(ctx: CmdContext): Promise<void> {
     await githubService.postComment(
       repo,
       issueNum,
-      `⚠️ **/fix-pr is for Pull Requests only**\n\nPlease run this command on a PR comment thread.\n\n<!-- numrh-saas:command-run -->`
+      commandRunComment('⚠️ **/fix-pr is for Pull Requests only**\n\nPlease run this command on a PR comment thread.')
     );
     await commandRunService.markDone(workspacePath, commandKey, {
       url: null,
@@ -26,21 +27,19 @@ export async function handleFixPRCommand(ctx: CmdContext): Promise<void> {
 
   const prNumber = issueNum;
   const { prFixWorkflow } = await import('../../../temporal/workflows/pr-fix.workflow.js');
-  const { createTemporalClient } = await import('../../../temporal/client.js');
-  const { getTemporalConfig } = await import('../../../config/temporal.config.js');
-  const temporalCfg = getTemporalConfig();
-  const workflowId = `pr-fix-${repo.replace(/\//g, '-')}-${prNumber}-${Date.now()}`;
-  const temporalClient = await createTemporalClient();
+  const { startTemporalWorkflow, workflowId: makeWorkflowId } = await import('../../../temporal/start-workflow.js');
+  const id = makeWorkflowId('pr-fix', repo.replace(/\//g, '-'), prNumber);
 
-  await temporalClient.workflow.start(prFixWorkflow, {
-    taskQueue: temporalCfg.taskQueue,
-    workflowId,
+  await startTemporalWorkflow({
+    workflow: prFixWorkflow,
+    workflowId: id,
     args: [{ repo, prNumber, workspacePath, commandKey }],
   });
 
   await githubService.postComment(
     repo,
     issueNum,
-    `🔧 **PR fix workflow started**\n\nReading review comments and applying fixes. You'll get a comment when done.\n\nWorkflow ID: \`${workflowId}\`\n\n<!-- numrh-saas:command-run -->`
+    commandRunComment(`🔧 **PR fix workflow started**\n\nReading review comments and applying fixes. You'll get a comment when done.\n\nWorkflow ID: \`${id}\``)
   );
+  await commandRunService.markDone(workspacePath, commandKey, { url: null, json: { kind: 'fix-pr', workflowId: id } });
 }

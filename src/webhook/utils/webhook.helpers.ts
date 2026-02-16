@@ -5,6 +5,21 @@
 
 import type { ParsedCommand, MentionCommand } from '../webhook.types.js';
 
+/** HTML comment marker for command-run tracking (used in includes checks). */
+export const COMMAND_RUN_MARKER = '<!-- numrh-saas:command-run -->';
+
+/** Footer appended to bot comments for idempotency. */
+export const COMMAND_RUN_FOOTER = `\n\n${COMMAND_RUN_MARKER}`;
+
+/**
+ * Ensure comment body ends with the command-run footer. Idempotent.
+ */
+export function commandRunComment(body: string): string {
+  const trimmed = body.trimEnd();
+  if (trimmed.endsWith(COMMAND_RUN_MARKER)) return body;
+  return trimmed + COMMAND_RUN_FOOTER;
+}
+
 /**
  * Parse a mention command from a comment body.
  * Returns null if no valid command is found.
@@ -167,14 +182,14 @@ export function formatCommentWithCodeSnippets(
  */
 export function formatAlreadyProcessed(run: { resultUrl: string | null; command: string; status: string }): string {
   const link = run.resultUrl ? `\n\nResult: ${run.resultUrl}` : '';
-  return `ℹ️ **Already processed**\n\nCommand: \`${run.command}\`\nStatus: \`${run.status}\`${link}\n\n<!-- numrh-saas:command-run -->`;
+  return commandRunComment(`ℹ️ **Already processed**\n\nCommand: \`${run.command}\`\nStatus: \`${run.status}\`${link}`);
 }
 
 /**
  * Format "processing" response.
  */
 export function formatProcessing(run: { command: string }): string {
-  return `⏳ **Processing**\n\nCommand: \`${run.command}\`\n\n<!-- numrh-saas:command-run -->`;
+  return commandRunComment(`⏳ **Processing**\n\nCommand: \`${run.command}\``);
 }
 
 /**
@@ -182,21 +197,21 @@ export function formatProcessing(run: { command: string }): string {
  */
 export function formatStatus(runs: Array<{ command: string; status: string; resultUrl?: string | null; createdAt?: string }>): string {
   if (!runs.length) {
-    return `ℹ️ **Status**\n\nNo command history found for this target.\n\n<!-- numrh-saas:command-run -->`;
+    return commandRunComment('ℹ️ **Status**\n\nNo command history found for this target.');
   }
   const lines = runs.slice(0, 5).map((r) => {
     const link = r.resultUrl ? ` — ${r.resultUrl}` : '';
     const when = r.createdAt ? ` (${r.createdAt})` : '';
     return `- \`${r.command}\`: **${r.status}**${when}${link}`;
   });
-  return `ℹ️ **Status**\n\nRecent commands:\n${lines.join('\n')}\n\n<!-- numrh-saas:command-run -->`;
+  return commandRunComment(`ℹ️ **Status**\n\nRecent commands:\n${lines.join('\n')}`);
 }
 
 /**
  * Format "help" response showing all available commands and usage.
  */
 export function formatHelp(): string {
-  return [
+  const helpText = [
     '## 🤖 Available Commands',
     '',
     '| Command | Description | Works on |',
@@ -230,7 +245,6 @@ export function formatHelp(): string {
     '@numrh-saas /command [extra instructions]',
     '@numrh-saas /command force    # Force re-run even if already processed',
     '```',
-    '',
-    '<!-- numrh-saas:command-run -->',
   ].join('\n');
+  return commandRunComment(helpText);
 }

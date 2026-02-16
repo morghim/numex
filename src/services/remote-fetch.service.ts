@@ -55,7 +55,14 @@ export function inferNameFromUrl(url: string): string {
     const u = new URL(url);
     const segments = u.pathname.replace(/^\/+/, '').split('/').filter(Boolean);
     const last = segments[segments.length - 1] || 'unknown';
-    return last.replace(/\.(md|mdc)$/i, '').replace(/[^a-zA-Z0-9_-]/g, '-') || 'unknown';
+    const withoutExt = last.replace(/\.(md|mdc)$/i, '');
+    let decoded = withoutExt;
+    try {
+      decoded = decodeURIComponent(withoutExt);
+    } catch {
+      // leave as-is if invalid encoding
+    }
+    return decoded.replace(/[^a-zA-Z0-9_-]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '') || 'unknown';
   } catch {
     return 'unknown';
   }

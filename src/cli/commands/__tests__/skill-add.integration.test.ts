@@ -9,7 +9,7 @@ import { mkdtempSync, readdirSync, existsSync, rmSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
 
-const CLI_ENTRY = 'src/cli/index.ts';
+const CLI_ENTRY = join(process.cwd(), 'src/cli/index.ts');
 const SKILL_ADD_DRY_URL = 'https://raw.githubusercontent.com/node-fetch/node-fetch/main/README.md';
 
 function runCli(args: string[], options?: { timeout?: number; cwd?: string }): string {
@@ -74,7 +74,7 @@ describe('cursur rule add integration', () => {
     try {
       const out = runCli(
         ['cursur', 'rule', 'add', SKILL_ADD_DRY_URL, '--yes', '--workspace', workspace],
-        { timeout: 20000 }
+        { timeout: 20000, cwd: workspace }
       );
       expect(out).toMatch(/Added rule:|✅/);
       const rulesDir = join(workspace, '.cursur', 'rules');

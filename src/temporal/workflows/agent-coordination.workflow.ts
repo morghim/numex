@@ -1,359 +1,65 @@
 /**
  * Agent Coordination Workflow
  * Coordinates multiple agents working on related tasks.
- * Sections: activity proxies → constants/helpers → comment builders → public API → main workflow.
+ * Activity proxies, comment builders, and plan helpers live in agent-coordination/*.ts.
  */
 
-// ─── Imports and types ─────────────────────────────────────────────────────
 import { proxyActivities, log, startChild, ParentClosePolicy } from '@temporalio/workflow';
 import type { Task } from '../../database/repositories/task.repository.js';
 import type * as agentActivities from '../activities/agent.activities.js';
-import type * as taskActivities from '../activities/task.activities.js';
-import type * as agentWorkspaceActivities from '../activities/agent-workspace.activities.js';
-import type * as githubActivities from '../activities/github.activities.js';
-import type * as errorTrackingActivities from '../activities/error-tracking.activities.js';
-import type * as contextPackActivities from '../activities/context-pack.activities.js';
-import type * as todoActivities from '../activities/todo.activities.js';
-import type * as subagentActivities from '../activities/subagent.activities.js';
-import type * as skillActivities from '../activities/skill.activities.js';
-import type * as decisionActivities from '../activities/decision.activities.js';
-import type * as sessionActivities from '../activities/session.activities.js';
-import type * as learningActivities from '../activities/learning.activities.js';
-import type * as buildActivities from '../activities/build.activities.js';
-import type * as kpiActivities from '../activities/kpi.activities.js';
-import type * as experienceActivities from '../activities/experience.activities.js';
 import { subagentOrchestrationWorkflow } from './subagent.workflow.js';
 import { todoLoopWorkflow, type TodoLoopWorkflowInput } from './todo-loop.workflow.js';
-import { workflowOptions } from './workflow-options.js';
 
-// ─── Activity proxies (workflow-safe; use workflowOptions for presets) ───────
-const DEFAULT_AGENT_ACTIVITY_TIMEOUT_MS = 10 * 60 * 1000;
-const DEFAULT_AGENT_PROCESS_TIMEOUT_MS = 10 * 60 * 1000;
-
-// ─── Constants and pure helpers (deterministic, no I/O) ────────────────────
-function resolveTimeoutMs(value: number | undefined, fallback: number): number {
-  return typeof value === 'number' && Number.isFinite(value) && value > 0
-    ? value
-    : fallback;
-}
-
-function formatTimeoutMs(ms: number): string {
-  const seconds = Math.max(1, Math.round(ms / 1000));
-  return seconds % 60 === 0 ? `${seconds / 60} minutes` : `${seconds} seconds`;
-}
-
-const {
+import {
+  DEFAULT_AGENT_ACTIVITY_TIMEOUT_MS,
+  DEFAULT_AGENT_PROCESS_TIMEOUT_MS,
   getTaskActivity,
   assignTaskActivity,
   updateTaskStateActivity,
-} = proxyActivities<typeof taskActivities>({ ...workflowOptions.short1mNoRetry });
-
-const {
   createAgentWorkspaceActivity,
   getAgentWorkspaceActivity,
-} = proxyActivities<typeof agentWorkspaceActivities>({ ...workflowOptions.medium5mRetry1 });
-
-const {
   createDraftPullRequestActivity,
   createIssueCommentActivity,
   getProjectRepoActivity,
   commitAndPushTodoChangesActivity,
-} = proxyActivities<typeof githubActivities>({ ...workflowOptions.medium5mRetry2 });
-
-const {
   trackErrorActivity,
-} = proxyActivities<typeof errorTrackingActivities>({ ...workflowOptions.short1mRetry2 });
-
-const {
   buildContextPackActivity,
-} = proxyActivities<typeof contextPackActivities>({ ...workflowOptions.medium2mRetry2 });
-
-const {
   getPendingTodosActivity,
   checkTodosCompletionActivity,
   getTodosByTaskActivity,
-} = proxyActivities<typeof todoActivities>({ ...workflowOptions.short1mRetry2 });
-
-const {
   createSubagentsActivity,
-} = proxyActivities<typeof subagentActivities>({ ...workflowOptions.medium2mRetry2 });
-
-const {
   matchSkillsToTaskActivity,
   applySkillsToPromptActivity,
-} = proxyActivities<typeof skillActivities>({ ...workflowOptions.medium2mRetry2 });
-
-const {
   evaluateDecisionActivity,
-} = proxyActivities<typeof decisionActivities>({ ...workflowOptions.medium2mRetry2 });
-
-const {
   getOrCreateSessionIdActivity,
   connectSessionToIssueActivity,
-} = proxyActivities<typeof sessionActivities>({ ...workflowOptions.short1mRetry2 });
-
-const {
   recordCompletedTaskForLearningActivity,
   captureTaskKnowledgeActivity,
   buildLearnedContextActivity,
-} = proxyActivities<typeof learningActivities>({ ...workflowOptions.medium2mRetry1 });
-
-const {
   runBuildChecksActivity,
-} = proxyActivities<typeof buildActivities>({ ...workflowOptions.long12mRetry1 });
-
-const {
   recordTaskOutcomeKpiActivity,
   recordSuggestionKpiActivity,
-} = proxyActivities<typeof kpiActivities>({ ...workflowOptions.short1mNoRetry });
-
-const {
   captureExperienceActivity,
-} = proxyActivities<typeof experienceActivities>({ ...workflowOptions.medium2mRetry1 });
+  matchAgentToTaskActivity,
+} from './agent-coordination/activity-proxies.js';
 
-/** Agent match only; getAgentResponse is created inside workflow with dynamic timeout. */
-const { matchAgentToTaskActivity } = proxyActivities<typeof agentActivities>({
-  ...workflowOptions.medium2mRetry2,
-});
+import {
+  resolveTimeoutMs,
+  formatTimeoutMs,
+  truncateText,
+  determineIsShortTask,
+  buildPlanLines,
+} from './agent-coordination/plan-helpers.js';
 
-// ─── Comment builders (deterministic strings for GitHub / prompts) ─────────
-function truncateText(text: string | null | undefined, max = 220): string {
-  if (!text) return '';
-  return text.length > max ? `${text.slice(0, max)}...` : text;
-}
-
-/**
- * Extract error type from error object
- */
-function extractErrorType(error: unknown): string {
-  if (!error) return 'unknown';
-  
-  const message = ((error as Error).message || String(error)).toLowerCase();
-  
-  // Common error patterns
-  if (message.includes('import') || message.includes('require') || message.includes('module')) {
-    return 'import-error';
-  }
-  if (message.includes('syntax') || message.includes('parse')) {
-    return 'syntax-error';
-  }
-  if (message.includes('type') || message.includes('TypeError')) {
-    return 'type-error';
-  }
-  if (message.includes('permission') || message.includes('access') || message.includes('denied')) {
-    return 'permission-error';
-  }
-  if (message.includes('not found') || message.includes('missing') || message.includes('does not exist')) {
-    return 'not-found-error';
-  }
-  if (message.includes('timeout') || message.includes('timed out')) {
-    return 'timeout-error';
-  }
-  if ((error as Error).name) {
-    return (error as Error).name.toLowerCase().replace('error', '').trim() || 'unknown';
-  }
-  
-  return 'unknown';
-}
-
-function determineIsShortTask(task: Task): boolean {
-  const filesToTouch = (task.filesToModify?.length || 0) + (task.filesToRead?.length || 0);
-  const hasDeps = (task.dependencies?.length || 0) + (task.blockers?.length || 0) > 0;
-  const descriptionLength = task.description?.length || 0;
-  return filesToTouch <= 1 && !hasDeps && descriptionLength < 500;
-}
-
-function buildPlanLines(task: Task, isShortTask: boolean): string[] {
-  const lines: string[] = [];
-  if (task.description) {
-    lines.push(`Context: ${truncateText(task.description, 240)}`);
-  }
-  if (task.filesToModify?.length) {
-    lines.push(`Modify: ${task.filesToModify.join(', ')}`);
-  }
-  if (task.filesToRead?.length) {
-    lines.push(`Inspect: ${task.filesToRead.join(', ')}`);
-  }
-  lines.push('Commit style: conventional commits, small and reviewable.');
-  lines.push(isShortTask ? 'Short task: commit directly without PR.' : 'Long task: create draft PR after first commit.');
-  if (task.githubIssueNumber) {
-    lines.push(`Link work to issue #${task.githubIssueNumber}.`);
-  }
-  return lines;
-}
-
-function formatPlan(planLines: string[]): string {
-  if (!planLines.length) {
-    return '- Investigate and implement according to task scope.';
-  }
-  return planLines.map((line) => `- ${line}`).join('\n');
-}
-
-function buildStartComment(options: {
-  agentName: string;
-  agentType: string;
-  task: Task;
-  workspaceLabel: string;
-  isShortTask: boolean;
-  planLines: string[];
-}): string {
-  const mode = options.isShortTask ? 'Short task (commit only)' : 'Long task (PR after first commit)';
-  return [
-    '🤖 **Agent Started**',
-    '',
-    `- Agent: ${options.agentName} (${options.agentType})`,
-    `- Task: ${options.task.title}`,
-    `- Mode: ${mode}`,
-    `- Workspace: \`${options.workspaceLabel}\``,
-    '- Plan:',
-    formatPlan(options.planLines),
-  ].join('\n');
-}
-
-function buildCompletionComment(options: {
-  agentName: string;
-  agentType: string;
-  task: Task;
-  isShortTask: boolean;
-  prInfo?: { number: number; url: string; title: string } | null;
-  responseSnippet?: string;
-}): string {
-  const mode = options.isShortTask ? 'Short task (commit only)' : 'Long task (PR after first commit)';
-  const prLine = options.prInfo
-    ? `- PR: #${options.prInfo.number} (${options.prInfo.title}) — ${options.prInfo.url}`
-    : options.isShortTask
-    ? '- PR: not created (short task)'
-    : '- PR: not created (no changes or skipped)';
-
-  const details = options.responseSnippet ? `- Notes: ${options.responseSnippet}` : undefined;
-
-  return [
-    '✅ **Agent Completed**',
-    '',
-    `- Agent: ${options.agentName} (${options.agentType})`,
-    `- Task: ${options.task.title}`,
-    `- Mode: ${mode}`,
-    prLine,
-    details,
-  ]
-    .filter(Boolean)
-    .join('\n');
-}
-
-function buildErrorComment(options: {
-  agentName: string;
-  agentType: string;
-  taskTitle: string;
-  errorMessage: string;
-  workspaceLabel?: string;
-}): string {
-  return [
-    '❌ **Agent Error**',
-    '',
-    `- Agent: ${options.agentName} (${options.agentType})`,
-    `- Task: ${options.taskTitle}`,
-    options.workspaceLabel ? `- Workspace: \`${options.workspaceLabel}\`` : '',
-    '',
-    `**Error:** ${options.errorMessage}`,
-  ]
-    .filter(Boolean)
-    .join('\n');
-}
-
-/** Build workflow rules lines for the agent prompt (deterministic). */
-function buildWorkflowGuidanceLines(
-  isShortTask: boolean,
-  githubIssueNumber: number | null,
-  decisionResult: {
-    decision: {
-      score: number;
-      confidence: number;
-      scoreBreakdown: { risk: number };
-      routing: Array<{ stage: string; model: string }>;
-      requiresEscalation: boolean;
-      escalationReason?: string;
-    };
-    suggestions: {
-      preExecution: string[];
-      duringExecution: string[];
-      postExecution: string[];
-    };
-  } | null
-): string[] {
-  const lines: string[] = [
-    'Use conventional commits with clear scope and small, reviewable changes.',
-    isShortTask
-      ? 'This is a short task: implement the plan and commit directly without creating a PR.'
-      : 'This is a longer/complex task: create a draft PR after the first commit and continue pushing small commits linked to the issue.',
-  ];
-  if (githubIssueNumber) {
-    lines.push(`Reference issue #${githubIssueNumber} in commits and PR title/body.`);
-  }
-  if (decisionResult) {
-    const d = decisionResult.decision;
-    lines.push(
-      `Decision policy score: ${d.score.toFixed(2)} | confidence: ${d.confidence.toFixed(2)} | risk: ${d.scoreBreakdown.risk.toFixed(2)}.`
-    );
-    lines.push(`Model routing: ${d.routing.map((r) => `${r.stage}:${r.model}`).join(', ')}.`);
-    if (d.requiresEscalation) {
-      lines.push(
-        `Escalation required (${d.escalationReason || 'policy-gate'}): run explicit critic/reviewer checkpoint before finalizing.`
-      );
-    } else {
-      lines.push('Autonomy allowed by policy gate: continue without mandatory human checkpoint.');
-    }
-    const s = decisionResult.suggestions;
-    lines.push(`Pre-execution suggestion: ${s.preExecution.join(' ')}`);
-    lines.push(`During-execution suggestion: ${s.duringExecution.join(' ')}`);
-    lines.push(`Post-execution suggestion: ${s.postExecution.join(' ')}`);
-  }
-  return lines;
-}
-
-/** Build workspace rules block for the agent prompt (deterministic). */
-function buildWorkspaceInstructions(agentWorkspacePath: string): string {
-  return `\n\n=== CRITICAL: WORKSPACE RULES ===
-
-**Your workspace: \`${agentWorkspacePath}\`**
-
-⛔ STRICT RULE: You MUST ONLY read, write, create, delete, or modify files inside this workspace path.
-⛔ NEVER use \`cd\` to navigate outside this workspace.
-⛔ NEVER use absolute paths pointing outside this workspace to edit files.
-⛔ NEVER modify files in any parent directory or sibling directory of this workspace.
-⛔ If you discover a path that is outside \`${agentWorkspacePath}\`, do NOT edit files there.
-
-All your work happens here:
-- File operations (read, write, create, delete)
-- Terminal commands (git, npm, build, test, etc.)
-- Code changes and implementations
-- Running scripts and tools
-
-Your current working directory is already set to this path. Do not \`cd\` out of it.
-
-**Database/MCP operations:** The MCP todo server is pre-configured to use the correct database automatically. You do NOT need a separate path for database operations — just use the MCP tools normally.`;
-}
-
-/** Format todos for injection into the agent prompt (deterministic). */
-function formatTodosForPrompt(
-  pendingTodos: Array<{ title: string; priority: string }>
-): string {
-  if (pendingTodos.length === 0) {
-    return '\n\n=== TODOS ===\nNo todos defined yet. You can create todos using the MCP todo server as you identify work items.';
-  }
-  const priorityEmoji: Record<string, string> = {
-    critical: '🔴',
-    high: '🟠',
-    medium: '🟡',
-    low: '🟢',
-  };
-  const todosList = pendingTodos
-    .map((todo, idx) => {
-      const emoji = priorityEmoji[todo.priority] || '⚪';
-      return `${idx + 1}. ${emoji} **${todo.title}** (${todo.priority} priority)`;
-    })
-    .join('\n');
-  return `\n\n=== TODOS (${pendingTodos.length} pending) ===\n${todosList}\n\nWork on these todos. Use the MCP todo server to update their status as you progress.`;
-}
+import {
+  extractErrorType,
+  buildStartComment,
+  buildCompletionComment,
+  buildErrorComment,
+  buildWorkflowGuidanceLines,
+  buildWorkspaceInstructions,
+  formatTodosForPrompt,
+} from './agent-coordination/comment-builders.js';
 
 // ─── Public API types ──────────────────────────────────────────────────────
 export interface AgentCoordinationInput {
@@ -452,7 +158,7 @@ export async function agentCoordinationWorkflow(
     // Policy override: /fix should always create a PR, so treat it as "long".
     const forceLongTask = input.triggerCommand === '/fix';
     const isShortTask = forceLongTask ? false : determineIsShortTask(task as Task);
-    const planLines = buildPlanLines(task as Task, isShortTask);
+    const planLines = buildPlanLines(task as Task, isShortTask, truncateText);
     log.info('✅ Task classified', { 
       taskId: input.taskId, 
       isShortTask,

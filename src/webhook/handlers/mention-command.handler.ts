@@ -18,30 +18,14 @@ import {
   formatProcessing,
   formatStatus,
   formatHelp,
+  commandRunComment,
+  COMMAND_RUN_MARKER,
 } from '../utils/webhook.helpers.js';
 import { planValidationService } from '../../services/plan-validation.service.js';
 import { buildCommandKey, getCommandKeyCommand } from '../../services/command-run.service.js';
 import type { CommandType } from '../../database/repositories/command-run.repository.js';
 
-// Import all command handlers from the commands directory
-import {
-  handlePlanCommand,
-  handleContinueCommand,
-  handleImplementCommand,
-  handleReviewCommand,
-  handleDiffSummaryCommand,
-  handleCheckTestsCommand,
-  handleRefactorCommand,
-  handleLintCommand,
-  handleBuildAndFixCommand,
-  handleSecurityCommand,
-  handleAgentNLCommand,
-  handleFixCommand,
-  handleFixPRCommand,
-  handleValidateImplementationCommand,
-  handleFixValidateCommand,
-  handleCommitPushCommand,
-} from './commands/index.js';
+import { commandHandlerRegistry } from './commands/registry.js';
 
 /**
  * Handle mention commands from issue comments.
@@ -61,7 +45,7 @@ export async function handleMentionCommandFromIssueComment(payload: MentionComma
   if (!comment || isBotUser(comment)) return;
   const parsed = parseMentionCommand(comment.body);
   if (!parsed) return;
-  if ((comment.body || '').includes('<!-- numrh-saas:command-run -->')) return;
+  if ((comment.body || '').includes(COMMAND_RUN_MARKER)) return;
 
   const workspacePath = providedWorkspacePath || config.workspacePath;
 
@@ -100,23 +84,23 @@ export async function handleMentionCommandFromIssueComment(payload: MentionComma
     const project = await projectService.getProjectByWorkspace(workspacePath);
     if (!project) {
       await githubService.postComment(repo, issueNum,
-        `⚠️ **Plan validation**\n\nProject not found for workspace. Cannot update validation result.\n\n<!-- numrh-saas:command-run -->`);
+        commandRunComment('⚠️ **Plan validation**\n\nProject not found for workspace. Cannot update validation result.'));
       return;
     }
     const tasks = await taskService.getTasksByProject(workspacePath);
     const task = tasks.find((t) => t.githubIssueNumber === issueNum);
     if (!task) {
       await githubService.postComment(repo, issueNum,
-        `⚠️ **Plan validation**\n\nNo task found for this issue. Run planning first (e.g. \`/proceed-to-plan\`), then approve or reject.\n\n<!-- numrh-saas:command-run -->`);
+        commandRunComment('⚠️ **Plan validation**\n\nNo task found for this issue. Run planning first (e.g. `/proceed-to-plan`), then approve or reject.'));
       return;
     }
     const updated = await planValidationService.updateResult(workspacePath, project.project.id, task.id, result, reason || null);
     if (updated) {
       await githubService.postComment(repo, issueNum,
-        `✅ **Plan validation**\n\nResult: **${result}**${reason ? `\nReason: ${reason}` : ''}\n\nCreate-issues can now run when approved.\n\n<!-- numrh-saas:command-run -->`);
+        commandRunComment(`✅ **Plan validation**\n\nResult: **${result}**${reason ? `\nReason: ${reason}` : ''}\n\nCreate-issues can now run when approved.`));
     } else {
       await githubService.postComment(repo, issueNum,
-        `⚠️ **Plan validation**\n\nNo plan validation record found for this task. Run planning first, then approve or reject.\n\n<!-- numrh-saas:command-run -->`);
+        commandRunComment('⚠️ **Plan validation**\n\nNo plan validation record found for this task. Run planning first, then approve or reject.'));
     }
     return;
   }
@@ -126,7 +110,7 @@ export async function handleMentionCommandFromIssueComment(payload: MentionComma
     const recent = await commandRunService.getRecentByTarget(workspacePath, { repo, targetType, targetNumber, limit: 5 });
     const last = recent.find((r) => r.command !== '/status' && r.command !== '/rerun');
     if (!last) {
-      await githubService.postComment(repo, issueNum, `⚠️ **Nothing to rerun**\n\nNo previous command found.\n\n<!-- numrh-saas:command-run -->`);
+      await githubService.postComment(repo, issueNum, commandRunComment('⚠️ **Nothing to rerun**\n\nNo previous command found.'));
       return;
     }
     const rerunKey = `${buildCommandKey(repo, targetType, targetNumber, last.command)}:rerun:${Date.now()}`;
@@ -136,7 +120,7 @@ export async function handleMentionCommandFromIssueComment(payload: MentionComma
       sourceCommentUrl: comment.html_url || null,
       commandKeyOverride: rerunKey, forceNew: true,
     });
-    await githubService.postComment(repo, issueNum, `🔁 **Rerun started**\n\nCommand: \`${run.command}\`\n\n<!-- numrh-saas:command-run -->`);
+    await githubService.postComment(repo, issueNum, commandRunComment(`🔁 **Rerun started**\n\nCommand: \`${run.command}\``));
     (parsed as Record<string, unknown>).command = last.command;
     (parsed as Record<string, unknown>).__commandKeyOverride = rerunKey;
   }
@@ -166,69 +150,29 @@ export async function handleMentionCommandFromIssueComment(payload: MentionComma
 
   await githubService.postComment(repo, issueNum, formatProcessing({ command: run.command }));
 
+  const handler = commandHandlerRegistry.getHandler(parsed.command);
+  if (!handler) {
+    logger.warn(`Unknown command: ${parsed.command}`);
+    return;
+  }
+
   try {
-    switch (parsed.command) {
-      case '/plan':
-      case '/proceed-to-plan':
-        await handlePlanCommand({ repo, issueNum, workspacePath, isPR, comment, commandKey, issue, command: parsed.command });
-        return;
-      case '/continue':
-        await handleContinueCommand({ repo, issueNum, workspacePath, isPR, comment, commandKey, issue, providedWorkspacePath });
-        return;
-      case '/implement':
-        await handleImplementCommand({ repo, issueNum, workspacePath, isPR, comment, commandKey, issue, providedWorkspacePath });
-        return;
-      case '/review':
-        await handleReviewCommand({ repo, issueNum, workspacePath, isPR, commandKey });
-        return;
-      case '/diff-summary':
-        await handleDiffSummaryCommand({ repo, issueNum, workspacePath, isPR, commandKey });
-        return;
-      case '/check':
-      case '/tests':
-        await handleCheckTestsCommand({ repo, issueNum, workspacePath, isPR, commandKey, comment, command: parsed.command });
-        return;
-      case '/refactor':
-        await handleRefactorCommand({ repo, issueNum, workspacePath, isPR, comment, commandKey, issue, providedWorkspacePath });
-        return;
-      case '/lint':
-        await handleLintCommand({ repo, issueNum, workspacePath, isPR, commandKey });
-        return;
-      case '/build-and-fix':
-        await handleBuildAndFixCommand({ repo, issueNum, workspacePath, isPR, commandKey });
-        return;
-      case '/security':
-        await handleSecurityCommand({ repo, issueNum, workspacePath, isPR, commandKey });
-        return;
-      case '/scope':
-      case '/explain':
-      case '/summarize':
-      case '/closeout':
-        await handleAgentNLCommand({ repo, issueNum, workspacePath, isPR, commandKey, command: parsed.command });
-        return;
-      case '/fix':
-        await handleFixCommand({ repo, issueNum, workspacePath, isPR, commandKey, issue });
-        return;
-      case '/fix-pr':
-        await handleFixPRCommand({ repo, issueNum, workspacePath, isPR, commandKey });
-        return;
-      case '/validate-implementation':
-        await handleValidateImplementationCommand({ repo, issueNum, workspacePath, isPR, commandKey, issue });
-        return;
-      case '/fix-validate':
-        await handleFixValidateCommand({ repo, issueNum, workspacePath, isPR, commandKey, issue });
-        return;
-      case '/commit-push':
-        await handleCommitPushCommand({ repo, issueNum, workspacePath, isPR, comment, commandKey });
-        return;
-      default:
-        logger.warn(`Unknown command: ${parsed.command}`);
-    }
+    await handler({
+      repo,
+      issueNum,
+      workspacePath,
+      isPR,
+      comment,
+      commandKey,
+      issue,
+      providedWorkspacePath,
+      command: parsed.command,
+    });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);
     await commandRunService.markFailed(workspacePath, commandKey, { message });
     await githubService.postComment(repo, issueNum,
-      `❌ **Command failed**\n\nCommand: \`${parsed.command}\`\nError: ${message}\n\n<!-- numrh-saas:command-run -->`
+      commandRunComment(`❌ **Command failed**\n\nCommand: \`${parsed.command}\`\nError: ${message}`)
     );
   }
 }

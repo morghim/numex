@@ -5,7 +5,7 @@
 import { container } from '../../../container.js';
 import { config } from '../../../config/index.js';
 import { logger } from '../../../utils/logger.js';
-import { stripMentionAndCommand } from '../../utils/webhook.helpers.js';
+import { stripMentionAndCommand, commandRunComment } from '../../utils/webhook.helpers.js';
 import { getPRFilesSummary, getIssueDetailsForPrompt, getPRDetailsForPrompt } from '../../utils/activity-wrappers.js';
 import type { CmdContext } from './types.js';
 
@@ -36,7 +36,7 @@ export async function handlePlanCommand(ctx: CmdContext): Promise<void> {
 
   const project = await projectService.getProjectByWorkspace(workspacePath);
   if (!project) {
-    await githubService.postComment(repo, issueNum, `⚠️ **Project not found**\n\nCould not find project for workspace.\n\n<!-- numrh-saas:command-run -->`);
+    await githubService.postComment(repo, issueNum, commandRunComment('⚠️ **Project not found**\n\nCould not find project for workspace.'));
     await commandRunService.markDone(workspacePath, commandKey, { url: null, json: { kind: 'plan', skipped: true, reason: 'project_not_found' } });
     return;
   }
@@ -56,12 +56,9 @@ export async function handlePlanCommand(ctx: CmdContext): Promise<void> {
     });
   }
 
-  const { createTemporalClient } = await import('../../../temporal/client.js');
   const { planningWorkflow } = await import('../../../temporal/workflows/planning.workflow.js');
-  const { getTemporalConfig } = await import('../../../config/temporal.config.js');
-  const temporalClient = await createTemporalClient();
-  const temporalCfg = getTemporalConfig();
-  const workflowId = `plan-${issueNum}-${Date.now()}`;
+  const { startTemporalWorkflow, workflowId: makeWorkflowId } = await import('../../../temporal/start-workflow.js');
+  const id = makeWorkflowId('plan', issueNum);
 
   const workflowInput = {
     workspacePath, taskId: task.id, githubIssueNumber: issueNum, prompt,
@@ -74,11 +71,15 @@ export async function handlePlanCommand(ctx: CmdContext): Promise<void> {
     createIssuesAfterPlan: config.enableCreateIssuesFromPlan,
   };
 
-  logger.info('Starting planning workflow', { workflowId, workspacePath, taskId: task.id, issueNum });
+  logger.info('Starting planning workflow', { workflowId: id, workspacePath, taskId: task.id, issueNum });
 
-  await temporalClient.workflow.start(planningWorkflow, { taskQueue: temporalCfg.taskQueue, workflowId, args: [workflowInput] });
+  await startTemporalWorkflow({
+    workflow: planningWorkflow,
+    workflowId: id,
+    args: [workflowInput],
+  });
   await githubService.postComment(repo, issueNum,
-    `🧭 **Planning started**\n\nWorkflow ID: \`${workflowId}\`\nTask ID: \`${task.id}\`\n\nPlanning workflow is running. The plan and todos will be posted when complete.\n\n<!-- numrh-saas:command-run -->`
+    commandRunComment(`🧭 **Planning started**\n\nWorkflow ID: \`${id}\`\nTask ID: \`${task.id}\`\n\nPlanning workflow is running. The plan and todos will be posted when complete.`)
   );
   // Issue #90: optional label when /proceed-to-plan is used (e.g. "ready-for-planning")
   if (command === '/proceed-to-plan' && config.proceedToPlanLabel) {
@@ -88,5 +89,5 @@ export async function handlePlanCommand(ctx: CmdContext): Promise<void> {
       logger.warn('Could not add proceed-to-plan label (non-fatal)', { error: (err as Error)?.message });
     }
   }
-  await commandRunService.markDone(workspacePath, commandKey, { url: null, json: { kind: 'plan', workflowId, taskId: task.id } });
+  await commandRunService.markDone(workspacePath, commandKey, { url: null, json: { kind: 'plan', workflowId: id, taskId: task.id } });
 }

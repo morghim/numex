@@ -3,6 +3,7 @@
  */
 
 import { container } from '../../../container.js';
+import { commandRunComment } from '../../utils/webhook.helpers.js';
 import type { CmdContext } from './types.js';
 
 export async function handleBuildAndFixCommand(ctx: CmdContext): Promise<void> {
@@ -15,21 +16,22 @@ export async function handleBuildAndFixCommand(ctx: CmdContext): Promise<void> {
   if (!project) project = await projectService.getProjectByGithubRepo(repo);
   if (!project) {
     await githubService.postComment(repo, issueNum,
-      `⚠️ **Build-and-fix failed**\n\nProject not found for workspace or repo \`${repo}\`.\n\n<!-- numrh-saas:command-run -->`
+      commandRunComment(`⚠️ **Build-and-fix failed**\n\nProject not found for workspace or repo \`${repo}\`.`)
     );
     await commandRunService.markDone(workspacePath, commandKey, { url: null, json: { kind: 'build-and-fix', error: 'project_not_found' } });
     return;
   }
 
-  const { createTemporalClient } = await import('../../../temporal/client.js');
-  const { getTemporalConfig } = await import('../../../config/temporal.config.js');
   const { buildAndFixWorkflow } = await import('../../../temporal/workflows/build-and-fix.workflow.js');
-  const temporalClient = await createTemporalClient();
-  const temporalCfg = getTemporalConfig();
-  const workflowId = `build-and-fix-${repo.replace(/\//g, '-')}-${issueNum}-${Date.now()}`;
-  await temporalClient.workflow.start(buildAndFixWorkflow, { taskQueue: temporalCfg.taskQueue, workflowId, args: [{ repo, issueNum, workspacePath, isPR }] });
+  const { startTemporalWorkflow, workflowId: makeWorkflowId } = await import('../../../temporal/start-workflow.js');
+  const id = makeWorkflowId('build-and-fix', repo.replace(/\//g, '-'), issueNum);
+  await startTemporalWorkflow({
+    workflow: buildAndFixWorkflow,
+    workflowId: id,
+    args: [{ repo, issueNum, workspacePath, isPR }],
+  });
   await githubService.postComment(repo, issueNum,
-    `🔨 **Build-and-fix started**\n\nWorkflow ID: \`${workflowId}\`\n\nRuns \`yarn build\`; if it fails, the agent will fix the code and may open a PR.\n\n<!-- numrh-saas:command-run -->`
+    commandRunComment(`🔨 **Build-and-fix started**\n\nWorkflow ID: \`${id}\`\n\nRuns \`yarn build\`; if it fails, the agent will fix the code and may open a PR.`)
   );
-  await commandRunService.markDone(workspacePath, commandKey, { url: null, json: { kind: 'build-and-fix', workflowId } });
+  await commandRunService.markDone(workspacePath, commandKey, { url: null, json: { kind: 'build-and-fix', workflowId: id } });
 }

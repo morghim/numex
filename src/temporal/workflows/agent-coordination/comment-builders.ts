@@ -1,0 +1,199 @@
+/**
+ * Agent coordination: comment/string builders for GitHub and prompts (deterministic, workflow-safe)
+ */
+
+import type { Task } from '../../../database/repositories/task.repository.js';
+import { truncateText, formatPlan } from './plan-helpers.js';
+
+export { truncateText };
+
+export function extractErrorType(error: unknown): string {
+  if (!error) return 'unknown';
+
+  const message = ((error as Error).message || String(error)).toLowerCase();
+
+  if (message.includes('import') || message.includes('require') || message.includes('module')) {
+    return 'import-error';
+  }
+  if (message.includes('syntax') || message.includes('parse')) {
+    return 'syntax-error';
+  }
+  if (message.includes('type') || message.includes('TypeError')) {
+    return 'type-error';
+  }
+  if (message.includes('permission') || message.includes('access') || message.includes('denied')) {
+    return 'permission-error';
+  }
+  if (message.includes('not found') || message.includes('missing') || message.includes('does not exist')) {
+    return 'not-found-error';
+  }
+  if (message.includes('timeout') || message.includes('timed out')) {
+    return 'timeout-error';
+  }
+  if ((error as Error).name) {
+    return (error as Error).name.toLowerCase().replace('error', '').trim() || 'unknown';
+  }
+
+  return 'unknown';
+}
+
+export function buildStartComment(options: {
+  agentName: string;
+  agentType: string;
+  task: Task;
+  workspaceLabel: string;
+  isShortTask: boolean;
+  planLines: string[];
+}): string {
+  const mode = options.isShortTask ? 'Short task (commit only)' : 'Long task (PR after first commit)';
+  return [
+    '🤖 **Agent Started**',
+    '',
+    `- Agent: ${options.agentName} (${options.agentType})`,
+    `- Task: ${options.task.title}`,
+    `- Mode: ${mode}`,
+    `- Workspace: \`${options.workspaceLabel}\``,
+    '- Plan:',
+    formatPlan(options.planLines),
+  ].join('\n');
+}
+
+export function buildCompletionComment(options: {
+  agentName: string;
+  agentType: string;
+  task: Task;
+  isShortTask: boolean;
+  prInfo?: { number: number; url: string; title: string } | null;
+  responseSnippet?: string;
+}): string {
+  const mode = options.isShortTask ? 'Short task (commit only)' : 'Long task (PR after first commit)';
+  const prLine = options.prInfo
+    ? `- PR: #${options.prInfo.number} (${options.prInfo.title}) — ${options.prInfo.url}`
+    : options.isShortTask
+      ? '- PR: not created (short task)'
+      : '- PR: not created (no changes or skipped)';
+
+  const details = options.responseSnippet ? `- Notes: ${options.responseSnippet}` : undefined;
+
+  return [
+    '✅ **Agent Completed**',
+    '',
+    `- Agent: ${options.agentName} (${options.agentType})`,
+    `- Task: ${options.task.title}`,
+    `- Mode: ${mode}`,
+    prLine,
+    details,
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
+export function buildErrorComment(options: {
+  agentName: string;
+  agentType: string;
+  taskTitle: string;
+  errorMessage: string;
+  workspaceLabel?: string;
+}): string {
+  return [
+    '❌ **Agent Error**',
+    '',
+    `- Agent: ${options.agentName} (${options.agentType})`,
+    `- Task: ${options.taskTitle}`,
+    options.workspaceLabel ? `- Workspace: \`${options.workspaceLabel}\`` : '',
+    '',
+    `**Error:** ${options.errorMessage}`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
+export function buildWorkflowGuidanceLines(
+  isShortTask: boolean,
+  githubIssueNumber: number | null,
+  decisionResult: {
+    decision: {
+      score: number;
+      confidence: number;
+      scoreBreakdown: { risk: number };
+      routing: Array<{ stage: string; model: string }>;
+      requiresEscalation: boolean;
+      escalationReason?: string;
+    };
+    suggestions: {
+      preExecution: string[];
+      duringExecution: string[];
+      postExecution: string[];
+    };
+  } | null
+): string[] {
+  const lines: string[] = [
+    'Use conventional commits with clear scope and small, reviewable changes.',
+    isShortTask
+      ? 'This is a short task: implement the plan and commit directly without creating a PR.'
+      : 'This is a longer/complex task: create a draft PR after the first commit and continue pushing small commits linked to the issue.',
+  ];
+  if (githubIssueNumber) {
+    lines.push(`Reference issue #${githubIssueNumber} in commits and PR title/body.`);
+  }
+  if (decisionResult) {
+    const d = decisionResult.decision;
+    lines.push(
+      `Decision policy score: ${d.score.toFixed(2)} | confidence: ${d.confidence.toFixed(2)} | risk: ${d.scoreBreakdown.risk.toFixed(2)}.`
+    );
+    lines.push(`Model routing: ${d.routing.map((r) => `${r.stage}:${r.model}`).join(', ')}.`);
+    if (d.requiresEscalation) {
+      lines.push(
+        `Escalation required (${d.escalationReason || 'policy-gate'}): run explicit critic/reviewer checkpoint before finalizing.`
+      );
+    } else {
+      lines.push('Autonomy allowed by policy gate: continue without mandatory human checkpoint.');
+    }
+    const s = decisionResult.suggestions;
+    lines.push(`Pre-execution suggestion: ${s.preExecution.join(' ')}`);
+    lines.push(`During-execution suggestion: ${s.duringExecution.join(' ')}`);
+    lines.push(`Post-execution suggestion: ${s.postExecution.join(' ')}`);
+  }
+  return lines;
+}
+
+export function buildWorkspaceInstructions(agentWorkspacePath: string): string {
+  return `\n\n=== CRITICAL: WORKSPACE RULES ===
+
+**Your workspace: \`${agentWorkspacePath}\`**
+
+⛔ STRICT RULE: You MUST ONLY read, write, create, delete, or modify files inside this workspace path.
+⛔ NEVER use \`cd\` to navigate outside this workspace.
+⛔ NEVER use absolute paths pointing outside this workspace to edit files.
+⛔ NEVER modify files in any parent directory or sibling directory of this workspace.
+⛔ If you discover a path that is outside \`${agentWorkspacePath}\`, do NOT edit files there.
+
+All your work happens here:
+- File operations (read, write, create, delete)
+- Terminal commands (git, npm, build, test, etc.)
+- Code changes and implementations
+- Running scripts and tools
+
+Your current working directory is already set to this path. Do not \`cd\` out of it.
+
+**Database/MCP operations:** The MCP todo server is pre-configured to use the correct database automatically. You do NOT need a separate path for database operations — just use the MCP tools normally.`;
+}
+
+export function formatTodosForPrompt(pendingTodos: Array<{ title: string; priority: string }>): string {
+  if (pendingTodos.length === 0) {
+    return '\n\n=== TODOS ===\nNo todos defined yet. You can create todos using the MCP todo server as you identify work items.';
+  }
+  const priorityEmoji: Record<string, string> = {
+    critical: '🔴',
+    high: '🟠',
+    medium: '🟡',
+    low: '🟢',
+  };
+  const todosList = pendingTodos
+    .map((todo, idx) => {
+      const emoji = priorityEmoji[todo.priority] || '⚪';
+      return `${idx + 1}. ${emoji} **${todo.title}** (${todo.priority} priority)`;
+    })
+    .join('\n');
+  return `\n\n=== TODOS (${pendingTodos.length} pending) ===\n${todosList}\n\nWork on these todos. Use the MCP todo server to update their status as you progress.`;
+}

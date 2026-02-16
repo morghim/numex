@@ -4,6 +4,7 @@
 
 import { container } from '../../../container.js';
 import { createPRCheckoutSnapshot } from '../../utils/activity-wrappers.js';
+import { commandRunComment } from '../../utils/webhook.helpers.js';
 import type { CmdContext } from './types.js';
 
 export async function handleSecurityCommand(ctx: CmdContext): Promise<void> {
@@ -14,7 +15,7 @@ export async function handleSecurityCommand(ctx: CmdContext): Promise<void> {
   const workspaceSnapshot = container.workspaceSnapshot;
 
   if (!isPR) {
-    await githubService.postComment(repo, issueNum, `⚠️ **/security is for PRs only**\n\n<!-- numrh-saas:command-run -->`);
+    await githubService.postComment(repo, issueNum, commandRunComment('⚠️ **/security is for PRs only**'));
     await commandRunService.markDone(workspacePath, commandKey, { url: null, json: { kind: 'security', skipped: true } });
     return;
   }
@@ -22,8 +23,8 @@ export async function handleSecurityCommand(ctx: CmdContext): Promise<void> {
   const snapshotPath = await createPRCheckoutSnapshot(repo, issueNum, workspacePath);
   const review = await prReviewer.reviewPullRequest(repo, issueNum, snapshotPath);
   await workspaceSnapshot.cleanup(snapshotPath, workspacePath);
-  const body = `## Security review (REQUEST_CHANGES)\n\n${review.summary || '(no summary)'}\n\n<!-- numrh-saas:command-run -->`;
+  const body = commandRunComment(`## Security review (REQUEST_CHANGES)\n\n${review.summary || '(no summary)'}`);
   const submitted = await githubService.submitRequestChangesReview(repo, issueNum, body, []);
   await commandRunService.markDone(workspacePath, commandKey, { url: submitted.url, json: { kind: 'security_review', prNumber: issueNum } });
-  await githubService.postComment(repo, issueNum, `✅ **Security review submitted**\n\n${submitted.url || '(URL unavailable)'}\n\n<!-- numrh-saas:command-run -->`);
+  await githubService.postComment(repo, issueNum, commandRunComment(`✅ **Security review submitted**\n\n${submitted.url || '(URL unavailable)'}`));
 }

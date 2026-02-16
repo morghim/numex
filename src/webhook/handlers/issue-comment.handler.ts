@@ -6,7 +6,7 @@
 import { container } from '../../container.js';
 import { config } from '../../config/index.js';
 import { logger } from '../../utils/logger.js';
-import { parseMentionCommand } from '../utils/webhook.helpers.js';
+import { parseMentionCommand, COMMAND_RUN_MARKER } from '../utils/webhook.helpers.js';
 import type { GitHubComment } from '../webhook.types.js';
 
 /**
@@ -50,7 +50,7 @@ export async function handleIssueComment(
 
   const commentBody = comment.body || '';
   // Hard stop: any comment with our command-run marker is a system comment
-  if (commentBody.includes('<!-- numrh-saas:command-run -->')) {
+  if (commentBody.includes(COMMAND_RUN_MARKER)) {
     logger.debug('Skipping our own comment (command-run marker)');
     return;
   }

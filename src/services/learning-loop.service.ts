@@ -2,109 +2,26 @@
  * Learning Loop Service
  * Detects repeated task patterns, auto-generates skills & rules,
  * tracks skill effectiveness, and captures knowledge automatically.
- *
- * Sections: Interfaces → Constants → Class (A. Pattern Detection, B. Auto-Skill,
- * C. Effectiveness Tracking, D. Auto-Rule Generation, E. Queries, F. Knowledge
- * Auto-Capture, Row Mappers).
  */
 
 import { createProjectDatabase, databasePool } from '../database/db.js';
 import { logger } from '../utils/logger.js';
-import { skillService, SkillDefinition } from './skill.service.js';
+import { skillService } from './skill.service.js';
 import { knowledgeBaseService } from './knowledge-base.service.js';
 import { config } from '../config/index.js';
 import * as crypto from 'crypto';
+import type { AutoSkill, AutoRule, TaskPattern, PatternStats, RecordTaskInput, ReviewFeedbackInput } from './learning-loop.types.js';
+import { mapAutoSkillRow, mapAutoRuleRow, mapPatternRow } from './learning-loop.mappers.js';
+import { buildAutoSkillDefinition, formatAutoSkillMarkdown } from './learning-loop-auto-skill.js';
+import {
+  normalizeErrorPatternForRule,
+  deriveRuleConfidence,
+  deriveRulePriority,
+  deriveConflictDomain,
+  generateRuleContent,
+} from './learning-loop-auto-rule.js';
 
-// ─── Interfaces ─────────────────────────────────────────────────────────────
-
-export interface TaskPattern {
-  id: string;
-  patternHash: string;
-  patternKeywords: string[];
-  patternFiles: string[];
-  patternCommands: string[];
-  occurrenceCount: number;
-  lastTaskId: string;
-  lastTaskTitle: string;
-  projectId: string;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface AutoSkill {
-  id: string;
-  name: string;
-  sourcePatternId: string;
-  skillContent: string;
-  triggerDefinition?: Record<string, unknown> | null;
-  preconditions?: string[] | null;
-  executionSteps?: string[] | null;
-  validationChecks?: string[] | null;
-  metricsJson?: Record<string, unknown> | null;
-  version?: number;
-  rollbackToVersion?: number | null;
-  scope?: 'project' | 'global';
-  lastPromotedAt?: string | null;
-  lastRolledBackAt?: string | null;
-  roiDelta?: number;
-  timesApplied: number;
-  timesSucceeded: number;
-  timesFailed: number;
-  effectivenessScore: number;
-  status: 'draft' | 'active' | 'disabled' | 'archived';
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface AutoRule {
-  id: string;
-  ruleName: string;
-  ruleContent: string;
-  sourceType: 'pr_review' | 'build_failure' | 'error_pattern';
-  sourcePattern: string;
-  occurrenceCount: number;
-  projectId: string;
-  scope: 'project' | 'global';
-  fileGlob: string | null;
-  confidence?: number;
-  priority?: number;
-  ttlHours?: number | null;
-  source?: string | null;
-  lastHitAt?: string | null;
-  impactDelta?: number;
-  conflictDomain?: 'security' | 'correctness' | 'style';
-  disabledReason?: string | null;
-  status: 'draft' | 'active' | 'disabled' | 'archived' | 'expired';
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface PatternStats {
-  totalPatterns: number;
-  totalAutoSkills: number;
-  activeAutoSkills: number;
-  totalAutoRules: number;
-  activeAutoRules: number;
-  totalSkillApplications: number;
-  averageEffectiveness: number;
-}
-
-export interface RecordTaskInput {
-  id: string;
-  title: string;
-  description?: string;
-  filesToModify?: string[];
-  commands?: string[];
-  projectId: string;
-}
-
-export interface ReviewFeedbackInput {
-  projectId: string;
-  issueType: string;
-  description: string;
-  file: string;
-  severity: string;
-}
+export type { TaskPattern, AutoSkill, AutoRule, PatternStats, RecordTaskInput, ReviewFeedbackInput } from './learning-loop.types.js';
 
 // ─── Constants ──────────────────────────────────────────────────────────────
 /** Stop words for keyword extraction (excluded from pattern keywords). */
@@ -288,44 +205,9 @@ export class LearningLoopService {
     try {
       const db = dbManager.getDatabase();
 
-      // Generate skill name from top keywords
-      const skillName = pattern.patternKeywords.slice(0, 3).join('-');
-
-      // Build skill definition
-      const skillDef: SkillDefinition = {
-        name: skillName,
-        description:
-          `Auto-generated skill from ${pattern.occurrenceCount} similar tasks. ` +
-          `Last task: "${pattern.lastTaskTitle}"`,
-        instructions: [
-          `This skill applies to tasks involving: ${pattern.patternKeywords.join(', ')}`,
-          ...(pattern.patternFiles.length > 0
-            ? [`Typically modifies files matching: ${pattern.patternFiles.join(', ')}`]
-            : []),
-        ],
-        commands: pattern.patternCommands,
-        triggers: pattern.patternKeywords.slice(0, 5),
-        preconditions: [
-          `Task title/description contains one of: ${pattern.patternKeywords.slice(0, 5).join(', ')}`,
-        ],
-        steps: [
-          'Inspect related files and tests before editing.',
-          'Apply the smallest safe patch for the detected pattern.',
-          'Run focused verification for modified files.',
-        ],
-        validation: [
-          'Relevant tests pass.',
-          'No lint/type regressions in touched files.',
-        ],
-        metrics: {
-          passRate: 0,
-          cycleTimeMs: 0,
-          regressionRate: 0,
-        },
-      };
-
-      // Format as SKILL.md content
-      const skillContent = this.formatAutoSkillMarkdown(skillDef, pattern);
+      const skillDef = buildAutoSkillDefinition(pattern);
+      const skillName = skillDef.name;
+      const skillContent = formatAutoSkillMarkdown(skillDef, { occurrenceCount: pattern.occurrenceCount });
 
       // Store in DB
       const id = `as-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
@@ -395,30 +277,6 @@ export class LearningLoopService {
     } finally {
       dbManager.close();
     }
-  }
-
-  private formatAutoSkillMarkdown(
-    skill: SkillDefinition,
-    pattern: { occurrenceCount: number }
-  ): string {
-    return [
-      `# ${skill.name}`,
-      '',
-      '## Description',
-      skill.description,
-      '',
-      `> Auto-generated from ${pattern.occurrenceCount} repeated task patterns.`,
-      '',
-      '## Instructions',
-      ...skill.instructions.map((i) => `- ${i}`),
-      '',
-      ...(skill.commands && skill.commands.length > 0
-        ? ['## Commands', ...skill.commands.map((c) => `- ${c}`), '']
-        : []),
-      '## Triggers',
-      ...(skill.triggers || []).map((t) => `- ${t}`),
-      '',
-    ].join('\n');
   }
 
   // ─── C. Effectiveness Tracking ────────────────────────────────────────────
@@ -591,12 +449,12 @@ export class LearningLoopService {
         `).run(existing.id);
 
         const newCount = existing.occurrence_count + 1;
-        const confidence = this.deriveRuleConfidence(newCount, feedback.severity);
-        const priority = this.deriveRulePriority(feedback.severity, feedback.issueType);
-        const conflictDomain = this.deriveConflictDomain(feedback.issueType, feedback.severity);
+        const confidence = deriveRuleConfidence(newCount, feedback.severity);
+        const priority = deriveRulePriority(feedback.severity, feedback.issueType);
+        const conflictDomain = deriveConflictDomain(feedback.issueType, feedback.severity);
 
         if (newCount >= threshold && existing.status === 'draft') {
-          const ruleContent = this.generateRuleContent(feedback, newCount);
+          const ruleContent = generateRuleContent(feedback, newCount);
           db.prepare(`
             UPDATE auto_rules SET
               rule_content = ?,
@@ -615,9 +473,9 @@ export class LearningLoopService {
       } else {
         const id = `ar-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
         const fileExt = feedback.file.split('.').pop();
-        const confidence = this.deriveRuleConfidence(1, feedback.severity);
-        const priority = this.deriveRulePriority(feedback.severity, feedback.issueType);
-        const conflictDomain = this.deriveConflictDomain(feedback.issueType, feedback.severity);
+        const confidence = deriveRuleConfidence(1, feedback.severity);
+        const priority = deriveRulePriority(feedback.severity, feedback.issueType);
+        const conflictDomain = deriveConflictDomain(feedback.issueType, feedback.severity);
         db.prepare(`
           INSERT INTO auto_rules (id, rule_name, rule_content, source_type, source_pattern,
             project_id, file_glob, status, source, confidence, priority, conflict_domain, last_hit_at)
@@ -674,10 +532,10 @@ export class LearningLoopService {
 
             const newCount = existing.occurrence_count + 1;
             if (newCount >= threshold && existing.status === 'draft') {
-              const ruleContent = this.generateRuleContent(feedback, newCount);
-              const confidence = this.deriveRuleConfidence(newCount, feedback.severity);
-              const priority = this.deriveRulePriority(feedback.severity, feedback.issueType);
-              const conflictDomain = this.deriveConflictDomain(feedback.issueType, feedback.severity);
+              const ruleContent = generateRuleContent(feedback, newCount);
+              const confidence = deriveRuleConfidence(newCount, feedback.severity);
+              const priority = deriveRulePriority(feedback.severity, feedback.issueType);
+              const conflictDomain = deriveConflictDomain(feedback.issueType, feedback.severity);
               db.prepare(`
                 UPDATE auto_rules SET
                   rule_content = ?,
@@ -695,9 +553,9 @@ export class LearningLoopService {
           } else {
             const id = `ar-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
             const fileExt = feedback.file.split('.').pop();
-            const confidence = this.deriveRuleConfidence(1, feedback.severity);
-            const priority = this.deriveRulePriority(feedback.severity, feedback.issueType);
-            const conflictDomain = this.deriveConflictDomain(feedback.issueType, feedback.severity);
+            const confidence = deriveRuleConfidence(1, feedback.severity);
+            const priority = deriveRulePriority(feedback.severity, feedback.issueType);
+            const conflictDomain = deriveConflictDomain(feedback.issueType, feedback.severity);
             db.prepare(`
               INSERT INTO auto_rules (id, rule_name, rule_content, source_type, source_pattern,
                 project_id, file_glob, status, source, confidence, priority, conflict_domain, last_hit_at)
@@ -738,7 +596,7 @@ export class LearningLoopService {
 
     try {
       const db = dbManager.getDatabase();
-      const normalizedPattern = this.normalizeErrorPatternForRule(errorPattern);
+      const normalizedPattern = normalizeErrorPatternForRule(errorPattern);
       if (!normalizedPattern) {
         return { ruleGenerated: false };
       }
@@ -761,8 +619,8 @@ export class LearningLoopService {
           WHERE id = ?
         `).run(
           `Build error: ${normalizedPattern}\n\nResolution: ${resolution.slice(0, 500)}`,
-          this.deriveRuleConfidence(existing.occurrence_count + 1, 'high'),
-          this.deriveRulePriority('high', 'build_failure'),
+          deriveRuleConfidence(existing.occurrence_count + 1, 'high'),
+          deriveRulePriority('high', 'build_failure'),
           existing.id
         );
 
@@ -786,8 +644,8 @@ export class LearningLoopService {
           `Build error: ${normalizedPattern}\n\nResolution: ${resolution.slice(0, 500)}`,
           normalizedPattern,
           projectId,
-          this.deriveRuleConfidence(1, 'high'),
-          this.deriveRulePriority('high', 'build_failure')
+          deriveRuleConfidence(1, 'high'),
+          deriveRulePriority('high', 'build_failure')
         );
         return { ruleGenerated: false };
       }
@@ -811,7 +669,7 @@ export class LearningLoopService {
 
     try {
       const db = dbManager.getDatabase();
-      const normalizedPattern = this.normalizeErrorPatternForRule(lintPattern);
+      const normalizedPattern = normalizeErrorPatternForRule(lintPattern);
       if (!normalizedPattern) {
         return { ruleGenerated: false };
       }
@@ -836,8 +694,8 @@ export class LearningLoopService {
         `).run(
           newCount,
           `Lint error: ${normalizedPattern}\n\nResolution: ${resolution.slice(0, 500)}`,
-          this.deriveRuleConfidence(newCount, 'medium'),
-          this.deriveRulePriority('medium', 'lint_failure'),
+          deriveRuleConfidence(newCount, 'medium'),
+          deriveRulePriority('medium', 'lint_failure'),
           existing.id
         );
 
@@ -860,75 +718,13 @@ export class LearningLoopService {
         `Lint error: ${normalizedPattern}\n\nResolution: ${resolution.slice(0, 500)}`,
         normalizedPattern,
         projectId,
-        this.deriveRuleConfidence(1, 'medium'),
-        this.deriveRulePriority('medium', 'lint_failure')
+        deriveRuleConfidence(1, 'medium'),
+        deriveRulePriority('medium', 'lint_failure')
       );
       return { ruleGenerated: false };
     } finally {
       dbManager.close();
     }
-  }
-
-  /** Normalize error/lint pattern to first line, trimmed (for rule deduplication). */
-  private normalizeErrorPatternForRule(pattern: string, maxLength = 200): string | null {
-    const normalized = pattern.split('\n')[0].slice(0, maxLength).trim();
-    return normalized || null;
-  }
-
-  /** Rule derivation helpers (confidence, priority, conflict domain, content). */
-  private deriveRuleConfidence(occurrences: number, severity: string): number {
-    const severityBase: Record<string, number> = {
-      critical: 0.85,
-      high: 0.75,
-      medium: 0.65,
-      low: 0.55,
-      info: 0.5,
-    };
-    const base = severityBase[severity?.toLowerCase()] ?? 0.55;
-    const gain = Math.min(0.3, occurrences * 0.03);
-    return Math.min(0.99, Number((base + gain).toFixed(3)));
-  }
-
-  private deriveRulePriority(severity: string, issueType: string): number {
-    const sev = severity?.toLowerCase();
-    const severityScore =
-      sev === 'critical' ? 95 :
-      sev === 'high' ? 85 :
-      sev === 'medium' ? 70 :
-      sev === 'low' ? 55 : 50;
-
-    const type = issueType?.toLowerCase() || '';
-    if (type.includes('security')) return Math.max(severityScore, 95);
-    if (type.includes('build') || type.includes('correct')) return Math.max(severityScore, 80);
-    if (type.includes('style') || type.includes('lint')) return Math.min(severityScore, 65);
-    return severityScore;
-  }
-
-  private deriveConflictDomain(issueType: string, severity: string): 'security' | 'correctness' | 'style' {
-    const type = issueType?.toLowerCase() || '';
-    if (type.includes('security')) return 'security';
-    if (type.includes('lint') || type.includes('style')) return 'style';
-    if (severity?.toLowerCase() === 'critical' && type.includes('auth')) return 'security';
-    return 'correctness';
-  }
-
-  private generateRuleContent(
-    feedback: ReviewFeedbackInput,
-    occurrenceCount: number
-  ): string {
-    return [
-      '---',
-      `description: Auto-generated rule - ${feedback.issueType}`,
-      `globs: "${feedback.file.split('.').pop() ? `**/*.${feedback.file.split('.').pop()}` : '**/*'}"`,
-      'alwaysApply: false',
-      '---',
-      `# ${feedback.issueType}`,
-      '',
-      `## Rule (${feedback.severity})`,
-      feedback.description,
-      '',
-      `> This rule was auto-generated from ${occurrenceCount} PR review findings.`,
-    ].join('\n');
   }
 
   // ─── E. Queries ───────────────────────────────────────────────────────────
@@ -942,7 +738,7 @@ export class LearningLoopService {
         "SELECT * FROM auto_skills WHERE status IN ('active', 'draft') ORDER BY effectiveness_score DESC"
       ).all() as any[];
 
-      return rows.map((r) => this.mapAutoSkillRow(r));
+      return rows.map((r) => mapAutoSkillRow(r));
     } finally {
       release();
     }
@@ -965,7 +761,7 @@ export class LearningLoopService {
          ORDER BY priority DESC, confidence DESC, occurrence_count DESC`
       ).all(projectId) as any[];
 
-      return rows.map((r) => this.mapAutoRuleRow(r));
+      return rows.map((r) => mapAutoRuleRow(r));
     } finally {
       release();
     }
@@ -981,7 +777,7 @@ export class LearningLoopService {
         'SELECT * FROM task_patterns ORDER BY occurrence_count DESC LIMIT 100'
       ).all() as any[];
 
-      return rows.map((r) => this.mapPatternRow(r));
+      return rows.map((r) => mapPatternRow(r));
     } finally {
       release();
     }
@@ -1092,74 +888,6 @@ export class LearningLoopService {
     }
   }
 
-  // ─── Row Mappers ───────────────────────────────────────────────────────────
-  private mapAutoSkillRow(row: any): AutoSkill {
-    return {
-      id: row.id,
-      name: row.name,
-      sourcePatternId: row.source_pattern_id,
-      skillContent: row.skill_content,
-      triggerDefinition: row.trigger_definition ? JSON.parse(row.trigger_definition) : null,
-      preconditions: row.preconditions ? JSON.parse(row.preconditions) : null,
-      executionSteps: row.execution_steps ? JSON.parse(row.execution_steps) : null,
-      validationChecks: row.validation_checks ? JSON.parse(row.validation_checks) : null,
-      metricsJson: row.metrics_json ? JSON.parse(row.metrics_json) : null,
-      version: row.version ?? 1,
-      rollbackToVersion: row.rollback_to_version ?? null,
-      scope: row.scope ?? 'project',
-      lastPromotedAt: row.last_promoted_at ?? null,
-      lastRolledBackAt: row.last_rolled_back_at ?? null,
-      roiDelta: row.roi_delta ?? 0,
-      timesApplied: row.times_applied,
-      timesSucceeded: row.times_succeeded,
-      timesFailed: row.times_failed,
-      effectivenessScore: row.effectiveness_score,
-      status: row.status,
-      createdAt: row.created_at,
-      updatedAt: row.updated_at,
-    };
-  }
-
-  private mapAutoRuleRow(row: any): AutoRule {
-    return {
-      id: row.id,
-      ruleName: row.rule_name,
-      ruleContent: row.rule_content,
-      sourceType: row.source_type,
-      sourcePattern: row.source_pattern,
-      occurrenceCount: row.occurrence_count,
-      projectId: row.project_id,
-      scope: row.scope,
-      fileGlob: row.file_glob,
-      confidence: row.confidence ?? 0.5,
-      priority: row.priority ?? 50,
-      ttlHours: row.ttl_hours ?? null,
-      source: row.source ?? null,
-      lastHitAt: row.last_hit_at ?? null,
-      impactDelta: row.impact_delta ?? 0,
-      conflictDomain: row.conflict_domain ?? 'correctness',
-      disabledReason: row.disabled_reason ?? null,
-      status: row.status,
-      createdAt: row.created_at,
-      updatedAt: row.updated_at,
-    };
-  }
-
-  private mapPatternRow(row: any): TaskPattern {
-    return {
-      id: row.id,
-      patternHash: row.pattern_hash,
-      patternKeywords: JSON.parse(row.pattern_keywords || '[]'),
-      patternFiles: JSON.parse(row.pattern_files || '[]'),
-      patternCommands: JSON.parse(row.pattern_commands || '[]'),
-      occurrenceCount: row.occurrence_count,
-      lastTaskId: row.last_task_id,
-      lastTaskTitle: row.last_task_title,
-      projectId: row.project_id,
-      createdAt: row.created_at,
-      updatedAt: row.updated_at,
-    };
-  }
 }
 
 export const learningLoopService = new LearningLoopService();

@@ -39,6 +39,11 @@ Trigger commands by mentioning the bot in **GitHub Issue or PR comments**:
 | `/summarize` | Issues, PRs | Summarize thread into requirements and open questions |
 | `/closeout` | Issues, PRs | Write closeout notes with risk assessment |
 | `/rerun` | Issues, PRs | Re-run the most recent command |
+| `/fix-pr` | PRs only | Fix issues in the pull request (PR-focused fix workflow) |
+| `/validate-implementation` | Issues, PRs | Check if implementation covers issue requirements; stores result for `/fix-validate` |
+| `/fix-validate` | Issues, PRs | Fix gaps from last `/validate-implementation` (run validate first) |
+| `/help` | Issues, PRs | Show command help |
+| `/status` | Issues, PRs | Show recent command history |
 
 ---
 
@@ -400,7 +405,52 @@ Re-runs the most recent command on this issue/PR.
 @numrh-saas /rerun
 ```
 
-You can also add `force` to any command to bypass idempotency:
+---
+
+### `/fix-pr` — Fix Issues in Pull Request
+
+PR-only command. Starts an agent workflow to fix issues in the current pull request (e.g. review feedback, build failures). Use on a **PR comment**; on an issue the bot will ask you to run it on the PR.
+
+**Usage:**
+```
+@numrh-saas /fix-pr
+```
+
+---
+
+### `/validate-implementation` — Validate Implementation vs Requirements
+
+Runs a validation workflow that checks whether the current implementation (PR changed files or branch) covers the issue requirements. The result is stored and can be used by `/fix-validate`. For best results, run this on a **PR comment** once the PR is open; on an issue-only thread there is no PR context.
+
+**Usage:**
+```
+@numrh-saas /validate-implementation
+```
+
+**See also:** [VALIDATE_IMPLEMENTATION_CONTEXT.md](VALIDATE_IMPLEMENTATION_CONTEXT.md), [VALIDATE_IMPLEMENTATION_RESULT_JSON.md](VALIDATE_IMPLEMENTATION_RESULT_JSON.md).
+
+---
+
+### `/fix-validate` — Fix Gaps From Last Validation
+
+Uses the most recent `/validate-implementation` result for this issue/PR and starts an agent to fix the reported gaps. If no prior validation result exists, the bot posts a message asking you to run `/validate-implementation` first.
+
+**Usage:**
+```
+@numrh-saas /validate-implementation   # run first
+@numrh-saas /fix-validate              # then fix reported gaps
+```
+
+---
+
+### `/help` and `/status`
+
+- **`/help`** — Replies with a list of all commands and usage.
+- **`/status`** — Shows recent command history for this issue/PR.
+
+---
+
+You can add `force` to any command to bypass idempotency:
 ```
 @numrh-saas /review force
 ```

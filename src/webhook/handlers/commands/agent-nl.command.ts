@@ -3,8 +3,9 @@
  */
 
 import { container } from '../../../container.js';
-import { execCommand } from '../../../utils/shell.js';
 import { createPRCheckoutSnapshot } from '../../utils/activity-wrappers.js';
+import { commandRunComment } from '../../utils/webhook.helpers.js';
+import { getPRAndLinkedIssue } from '../../utils/pr-linked-issue.js';
 import type { CmdContext } from './types.js';
 
 export async function handleAgentNLCommand(ctx: CmdContext & { command: string }): Promise<void> {
@@ -27,13 +28,9 @@ export async function handleAgentNLCommand(ctx: CmdContext & { command: string }
   let resumeSessionId: string | undefined;
 
   if (isPR) {
-    const prView = await execCommand(`gh pr view ${issueNum} --repo ${repo} --json body,title,number,url`);
-    const prInfo = JSON.parse(prView.stdout || '{}');
-    const prBody = String(prInfo.body || '');
-    const issueMatch = prBody.match(/(?:fixes|closes|resolves|issue)\s*#(\d+)/i);
-    const linkedIssue = issueMatch ? parseInt(issueMatch[1], 10) : null;
-    if (linkedIssue) {
-      const sessionInfo = await sessionManager.getSessionInfo(repo, linkedIssue);
+    const { linkedIssueNumber } = await getPRAndLinkedIssue(repo, issueNum);
+    if (linkedIssueNumber) {
+      const sessionInfo = await sessionManager.getSessionInfo(repo, linkedIssueNumber);
       if (sessionInfo?.snapshotWorkspacePath) {
         runPath = sessionInfo.snapshotWorkspacePath;
         resumeSessionId = sessionInfo.sessionId ?? undefined;
@@ -53,7 +50,7 @@ export async function handleAgentNLCommand(ctx: CmdContext & { command: string }
 
   try {
     const responseText = await agentService.spawnAgentAndCollectResponse(prompt, runPath, { timeout: 10 * 60 * 1000, resumeSessionId });
-    await githubService.postComment(repo, issueNum, `${responseText.substring(0, 50000)}\n\n<!-- numrh-saas:command-run -->`);
+    await githubService.postComment(repo, issueNum, commandRunComment(responseText.substring(0, 50000)));
     await commandRunService.markDone(workspacePath, commandKey, { url: null, json: { kind: command.slice(1) } });
   } finally {
     if (cleanup && runPath && runPath !== workspacePath) {

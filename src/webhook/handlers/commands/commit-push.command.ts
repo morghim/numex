@@ -6,7 +6,8 @@ import { container } from '../../../container.js';
 import { config } from '../../../config/index.js';
 import { execCommand, escapeShell } from '../../../utils/shell.js';
 import { logger } from '../../../utils/logger.js';
-import { stripMentionAndCommand } from '../../utils/webhook.helpers.js';
+import { stripMentionAndCommand, commandRunComment } from '../../utils/webhook.helpers.js';
+import { getPRAndLinkedIssue } from '../../utils/pr-linked-issue.js';
 import { buildGitRemoteUrl } from '../../../services/github.js';
 import { resolveSnapshotWorkspaceForIssue, createPRCheckoutSnapshot } from '../../utils/activity-wrappers.js';
 import type { CmdContext } from './types.js';
@@ -25,7 +26,7 @@ export async function handleCommitPushCommand(ctx: CmdContext): Promise<void> {
   if (!commitMessage) {
     logger.warn('⚠️ [/commit-push] No commit message provided');
     await githubService.postComment(repo, issueNum,
-      `⚠️ **Commit message required**\n\nPlease provide a commit message after the command:\n\`@numrh-saas /commit-push Your commit message here\`\n\n<!-- numrh-saas:command-run -->`
+      commandRunComment('⚠️ **Commit message required**\n\nPlease provide a commit message after the command:\n`@numrh-saas /commit-push Your commit message here`')
     );
     await commandRunService.markDone(workspacePath, commandKey, { url: null, json: { kind: 'commit-push', skipped: true, reason: 'no_commit_message' } });
     return;
@@ -38,15 +39,11 @@ export async function handleCommitPushCommand(ctx: CmdContext): Promise<void> {
 
   if (isPR) {
     logger.info(`📝 [/commit-push] PR mode — resolving workspace for PR #${issueNum}`);
-    const prView = await execCommand(`gh pr view ${issueNum} --repo ${repo} --json body,title,number,url,headRefName`);
-    const prInfo = JSON.parse(prView.stdout || '{}');
-    const prBody = String(prInfo.body || '');
-    const issueMatch = prBody.match(/(?:fixes|closes|resolves|issue)\s*#(\d+)/i);
-    const linkedIssue = issueMatch ? parseInt(issueMatch[1], 10) : null;
-    logger.info(`📝 [/commit-push] Linked issue: ${linkedIssue || 'none'}`);
+    const { linkedIssueNumber } = await getPRAndLinkedIssue(repo, issueNum);
+    logger.info(`📝 [/commit-push] Linked issue: ${linkedIssueNumber ?? 'none'}`);
 
-    if (linkedIssue) {
-      const sessionInfo = await sessionManager.getSessionInfo(repo, linkedIssue);
+    if (linkedIssueNumber) {
+      const sessionInfo = await sessionManager.getSessionInfo(repo, linkedIssueNumber);
       if (sessionInfo?.snapshotWorkspacePath) {
         runPath = sessionInfo.snapshotWorkspacePath;
         logger.info(`📝 [/commit-push] Using session snapshot workspace: ${runPath}`);
@@ -78,7 +75,7 @@ export async function handleCommitPushCommand(ctx: CmdContext): Promise<void> {
   try {
     try { await execCommand(`cd ${escapeShell(runPath)} && git rev-parse --git-dir > /dev/null 2>&1`); } catch {
       logger.error(`❌ [/commit-push] Not a git repository: ${runPath}`);
-      await githubService.postComment(repo, issueNum, `❌ **Not a git repository**\n\nThe workspace path is not a git repository: \`${runPath}\`\n\n<!-- numrh-saas:command-run -->`);
+      await githubService.postComment(repo, issueNum, commandRunComment(`❌ **Not a git repository**\n\nThe workspace path is not a git repository: \`${runPath}\``));
       await commandRunService.markFailed(workspacePath, commandKey, { message: 'Not a git repository', details: { runPath } });
       return;
     }
@@ -86,7 +83,7 @@ export async function handleCommitPushCommand(ctx: CmdContext): Promise<void> {
     const statusResult = await execCommand(`cd ${escapeShell(runPath)} && git status --porcelain`);
     if (!statusResult.stdout.trim()) {
       logger.info('ℹ️ [/commit-push] No uncommitted changes found');
-      await githubService.postComment(repo, issueNum, `ℹ️ **No changes to commit**\n\nThere are no uncommitted changes in the workspace.\n\n<!-- numrh-saas:command-run -->`);
+      await githubService.postComment(repo, issueNum, commandRunComment('ℹ️ **No changes to commit**\n\nThere are no uncommitted changes in the workspace.'));
       await commandRunService.markDone(workspacePath, commandKey, { url: null, json: { kind: 'commit-push', skipped: true, reason: 'no_changes' } });
       return;
     }
@@ -96,7 +93,7 @@ export async function handleCommitPushCommand(ctx: CmdContext): Promise<void> {
     const statusAfterStage = await execCommand(`cd ${escapeShell(runPath)} && git status --porcelain`);
     if (!statusAfterStage.stdout.trim()) {
       logger.info('ℹ️ [/commit-push] No changes after staging');
-      await githubService.postComment(repo, issueNum, `ℹ️ **No changes to commit**\n\nNo changes were staged for commit.\n\n<!-- numrh-saas:command-run -->`);
+      await githubService.postComment(repo, issueNum, commandRunComment('ℹ️ **No changes to commit**\n\nNo changes were staged for commit.'));
       await commandRunService.markDone(workspacePath, commandKey, { url: null, json: { kind: 'commit-push', skipped: true, reason: 'no_changes_after_stage' } });
       return;
     }
@@ -121,7 +118,7 @@ export async function handleCommitPushCommand(ctx: CmdContext): Promise<void> {
       const pushErrorMsg = pushError instanceof Error ? pushError.message : String(pushError);
       logger.error(`❌ [/commit-push] Push failed: ${pushErrorMsg}`, { branchName, runPath });
       await githubService.postComment(repo, issueNum,
-        `❌ **Push failed**\n\nError: ${pushErrorMsg}\n\nBranch: \`${branchName}\`\n\n<!-- numrh-saas:command-run -->`
+        commandRunComment(`❌ **Push failed**\n\nError: ${pushErrorMsg}\n\nBranch: \`${branchName}\``)
       );
       await commandRunService.markFailed(workspacePath, commandKey, { message: 'Push failed', details: { branchName, error: pushErrorMsg } });
       return;
@@ -129,13 +126,13 @@ export async function handleCommitPushCommand(ctx: CmdContext): Promise<void> {
 
     logger.info(`✅ [/commit-push] Successfully committed and pushed`, { branchName, commitMessage, runPath });
     await githubService.postComment(repo, issueNum,
-      `✅ **Commit and push successful**\n\n- **Commit message:** \`${commitMessage}\`\n- **Branch:** \`${branchName}\`\n\n<!-- numrh-saas:command-run -->`
+      commandRunComment(`✅ **Commit and push successful**\n\n- **Commit message:** \`${commitMessage}\`\n- **Branch:** \`${branchName}\``)
     );
     await commandRunService.markDone(workspacePath, commandKey, { url: null, json: { kind: 'commit-push', branchName, commitMessage, success: true } });
   } catch (err: unknown) {
     const errorMsg = err instanceof Error ? err.message : String(err);
     logger.error(`❌ [/commit-push] Command failed: ${errorMsg}`, { runPath, repo, issueNum });
-    await githubService.postComment(repo, issueNum, `❌ **Commit-push failed**\n\nError: ${errorMsg}\n\n<!-- numrh-saas:command-run -->`);
+    await githubService.postComment(repo, issueNum, commandRunComment(`❌ **Commit-push failed**\n\nError: ${errorMsg}`));
     await commandRunService.markFailed(workspacePath, commandKey, { message: errorMsg, details: { runPath } });
   } finally {
     if (cleanup && runPath && runPath !== workspacePath) {

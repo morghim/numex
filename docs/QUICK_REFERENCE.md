@@ -27,6 +27,11 @@ Use these in **Issue/PR comments**: `@numrh-saas /command`.
 | `/summarize` | Issues, PRs | Summarize thread |
 | `/closeout` | Issues, PRs | Write closeout notes |
 | `/rerun` | Issues, PRs | Re-run last command |
+| `/fix-pr` | PRs only | Fix issues in the PR |
+| `/validate-implementation` | Issues, PRs | Check if implementation covers requirements |
+| `/fix-validate` | Issues, PRs | Fix gaps from last /validate-implementation (run validate first) |
+| `/help` | Issues, PRs | Show command help |
+| `/status` | Issues, PRs | Show recent command history |
 
 **Idempotency**: Repeating the same command returns "Already processed". Use `/rerun` or add `force`.
 
@@ -70,6 +75,12 @@ npm run cli task move <task-id> done --workspace ./workspaces/my-project
 
 # View task details
 npm run cli task show <task-id> --workspace ./workspaces/my-project
+
+# Analyze task (scope, suggestions)
+npm run cli task analyze <task-id> --workspace ./workspaces/my-project
+
+# Start backlog processing for a task
+npm run cli task start-backlog <task-id> --workspace ./workspaces/my-project
 ```
 
 ### Project Management / إدارة المشاريع
@@ -83,6 +94,12 @@ npm run cli project show <name> --workspace ./workspaces/my-project
 
 # Add new project
 npm run cli project add <name> <owner/repo> <workspace-path>
+
+# Remove project, show status, configure GitHub, automation
+npm run cli project remove <name>
+npm run cli project status <name> --workspace ./workspaces/my-project
+npm run cli project configure-github <name> --workspace ./workspaces/my-project
+npm run cli project automation show --workspace ./workspaces/my-project
 ```
 
 ### Agent Management / إدارة الوكلاء
@@ -98,6 +115,26 @@ npm run cli agent show <agent-id> --workspace ./workspaces/my-project
 # Enable/disable agents
 npm run cli agent enable <agent-id> --workspace ./workspaces/my-project
 npm run cli agent disable <agent-id> --workspace ./workspaces/my-project
+
+# Ask agent a question (codebase + optional KB context)
+npm run cli agent ask "your question?" --workspace ./workspaces/my-project
+npm run cli agent ask "question?" --no-kb --workspace ./workspaces/my-project
+
+# List todos for an agent
+npm run cli agent todos <agent-id> --workspace ./workspaces/my-project
+
+# Check MCP tool availability
+npm run cli agent check-mcp --workspace ./workspaces/my-project
+
+# Run complex multi-agent workflow (planner → implementer → verifier → QA → security)
+npm run cli agent complex-workflow <task-id> --workspace ./workspaces/my-project
+# or: npm run cli agent cw <task-id> --workspace ./workspaces/my-project
+
+# Add default agents (planner, implementer, verifier, qa, security)
+npm run cli agent add-default --workspace ./workspaces/my-project
+
+# Create agent interactively
+npm run cli agent create --workspace ./workspaces/my-project
 ```
 
 ### Skills / المهارات
@@ -184,11 +221,69 @@ npm run cli project status <name> --workspace ./workspaces/my-project
 # Sync status
 npm run cli sync status --workspace ./workspaces/my-project
 
-# Workflow status
+# Workflow list, status, cancel, retry
 npm run cli workflow list
 npm run cli workflow status <workflow-id>
+npm run cli workflow cancel <workflow-id>
+npm run cli workflow retry <workflow-id>
 
-# Temporal UI
+# Discovery and planning workflows
+npm run cli workflow discovery <issue-number> --workspace ./workspaces/my-project
+npm run cli workflow discuss <issue-number> --workspace ./workspaces/my-project
+npm run cli workflow create-issues-from-plan <issue-number> --workspace ./workspaces/my-project
+
+# Scheduler (start/stop periodic workflows)
+npm run cli workflow scheduler:start --workspace ./workspaces/my-project
+npm run cli workflow scheduler:stop --workspace ./workspaces/my-project
+```
+
+### Status, Session, Workspace / الحالة، الجلسة، مساحة العمل
+
+```bash
+# Status: agents, sessions, tasks, PRs, or all
+npm run cli status agents
+npm run cli status sessions
+npm run cli status tasks
+npm run cli status pr
+npm run cli status all
+
+# Session: create or get
+npm run cli session new --workspace ./workspaces/my-project
+npm run cli session get <session-id> --workspace ./workspaces/my-project
+
+# Workspace: list, info, create, cleanup
+npm run cli workspace list
+npm run cli workspace info --workspace ./workspaces/my-project
+npm run cli workspace create <path>
+npm run cli workspace cleanup --workspace ./workspaces/my-project
+```
+
+### Backlog & Backlog Processor / قائمة المهام والمعالج
+
+```bash
+# Backlog: add, epic, smart-add, list, move, add-multiple
+npm run cli backlog add "Title" --workspace ./workspaces/my-project
+npm run cli backlog epic "Epic title" --workspace ./workspaces/my-project
+npm run cli backlog smart-add "Description" --workspace ./workspaces/my-project
+npm run cli backlog list --workspace ./workspaces/my-project
+npm run cli backlog move <item-id> <state> --workspace ./workspaces/my-project
+npm run cli backlog add-multiple --workspace ./workspaces/my-project
+
+# Backlog processor (background processor)
+npm run cli backlog-processor start --workspace ./workspaces/my-project
+npm run cli backlog-processor status --workspace ./workspaces/my-project
+```
+
+### Skill create & apply / إنشاء المهارة وتطبيقها
+
+```bash
+npm run cli skill create <name> --workspace ./workspaces/my-project
+npm run cli skill apply <name> --workspace ./workspaces/my-project
+```
+
+### Temporal UI
+
+```bash
 open http://localhost:8080
 ```
 

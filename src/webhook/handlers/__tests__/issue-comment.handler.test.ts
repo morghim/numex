@@ -45,6 +45,7 @@ vi.mock('../../../config/index.js', () => ({
 
 vi.mock('../../utils/webhook.helpers.js', () => ({
   parseMentionCommand: vi.fn(),
+  COMMAND_RUN_MARKER: '<!-- numrh-saas:command-run -->',
 }));
 
 vi.mock('../../../utils/logger.js', () => ({

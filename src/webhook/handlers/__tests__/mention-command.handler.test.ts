@@ -57,6 +57,9 @@ vi.mock('../../utils/webhook.helpers.js', () => ({
   formatAlreadyProcessed: vi.fn().mockReturnValue('already processed'),
   formatProcessing: vi.fn().mockReturnValue('processing'),
   formatStatus: vi.fn().mockReturnValue('status report'),
+  formatHelp: vi.fn().mockReturnValue('help text'),
+  commandRunComment: vi.fn((s: string) => s),
+  COMMAND_RUN_MARKER: '<!-- numrh-saas:command-run -->',
 }));
 
 vi.mock('../../../services/command-run.service.js', () => ({
@@ -68,7 +71,15 @@ vi.mock('../../../services/command-run.service.js', () => ({
   getCommandKeyCommand: vi.fn((cmd: string) => (cmd === '/proceed-to-plan' ? '/plan' : cmd)),
 }));
 
-// Mock all command handlers
+// Mock command handler registry (factory)
+const mockHandler = vi.fn().mockResolvedValue(undefined);
+vi.mock('../commands/registry.js', () => ({
+  commandHandlerRegistry: {
+    getHandler: vi.fn(() => mockHandler),
+  },
+}));
+
+// Mock all command handlers (for tests that assert on handler calls via registry)
 vi.mock('../commands/index.js', () => ({
   handlePlanCommand: vi.fn(),
   handleContinueCommand: vi.fn(),
@@ -91,14 +102,7 @@ vi.mock('../commands/index.js', () => ({
 import { handleMentionCommandFromIssueComment } from '../mention-command.handler.js';
 import { parseMentionCommand, stripMentionAndCommand, isBotUser } from '../../utils/webhook.helpers.js';
 import { container } from '../../../container.js';
-import {
-  handlePlanCommand,
-  handleReviewCommand,
-  handleFixCommand,
-  handleImplementCommand,
-  handleValidateImplementationCommand,
-  handleFixValidateCommand,
-} from '../commands/index.js';
+import { commandHandlerRegistry } from '../commands/registry.js';
 
 // Access mocked services via the mocked container
 const mockGithubService = container.github as any;
@@ -119,7 +123,8 @@ describe('handleMentionCommandFromIssueComment', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    // Re-set mock return values after clearAllMocks
+    mockHandler.mockResolvedValue(undefined);
+    (commandHandlerRegistry.getHandler as ReturnType<typeof vi.fn>).mockReturnValue(mockHandler);
     (parseMentionCommand as any).mockReturnValue({ command: '/plan', force: false });
     (stripMentionAndCommand as any).mockReturnValue('');
     (isBotUser as any).mockReturnValue(false);
@@ -164,7 +169,8 @@ describe('handleMentionCommandFromIssueComment', () => {
   it('should dispatch /plan to handlePlanCommand', async () => {
     (parseMentionCommand as any).mockReturnValue({ command: '/plan', force: false });
     await handleMentionCommandFromIssueComment(basePayload);
-    expect(handlePlanCommand).toHaveBeenCalledWith(
+    expect(commandHandlerRegistry.getHandler).toHaveBeenCalledWith('/plan');
+    expect(mockHandler).toHaveBeenCalledWith(
       expect.objectContaining({
         repo: 'owner/repo',
         issueNum: 42,
@@ -178,7 +184,7 @@ describe('handleMentionCommandFromIssueComment', () => {
     (parseMentionCommand as any).mockReturnValue({ command: '/proceed-to-plan', force: false });
     mockCommandRunService.start.mockResolvedValue({ command: '/proceed-to-plan', status: 'running' });
     await handleMentionCommandFromIssueComment(basePayload);
-    expect(handlePlanCommand).toHaveBeenCalledWith(
+    expect(mockHandler).toHaveBeenCalledWith(
       expect.objectContaining({
         repo: 'owner/repo',
         issueNum: 42,
@@ -196,7 +202,7 @@ describe('handleMentionCommandFromIssueComment', () => {
     );
     await handleMentionCommandFromIssueComment(basePayload);
     expect(mockGithubService.postComment).toHaveBeenCalledWith('owner/repo', 42, 'already processed');
-    expect(handlePlanCommand).not.toHaveBeenCalled();
+    expect(mockHandler).not.toHaveBeenCalled();
     expect(mockCommandRunService.start).not.toHaveBeenCalled();
   });
 
@@ -204,28 +210,28 @@ describe('handleMentionCommandFromIssueComment', () => {
     (parseMentionCommand as any).mockReturnValue({ command: '/review', force: false });
     mockCommandRunService.start.mockResolvedValue({ command: '/review', status: 'running' });
     await handleMentionCommandFromIssueComment(basePayload);
-    expect(handleReviewCommand).toHaveBeenCalled();
+    expect(mockHandler).toHaveBeenCalled();
   });
 
   it('should dispatch /fix to handleFixCommand', async () => {
     (parseMentionCommand as any).mockReturnValue({ command: '/fix', force: false });
     mockCommandRunService.start.mockResolvedValue({ command: '/fix', status: 'running' });
     await handleMentionCommandFromIssueComment(basePayload);
-    expect(handleFixCommand).toHaveBeenCalled();
+    expect(mockHandler).toHaveBeenCalled();
   });
 
   it('should dispatch /implement to handleImplementCommand', async () => {
     (parseMentionCommand as any).mockReturnValue({ command: '/implement', force: false });
     mockCommandRunService.start.mockResolvedValue({ command: '/implement', status: 'running' });
     await handleMentionCommandFromIssueComment(basePayload);
-    expect(handleImplementCommand).toHaveBeenCalled();
+    expect(mockHandler).toHaveBeenCalled();
   });
 
   it('should dispatch /validate-implementation to handleValidateImplementationCommand', async () => {
     (parseMentionCommand as any).mockReturnValue({ command: '/validate-implementation', force: false });
     mockCommandRunService.start.mockResolvedValue({ command: '/validate-implementation', status: 'running' });
     await handleMentionCommandFromIssueComment(basePayload);
-    expect(handleValidateImplementationCommand).toHaveBeenCalledWith(
+    expect(mockHandler).toHaveBeenCalledWith(
       expect.objectContaining({
         repo: 'owner/repo',
         issueNum: 42,
@@ -239,7 +245,7 @@ describe('handleMentionCommandFromIssueComment', () => {
     (parseMentionCommand as any).mockReturnValue({ command: '/fix-validate', force: false });
     mockCommandRunService.start.mockResolvedValue({ command: '/fix-validate', status: 'running' });
     await handleMentionCommandFromIssueComment(basePayload);
-    expect(handleFixValidateCommand).toHaveBeenCalledWith(
+    expect(mockHandler).toHaveBeenCalledWith(
       expect.objectContaining({
         repo: 'owner/repo',
         issueNum: 42,
@@ -255,14 +261,14 @@ describe('handleMentionCommandFromIssueComment', () => {
       issue: { number: 42, pull_request: { url: 'https://api.github.com/pr/42' } },
     };
     await handleMentionCommandFromIssueComment(prPayload);
-    expect(handlePlanCommand).toHaveBeenCalledWith(
+    expect(mockHandler).toHaveBeenCalledWith(
       expect.objectContaining({ isPR: true })
     );
   });
 
   it('should use config.workspacePath when no workspacePath provided', async () => {
     await handleMentionCommandFromIssueComment({ ...basePayload, workspacePath: undefined as any });
-    expect(handlePlanCommand).toHaveBeenCalledWith(
+    expect(mockHandler).toHaveBeenCalledWith(
       expect.objectContaining({ workspacePath: '/default/workspace' })
     );
   });
@@ -275,7 +281,7 @@ describe('handleMentionCommandFromIssueComment', () => {
     await handleMentionCommandFromIssueComment(basePayload);
 
     expect(mockGithubService.postComment).toHaveBeenCalledWith('owner/repo', 42, 'already processed');
-    expect(handlePlanCommand).not.toHaveBeenCalled();
+    expect(mockHandler).not.toHaveBeenCalled();
   });
 
   it('should handle /status command', async () => {
@@ -289,7 +295,7 @@ describe('handleMentionCommandFromIssueComment', () => {
   });
 
   it('should handle command errors gracefully', async () => {
-    (handlePlanCommand as any).mockRejectedValue(new Error('workflow failed'));
+    mockHandler.mockRejectedValue(new Error('workflow failed'));
     await handleMentionCommandFromIssueComment(basePayload);
 
     expect(mockCommandRunService.markFailed).toHaveBeenCalledWith(
@@ -328,7 +334,7 @@ describe('handleMentionCommandFromIssueComment', () => {
       42,
       expect.stringContaining('approved')
     );
-    expect(handlePlanCommand).not.toHaveBeenCalled();
+    expect(mockHandler).not.toHaveBeenCalled();
   });
 
   it('should update stored validation result and post comment for /reject-plan (human validation path)', async () => {
@@ -350,6 +356,6 @@ describe('handleMentionCommandFromIssueComment', () => {
       42,
       expect.stringContaining('rejected')
     );
-    expect(handlePlanCommand).not.toHaveBeenCalled();
+    expect(mockHandler).not.toHaveBeenCalled();
   });
 });

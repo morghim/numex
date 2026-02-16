@@ -6,6 +6,7 @@
 
 import { container } from '../../../container.js';
 import { parseValidateImplementationResult } from '../../../contracts/validate-implementation.contract.js';
+import { commandRunComment } from '../../utils/webhook.helpers.js';
 import { startAgentWorkflowForIssue } from '../workflow.handler.js';
 import type { CmdContext } from './types.js';
 
@@ -30,7 +31,7 @@ export async function handleFixValidateCommand(ctx: CmdContext): Promise<void> {
     await githubService.postComment(
       repo,
       issueNum,
-      `⚠️ **Run /validate-implementation first**\n\nNo validation result found for this ${isPR ? 'PR' : 'issue'}. Comment \`@numrh-saas /validate-implementation\` to check if the implementation covers the requirements, then run \`/fix-validate\` to fix any gaps.\n\n<!-- numrh-saas:command-run -->`
+      commandRunComment(`⚠️ **Run /validate-implementation first**\n\nNo validation result found for this ${isPR ? 'PR' : 'issue'}. Comment \`@numrh-saas /validate-implementation\` to check if the implementation covers the requirements, then run \`/fix-validate\` to fix any gaps.`)
     );
     await commandRunService.markDone(workspacePath, commandKey, {
       url: null,
@@ -65,7 +66,7 @@ export async function handleFixValidateCommand(ctx: CmdContext): Promise<void> {
   await githubService.postComment(
     repo,
     issueNum,
-    `🤖 **Fix-validate started**${runAtNote}\n\nWorkflow ID: \`${workflowId}\`\n\nThe agent will address the ${result.gaps.length} gap(s) from the last /validate-implementation.\n\n<!-- numrh-saas:command-run -->`
+    commandRunComment(`🤖 **Fix-validate started**${runAtNote}\n\nWorkflow ID: \`${workflowId}\`\n\nThe agent will address the ${result.gaps.length} gap(s) from the last /validate-implementation.`)
   );
   await commandRunService.markDone(workspacePath, commandKey, {
     url: null,

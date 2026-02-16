@@ -3,8 +3,8 @@
  */
 
 import { container } from '../../../container.js';
-import { execCommand } from '../../../utils/shell.js';
-import { stripMentionAndCommand } from '../../utils/webhook.helpers.js';
+import { stripMentionAndCommand, commandRunComment } from '../../utils/webhook.helpers.js';
+import { getPRAndLinkedIssue } from '../../utils/pr-linked-issue.js';
 import { getIssueDetailsForPrompt } from '../../utils/activity-wrappers.js';
 import { startAgentWorkflowForIssue } from '../workflow.handler.js';
 import type { CmdContext } from './types.js';
@@ -18,37 +18,30 @@ export async function handleImplementCommand(ctx: CmdContext): Promise<void> {
 
   if (isPR) {
     const prNumber = issueNum;
-    const prView = await execCommand(`gh pr view ${prNumber} --repo ${repo} --json body,title,number,url`);
-    const prInfo = JSON.parse(prView.stdout || '{}');
-    const prBody = String(prInfo.body || '');
-    const prTitle = String(prInfo.title || `PR #${prNumber}`);
-    const issueMatch = prBody.match(/(?:fixes|closes|resolves|issue)\s*#(\d+)/i);
-    const linkedIssue = issueMatch ? parseInt(issueMatch[1], 10) : null;
+    const { pr, linkedIssueNumber, linkedIssue } = await getPRAndLinkedIssue(repo, prNumber);
 
-    if (!linkedIssue) {
+    if (!linkedIssueNumber || !linkedIssue) {
       await githubService.postComment(repo, issueNum,
-        `⚠️ **/implement needs a linked issue**\n\nI couldn't find a linked issue in the PR body (e.g., "Fixes #123"). Please add one, or run \`@numrh-saas /implement\` on the issue.\n\n<!-- numrh-saas:command-run -->`
+        commandRunComment('⚠️ **/implement needs a linked issue**\n\nI couldn\'t find a linked issue in the PR body (e.g., "Fixes #123"). Please add one, or run `@numrh-saas /implement` on the issue.')
       );
       await commandRunService.markDone(workspacePath, commandKey, { url: null, json: { kind: 'implement', skipped: true, reason: 'no_linked_issue', prNumber } });
       return;
     }
 
-    const issueView = await execCommand(`gh issue view ${linkedIssue} --repo ${repo} --json title,body,number,url`);
-    const issueInfo = JSON.parse(issueView.stdout || '{}');
     const prompt = [
-      `Implement the requested work for Issue #${linkedIssue} (triggered from PR #${prNumber}).`, '',
-      `PR Title: ${prTitle}`, prInfo.url ? `PR URL: ${String(prInfo.url)}` : '',
+      `Implement the requested work for Issue #${linkedIssueNumber} (triggered from PR #${prNumber}).`, '',
+      `PR Title: ${pr.title}`, pr.url ? `PR URL: ${pr.url}` : '',
       extra ? `Extra instructions from user comment:\n${extra}` : '', '',
-      `Issue Title: ${String(issueInfo.title || `Issue #${linkedIssue}`)}`,
-      issueInfo.url ? `Issue URL: ${String(issueInfo.url)}` : '',
-      issueInfo.body ? `Issue Description:\n${String(issueInfo.body)}` : 'Issue Description: (empty)',
+      `Issue Title: ${linkedIssue.title}`,
+      linkedIssue.url ? `Issue URL: ${linkedIssue.url}` : '',
+      linkedIssue.body ? `Issue Description:\n${linkedIssue.body}` : 'Issue Description: (empty)',
     ].filter(Boolean).join('\n');
 
-    const workflowId = await startAgentWorkflowForIssue(repo, linkedIssue, issueInfo, prompt, '/implement', workspacePath);
+    const workflowId = await startAgentWorkflowForIssue(repo, linkedIssueNumber, linkedIssue, prompt, '/implement', workspacePath);
     await githubService.postComment(repo, issueNum,
-      `🤖 **Implementation started**\n\nLinked Issue: #${linkedIssue}\nWorkflow ID: \`${workflowId}\`\n\n<!-- numrh-saas:command-run -->`
+      commandRunComment(`🤖 **Implementation started**\n\nLinked Issue: #${linkedIssueNumber}\nWorkflow ID: \`${workflowId}\``)
     );
-    await commandRunService.markDone(workspacePath, commandKey, { url: null, json: { kind: 'implement', workflowId, linkedIssue, prNumber } });
+    await commandRunService.markDone(workspacePath, commandKey, { url: null, json: { kind: 'implement', workflowId, linkedIssue: linkedIssueNumber, prNumber } });
     return;
   }
 
@@ -60,6 +53,6 @@ export async function handleImplementCommand(ctx: CmdContext): Promise<void> {
     extra ? `Extra instructions from user comment:\n${extra}` : '',
   ].filter(Boolean).join('\n');
   const workflowId = await startAgentWorkflowForIssue(repo, issueNum, issue, issuePrompt, '/implement', workspacePath);
-  await githubService.postComment(repo, issueNum, `🤖 **Implementation started**\n\nWorkflow ID: \`${workflowId}\`\n\n<!-- numrh-saas:command-run -->`);
+  await githubService.postComment(repo, issueNum, commandRunComment(`🤖 **Implementation started**\n\nWorkflow ID: \`${workflowId}\``));
   await commandRunService.markDone(workspacePath, commandKey, { url: null, json: { kind: 'implement', workflowId, issueNumber: issueNum } });
 }
