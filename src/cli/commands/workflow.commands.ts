@@ -9,6 +9,7 @@ import { createTemporalClient } from '../../temporal/client.js';
 import { taskSchedulerWorkflow } from '../../temporal/workflows/task-scheduler.workflow.js';
 import { planningWorkflow } from '../../temporal/workflows/planning.workflow.js';
 import { getTemporalConfig } from '../../config/temporal.config.js';
+import { config } from '../../config/index.js';
 import { selectProject } from '../utils/prompts.js';
 import { container } from '../../container.js';
 import { getIssueDetailsForPrompt } from '../../webhook/utils/activity-wrappers.js';
@@ -192,6 +193,8 @@ export function registerWorkflowCommands(program: Command) {
             url: details.url,
             number: issueNum,
           },
+          // Issue #90: same as webhook — run create-issues-from-plan when enabled (gated on validation approval).
+          createIssuesAfterPlan: config.enableCreateIssuesFromPlan,
         };
 
         await client.workflow.start(planningWorkflow, {
