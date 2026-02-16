@@ -6,6 +6,13 @@ This doc captures design decisions and **unchanged** areas for the epic.
 
 ---
 
+## Discussion phase and “proceed to planning” trigger
+
+- **Discussion phase:** When `ENABLE_DISCUSSION_QA` is not `false`, non-command issue comments are routed to `handleIssueComment` (Q&A agent). Users can ask questions in the issue and get agent replies until they are ready to plan. Set `ENABLE_DISCUSSION_QA=false` to ignore non-command comments (mention-command only mode).
+- **“Proceed to planning” trigger:** Comment `@numrh-saas /proceed-to-plan` runs the same planning workflow as `/plan`. Use it when discussion is done and you want to generate the plan. See [WEBHOOK_COMMANDS.md](WEBHOOK_COMMANDS.md).
+
+---
+
 ## Design decisions — unchanged
 
 The following remain as previously decided; no design change.
