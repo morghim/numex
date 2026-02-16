@@ -104,6 +104,7 @@ export interface GitHubReview {
 export type MentionCommand =
   | '/review'
   | '/plan'
+  | '/proceed-to-plan'
   | '/fix'
   | '/fix-pr'
   | '/implement'

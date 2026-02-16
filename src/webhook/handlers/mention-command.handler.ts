@@ -133,6 +133,7 @@ export async function handleMentionCommandFromIssueComment(payload: MentionComma
   try {
     switch (parsed.command) {
       case '/plan':
+      case '/proceed-to-plan':
         await handlePlanCommand({ repo, issueNum, workspacePath, isPR, comment, commandKey, issue });
         return;
       case '/continue':

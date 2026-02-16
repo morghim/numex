@@ -21,6 +21,7 @@ Trigger commands by mentioning the bot in **GitHub Issue or PR comments**:
 | `/continue` | Issues, PRs | Resume existing session, continue work |
 | `/review` | PRs only | Comprehensive AI code review with inline comments |
 | `/plan` | Issues, PRs | Generate implementation plan with todos |
+| `/proceed-to-plan` | Issues, PRs | After discussion: proceed to planning (runs same planning workflow as `/plan`) |
 | `/build-and-fix` | Issues, PRs | Run build; if it fails, agent fixes and re-runs |
 | `/check` | Issues, PRs | Run safe checks (default: `yarn build`) |
 | `/tests` | Issues, PRs | Run tests; add `full` for `yarn test` too |
@@ -154,6 +155,19 @@ Creates a structured implementation plan with steps, todos, and file references.
 ```
 @numrh-saas /plan Focus on database schema changes
 ```
+
+---
+
+### `/proceed-to-plan` — Proceed to Planning (Issue #90)
+
+After a discussion phase, use this command to start the planning workflow. It runs the same planning workflow as `/plan` and is intended as the explicit “done with discussion, proceed to planning” trigger.
+
+**Usage:**
+```
+@numrh-saas /proceed-to-plan [optional focus area]
+```
+
+**Behavior:** Same as `/plan` — starts the planning workflow and posts the plan when complete. Idempotency is per command key (`/proceed-to-plan` is distinct from `/plan` for the same issue).
 
 ---
 

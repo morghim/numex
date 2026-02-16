@@ -140,6 +140,20 @@ describe('handleMentionCommandFromIssueComment', () => {
     );
   });
 
+  it('should dispatch /proceed-to-plan to handlePlanCommand', async () => {
+    (parseMentionCommand as any).mockReturnValue({ command: '/proceed-to-plan', force: false });
+    mockCommandRunService.start.mockResolvedValue({ command: '/proceed-to-plan', status: 'running' });
+    await handleMentionCommandFromIssueComment(basePayload);
+    expect(handlePlanCommand).toHaveBeenCalledWith(
+      expect.objectContaining({
+        repo: 'owner/repo',
+        issueNum: 42,
+        workspacePath: '/test/workspace',
+        isPR: false,
+      })
+    );
+  });
+
   it('should dispatch /review to handleReviewCommand', async () => {
     (parseMentionCommand as any).mockReturnValue({ command: '/review', force: false });
     mockCommandRunService.start.mockResolvedValue({ command: '/review', status: 'running' });
