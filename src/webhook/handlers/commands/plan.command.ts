@@ -70,6 +70,8 @@ export async function handlePlanCommand(ctx: CmdContext): Promise<void> {
     prDetails: isPR && filesSummary ? {
       files: filesSummary.files?.slice(0, 15).map((f) => ({ filename: f.filename, additions: f.additions, deletions: f.deletions })) || [],
     } : undefined,
+    // Issue #90: when enabled, workflow runs create-issues-from-plan after validation (gated on approved; rejected → no issues).
+    createIssuesAfterPlan: config.enableCreateIssuesFromPlan,
   };
 
   logger.info('Starting planning workflow', { workflowId, workspacePath, taskId: task.id, issueNum });

@@ -93,6 +93,18 @@ The following design questions are **closed** by the decisions in this doc and r
 
 ---
 
+## Integration: Comment → Q&A → /proceed-to-plan → plan → validate → create issues; validation rejected path
+
+**Implemented end-to-end:**
+
+1. **Comment → Q&A** — `issue_comment` webhook: if the comment is not a mention-command and `ENABLE_DISCUSSION_QA` is not `false`, the event is handled by `handleIssueComment` (Q&A agent); the agent replies in the issue. See `webhook.routes.ts` / `workspace-webhook.routes.ts` and `issue-comment.handler.ts`.
+2. **/proceed-to-plan → plan** — When the comment is a mention-command (e.g. `@numrh-saas /proceed-to-plan`), it is dispatched to `handleMentionCommandFromIssueComment` → `handlePlanCommand`, which starts `planningWorkflow` with `createIssuesAfterPlan: config.enableCreateIssuesFromPlan` so the workflow will run create-issues when validation is approved.
+3. **Plan → validate** — Inside `planningWorkflow`: after the planner runs, `validatePlanActivity` runs; its result (approved/rejected + reason) is stored via `savePlanValidationPendingActivity`. Human validation can later update the same row via `/approve-plan` or `/reject-plan`.
+4. **Validate → create issues** — After saving validation, the workflow calls `createIssuesFromPlanActivity` only when `input.createIssuesAfterPlan` is true (set from webhook/CLI using `config.enableCreateIssuesFromPlan`). The activity gates on `planValidationService.getOrSetWithTimeout`: only when the stored result is `approved` does it create GitHub issues from plan todos; otherwise it returns `created: 0` and `reason: <result>` (e.g. `rejected`).
+5. **Validation rejected path** — When validation is **rejected** (by automated validation or by human `/reject-plan`), the stored result is `rejected`. When `createIssuesFromPlanActivity` runs, it reads that result and returns immediately with `created: 0`, `reason: 'rejected'`; **no GitHub issues are created**. The plan and internal/MCP todos still exist; only the "create issues from plan" step is skipped.
+
+---
+
 ## Validation storage
 
 **Implemented:** DB table `plan_validations` (migration `015_plan_validations.sql`). Stores `validation_result` (pending | approved | rejected | skipped), `validation_result_at`, and `reason` per (project_id, task_id). The workflow saves a row after planning via `savePlanValidationPendingActivity`; human updates via `/approve-plan` / `/reject-plan` call `planValidationService.updateResult`. Create-issues is gated: `createIssuesFromPlanActivity` calls `planValidationService.getOrSetWithTimeout` and only runs when result is `approved` (timeout/skip config applies when no human result yet). See [PLAN_VALIDATION.md](PLAN_VALIDATION.md). Alternative (structured issue comment with marker) was not implemented; DB table chosen.
