@@ -108,6 +108,20 @@ export class GitHubService {
   }
 
   /**
+   * Add a label to a GitHub issue (or PR, since issues and PRs share the same number space).
+   * Issue #90: optional label when /proceed-to-plan is used.
+   */
+  async addIssueLabel(repo: string, issueNum: number, label: string): Promise<void> {
+    try {
+      const cmd = `gh issue edit ${issueNum} --repo ${escapeShell(repo)} --add-label ${escapeShell(label)}`;
+      await execCommand(cmd);
+      logger.info(`✅ Added label "${label}" to #${issueNum} in ${repo}`);
+    } catch (e: any) {
+      logger.warn(`⚠️ Could not add label to issue (non-fatal): ${e?.message ?? e}`);
+    }
+  }
+
+  /**
    * Post a comment to GitHub PR
    */
   async postPRComment(repo: string, prNumber: number, body: string): Promise<void> {

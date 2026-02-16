@@ -1,15 +1,16 @@
 /**
- * /plan command handler
+ * /plan command handler (and /proceed-to-plan — same flow, optional issue label).
  */
 
 import { container } from '../../../container.js';
+import { config } from '../../../config/index.js';
 import { logger } from '../../../utils/logger.js';
 import { stripMentionAndCommand } from '../../utils/webhook.helpers.js';
 import { getPRFilesSummary, getIssueDetailsForPrompt, getPRDetailsForPrompt } from '../../utils/activity-wrappers.js';
 import type { CmdContext } from './types.js';
 
 export async function handlePlanCommand(ctx: CmdContext): Promise<void> {
-  const { repo, issueNum, workspacePath, isPR, comment, commandKey } = ctx;
+  const { repo, issueNum, workspacePath, isPR, comment, commandKey, command } = ctx;
   const { githubService, commandRunService, taskService, projectService } = {
     githubService: container.github,
     commandRunService: container.commandRunService,
@@ -77,5 +78,13 @@ export async function handlePlanCommand(ctx: CmdContext): Promise<void> {
   await githubService.postComment(repo, issueNum,
     `🧭 **Planning started**\n\nWorkflow ID: \`${workflowId}\`\nTask ID: \`${task.id}\`\n\nPlanning workflow is running. The plan and todos will be posted when complete.\n\n<!-- numrh-saas:command-run -->`
   );
+  // Issue #90: optional label when /proceed-to-plan is used (e.g. "ready-for-planning")
+  if (command === '/proceed-to-plan' && config.proceedToPlanLabel) {
+    try {
+      await githubService.addIssueLabel(repo, issueNum, config.proceedToPlanLabel);
+    } catch (err: unknown) {
+      logger.warn('Could not add proceed-to-plan label (non-fatal)', { error: (err as Error)?.message });
+    }
+  }
   await commandRunService.markDone(workspacePath, commandKey, { url: null, json: { kind: 'plan', workflowId, taskId: task.id } });
 }
