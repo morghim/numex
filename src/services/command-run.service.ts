@@ -92,6 +92,23 @@ export class CommandRunService {
       dbManager.close();
     }
   }
+
+  async getRecentByTargetAndCommand(workspacePath: string, input: {
+    repo: string;
+    targetType: CommandTargetType;
+    targetNumber: number;
+    command: CommandType;
+    limit?: number;
+  }): Promise<CommandRun[]> {
+    const dbManager = createProjectDatabase(path.resolve(workspacePath));
+    await dbManager.initialize();
+    try {
+      const repo = new CommandRunRepository(dbManager);
+      return repo.getRecentByTargetAndCommand(input);
+    } finally {
+      dbManager.close();
+    }
+  }
  
   async markDone(workspacePath: string, commandKey: string, result: { url?: string | null; json?: Record<string, any> | null }): Promise<CommandRun | null> {
     const dbManager = createProjectDatabase(path.resolve(workspacePath));

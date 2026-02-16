@@ -27,7 +27,9 @@ export type CommandType =
   | '/explain'
   | '/summarize'
   | '/closeout'
-  | '/commit-push';
+  | '/commit-push'
+  | '/validate-implementation'
+  | '/fix-validate';
  
 export interface CommandRun {
   id: string;
@@ -91,6 +93,30 @@ export class CommandRunRepository {
       input.targetType,
       input.targetNumber,
       input.limit ?? 5
+    ) as any[];
+    return rows.map((r) => this.mapRow(r));
+  }
+
+  /** Most recent run for this target and command (e.g. for /fix-validate to load last /validate-implementation). */
+  getRecentByTargetAndCommand(input: {
+    repo: string;
+    targetType: CommandTargetType;
+    targetNumber: number;
+    command: CommandType;
+    limit?: number;
+  }): CommandRun[] {
+    const stmt = this.db.prepare(
+      `SELECT * FROM command_runs
+       WHERE repo = ? AND target_type = ? AND target_number = ? AND command = ?
+       ORDER BY created_at DESC
+       LIMIT ?`
+    );
+    const rows = stmt.all(
+      input.repo,
+      input.targetType,
+      input.targetNumber,
+      input.command,
+      input.limit ?? 1
     ) as any[];
     return rows.map((r) => this.mapRow(r));
   }

@@ -123,6 +123,8 @@ export type MentionCommand =
   | '/summarize'
   | '/closeout'
   | '/commit-push'
+  | '/validate-implementation'
+  | '/fix-validate'
   | '/help';
 
 export type ParsedCommand = {

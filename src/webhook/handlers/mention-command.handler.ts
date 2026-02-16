@@ -35,6 +35,8 @@ import {
   handleAgentNLCommand,
   handleFixCommand,
   handleFixPRCommand,
+  handleValidateImplementationCommand,
+  handleFixValidateCommand,
   handleCommitPushCommand,
 } from './commands/index.js';
 
@@ -174,6 +176,12 @@ export async function handleMentionCommandFromIssueComment(payload: MentionComma
         return;
       case '/fix-pr':
         await handleFixPRCommand({ repo, issueNum, workspacePath, isPR, commandKey });
+        return;
+      case '/validate-implementation':
+        await handleValidateImplementationCommand({ repo, issueNum, workspacePath, isPR, commandKey, issue });
+        return;
+      case '/fix-validate':
+        await handleFixValidateCommand({ repo, issueNum, workspacePath, isPR, commandKey, issue });
         return;
       case '/commit-push':
         await handleCommitPushCommand({ repo, issueNum, workspacePath, isPR, comment, commandKey });

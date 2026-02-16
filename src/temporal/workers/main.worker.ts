@@ -32,6 +32,7 @@ import * as backlogProcessorActivities from '../activities/backlog-processor.act
 import * as sessionActivities from '../activities/session.activities.js';
 import * as planValidationActivities from '../activities/plan-validation.activities.js';
 import * as prReviewActivities from '../activities/pr-review.activities.js';
+import * as validateImplementationActivities from '../activities/validate-implementation.activities.js';
 import * as learningActivities from '../activities/learning.activities.js';
 import * as kpiActivities from '../activities/kpi.activities.js';
 import * as experienceActivities from '../activities/experience.activities.js';
@@ -180,6 +181,8 @@ async function run() {
       connectSessionToIssueActivity: sessionActivities.connectSessionToIssueActivity,
       // Plan validation activities
       validatePlanActivity: planValidationActivities.validatePlanActivity,
+      // Validate implementation activities
+      runValidateImplementationActivity: validateImplementationActivities.runValidateImplementationActivity,
       // Task activities
       updateTaskStateActivity: taskActivities.updateTaskStateActivity,
       assignTaskActivity: taskActivities.assignTaskActivity,

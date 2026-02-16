@@ -18,4 +18,6 @@ export { handleSecurityCommand } from './security.command.js';
 export { handleAgentNLCommand } from './agent-nl.command.js';
 export { handleFixCommand } from './fix.command.js';
 export { handleFixPRCommand } from './fix-pr.command.js';
+export { handleValidateImplementationCommand } from './validate-implementation.command.js';
+export { handleFixValidateCommand } from './fix-validate.command.js';
 export { handleCommitPushCommand } from './commit-push.command.js';
