@@ -92,8 +92,6 @@ const { validatePlanActivity } = proxyActivities<typeof planValidationActivities
 
 const GITHUB_COMMENT_SAFE_MAX = 50000;
 const PLAN_CHUNK_MAX = 47000;
-/** Max iterations for cover-gaps loop (revise plan then re-validate when validation returns gaps) */
-const PLAN_COVER_GAPS_MAX_ITERATIONS = 2;
 
 function splitPlanIntoChunks(text: string, maxLength = PLAN_CHUNK_MAX): string[] {
   const source = String(text || '').trim();
@@ -135,41 +133,6 @@ function splitPlanIntoChunks(text: string, maxLength = PLAN_CHUNK_MAX): string[]
   }
 
   return chunks;
-}
-
-/**
- * Build prompt for planner to revise the plan using validation gaps (description + suggestedFix).
- * Used in cover-gaps loop; deterministic for workflow replay.
- */
-function buildRevisePlanPrompt(
-  currentPlan: string,
-  gaps: PlanValidationGap[],
-  taskTitle: string,
-  taskDescription?: string
-): string {
-  const gapsBlock = gaps
-    .map(
-      (g, i) =>
-        `${i + 1}. ${g.severity ? `[${g.severity}] ` : ''}${g.description}${g.suggestedFix ? ` — Suggested fix: ${g.suggestedFix}` : ''}`
-    )
-    .join('\n');
-  return [
-    'Revise the following execution plan to address the validation gaps listed below.',
-    'Keep the same structure (## Plan, ## Files to inspect, ## Risks, ## Test plan, ## Rollback, ## Todos).',
-    '',
-    '---',
-    '## Current plan',
-    currentPlan,
-    '---',
-    '## Validation gaps to address',
-    gapsBlock,
-    '',
-    'Output the revised plan in the same format. Use these headings: ## Plan, ## Files to inspect, ## Risks, ## Test plan, ## Rollback, ## Todos.',
-    taskTitle ? `Context: Task title: ${taskTitle}` : '',
-    taskDescription ? `Task description: ${taskDescription}` : '',
-  ]
-    .filter(Boolean)
-    .join('\n');
 }
 
 export interface PlanningWorkflowInput {
@@ -605,66 +568,7 @@ export async function planningWorkflow(
       validationGaps = []; // ensure empty on any failure
     }
 
-    // Step 6b: Cover-gaps loop — when validation reported gaps, revise plan up to PLAN_COVER_GAPS_MAX_ITERATIONS times.
-    let currentPlan = safePlanForTodoExtraction;
-    let iteration = 0;
-    while (validationGaps.length > 0 && iteration < PLAN_COVER_GAPS_MAX_ITERATIONS) {
-      iteration += 1;
-      log.info('🔄 Cover-gaps iteration', { iteration, gapCount: validationGaps.length });
-      const revisePrompt = buildRevisePlanPrompt(
-        currentPlan,
-        validationGaps,
-        task.title,
-        task.description ?? input.description
-      );
-      let revisedRaw: string;
-      try {
-        const reviseResult = await getAgentResponseActivity(
-          revisePrompt,
-          plannerWorkspacePath,
-          {
-            taskId: taskId,
-            timeout: 15 * 60 * 1000,
-            modelStage: 'planning',
-            resumeSessionId: sessionInfo?.sessionId,
-          }
-        );
-        revisedRaw = typeof reviseResult === 'string' ? reviseResult : reviseResult.text;
-      } catch (err: any) {
-        log.warn('⚠️ Revise plan call failed (keeping current plan)', { error: err?.message ?? String(err) });
-        break;
-      }
-      const parsedRevised = parsePlanningOutput(revisedRaw || '');
-      if (!parsedRevised) {
-        log.warn('⚠️ Revised output parse failed (keeping current plan)');
-        break;
-      }
-      const normalizedRevised = planningContractToMarkdown(parsedRevised);
-      let newGaps: PlanValidationGap[] = [];
-      try {
-        const validationResult = await validatePlanActivity({
-          planText: normalizedRevised,
-          goalContext: {
-            title: task.title,
-            description: task.description ?? input.description,
-            prompt: input.prompt,
-          },
-          issueDetails: input.issueDetails,
-          workspacePath: plannerWorkspacePath,
-        });
-        newGaps = validationResult.gaps ?? [];
-      } catch (err: any) {
-        log.warn('⚠️ Re-validation failed (keeping current plan)', { error: err?.message ?? String(err) });
-        break;
-      }
-      currentPlan = normalizedRevised;
-      validationGaps = newGaps;
-      log.info('✅ Cover-gaps iteration done', { iteration, gapCount: validationGaps.length });
-      if (validationGaps.length === 0) {
-        break;
-      }
-    }
-    const finalPlan = currentPlan;
+    const finalPlan = safePlanForTodoExtraction;
 
     // Step 7: Extract and create todos from plan
     log.info('📋 Step 6: Extracting todos from plan', { taskId });
