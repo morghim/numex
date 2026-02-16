@@ -90,6 +90,8 @@ Feature flags and ordered code revert for safe rollback of Issue #111 changes.
 
 ## 5. Plan (six areas)
 
+Implementation plan covering: (1) agent coordination — explicit lint, optional build-only, gate PR on checks, mark PR ready; (2) planning — optional build/lint/test validation; (3) automation — register `pull_request` and `ready_for_review`; (4) mark-PR-ready activity + optional API route; (5) review workflow trigger on ready; (6) docs and tests.
+
 1. **Agent coordination: explicit lint, optional build-only, gate PR on checks, mark PR ready**  
    - Add an explicit **lint** step (e.g. after Step 13 or between 13 and 13b): call `runLintActivity` from activity-proxies (add proxy if missing).  
    - Optionally add a build-only step (e.g. `runBuildChecksActivity(..., mode: 'check')`) before or after tests for clearer reporting.  
@@ -117,6 +119,8 @@ Feature flags and ordered code revert for safe rollback of Issue #111 changes.
 6. **Docs and tests**  
    - Update `docs/WEBHOOK_COMMANDS.md` or automation docs if new events/commands are added.  
    - Add unit tests for new activities and handlers; extend integration test for workflow + webhook as in Test plan above.
+
+**Checklist (six areas):** ① Agent coordination lint + build gate + mark PR ready · ② Planning optional build/lint/test validation · ③ Automation `pull_request` / `ready_for_review` · ④ Mark-PR-ready activity + optional API · ⑤ Review workflow trigger on ready · ⑥ Docs and tests.
 
 ---
 
