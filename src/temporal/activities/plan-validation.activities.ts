@@ -38,8 +38,14 @@ export interface ValidatePlanActivityInput {
   workspacePath: string;
 }
 
+export type PlanValidationDecisionResult = 'approved' | 'rejected';
+
 export interface ValidatePlanActivityOutput {
   gaps: PlanValidationGap[];
+  /** Automated decision from gap severity: rejected if any critical/high; else approved. */
+  decision: PlanValidationDecisionResult;
+  /** Human-readable reason (e.g. "Rejected: 1 critical, 2 high gaps" or "Approved: no critical or high gaps"). */
+  reason: string;
 }
 
 // Limit cost/latency: dedicated model (MODEL_PLAN_VALIDATION) + bounded timeout
@@ -89,7 +95,11 @@ export async function validatePlanActivity(
 ): Promise<ValidatePlanActivityOutput> {
   if (!config.planValidationEnabled) {
     logger.info('🔍 [Activity] Plan validation disabled (PLAN_VALIDATION_ENABLED=false)');
-    return { gaps: [] };
+    return {
+      gaps: [],
+      decision: 'approved' as PlanValidationDecisionResult,
+      reason: 'Approved: plan validation disabled.',
+    };
   }
 
   logger.info('🔍 [Activity] Plan validation started', {
@@ -115,13 +125,30 @@ export async function validatePlanActivity(
     const parsed = parsePlanValidationOutput(text ?? '');
     const gaps = parsed?.gaps ?? [];
 
-    logger.info('✅ [Activity] Plan validation completed', { gapCount: gaps.length });
-    return { gaps };
+    const critical = gaps.filter((g) => g.severity === 'critical').length;
+    const high = gaps.filter((g) => g.severity === 'high').length;
+    const decision: PlanValidationDecisionResult =
+      critical > 0 || high > 0 ? 'rejected' : 'approved';
+    const reason =
+      decision === 'rejected'
+        ? `Rejected: ${critical} critical, ${high} high gap(s).`
+        : `Approved: no critical or high gaps${gaps.length > 0 ? ` (${gaps.length} lower-severity gap(s))` : ''}.`;
+
+    logger.info('✅ [Activity] Plan validation completed', {
+      gapCount: gaps.length,
+      decision,
+      reason: reason.slice(0, 80),
+    });
+    return { gaps, decision, reason };
   } catch (error: unknown) {
-    logger.warn('⚠️ [Activity] Plan validation failed (returning empty gaps)', {
+    logger.warn('⚠️ [Activity] Plan validation failed (returning empty gaps, approved)', {
       error: (error as Error).message,
     });
-    return { gaps: [] };
+    return {
+      gaps: [],
+      decision: 'approved' as PlanValidationDecisionResult,
+      reason: 'Approved: validation step did not run or failed (no gaps).',
+    };
   }
 }
 
@@ -135,6 +162,10 @@ export interface SavePlanValidationPendingInput {
   issueNumber: number;
   /** When true, store result as 'approved' immediately so create-issues is not blocked. */
   skipHumanValidation?: boolean;
+  /** Optional: automated validation result (approved/rejected) from validatePlanActivity. */
+  validationResult?: 'approved' | 'rejected' | 'pending';
+  /** Optional: reason for the result (e.g. from automated validation). */
+  reason?: string | null;
 }
 
 /**
@@ -143,17 +174,23 @@ export interface SavePlanValidationPendingInput {
  */
 export async function savePlanValidationPendingActivity(input: SavePlanValidationPendingInput): Promise<{ saved: boolean }> {
   try {
+    const validationResult =
+      input.skipHumanValidation
+        ? 'approved'
+        : (input.validationResult ?? 'pending');
     await planValidationService.savePending({
       workspacePath: input.workspacePath,
       projectId: input.projectId,
       taskId: input.taskId,
       repo: input.repo,
       issueNumber: input.issueNumber,
-      validationResult: input.skipHumanValidation ? 'approved' : 'pending',
+      validationResult,
+      reason: input.reason ?? null,
     });
-    logger.info('✅ [Activity] Plan validation pending saved', {
+    logger.info('✅ [Activity] Plan validation saved', {
       taskId: input.taskId,
-      skipHumanValidation: input.skipHumanValidation,
+      validationResult,
+      hasReason: !!input.reason,
     });
     return { saved: true };
   } catch (error: unknown) {

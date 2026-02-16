@@ -30,6 +30,7 @@ export interface CreatePlanValidationInput {
   issueNumber: number;
   planCompletedAt: string;
   validationResult?: PlanValidationResult;
+  reason?: string | null;
 }
 
 export interface PlanValidationDecision {
@@ -66,7 +67,7 @@ export class PlanValidationRepository {
       input.planCompletedAt,
       result,
       result === 'pending' ? null : now,
-      null,
+      input.reason ?? null,
       now,
       now
     );

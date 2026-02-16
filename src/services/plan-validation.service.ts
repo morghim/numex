@@ -19,8 +19,10 @@ export interface SavePendingInput {
   taskId: string;
   repo: string;
   issueNumber: number;
-  /** Optional: set result immediately (e.g. 'approved' when skipHumanValidation is true). */
+  /** Optional: set result immediately (e.g. 'approved' when skipHumanValidation, or automated decision). */
   validationResult?: PlanValidationResult;
+  /** Optional: reason for the result (e.g. from automated validation). */
+  reason?: string | null;
 }
 
 export class PlanValidationService {
@@ -38,6 +40,7 @@ export class PlanValidationService {
         issueNumber: input.issueNumber,
         planCompletedAt: now,
         validationResult: input.validationResult ?? 'pending',
+        reason: input.reason ?? null,
       });
     } finally {
       dbManager.close();
