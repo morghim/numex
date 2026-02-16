@@ -1,6 +1,7 @@
 /**
  * /fix-validate command handler
  * Loads the most recent /validate-implementation result for this issue/PR and starts agent to fix reported gaps.
+ * Includes the validation run time (runAt) in the comment when available so users can see if the fix is based on an older validation (stale validate).
  */
 
 import { container } from '../../../container.js';
@@ -59,6 +60,7 @@ export async function handleFixValidateCommand(ctx: CmdContext): Promise<void> {
     workspacePath
   );
 
+  // Stale validate: show when the validation ran so users know how old the gaps are
   const runAtNote = result.runAt ? ` (validation run: ${result.runAt})` : '';
   await githubService.postComment(
     repo,
