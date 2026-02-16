@@ -53,17 +53,24 @@ Risks and mitigations for extending agent coordination and planning with lint/bu
 
 ## 3. Test plan
 
+Unit (lint proxy, mark-ready activity, `pull_request` handler), integration (workflow + webhook), and manual checks.
+
 | Scope | What | Commands / expected results |
 |-------|------|----------------------------|
-| **Unit** | Lint proxy / activity | Add or extend test in `src/temporal/activities/__tests__/build.activities.test.ts` for `runLintActivity` (e.g. missing script, success path). |
-| **Unit** | Mark-PR-ready activity | New tests for `markPullRequestReadyForReviewActivity` (or equivalent): mock GitHub/gh; assert correct API call and success/error handling. |
-| **Unit** | `pull_request` handler (automation) | If new automation handler for `pull_request` is added: test in `src/webhook/automation/__tests__/` or route test; assert 202 and handler invoked. |
-| **Unit** | Registry | Existing `src/webhook/automation/__tests__/registry.test.ts`; add test that `pull_request` / `ready_for_review` handler is registered when applicable. |
-| **Integration** | Workflow + webhook | Run agent-coordination workflow to completion (or mock activities); assert lint step runs when enabled and build/test gate behavior. |
+| **Unit** | Lint proxy / activity | Add or extend test in `src/temporal/activities/__tests__/build.activities.test.ts` for `runLintActivity` (e.g. missing script, success path). Run: `npm test -- build.activities.test`. |
+| **Unit** | Mark-PR-ready activity | New tests for `markPullRequestReadyForReviewActivity` (or equivalent): mock GitHub/gh; assert correct API call and success/error handling. Add under `src/temporal/activities/__tests__/` or in github.activities test. |
+| **Unit** | `pull_request` handler (automation) | If new automation handler for `pull_request` is added: test in `src/webhook/automation/__tests__/` or `src/api/routes/__tests__/`; assert 202 and handler invoked. |
+| **Unit** | Registry | Existing `src/webhook/automation/__tests__/registry.test.ts`; add test that `pull_request` / `ready_for_review` handler is registered when applicable. Run: `npm test -- registry.test`. |
+| **Integration** | Workflow + webhook | Run agent-coordination workflow to completion (or mock activities); assert lint step runs when enabled and build/test gate behavior. Use existing patterns in `src/api/__tests__/integration/webhook.integration.test.ts` or Temporal test worker. |
 | **Integration** | Webhook event → automation | Send `pull_request` (or `ready_for_review`) payload to webhook route; assert 202 and no unhandled errors. |
 | **Manual** | E2E | Create issue → run agent-coordination → verify draft PR created → (when implemented) verify lint runs, then optional mark ready and review workflow trigger. |
 
-- **Commands:** `npm test` (unit); `npm run build` (TypeScript); for integration, use existing webhook/integration test patterns and Temporal test worker if needed.
+**Quick reference — commands**
+
+- **Unit:** `npm test` (all); `npm test -- build.activities.test` or `npm test -- registry.test` for specific suites.
+- **Build:** `npm run build` (TypeScript).
+- **Integration:** Use existing webhook/integration test patterns and Temporal test worker if needed; e.g. `npm test -- webhook.integration`.
+- **Task state / GitHub sync:** Validate task state transitions and GitHub sync side-effects if configured (manual or existing E2E scripts).
 
 ---
 
