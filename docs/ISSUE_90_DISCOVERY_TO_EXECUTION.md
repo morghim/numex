@@ -39,6 +39,24 @@ Both paths use the same planning workflow and (when enabled) validation and crea
 
 ---
 
+## Gaps covered (open design questions — closed)
+
+The following design questions are **closed** by the decisions in this doc and related implementation. No open design questions remain for the epic scope.
+
+| Question / gap | Resolution (where covered) |
+|----------------|----------------------------|
+| How do users trigger the discovery-to-execution flow? | **User access: CLI and Webhook** — Webhook: `@numrh-saas /proceed-to-plan`; CLI: `workflow discovery --repo/--issue`. |
+| How is discussion separated from planning? | **Discussion vs planning** (Design decisions) — Clear trigger (`/proceed-to-plan`), optional label/state. |
+| Where is validation result stored and how do we gate create-issues? | **Validation blocking** (Design decisions) — `plan_validations` table, timeout/skip env; workflow/activity gates create-issues on result. See [PLAN_VALIDATION.md](PLAN_VALIDATION.md). |
+| Human vs automated validation? | Automated: `validatePlanActivity`; human: `/approve-plan`, `/reject-plan` comments; optional timeout and skip-if-timeout config. |
+| How do we create GitHub issues from the plan? | Create-issues activity when validation approved; use existing backlog service; config (e.g. `createGitHubIssuesFromPlan`). |
+| How to avoid duplicate issues from the plan? | **Duplicates** (Design decisions) — Idempotency by title/label or parent link. |
+| How to limit scope creep? | **Scope creep** (Design decisions) — Build order: discussion + trigger → validation → create issues → orchestration. |
+| What if discussion Q&A cost is a concern? | **Q&A cost** (Design decisions) — Accepted as-is or mitigated via config (e.g. disable `ENABLE_DISCUSSION_QA`). |
+| Which API for creating sub-issues? | **Backlog API** (Design decisions) — Existing backlog service; create with non-existing `issueNumber` (e.g. 0) + title/body. |
+
+---
+
 ## Design decisions — unchanged
 
 The following remain as previously decided; no design change.
