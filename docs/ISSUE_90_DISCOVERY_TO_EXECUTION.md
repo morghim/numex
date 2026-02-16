@@ -6,6 +6,18 @@ This doc captures design decisions and **unchanged** areas for the epic.
 
 ---
 
+## Current state (baseline)
+
+**Issue-opened flow:** `/plan` → `planningWorkflow` → internal todos only.
+
+- No discussion phase (no Q&A in issue comments before planning).
+- No plan validation step (no approval/rejection or timeout before create-issues).
+- No GitHub issues created from the plan (only internal/MCP todos from the planning workflow).
+
+The epic adds: discussion + trigger → validation → create-issues-from-plan, while keeping the existing `/plan` path unchanged so disabling new features restores this baseline.
+
+---
+
 ## Discussion phase and “proceed to planning” trigger
 
 - **Discussion phase:** When `ENABLE_DISCUSSION_QA` is not `false`, non-command issue comments are routed to `handleIssueComment` (Q&A agent). Users can ask questions in the issue and get agent replies until they are ready to plan. Set `ENABLE_DISCUSSION_QA=false` to ignore non-command comments (mention-command only mode).
