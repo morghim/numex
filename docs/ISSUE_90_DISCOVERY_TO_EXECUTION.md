@@ -6,6 +6,21 @@ This doc captures design decisions and **unchanged** areas for the epic.
 
 ---
 
+## Target flow
+
+The intended end-to-end flow (when all epic features are enabled):
+
+1. **Discussion** — Q&A in issue comments (agent replies to non-command comments). Users clarify scope until ready to plan.
+2. **Trigger** — User runs e.g. `/proceed-to-plan` (webhook comment or CLI `workflow discovery`). Explicit “done with discussion, proceed to planning.”
+3. **Plan** — Existing planner (same as `/plan`); produces plan and internal/MCP todos.
+4. **Validation** *(new)* — Plan validation (automated and/or human: `validatePlanActivity`, optional timeout, `/approve-plan` / `/reject-plan`). Result stored; create-issues gated on approval.
+5. **Create issues/tasks from plan** *(new)* — When validation approved: create GitHub issues and/or tasks from plan items; link to parent issue.
+6. **Execution** — Existing todo-loop / agent-coordination; work proceeds on the created issues/tasks.
+
+Summary: **Discussion (Q&A in issue comments) → trigger (e.g. `/proceed-to-plan`) → plan (existing planner) → validation (new) → create issues/tasks from plan (new) → execution (existing todo-loop/agent-coordination).**
+
+---
+
 ## Current state (baseline)
 
 **Issue-opened flow:** `/plan` → `planningWorkflow` → internal todos only.
