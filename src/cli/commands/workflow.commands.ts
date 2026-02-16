@@ -14,6 +14,7 @@ import { selectProject } from '../utils/prompts.js';
 import { container } from '../../container.js';
 import { getIssueDetailsForPrompt } from '../../webhook/utils/activity-wrappers.js';
 import { createIssuesFromPlanActivity } from '../../temporal/activities/create-issues-from-plan.activities.js';
+import { runDiscussionForIssue } from '../../services/discussion-runner.service.js';
 
 export function registerWorkflowCommands(program: Command) {
   const workflowCmd = program
@@ -208,6 +209,89 @@ export function registerWorkflowCommands(program: Command) {
         console.log(`   Task ID: ${task.id}`);
         console.log(`   Monitor: npm run cli workflow status ${workflowId}`);
         console.log(`   After plan completes (and validation approved): npm run cli workflow create-issues-from-plan --repo ${repo} --issue ${issueNum}`);
+      } catch (error: unknown) {
+        formatError(error instanceof Error ? error.message : String(error));
+        process.exit(1);
+      }
+    });
+
+  // Run agent-led discussion for an epic/issue (CLI-only; posts result to issue unless --no-post)
+  workflowCmd
+    .command('discuss')
+    .description(
+      'Run agent-led discussion for an epic/issue. Fetches issue context, runs the discussion agent(s), and prints the result. Repo is derived from workspace project when not given.'
+    )
+    .option('--repo <owner/repo>', 'GitHub repo (optional if workspace has a project with githubRepo)')
+    .requiredOption('--issue <number>', 'GitHub issue number', (v) => parseInt(v, 10))
+    .option('--workspace <path>', 'Workspace path (default: select or config.workspacePath)')
+    .option('--multi-agent', 'Use multiple role-based agents (e.g. planner, reviewer) for discussion')
+    .option('--post-final', 'Post only the final discussion summary (default). Use --no-post-final to post each agent turn as a separate comment')
+    .option('--no-post-final', 'In multi-agent mode, post each agent turn as a separate comment')
+    .option('--no-post', 'Do not post any discussion result to the issue')
+    .action(async (options: { repo?: string; issue: number; workspace?: string; post?: boolean; multiAgent?: boolean; postFinal?: boolean }) => {
+      try {
+        const workspacePath = options.workspace || (await selectProject()) || undefined;
+        if (!workspacePath) {
+          formatError('No workspace. Use --workspace <path> or set WORKSPACE_PATH.');
+          process.exit(1);
+        }
+
+        let repo = options.repo?.trim();
+        if (!repo) {
+          const project = await container.projectService.getProjectByWorkspace(workspacePath);
+          repo = project?.project.githubRepo ?? undefined;
+        }
+        if (!repo) {
+          formatError('Repo unknown. Use --repo <owner/repo> or use a workspace whose project has GitHub repo configured.');
+          process.exit(1);
+        }
+
+        const issueNum = options.issue;
+        if (isNaN(issueNum) || issueNum < 1) {
+          formatError('--issue must be a positive number');
+          process.exit(1);
+        }
+
+        const multiAgent = options.multiAgent === true;
+        const postOnlyFinal = options.postFinal !== false;
+
+        formatSection(multiAgent ? 'Discussion (multi-agent)' : 'Discussion (agent-led)');
+        formatInfo(`Repo: ${repo}, Issue: #${issueNum}, Workspace: ${workspacePath}`);
+
+        const result = await runDiscussionForIssue({
+          repo,
+          issueNumber: issueNum,
+          workspacePath,
+          multiAgent,
+          postOnlyFinal,
+        });
+
+        if (!result.success) {
+          formatError(result.error ?? 'Discussion failed');
+          process.exit(1);
+        }
+
+        const markdown = result.discussionMarkdown ?? '';
+        console.log('\n--- Discussion result ---\n');
+        console.log(markdown);
+        console.log('\n--- End ---\n');
+
+        const shouldPost = options.post !== false;
+        if (!shouldPost) {
+          formatInfo('Skipped posting (--no-post).');
+        } else if (markdown) {
+          if (postOnlyFinal || !result.agentTurns?.length) {
+            const comment = `**Agent-led discussion** (CLI)${multiAgent ? ' — final summary' : ''}\n\n${markdown}`;
+            await container.github.postComment(repo, issueNum, comment);
+            formatSuccess('Discussion result posted to issue.');
+          } else {
+            for (let i = 0; i < (result.agentTurns?.length ?? 0); i++) {
+              const turn = result.agentTurns![i];
+              await container.github.postComment(repo, issueNum, `**Discussion turn ${i + 1}**\n\n${turn}`);
+            }
+            formatSuccess(`Posted ${result.agentTurns!.length} discussion turn(s) to issue.`);
+          }
+        }
       } catch (error: unknown) {
         formatError(error instanceof Error ? error.message : String(error));
         process.exit(1);

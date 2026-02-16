@@ -65,7 +65,7 @@ export class GitHubProjectBacklogService {
       
       // Step 3: Add issue to project using project number and owner
       logger.info(`📋 Adding issue #${issueNumber} to project ${options.projectNumber}...`);
-      let projectItem: GitHubProjectItem;
+      let projectItem: GitHubProjectItem | undefined;
       
       try {
         projectItem = await githubCLI.addIssueToProject(
@@ -74,20 +74,24 @@ export class GitHubProjectBacklogService {
           issue.url // Pass issue URL to use --url flag
         );
       } catch (addError: any) {
-        // Check if issue might already be in project
         const errorMsg = addError.message?.toLowerCase() || '';
-        if (errorMsg.includes('already') || errorMsg.includes('duplicate')) {
+        // Item may have been added but not yet visible in the API (eventual consistency)
+        if (errorMsg.includes('not yet visible in the api') || errorMsg.includes('failed to find added item')) {
+          logger.warn(
+            `⚠️  Issue #${issueNumber} was added to project but could not be found in the list yet. ` +
+            `Continuing so comments can be posted; you may need to move the item to backlog in the project board.`
+          );
+          projectItem = undefined;
+        } else if (errorMsg.includes('already') || errorMsg.includes('duplicate')) {
           logger.info(`ℹ️  Issue may already be in project, attempting to find it...`);
-          // Try to find the item in the project
           const items = await githubCLI.listProjectItems(
             options.projectNumber.toString(),
             options.projectOwner
           );
-          const existingItem = items.find(item => 
-            item.content?.url === issue.url || 
+          const existingItem = items.find(item =>
+            item.content?.url === issue.url ||
             item.content?.number === issueNumber
           );
-          
           if (existingItem) {
             projectItem = existingItem;
             logger.info(`✅ Found existing item in project`);
@@ -98,25 +102,26 @@ export class GitHubProjectBacklogService {
           throw addError;
         }
       }
-      
-      // Step 4: Set item to backlog
-      logger.info(`📥 Setting item to backlog...`);
-      try {
-        await githubCLI.setItemToBacklog(
-          options.projectNumber.toString(),
-          projectItem.id
-        );
-        logger.info(`✅ Successfully added issue #${issueNumber} to backlog`);
-      } catch (backlogError: any) {
-        // If setting to backlog fails, the item is still added to project
-        logger.warn(`⚠️  Issue added to project but failed to set to backlog: ${backlogError.message}`);
-        logger.info(`✅ Issue #${issueNumber} added to project (status may need manual update)`);
+
+      // Step 4: Set item to backlog (only when we have the project item ID)
+      if (projectItem) {
+        logger.info(`📥 Setting item to backlog...`);
+        try {
+          await githubCLI.setItemToBacklog(
+            options.projectNumber.toString(),
+            projectItem.id
+          );
+          logger.info(`✅ Successfully added issue #${issueNumber} to backlog`);
+        } catch (backlogError: any) {
+          logger.warn(`⚠️  Issue added to project but failed to set to backlog: ${backlogError.message}`);
+          logger.info(`✅ Issue #${issueNumber} added to project (status may need manual update)`);
+        }
       }
-      
+
       return {
         success: true,
         issueNumber,
-        projectItemId: projectItem.id,
+        projectItemId: projectItem?.id,
       };
     } catch (error: unknown) {
       const errorMessage = error instanceof Error ? error.message : String(error);

@@ -276,6 +276,35 @@ describe('Webhook Integration Tests', () => {
       expect(response.body.status).toBe('accepted');
       expect(webhookHandlers.handleMentionCommandFromIssueComment).toHaveBeenCalled();
     });
+
+    it('should route /proceed-to-plan to mention handler (Issue #90 discovery trigger)', async () => {
+      vi.mocked(webhookHandlers.handleMentionCommandFromIssueComment).mockResolvedValue(undefined);
+
+      const payload = JSON.stringify({
+        action: 'created',
+        issue: { number: 99 },
+        comment: { body: '@numrh-saas /proceed-to-plan', user: { login: 'user1', type: 'User' } },
+        repository: { full_name: 'owner/repo' },
+      });
+      const signature = generateSignature(payload);
+
+      const response = await request(app)
+        .post('/')
+        .set('Content-Type', 'application/json')
+        .set('X-GitHub-Event', 'issue_comment')
+        .set('X-Hub-Signature-256', signature)
+        .send(payload)
+        .expect(202);
+
+      expect(response.body.status).toBe('accepted');
+      expect(webhookHandlers.handleMentionCommandFromIssueComment).toHaveBeenCalledWith(
+        expect.objectContaining({
+          repo: 'owner/repo',
+          issue: expect.objectContaining({ number: 99 }),
+          comment: expect.objectContaining({ body: '@numrh-saas /proceed-to-plan' }),
+        })
+      );
+    });
   });
 
   describe('Event-driven automation (Issue #88)', () => {

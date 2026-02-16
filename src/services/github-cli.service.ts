@@ -298,38 +298,44 @@ export class GitHubCLIService {
           throw addError;
         }
       }
-      
-      // Get the newly added item by listing project items
-      // We need to find the item by matching the issue URL
-      const items = await this.listProjectItems(projectNumber.toString(), owner);
-      
-      // Try exact URL match first
-      let addedItem = items.find(item => item.content?.url === issueUrl);
-      
-      // If not found, try matching by issue number from URL
-      if (!addedItem) {
-        const issueNumberMatch = issueUrl.match(/issues\/(\d+)/);
-        if (issueNumberMatch) {
-          const issueNumber = parseInt(issueNumberMatch[1], 10);
-          addedItem = items.find(item => item.content?.number === issueNumber);
+
+      const findItem = (items: GitHubProjectItem[]): GitHubProjectItem | undefined => {
+        let added = items.find(item => item.content?.url === issueUrl);
+        if (!added) {
+          const issueNumberMatch = issueUrl.match(/issues\/(\d+)/);
+          if (issueNumberMatch) {
+            const num = parseInt(issueNumberMatch[1], 10);
+            added = items.find(item => item.content?.number === num);
+          }
+        }
+        if (!added) {
+          const normalizedUrl = issueUrl.toLowerCase();
+          added = items.find(item => item.content?.url?.toLowerCase() === normalizedUrl);
+        }
+        return added;
+      };
+
+      const maxAttempts = 3;
+      const delayMs = 1500;
+      let addedItem: GitHubProjectItem | undefined;
+
+      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        const items = await this.listProjectItems(projectNumber.toString(), owner);
+        addedItem = findItem(items);
+        if (addedItem) break;
+        if (attempt < maxAttempts) {
+          logger.info(`⏳ Item not yet visible in API, retrying in ${delayMs}ms (attempt ${attempt}/${maxAttempts})...`);
+          await new Promise(resolve => setTimeout(resolve, delayMs));
         }
       }
-      
-      // If still not found, try case-insensitive URL match
-      if (!addedItem) {
-        const normalizedUrl = issueUrl.toLowerCase();
-        addedItem = items.find(item => 
-          item.content?.url?.toLowerCase() === normalizedUrl
-        );
-      }
-      
+
       if (!addedItem) {
         throw new Error(
           `Failed to find added item in project. ` +
           `Issue URL: ${issueUrl}. The item may have been added but is not yet visible in the API.`
         );
       }
-      
+
       return addedItem;
     } catch (error: any) {
       throw new Error(

@@ -11,6 +11,16 @@ Plan validation is an optional **second model** step in the planning workflow. A
 | **`PLAN_VALIDATION_ENABLED`** | `true` | Set to `false` to disable the plan-validation step. When disabled, the activity returns `{ gaps: [] }` immediately without calling the model. Use this to avoid extra cost/latency or to roll back behavior without a code change. |
 | **`MODEL_PLAN_VALIDATION`** | (see below) | Model used for the validation call. Falls back to `MODEL_REVIEW`, then `MODEL`. Prefer a cheaper/faster model here to limit cost and latency (e.g. `anthropic/claude-3-haiku-20240307`). |
 
+### Model selection (MODEL_PLAN_VALIDATION)
+
+The plan-validation step uses **model stage `planValidation`**. Resolution order:
+
+1. **`MODEL_PLAN_VALIDATION`** — if set, this model is used for validation only.
+2. **`MODEL_REVIEW`** — if `MODEL_PLAN_VALIDATION` is unset, the review model is used.
+3. **`MODEL`** — if both are unset, the default app model is used.
+
+Validation is **non-blocking**: on timeout, parse failure, or model error the workflow continues with empty `validationGaps`. See **Non-blocking behavior** below.
+
 ---
 
 ## Validation step

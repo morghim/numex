@@ -115,7 +115,7 @@ Issue #90 adds three feature flags; **`/plan` is unchanged**: it still runs the 
 
 **Human validation path:** In addition to automated validation (`validatePlanActivity`), humans can set the result via **comments** `@numrh-saas /approve-plan` or `@numrh-saas /reject-plan` (handled in `mention-command.handler.ts`; calls `planValidationService.updateResult`). If no human result is set before the timeout, **timeout config** applies: `getOrSetWithTimeout` in `plan-validation.repository.ts` uses `config.planValidationTimeoutMs` and `config.planValidationSkipIfTimeout` to compute and store the result (approve | reject | skip-create). So: feature flags gate discussion, validation, and create-issues; validation timeout config + human comments complete the validation path.
 
-**Human validation latency (risk and mitigation):** Relying on human approval can add latency—reviewers may respond slowly or forget. **Mitigations:** (1) **Timeout** — `PLAN_VALIDATION_TIMEOUT_MS` ensures the system does not block indefinitely; after the timeout, `getOrSetWithTimeout` applies the configured skip behavior. (2) **Skip-create (default)** — With `PLAN_VALIDATION_SKIP_IF_TIMEOUT=skip-create`, create-issues does not run on timeout; a comment is posted explaining that validation timed out and how to approve later (e.g. `/approve-plan` then re-run create-issues via CLI). (3) **Optional reminder** — A reminder comment (e.g. shortly before timeout) can be added as a future enhancement to nudge reviewers.
+**Human validation latency (risk and mitigation):** Relying on human approval can add latency—reviewers may respond slowly or forget. **Mitigations:** (1) **Timeout** — `PLAN_VALIDATION_TIMEOUT_MS` ensures the system does not block indefinitely; after the timeout, `getOrSetWithTimeout` applies the configured skip behavior. (2) **Skip-create (default)** — With `PLAN_VALIDATION_SKIP_IF_TIMEOUT=skip-create`, create-issues does not run on timeout; a comment is posted explaining that validation timed out and how to approve later (e.g. `/approve-plan` then re-run create-issues via CLI). (3) **Optional reminder** — A reminder comment (e.g. shortly before timeout) can be added as a future enhancement to nudge reviewers. See **Future enhancements** below.
 
 All default to enabled (no env or env not `false`). Set any to `false` to disable that part of the discovery-to-execution flow. `/plan` and `/proceed-to-plan` both use the same handler and workflow; only the optional label differs for `/proceed-to-plan`.
 
@@ -236,7 +236,18 @@ The following remain as previously decided; no design change.
 
 ---
 
+## Future enhancements
+
+| Enhancement | Description | Where to implement |
+|-------------|-------------|--------------------|
+| **Reminder before timeout** | Post a comment on the issue shortly before `PLAN_VALIDATION_TIMEOUT_MS` elapses (e.g. 1 hour before) to nudge reviewers to approve or reject. | Requires a scheduled job or workflow that reads `plan_validations` for `pending` rows where `plan_completed_at + (timeout - reminder offset)` is near now; then post comment with link to issue and instructions for `/approve-plan` or `/reject-plan`. See `plan-validation.repository.ts` and `getOrSetWithTimeout`. |
+| **Parent workflow** | Single entry-point workflow that chains discussion → plan → validate → create → execution in one orchestrated run. | New workflow or CLI command that runs discussion agent, then starts planning workflow with `createIssuesAfterPlan`, then waits for validation and create-issues. Optional; current design uses two entry points (webhook + CLI) each invoking the planning workflow. |
+
+---
+
 ## Related docs
 
+- **[HOW_TO_USE_DISCOVERY_TO_EXECUTION.md](HOW_TO_USE_DISCOVERY_TO_EXECUTION.md)** — **How to use** discovery-to-execution (step-by-step for webhook and CLI)
 - [PLAN_VALIDATION.md](PLAN_VALIDATION.md) — plan validation activity, timeout/skip, storage
 - [WEBHOOK_COMMANDS.md](WEBHOOK_COMMANDS.md) — `/plan`, `/proceed-to-plan`, other commands
+- [scripts/verify-discovery-e2e.md](../scripts/verify-discovery-e2e.md) — E2E verification steps for the discovery-to-execution flow

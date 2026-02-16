@@ -69,8 +69,6 @@ export class DatabaseManager {
                 new Error(`Permission denied creating database directory: ${dbDir}. Check directory permissions.`),
                 { cause: mkdirError }
               );
-              (permErr as Error & { cause?: unknown }).cause = mkdirError;
-              throw permErr;
             }
             throw err;
           }

@@ -94,6 +94,8 @@ export class PlanValidationRepository {
   /**
    * Get current validation decision, applying timeout/skip if no result yet and timeout elapsed.
    * Returns the stored or computed decision so "create issues" can gate on it.
+   * Future: optional reminder comment shortly before timeout (e.g. 1h before) could be implemented
+   * via a scheduled job that finds pending rows where plan_completed_at + (timeout - offset) is near now.
    */
   getOrSetWithTimeout(projectId: string, taskId: string): PlanValidationDecision | null {
     const record = this.getByTaskId(projectId, taskId);
