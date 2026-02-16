@@ -11,6 +11,7 @@ const mockGetTodosByTask = vi.fn();
 const mockCreateIssue = vi.fn();
 const mockCreateIssueAndAddToBacklog = vi.fn();
 const mockListIssuesWithParentLink = vi.fn();
+const mockPostComment = vi.fn();
 
 vi.mock('../../../config/index.js', () => ({
   config: { enableCreateIssuesFromPlan: true, createGitHubIssuesFromPlan: true },
@@ -46,6 +47,8 @@ vi.mock('../../../container.js', () => ({
         mockCreateIssue(repo, title, body),
       listIssuesWithParentLink: (repo: string, parentNum: number) =>
         mockListIssuesWithParentLink(repo, parentNum),
+      postComment: (repo: string, issueNum: number, body: string) =>
+        mockPostComment(repo, issueNum, body),
     },
   },
 }));
@@ -123,6 +126,32 @@ describe('createIssuesFromPlanActivity', () => {
     const out = await createIssuesFromPlanActivity(baseInput);
 
     expect(out).toEqual({ created: 0, issueNumbers: [], reason: 'rejected' });
+  });
+
+  it('posts comment and does not create issues when skipped due to timeout (skip-create)', async () => {
+    mockGetOrSetWithTimeout.mockResolvedValue({
+      result: 'skipped',
+      resultAt: new Date().toISOString(),
+      reason: 'Timeout after 60m; applied skip-create',
+      fromTimeout: true,
+    });
+    mockPostComment.mockResolvedValue(undefined);
+
+    const out = await createIssuesFromPlanActivity(baseInput);
+
+    expect(out).toEqual({ created: 0, issueNumbers: [], reason: 'skipped' });
+    expect(mockPostComment).toHaveBeenCalledTimes(1);
+    expect(mockPostComment).toHaveBeenCalledWith(
+      'owner/repo',
+      90,
+      expect.stringContaining('Plan validation timed out')
+    );
+    expect(mockPostComment).toHaveBeenCalledWith(
+      'owner/repo',
+      90,
+      expect.stringContaining('PLAN_VALIDATION_SKIP_IF_TIMEOUT=skip-create')
+    );
+    expect(mockCreateIssue).not.toHaveBeenCalled();
   });
 
   it('returns created 0 when todos array is empty', async () => {

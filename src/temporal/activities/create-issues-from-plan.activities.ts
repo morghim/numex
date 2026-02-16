@@ -68,6 +68,30 @@ export async function createIssuesFromPlanActivity(
       result: decision.result,
       reason: decision.reason,
     });
+    // Issue #90: when skip-create due to timeout, post comment so user knows create-issues was skipped and how to proceed.
+    if (decision.result === 'skipped' && decision.fromTimeout) {
+      try {
+        await githubService.postComment(
+          repo,
+          parentIssueNumber,
+          [
+            '⏱️ **Plan validation timed out**',
+            '',
+            'No approval or rejection was received within the configured time. Create-issues from plan was skipped (`PLAN_VALIDATION_SKIP_IF_TIMEOUT=skip-create`).',
+            '',
+            'To create issues from the plan, comment `@numrh-saas /approve-plan` on this issue, then run create-issues again (e.g. `npm run cli workflow create-issues-from-plan --repo ' +
+              repo +
+              ' --issue ' +
+              parentIssueNumber +
+              '`).',
+            '',
+            '<!-- numrh-saas:command-run -->',
+          ].join('\n')
+        );
+      } catch (err) {
+        logger.warn('Could not post timeout-skip comment (non-fatal)', { error: (err as Error)?.message });
+      }
+    }
     return { created: 0, issueNumbers: [], reason: decision.result };
   }
 
