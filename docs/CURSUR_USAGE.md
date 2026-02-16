@@ -46,7 +46,9 @@ opencode-bridge cursur skill create my-skill
 
 You can add skills in two ways:
 
-**Option A – CLI (recommended):** Use `skill add` to fetch from a URL or GitHub and add to `.opencode/skills/` with a preview and confirmation step:
+**Option A – CLI (recommended):** Use `skill add <source>` to fetch from a URL or GitHub and add to `.opencode/skills/`. Flow: fetch → show preview → confirm (or use `--yes` / `--dry-run`). In non-interactive environments (e.g. CI), use `--yes` to add without prompting.
+
+**Options:** `--workspace <path>`, `--yes` (skip confirmation), `--dry-run` (preview only, no write).
 
 ```bash
 # From URL
@@ -55,6 +57,9 @@ opencode-bridge skill add https://raw.githubusercontent.com/org/repo/main/skills
 # From GitHub (path defaults to SKILL.md at repo root)
 opencode-bridge skill add owner/repo
 opencode-bridge skill add owner/repo/path/to/SKILL.md
+
+# Custom workspace
+opencode-bridge skill add owner/repo --workspace /path/to/repo
 
 # Non-interactive / dry run
 opencode-bridge skill add owner/repo --yes
@@ -81,7 +86,9 @@ The **git-workflow** skill is already added in this repo under `.cursur/skills/g
 
 ### Add rule from URL or GitHub
 
-Add a rule from a URL or GitHub repo (with optional path). You get a preview and confirmation before writing; use `--yes` to skip confirmation or `--dry-run` to only preview.
+Add a rule from a URL or GitHub repo (with optional path). Flow: fetch → show preview (name, description) → confirm (or use `--yes` / `--dry-run`). Writes to `.cursur/rules/<name>.mdc`. In non-interactive environments (e.g. CI), use `--yes` to add without prompting.
+
+**Options:** `--workspace <path>`, `--yes` (skip confirmation), `--dry-run` (preview only, no write).
 
 ```bash
 # From URL
@@ -90,6 +97,9 @@ opencode-bridge cursur rule add https://raw.githubusercontent.com/org/repo/main/
 # From GitHub (path defaults to rule.mdc at repo root)
 opencode-bridge cursur rule add owner/repo
 opencode-bridge cursur rule add owner/repo/path/to/rule.mdc
+
+# Custom workspace
+opencode-bridge cursur rule add owner/repo --workspace /path/to/repo
 
 # Non-interactive / dry run
 opencode-bridge cursur rule add owner/repo/rules/foo.mdc --yes
