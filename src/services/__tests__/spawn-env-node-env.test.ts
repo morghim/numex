@@ -1,6 +1,6 @@
 /**
- * Unit tests: NODE_ENV=development and customEnv override when spawning agent
- * and when running dependency install (execCommand).
+ * Unit tests: spawn is called with env.NODE_ENV === 'development'; when customEnv.NODE_ENV is set, that value is used.
+ * Also covers dependency install (execCommand) where relevant.
  * Issue #96: Set NODE_ENV=development when spawning agent so npm install includes devDependencies.
  */
 
