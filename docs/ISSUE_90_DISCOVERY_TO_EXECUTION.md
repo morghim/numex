@@ -224,6 +224,7 @@ The following remain as previously decided; no design change.
 | **Scope creep** | Build in order: discussion + trigger → validation → create issues → orchestration. No change. |
 | **Q&A cost** | Discussion-phase Q&A cost accepted as-is or mitigated via config (e.g. optional agent, limits). No change. |
 | **Backlog API** | Use existing backlog service; create sub-issues with non-existing `issueNumber` (e.g. 0) + title/body. No change. |
+| **Feature flags, /proceed-to-plan, optional workflow steps, data** | Feature flags remain (ENABLE_DISCUSSION_QA, ENABLE_PLAN_VALIDATION, ENABLE_CREATE_ISSUES_FROM_PLAN); `/plan` unchanged; `/proceed-to-plan` kept as trigger (not removed). Validation and create-issues-from-plan remain optional (gated by flags/config). Data approach (e.g. `plan_validations` table, command-run idempotency) unchanged. |
 
 ---
 
