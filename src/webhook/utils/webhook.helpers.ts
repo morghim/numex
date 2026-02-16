@@ -18,7 +18,7 @@ export function parseMentionCommand(body: string | undefined | null): ParsedComm
 
   // Support one command per comment (first match wins)
   const m = text.match(
-    /(^|\s)(\/help|\/review|\/plan|\/proceed-to-plan|\/approve-plan|\/reject-plan|\/fix-pr|\/fix|\/implement|\/impolement|\/continue|\/status|\/rerun|\/diff-summary|\/tests|\/check|\/refactor|\/lint|\/build-and-fix|\/security|\/scope|\/explain|\/summarize|\/closeout|\/commit-push)(\s|$)/i
+    /(^|\s)(\/help|\/review|\/plan|\/proceed-to-plan|\/approve-plan|\/reject-plan|\/fix-pr|\/fix|\/implement|\/impolement|\/continue|\/status|\/rerun|\/diff-summary|\/tests|\/check|\/refactor|\/lint|\/build-and-fix|\/security|\/scope|\/explain|\/summarize|\/closeout|\/commit-push|\/validate-implementation|\/fix-validate)(\s|$)/i
   );
   if (!m) return null;
   let cmd = m[2].toLowerCase() as MentionCommand;
@@ -37,7 +37,7 @@ export function stripMentionAndCommand(body: string): string {
   const text = (body || '').trim();
   let out = text.replace(/@numrh-saas/gi, '').trim();
   out = out.replace(
-    /(^|\s)(\/help|\/review|\/plan|\/proceed-to-plan|\/approve-plan|\/reject-plan|\/fix-pr|\/fix|\/implement|\/impolement|\/continue|\/status|\/rerun|\/diff-summary|\/tests|\/check|\/refactor|\/lint|\/build-and-fix|\/security|\/scope|\/explain|\/summarize|\/closeout|\/commit-push)(\s|$)/i,
+    /(^|\s)(\/help|\/review|\/plan|\/proceed-to-plan|\/approve-plan|\/reject-plan|\/fix-pr|\/fix|\/implement|\/impolement|\/continue|\/status|\/rerun|\/diff-summary|\/tests|\/check|\/refactor|\/lint|\/build-and-fix|\/security|\/scope|\/explain|\/summarize|\/closeout|\/commit-push|\/validate-implementation|\/fix-validate)(\s|$)/i,
     ' '
   );
   out = out.replace(/\bforce\b/i, ' ');
@@ -219,6 +219,8 @@ export function formatHelp(): string {
     '| `/explain` | Explain the code/issue | Issue, PR |',
     '| `/summarize` | Summarize the issue/PR | Issue, PR |',
     '| `/commit-push` | Commit and push workspace changes | Issue, PR |',
+    '| `/validate-implementation` | Check if implementation covers issue requirements | Issue, PR |',
+    '| `/fix-validate` | Fix gaps from last /validate-implementation (run validate first) | Issue, PR |',
     '| `/status` | Show recent command history | Issue, PR |',
     '| `/rerun` | Re-run the last command | Issue, PR |',
     '',

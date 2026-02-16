@@ -48,3 +48,13 @@ If Cursur uses different names (e.g. camelCase or without `mcp_github_` prefix),
 ## After editing
 
 Restart or reload the agent/Cursur process so the new config is applied (e.g. restart the API/worker or the Cursur CLI).
+
+## Docker: MCP auto-approval (no image rebuild)
+
+If the agent in Docker prompts to approve MCP servers (e.g. after adding or renaming one like "todo"):
+
+1. **You do not need to rebuild `Dockerfile.cursur`.** The app now builds the MCP approval list from the current `mcp.json` so new/renamed servers are included.
+
+2. **Ensure `.cursur` is mounted and contains `mcp.json`.** In `docker-compose` the worker already mounts `.cursur:/root/.cursor/`. The file `mcp.json` must be present in that directory (i.e. `.cursur/mcp.json` in the repo). Its `mcpServers` keys (e.g. `todo`, `github`) are used to pre-approve those MCPs for the agent.
+
+3. **Restart the temporal-worker** after pulling the code change so new snapshots get the updated approval list.

@@ -1,4 +1,3 @@
-/// <reference path="../../../vitest.d.ts" />
 /**
  * Integration Tests for Webhook Routes
  * Tests webhook handling with signature verification
@@ -15,9 +14,9 @@ import { config } from '../../../config/index.js';
 import * as webhookHandlers from '../../../webhook/index.js';
 
 vi.mock('../../../webhook/index.js', async () => {
-  const actual = await vi.importActual('../../../webhook/index.js');
+  const actual = await vi.importActual<Record<string, unknown>>('../../../webhook/index.js');
   return {
-    ...actual,
+    ...(actual as object),
     startAgentWorkflowForIssue: vi.fn(),
     handlePullRequest: vi.fn(),
     handlePRReview: vi.fn(),
@@ -304,6 +303,52 @@ describe('Webhook Integration Tests', () => {
           comment: expect.objectContaining({ body: '@numrh-saas /proceed-to-plan' }),
         })
       );
+    });
+
+    it('should dispatch issue_comment with /validate-implementation to mention handler', async () => {
+      vi.mocked(webhookHandlers.handleMentionCommandFromIssueComment).mockResolvedValue(undefined);
+
+      const payload = JSON.stringify({
+        action: 'created',
+        issue: { number: 456 },
+        comment: { body: '@numrh-saas /validate-implementation' },
+        repository: { full_name: 'owner/repo' },
+      });
+      const signature = generateSignature(payload);
+
+      const response = await request(app)
+        .post('/')
+        .set('Content-Type', 'application/json')
+        .set('X-GitHub-Event', 'issue_comment')
+        .set('X-Hub-Signature-256', signature)
+        .send(payload)
+        .expect(202);
+
+      expect(response.body.status).toBe('accepted');
+      expect(webhookHandlers.handleMentionCommandFromIssueComment).toHaveBeenCalled();
+    });
+
+    it('should dispatch issue_comment with /fix-validate to mention handler', async () => {
+      vi.mocked(webhookHandlers.handleMentionCommandFromIssueComment).mockResolvedValue(undefined);
+
+      const payload = JSON.stringify({
+        action: 'created',
+        issue: { number: 456 },
+        comment: { body: '@numrh-saas /fix-validate' },
+        repository: { full_name: 'owner/repo' },
+      });
+      const signature = generateSignature(payload);
+
+      const response = await request(app)
+        .post('/')
+        .set('Content-Type', 'application/json')
+        .set('X-GitHub-Event', 'issue_comment')
+        .set('X-Hub-Signature-256', signature)
+        .send(payload)
+        .expect(202);
+
+      expect(response.body.status).toBe('accepted');
+      expect(webhookHandlers.handleMentionCommandFromIssueComment).toHaveBeenCalled();
     });
   });
 

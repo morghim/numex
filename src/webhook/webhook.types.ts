@@ -124,6 +124,8 @@ export type MentionCommand =
   | '/summarize'
   | '/closeout'
   | '/commit-push'
+  | '/validate-implementation'
+  | '/fix-validate'
   | '/help'
   | '/approve-plan'
   | '/reject-plan';

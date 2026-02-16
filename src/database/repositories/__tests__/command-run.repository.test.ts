@@ -2,7 +2,6 @@
  * Unit Tests for CommandRunRepository
  * Tests command run tracking and idempotency
  */
-
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { TestDatabase, createTestWorkspace, cleanupTestWorkspace } from '../../../__tests__/helpers/test-db';
 import { createTestProject } from '../../../__tests__/helpers/test-fixtures';
@@ -165,6 +164,52 @@ describe('CommandRunRepository', () => {
         targetNumber: 999,
       });
 
+      expect(recent).toHaveLength(0);
+    });
+  });
+
+  describe('getRecentByTargetAndCommand', () => {
+    it('should return most recent run for target and command', () => {
+      commandRunRepo.create({
+        projectId,
+        repo: 'owner/repo',
+        targetType: 'issue',
+        targetNumber: 42,
+        command: '/plan',
+        commandKey: 'owner/repo:issue:42:/plan',
+        status: 'done',
+      });
+      commandRunRepo.create({
+        projectId,
+        repo: 'owner/repo',
+        targetType: 'issue',
+        targetNumber: 42,
+        command: '/validate-implementation',
+        commandKey: 'owner/repo:issue:42:/validate-implementation',
+        status: 'done',
+        resultJson: { kind: 'validate-implementation', coverageReport: 'OK', gaps: [] },
+      });
+
+      const recent = commandRunRepo.getRecentByTargetAndCommand({
+        repo: 'owner/repo',
+        targetType: 'issue',
+        targetNumber: 42,
+        command: '/validate-implementation',
+        limit: 1,
+      });
+
+      expect(recent).toHaveLength(1);
+      expect(recent[0].command).toBe('/validate-implementation');
+      expect(recent[0].resultJson).toEqual({ kind: 'validate-implementation', coverageReport: 'OK', gaps: [] });
+    });
+
+    it('should return empty when no run for that command', () => {
+      const recent = commandRunRepo.getRecentByTargetAndCommand({
+        repo: 'owner/repo',
+        targetType: 'issue',
+        targetNumber: 99,
+        command: '/validate-implementation',
+      });
       expect(recent).toHaveLength(0);
     });
   });

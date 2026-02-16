@@ -1,9 +1,7 @@
-/// <reference path="../../../vitest.d.ts" />
 /**
  * Base Repository Tests
  * Test suite for BaseRepository functionality
  */
-
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import type * as BetterSqlite3 from 'better-sqlite3';
 import * as BetterSqlite3Value from 'better-sqlite3';

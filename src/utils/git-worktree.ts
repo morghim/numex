@@ -94,6 +94,33 @@ async function configureSafeDirectory(workspacePath: string): Promise<void> {
 }
 
 /**
+ * Pull latest changes on the workspace root (base repo) to avoid conflicts when creating new worktrees.
+ * Runs `git pull --rebase origin <current-branch>` in baseRepoPath. Non-fatal: logs warning on failure.
+ */
+export async function pullWorkspaceRoot(baseRepoPath: string): Promise<void> {
+  try {
+    const { stdout } = await execCommand(
+      `git -C ${escapeShell(baseRepoPath)} rev-parse --abbrev-ref HEAD`,
+      { cwd: baseRepoPath }
+    );
+    const branch = stdout.trim();
+    if (!branch || branch === 'HEAD') {
+      logger.warn('⚠️ Could not determine current branch for git pull; skipping pull on workspace root.');
+      return;
+    }
+    logger.info(`📥 Pulling latest on workspace root (${branch}) to avoid conflicts...`);
+    await execCommand(
+      `git -C ${escapeShell(baseRepoPath)} pull --rebase origin ${escapeShell(branch)}`,
+      { cwd: baseRepoPath }
+    );
+    logger.info(`✅ Workspace root updated: ${branch}`);
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : String(error);
+    logger.warn(`⚠️ git pull on workspace root failed (non-fatal): ${msg}`);
+  }
+}
+
+/**
  * Create a git worktree
  * @param baseRepoPath - Path to the main repository (config.workspacePath)
  * @param worktreePath - Path where the worktree should be created
@@ -177,9 +204,10 @@ export async function createWorktree(
     // Configure safe.directory before fetch
     await configureSafeDirectory(baseRepoPath);
 
-    // Fetch latest from origin to ensure we have the base branch
+    // Fetch and pull workspace root so new worktrees are created from latest code (avoids conflicts)
     logger.info(`📥 Fetching latest from origin...`);
     await execCommand(`git -C ${escapeShell(baseRepoPath)} fetch origin`, { cwd: baseRepoPath });
+    await pullWorkspaceRoot(baseRepoPath);
 
     // Determine base branch (default to 'main' or 'master' or current branch)
     let actualBaseBranch = baseBranch;

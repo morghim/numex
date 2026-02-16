@@ -3,7 +3,7 @@
  * Creates temporary databases for testing
  */
 
-import path from 'path';
+import * as path from 'path';
 import { promises as fs } from 'fs';
 import { createProjectDatabase, DatabaseManager } from '../../database/db';
 
