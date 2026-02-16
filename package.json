@@ -43,7 +43,7 @@
     "bottleneck": "^2.19.0",
     "commander": "^11.0.0",
     "cookie-parser": "^1.4.6",
-    "date-fns": "^3.0.0",
+    "date-fns": "^4.1.0",
     "dotenv": "^16.3.0",
     "eventemitter2": "^6.4.0",
     "express": "^4.22.1",
