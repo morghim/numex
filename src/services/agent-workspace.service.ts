@@ -16,6 +16,8 @@ import {
   worktreeExists,
 } from '../utils/git-worktree.js';
 
+import { getWorkspaceInitCommands, runWorkspaceInitCommands } from '../utils/workspace-init.js';
+
 /**
  * Enable Corepack when package.json declares a packageManager field (e.g. "yarn@4.6.0").
  * This ensures the correct package manager version is used instead of the global one.

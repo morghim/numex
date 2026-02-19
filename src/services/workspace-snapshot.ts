@@ -684,11 +684,21 @@ export class WorkspaceSnapshotService {
         }
       }
 
-      // Link shared directories to avoid duplicating heavy folders
-      await this.linkSharedDirs(snapshotPath, baseRepoPathToUse);
+// Link shared directories to avoid duplicating heavy folders
+      await this.linkSharedDirs(snapshotPath);
 
       // Install dependencies fresh (no symlinked node_modules)
       await installDependencies(snapshotPath);
+
+      // Run workspace init commands if any are configured
+      const initCommands = await getWorkspaceInitCommands(baseRepoPath);
+      if (initCommands.length > 0) {
+        logger.info(`🚀 Running workspace init commands...`);
+        const success = await runWorkspaceInitCommands(snapshotPath, initCommands);
+        if (!success) {
+          logger.error(`❌ Workspace init commands failed, but continuing...`);
+        }
+      }
 
       // Verify worktree was created
       const files = await fs.readdir(snapshotPath);
