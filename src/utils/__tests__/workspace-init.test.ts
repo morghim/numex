@@ -36,13 +36,18 @@ describe('parseWorkspaceInitCommandsFromObject', () => {
     expect(parseWorkspaceInitCommandsFromObject(42)).toEqual([]);
   });
 
-  it('returns empty array when key is missing or not an array', () => {
+  it('returns empty array when key is missing', () => {
     expect(parseWorkspaceInitCommandsFromObject({})).toEqual([]);
     expect(parseWorkspaceInitCommandsFromObject({ otherKey: 'value' })).toEqual([]);
-    expect(parseWorkspaceInitCommandsFromObject({ workspaceInitCommands: 'nope' })).toEqual([]);
   });
 
-  it('filters non-strings and trims whitespace', () => {
+  it('returns empty array when key is not an array', () => {
+    expect(parseWorkspaceInitCommandsFromObject({ workspaceInitCommands: 'nope' })).toEqual([]);
+    expect(parseWorkspaceInitCommandsFromObject({ workspaceInitCommands: 42 })).toEqual([]);
+    expect(parseWorkspaceInitCommandsFromObject({ workspaceInitCommands: { cmd: 'npm install' } })).toEqual([]);
+  });
+
+  it('keeps valid strings, trims whitespace, and skips invalid entries', () => {
     const input = {
       workspaceInitCommands: [
         'npm install',
