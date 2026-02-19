@@ -222,6 +222,60 @@ services:
   # Application Services
   # ============================================================
 
+  # LLM Server - Local Qwen3-Coder-Next via llama-server (optional)
+  # Only starts when LLM_ENABLED=true.  Provides an OpenAI-compatible API
+  # that opencode connects to via LOCAL_MODEL_BASE_URL=http://llm:8080/v1.
+  #
+  # Enable:  LLM_ENABLED=true docker compose -f docker-compose.prod.yml up -d
+  # GPU:     add `--env N_GPU_LAYERS=99` or set it in .env
+  #
+  # To skip the 48 GB in-image download, build with:
+  #   docker build --build-arg DOWNLOAD_MODEL=false -f Dockerfile.llm -t numex-llm .
+  # then mount the model directory:
+  #   volumes: [ "/your/models/Qwen3-Coder-Next-Q4_K_M:/models/Qwen3-Coder-Next-Q4_K_M" ]
+  llm:
+    build:
+      context: .
+      dockerfile: Dockerfile.llm
+    container_name: opencode-llm
+    restart: unless-stopped
+    profiles:
+      - local-llm
+    environment:
+      - N_GPU_LAYERS=${LLM_GPU_LAYERS:-0}
+      - CTX_SIZE=${LLM_CTX_SIZE:-40960}
+      - N_PARALLEL=${LLM_PARALLEL:-1}
+      - LLAMA_PORT=8080
+    # Expose on host only when debugging; services reach it via Docker network
+    # ports:
+    #   - "${LLM_HOST_PORT:-8080}:8080"
+    volumes:
+      # Mount a pre-downloaded model to avoid rebuilding the image after updates:
+      # - ${LLM_MODEL_DIR:-/models/Qwen3-Coder-Next-Q4_K_M}:/models/Qwen3-Coder-Next-Q4_K_M:ro
+      - llm-models:/models:ro
+    networks:
+      - opencode-network
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 15s
+      retries: 5
+      start_period: 180s
+    deploy:
+      resources:
+        limits:
+          cpus: '${LLM_CPU_LIMIT:-8}'
+          memory: ${LLM_MEM_LIMIT:-64G}
+        reservations:
+          cpus: '2'
+          memory: 16G
+      # Uncomment for GPU support (requires nvidia-container-toolkit):
+      # reservations:
+      #   devices:
+      #     - driver: nvidia
+      #       count: all
+      #       capabilities: [gpu]
+
   # Temporal Worker - Processes workflow tasks
   # When scaling with replicas, each worker gets a unique identity from its
   # container hostname. The short sticky queue timeout (5s) ensures Temporal
@@ -259,6 +313,18 @@ services:
       - GITHUB_TOOLSETS=all
       # Cursor configuration
       - CURSOR_API_KEY=${CURSOR_API_KEY:-}
+      # Agent runtime routing
+      # cursor | opencode | auto (auto = opencode for coding/planning/triage, cursor for review)
+      - AGENT_RUNTIME=${AGENT_RUNTIME:-auto}
+      - AGENT_RUNTIME_TRIAGE=${AGENT_RUNTIME_TRIAGE:-}
+      - AGENT_RUNTIME_PLANNING=${AGENT_RUNTIME_PLANNING:-}
+      - AGENT_RUNTIME_CODING=${AGENT_RUNTIME_CODING:-}
+      - AGENT_RUNTIME_REVIEW=${AGENT_RUNTIME_REVIEW:-}
+      - AGENT_RUNTIME_PLAN_VALIDATION=${AGENT_RUNTIME_PLAN_VALIDATION:-}
+      - OPENCODE_CMD=/usr/local/bin/opencode
+      # Local LLM server — set to http://llm:8080/v1 when llm profile is enabled
+      - LOCAL_MODEL_BASE_URL=${LOCAL_MODEL_BASE_URL:-}
+      - OPENROUTER_API_KEY=${OPENROUTER_API_KEY:-}
       # OpenCode configuration
       - MODEL=${MODEL:-anthropic/claude-3-5-sonnet-20241022}
       - MODEL_FALLBACK=${MODEL_FALLBACK:-auto}
@@ -496,6 +562,9 @@ services:
 # Volumes
 # ============================================================
 volumes:
+  # LLM model storage (populated at image build time or mounted from host)
+  llm-models:
+    driver: local
   # Database
   postgres-data:
     driver: local
