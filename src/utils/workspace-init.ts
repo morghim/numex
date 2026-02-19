@@ -13,6 +13,19 @@ const DISALLOWED_SHELL_PATTERNS = [/\|\|/, /&&/, /[<>;]/, /`/, /\$\(/];
 
 type ParsedCommand = { command: string; args: string[] };
 
+async function runWithTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
+  let timeout: NodeJS.Timeout | undefined;
+  const timer = new Promise<never>((_, reject) => {
+    timeout = setTimeout(() => reject(new Error(`${label} timed out after ${timeoutMs}ms`)), timeoutMs);
+  });
+
+  try {
+    return await Promise.race([promise, timer]);
+  } finally {
+    if (timeout) clearTimeout(timeout);
+  }
+}
+
 function hasShellOperators(command: string): boolean {
   return DISALLOWED_SHELL_PATTERNS.some(pattern => pattern.test(command));
 }
@@ -212,11 +225,19 @@ export async function runWorkspaceInitCommands(
           timeoutMs,
         }
       );
-      await execCommandNoShell(parsed.command, parsed.args, { cwd: workspacePath, timeoutMs });
+      await runWithTimeout(
+        execCommandNoShell(parsed.command, parsed.args, { cwd: workspacePath, timeoutMs }),
+        timeoutMs,
+        `Workspace init command ${index + 1}/${sanitizedCommands.length}`
+      );
       logger.info(`✅ Workspace init command succeeded: ${command}`);
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : String(err);
-      logger.error(`❌ Workspace init command failed: ${command}`, { error: errorMessage });
+      if (errorMessage.includes('timed out after')) {
+        logger.error(`⏱️ Workspace init command timed out: ${command}`, { timeoutMs });
+      } else {
+        logger.error(`❌ Workspace init command failed: ${command}`, { error: errorMessage });
+      }
       return false;
     }
   }
