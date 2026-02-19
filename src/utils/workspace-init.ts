@@ -93,15 +93,30 @@ export async function runWorkspaceInitCommands(
     return true;
   }
 
-  const timeoutMs = options?.timeoutMs ?? DEFAULT_WORKSPACE_INIT_TIMEOUT_MS;
-  logger.info(`Running ${commands.length} workspace init commands`, { commands, timeoutMs });
+  const sanitizedCommands = commands
+    .filter((command): command is string => typeof command === 'string' && command.trim().length > 0)
+    .map(command => command.trim());
 
-  for (const [index, command] of commands.entries()) {
+  if (sanitizedCommands.length === 0) {
+    logger.info('No workspace init commands to run');
+    return true;
+  }
+
+  const timeoutMs = options?.timeoutMs ?? DEFAULT_WORKSPACE_INIT_TIMEOUT_MS;
+  logger.info(`Running ${sanitizedCommands.length} workspace init commands`, {
+    commands: sanitizedCommands,
+    timeoutMs,
+  });
+
+  for (const [index, command] of sanitizedCommands.entries()) {
     try {
-      logger.info(`Running workspace init command ${index + 1}/${commands.length}: ${command}`, {
-        cwd: workspacePath,
-        timeoutMs,
-      });
+      logger.info(
+        `Running workspace init command ${index + 1}/${sanitizedCommands.length}: ${command}`,
+        {
+          cwd: workspacePath,
+          timeoutMs,
+        }
+      );
       await execCommand(command, { cwd: workspacePath, timeoutMs });
       logger.info(`✅ Workspace init command succeeded: ${command}`);
     } catch (err) {
@@ -111,6 +126,6 @@ export async function runWorkspaceInitCommands(
     }
   }
 
-  logger.info(`✅ All ${commands.length} workspace init commands completed successfully`);
+  logger.info(`✅ All ${sanitizedCommands.length} workspace init commands completed successfully`);
   return true;
 }

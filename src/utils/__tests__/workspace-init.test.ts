@@ -139,6 +139,27 @@ describe('runWorkspaceInitCommands', () => {
     expect(logger.info).toHaveBeenCalledWith('Running 2 workspace init commands', { commands, timeoutMs });
   });
 
+  it('skips empty or whitespace commands before running', async () => {
+    vi.mocked(execCommand).mockResolvedValue({ stdout: '', stderr: '' });
+
+    const commands = ['  ', '', 'npm install', '  yarn build  ', '\n'];
+    await expect(runWorkspaceInitCommands('/workspace/path', commands)).resolves.toBe(true);
+
+    const timeoutMs = 10 * 60 * 1000;
+    expect(execCommand).toHaveBeenNthCalledWith(1, 'npm install', { cwd: '/workspace/path', timeoutMs });
+    expect(execCommand).toHaveBeenNthCalledWith(2, 'yarn build', { cwd: '/workspace/path', timeoutMs });
+    expect(execCommand).toHaveBeenCalledTimes(2);
+    expect(logger.info).toHaveBeenCalledWith('Running 2 workspace init commands', {
+      commands: ['npm install', 'yarn build'],
+      timeoutMs,
+    });
+  });
+
+  it('returns true when all commands are blank after trimming', async () => {
+    await expect(runWorkspaceInitCommands('/workspace/path', ['  ', '\n'])).resolves.toBe(true);
+    expect(logger.info).toHaveBeenCalledWith('No workspace init commands to run');
+  });
+
   it('returns false when a command fails', async () => {
     vi.mocked(execCommand)
       .mockResolvedValueOnce({ stdout: '', stderr: '' })
