@@ -348,15 +348,8 @@ npm run cli project show --workspace ./workspaces/my-project
 Project config lives in the database as `projects.config` (JSON). Example config:
 
 ```json
-{
-  "workspaceInitCommands": [
-    "npm rebuild better-sqlite3 --build-from-source",
-    "npm run postinstall"
-  ]
-}
+{}
 ```
-
-Optional keys like `workspaceInitCommands` are described in `docs/WORKSPACE_INIT_COMMANDS.md`.
 
 ---
 
@@ -1029,9 +1022,6 @@ Project metadata is stored in `.opencode/database.db` (projects table). Optional
 ```json
 {
   "description": "my-project",
-  "workspaceInitCommands": [
-    "npm rebuild better-sqlite3 --build-from-source"
-  ],
   "automations": {
     "actionFailureToIssue": true
   }
