@@ -19,5 +19,8 @@
   ],
   "workspace-init-commands": [
     "cf57d4ff-852b-4241-a0b5-5b957df6f141"
+  ],
+  "workspace-init-hooks": [
+    "4fc016b7-f7f5-4ed0-b7c3-19fae5a1b2a3"
   ]
 }
