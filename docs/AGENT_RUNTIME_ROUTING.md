@@ -1,7 +1,7 @@
 # Agent Runtime Routing
 # توجيه وقت تشغيل الوكيل
 
-Dynamically selects which AI coding agent CLI runs each workflow stage — **Cursor** or **opencode** — with support for a local **Qwen3-Coder-Next** model (via `Dockerfile.llm`) and **OpenRouter** as a cloud fallback.
+Dynamically selects which AI coding agent CLI runs each workflow stage — **Cursor** or **opencode** — with support for a local **Qwen3-Coder-Next** model (via `Dockerfile.llm`), **OpenRouter**, and **Zen API** as cloud providers.
 
 يختار ديناميكياً أي واجهة سطر أوامر لوكيل الذكاء الاصطناعي تُشغَّل لكل مرحلة من مراحل سير العمل.
 
@@ -17,11 +17,13 @@ Dynamically selects which AI coding agent CLI runs each workflow stage — **Cur
 6. [Model Options](#model-options)
 7. [Local LLM Server (Dockerfile.llm)](#local-llm-server-dockerfilellm)
 8. [OpenRouter Cloud Fallback](#openrouter-cloud-fallback)
-9. [Docker Compose](#docker-compose)
-10. [Quick Switch Cheatsheet](#quick-switch-cheatsheet)
-11. [Production Deployment](#production-deployment)
-12. [Testing](#testing)
-13. [Troubleshooting](#troubleshooting)
+9. [Zen API Provider](#zen-api-provider)
+10. [Adding a Custom Provider](#adding-a-custom-provider)
+11. [Docker Compose](#docker-compose)
+12. [Quick Switch Cheatsheet](#quick-switch-cheatsheet)
+13. [Production Deployment](#production-deployment)
+14. [Testing](#testing)
+15. [Troubleshooting](#troubleshooting)
 
 ---
 
@@ -39,7 +41,7 @@ getAgentResponseActivity(prompt, workspace, { modelStage: 'coding' })
   CursorAgentService      or      OpencodeAgentService
   (--workspace, --resume)         (--cwd, --session)
          ↓                               ↓
-   Cursor Cloud                  local llama-server  OR  OpenRouter API
+   Cursor Cloud                  local llama-server  OR  OpenRouter API  OR  Zen API
 ```
 
 No workflow code changed — the router is a transparent drop-in.
@@ -77,7 +79,7 @@ agent.activities.ts  ──────► AgentRuntimeRouter
 | `src/temporal/activities/agent.activities.ts` | Routes through `agentRuntimeRouter` |
 | `src/config/index.ts` | New config keys from env vars |
 | `Dockerfile.llm` | llama-server image for Qwen3-Coder-Next |
-| `opencode.json` | opencode provider config (local + openrouter) |
+| `opencode.json` | opencode provider config (local + openrouter + zen + custom) |
 
 ---
 
@@ -100,6 +102,7 @@ All platform features work identically regardless of which runtime is selected. 
 | **Model override** | ✅ | ✅ | `--model` flag passed in both services |
 | **Local Qwen3-Coder-Next** | ❌ | ✅ | opencode reads `OPENAI_BASE_URL` from `LOCAL_MODEL_BASE_URL` |
 | **OpenRouter** | ❌ | ✅ | opencode reads `OPENROUTER_API_KEY` natively |
+| **Zen API** | ❌ | ✅ | Configured in `opencode.json` → `provider.zen`; uses `ZEN_API_KEY` env var |
 | **`--approve-mcps --force`** | ✅ | N/A | opencode manages MCP approval internally — not needed |
 
 ### How Rules and Skills Reach the Agent
@@ -187,12 +190,25 @@ LOCAL_MODEL_BASE_URL=
 
 OPENROUTER_API_KEY=
 
+# ── Zen API ───────────────────────────────────────────────────────────────────
+# OpenAI-compatible gateway proxying Anthropic, OpenAI, Google, and more.
+# Get a key at: https://zen.ai
+ZEN_API_KEY=
+
 # ── Model Selection ───────────────────────────────────────────────────────────
 
 # Local Qwen3-Coder-Next (requires Dockerfile.llm + LOCAL_MODEL_BASE_URL):
 #   MODEL=local/Qwen3-Coder-Next
 # OpenRouter cloud Qwen3 Coder:
 #   MODEL=openrouter/qwen/qwen3-coder
+# Zen API — Claude 3.5 Sonnet:
+#   MODEL=zen/claude-3-5-sonnet-20241022
+# Zen API — Claude 3.7 Sonnet:
+#   MODEL=zen/claude-3-7-sonnet-20250219
+# Zen API — GPT-4o:
+#   MODEL=zen/gpt-4o
+# Zen API — Gemini 2.0 Flash:
+#   MODEL=zen/gemini-2.0-flash
 # Cursor default (Claude Sonnet):
 MODEL=anthropic/claude-3-5-sonnet-20241022
 ```
@@ -236,7 +252,23 @@ No extra infrastructure needed — opencode calls the OpenRouter API directly.
 
 ---
 
-### Option 3 — Local Qwen3-Coder-Next (Dockerfile.llm)
+### Option 3 — Zen API
+
+```bash
+MODEL=zen/claude-3-5-sonnet-20241022   # or any zen/ model
+AGENT_RUNTIME=opencode
+ZEN_API_KEY=your_zen_key_here
+```
+
+Get your key at **https://zen.ai**
+
+No extra infrastructure needed — opencode connects to the Zen API endpoint directly.
+Available models: `zen/claude-3-5-sonnet-20241022`, `zen/claude-3-7-sonnet-20250219`,
+`zen/gpt-4o`, `zen/gpt-4o-mini`, `zen/gemini-2.0-flash`
+
+---
+
+### Option 4 — Local Qwen3-Coder-Next (Dockerfile.llm)
 
 ```bash
 MODEL=local/Qwen3-Coder-Next
@@ -341,6 +373,100 @@ declares the `openrouter` provider with the `qwen/qwen3-coder` model.
 
 ---
 
+## Zen API Provider
+
+Zen is an **OpenAI-compatible API gateway** that proxies requests to Anthropic, OpenAI, Google, and other providers under a single API key and billing account.
+
+### Setup
+
+```bash
+# .env
+ZEN_API_KEY=your_zen_key_here
+MODEL=zen/claude-3-5-sonnet-20241022
+AGENT_RUNTIME=opencode
+```
+
+### Available Models
+
+| Model ID | Provider | Context | Notes |
+|---|---|---|---|
+| `zen/claude-3-5-sonnet-20241022` | Anthropic | 200K | Best for coding + review |
+| `zen/claude-3-7-sonnet-20250219` | Anthropic | 200K | Latest Claude, extended thinking |
+| `zen/gpt-4o` | OpenAI | 128K | Strong general-purpose |
+| `zen/gpt-4o-mini` | OpenAI | 128K | Cheaper, good for triage |
+| `zen/gemini-2.0-flash` | Google | 1M | Very long context tasks |
+
+### How it works
+
+The `opencode.json` `provider.zen` block configures Zen as an OpenAI-compatible endpoint:
+
+```json
+"zen": {
+  "npm": "@ai-sdk/openai-compatible",
+  "options": {
+    "baseURL": "https://api.zen.ai/v1",
+    "apiKey": "${ZEN_API_KEY}"
+  }
+}
+```
+
+opencode reads `ZEN_API_KEY` from the environment and injects it into every request. The `temporal-worker` Docker container receives `ZEN_API_KEY` automatically via the Compose env block.
+
+### Per-stage Zen routing example
+
+Use a cheap model for triage, powerful model for coding:
+
+```bash
+AGENT_RUNTIME=opencode
+MODEL=zen/gpt-4o-mini              # default for most stages
+AGENT_RUNTIME_CODING=opencode
+MODEL_CODING=zen/claude-3-7-sonnet-20250219   # upgrade for coding
+```
+
+---
+
+## Adding a Custom Provider
+
+Any service that exposes an **OpenAI-compatible REST API** can be added as a provider. The pattern is always the same — add a block to `opencode.json`:
+
+```json
+"provider": {
+  "my-provider": {
+    "npm": "@ai-sdk/openai-compatible",
+    "name": "My Provider",
+    "options": {
+      "baseURL": "https://api.my-provider.com/v1",
+      "apiKey": "${MY_PROVIDER_API_KEY}"
+    },
+    "models": {
+      "my-model-id": {
+        "name": "My Model (human label)",
+        "limit": {
+          "context": 128000,
+          "output": 8192
+        }
+      }
+    }
+  }
+}
+```
+
+Then:
+1. Add `MY_PROVIDER_API_KEY=` to `.env` and `.env.example`
+2. Add `- MY_PROVIDER_API_KEY=${MY_PROVIDER_API_KEY:-}` to `temporal-worker` env in both `docker-compose.yml` and `docker-compose.prod.yml`
+3. Set `MODEL=my-provider/my-model-id` + `AGENT_RUNTIME=opencode`
+
+### Verify the connection
+
+```bash
+curl https://api.my-provider.com/v1/models \
+  -H "Authorization: Bearer $MY_PROVIDER_API_KEY"
+```
+
+If it returns a JSON models list, the endpoint is compatible and your config will work.
+
+---
+
 ## Docker Compose
 
 ### Dev (`docker-compose.yml`)
@@ -403,6 +529,10 @@ Requires: [nvidia-container-toolkit](https://docs.nvidia.com/datacenter/cloud-na
 |---|---|
 | Cursor only (default) | `MODEL=anthropic/claude-3-5-sonnet-20241022` |
 | OpenRouter Qwen3 cloud | `MODEL=openrouter/qwen/qwen3-coder` + `OPENROUTER_API_KEY=sk-or-...` + `AGENT_RUNTIME=opencode` |
+| Zen — Claude 3.5 Sonnet | `MODEL=zen/claude-3-5-sonnet-20241022` + `ZEN_API_KEY=...` + `AGENT_RUNTIME=opencode` |
+| Zen — Claude 3.7 Sonnet | `MODEL=zen/claude-3-7-sonnet-20250219` + `ZEN_API_KEY=...` + `AGENT_RUNTIME=opencode` |
+| Zen — GPT-4o | `MODEL=zen/gpt-4o` + `ZEN_API_KEY=...` + `AGENT_RUNTIME=opencode` |
+| Zen — Gemini 2.0 Flash (1M ctx) | `MODEL=zen/gemini-2.0-flash` + `ZEN_API_KEY=...` + `AGENT_RUNTIME=opencode` |
 | Local Qwen3 (llm container) | `MODEL=local/Qwen3-Coder-Next` + `LOCAL_MODEL_BASE_URL=http://llm:8080/v1` + `AGENT_RUNTIME=auto` |
 | Force all stages → cursor | `AGENT_RUNTIME=cursor` |
 | Force all stages → opencode | `AGENT_RUNTIME=opencode` |
@@ -429,6 +559,11 @@ MODEL=anthropic/claude-3-5-sonnet-20241022
 # Optional — OpenRouter
 # OPENROUTER_API_KEY=sk-or-v1-xxx
 # MODEL=openrouter/qwen/qwen3-coder
+# AGENT_RUNTIME=opencode
+
+# Optional — Zen API
+# ZEN_API_KEY=your_zen_key_here
+# MODEL=zen/claude-3-5-sonnet-20241022
 # AGENT_RUNTIME=opencode
 
 # Optional — Local LLM
@@ -599,4 +734,6 @@ Model strings must follow `provider/model-id` format:
 |---|---|
 | `openrouter/qwen/qwen3-coder` | `qwen3-coder` |
 | `local/Qwen3-Coder-Next` | `Qwen3-Coder-Next` |
+| `zen/claude-3-5-sonnet-20241022` | `claude-sonnet` |
+| `zen/gpt-4o` | `gpt4o` |
 | `anthropic/claude-3-5-sonnet-20241022` | `claude-sonnet` |
