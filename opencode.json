@@ -41,6 +41,51 @@
           }
         }
       }
+    },
+    "zen": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "Zen API",
+      "options": {
+        "baseURL": "https://api.zen.ai/v1",
+        "apiKey": "${ZEN_API_KEY}"
+      },
+      "models": {
+        "claude-3-5-sonnet-20241022": {
+          "name": "Claude 3.5 Sonnet (via Zen)",
+          "limit": {
+            "context": 200000,
+            "output": 8192
+          }
+        },
+        "claude-3-7-sonnet-20250219": {
+          "name": "Claude 3.7 Sonnet (via Zen)",
+          "limit": {
+            "context": 200000,
+            "output": 8192
+          }
+        },
+        "gpt-4o": {
+          "name": "GPT-4o (via Zen)",
+          "limit": {
+            "context": 128000,
+            "output": 16384
+          }
+        },
+        "gpt-4o-mini": {
+          "name": "GPT-4o Mini (via Zen)",
+          "limit": {
+            "context": 128000,
+            "output": 16384
+          }
+        },
+        "gemini-2.0-flash": {
+          "name": "Gemini 2.0 Flash (via Zen)",
+          "limit": {
+            "context": 1000000,
+            "output": 8192
+          }
+        }
+      }
     }
   }
 }

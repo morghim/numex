@@ -325,6 +325,7 @@ services:
       # Local LLM server — set to http://llm:8080/v1 when llm profile is enabled
       - LOCAL_MODEL_BASE_URL=${LOCAL_MODEL_BASE_URL:-}
       - OPENROUTER_API_KEY=${OPENROUTER_API_KEY:-}
+      - ZEN_API_KEY=${ZEN_API_KEY:-}
       # OpenCode configuration
       - MODEL=${MODEL:-anthropic/claude-3-5-sonnet-20241022}
       - MODEL_FALLBACK=${MODEL_FALLBACK:-auto}

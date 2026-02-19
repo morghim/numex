@@ -141,6 +141,7 @@ services:
       - OPENCODE_CMD=/usr/local/bin/opencode
       - LOCAL_MODEL_BASE_URL=${LOCAL_MODEL_BASE_URL:-}
       - OPENROUTER_API_KEY=${OPENROUTER_API_KEY:-}
+      - ZEN_API_KEY=${ZEN_API_KEY:-}
       # Snapshots directory - MUST be outside project root to prevent agent path traversal
       - SNAPSHOTS_DIR=/app/workspace-snapshots
     volumes:
