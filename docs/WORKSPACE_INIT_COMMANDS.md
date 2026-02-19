@@ -18,7 +18,8 @@ You can define per-workspace init commands in `project.config` so the workspace 
 
 ## Behavior
 
-- Commands run after dependency installation during workspace and snapshot creation.
+- Commands run after dependency installation during agent workspace creation and snapshot creation.
+- Snapshot creation includes temp snapshots and PR snapshots; snapshot rename does not re-run init commands.
 - Commands are executed sequentially in the workspace directory.
 - Missing or malformed config results in no commands being run.
 - Non-string entries and empty/whitespace-only strings are ignored.
