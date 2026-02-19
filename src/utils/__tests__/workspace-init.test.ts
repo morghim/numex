@@ -145,6 +145,18 @@ describe('runWorkspaceInitCommands', () => {
     expect(logger.info).toHaveBeenCalledWith('Running 2 workspace init commands', { commands, timeoutMs });
   });
 
+  it('preserves backslashes in quoted Windows paths', async () => {
+    vi.mocked(execCommandNoShell).mockResolvedValue({ stdout: '', stderr: '' });
+
+    const commands = ['"C:\\Program Files\\Git\\bin\\bash" -lc "echo hi"'];
+    await expect(runWorkspaceInitCommands('/workspace/path', commands)).resolves.toBe(true);
+
+    expect(execCommandNoShell).toHaveBeenCalledWith('C:\\Program Files\\Git\\bin\\bash', ['-lc', 'echo hi'], {
+      cwd: '/workspace/path',
+      timeoutMs: 10 * 60 * 1000,
+    });
+  });
+
   it('skips empty or whitespace commands before running', async () => {
     vi.mocked(execCommandNoShell).mockResolvedValue({ stdout: '', stderr: '' });
 

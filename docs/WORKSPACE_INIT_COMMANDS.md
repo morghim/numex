@@ -32,4 +32,5 @@ You can include this alongside other project settings in the same JSON payload.
 ## Notes
 
 - Commands are executed without a shell; shell operators like `&&`, `||`, pipes, redirects, and command substitution are skipped.
+- Quote paths with spaces. Backslashes inside quoted Windows paths are preserved (for example, `"C:\\Program Files\\Git\\bin\\bash" -lc "echo hi"`).
 - Snapshot rename does not re-run init commands because it does not reinstall dependencies.

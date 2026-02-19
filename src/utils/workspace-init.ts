@@ -34,23 +34,24 @@ function parseCommandLine(commandLine: string): ParsedCommand | null {
   const tokens: string[] = [];
   let current = '';
   let quote: '"' | "'" | null = null;
-  let escaped = false;
 
-  for (const char of commandLine) {
-    if (escaped) {
-      current += char;
-      escaped = false;
-      continue;
-    }
+  for (let i = 0; i < commandLine.length; i += 1) {
+    const char = commandLine[i];
+    const nextChar = i + 1 < commandLine.length ? commandLine[i + 1] : '';
 
     if (quote === '"') {
       if (char === '"') {
         quote = null;
-      } else if (char === '\\') {
-        escaped = true;
-      } else {
-        current += char;
+        continue;
       }
+
+      if (char === '\\' && (nextChar === '"' || nextChar === '\\')) {
+        current += nextChar;
+        i += 1;
+        continue;
+      }
+
+      current += char;
       continue;
     }
 
@@ -69,7 +70,19 @@ function parseCommandLine(commandLine: string): ParsedCommand | null {
     }
 
     if (char === '\\') {
-      escaped = true;
+      if (nextChar && nextChar.trim() === '') {
+        current += nextChar;
+        i += 1;
+        continue;
+      }
+
+      if (nextChar === '"' || nextChar === "'" || nextChar === '\\') {
+        current += nextChar;
+        i += 1;
+        continue;
+      }
+
+      current += char;
       continue;
     }
 
@@ -84,7 +97,7 @@ function parseCommandLine(commandLine: string): ParsedCommand | null {
     current += char;
   }
 
-  if (escaped || quote) {
+  if (quote) {
     return null;
   }
 
