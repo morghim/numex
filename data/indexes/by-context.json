@@ -47,5 +47,8 @@
   ],
   "workspace-init-removal": [
     "32b17735-1adf-4476-9c76-e98b7a52b5da"
+  ],
+  "workspace-init-revert": [
+    "78405235-6ad4-4dd9-b8ae-92b52cb0d737"
   ]
 }

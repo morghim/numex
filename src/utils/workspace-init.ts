@@ -1,13 +1,11 @@
 /**
  * Workspace initialization utilities
- * Handles parsing and running workspace init commands from project config
+ * Handles running workspace init commands
  */
 
 import { logger } from '../utils/logger.js';
-import { projectService } from '../services/project.service.js';
 import { execCommandNoShell } from './shell.js';
 
-const CONFIG_KEY_WORKSPACE_INIT_COMMANDS = 'workspaceInitCommands';
 const DEFAULT_WORKSPACE_INIT_TIMEOUT_MS = 10 * 60 * 1000;
 const DISALLOWED_SHELL_PATTERNS = [/\|\|/, /&&/, /[<>;]/, /`/, /\$\(/];
 
@@ -110,74 +108,6 @@ function parseCommandLine(commandLine: string): ParsedCommand | null {
   }
 
   return { command: tokens[0], args: tokens.slice(1) };
-}
-
-/**
- * Parses workspace init commands from project config object.
- * Filters out non-string items and trims whitespace.
- * Returns empty array for invalid or missing data.
- */
-export function parseWorkspaceInitCommandsFromObject(parsed: unknown): string[] {
-  if (parsed === null || typeof parsed !== 'object') {
-    return [];
-  }
-
-  const commandsConfig = (parsed as Record<string, unknown>)[CONFIG_KEY_WORKSPACE_INIT_COMMANDS];
-  
-  if (!Array.isArray(commandsConfig)) {
-    return [];
-  }
-
-  return commandsConfig
-    .filter((cmd): cmd is string => 
-      typeof cmd === 'string' && cmd.trim().length > 0
-    )
-    .map(cmd => cmd.trim());
-}
-
-/**
- * Get workspace init commands for a workspace.
- * Uses project.config JSON.
- * - If workspace has no project or config is missing → returns empty array.
- * - If config is malformed → logs and returns empty array.
- */
-export async function getWorkspaceInitCommands(
-  workspacePath: string | undefined
-): Promise<string[]> {
-  if (!workspacePath || typeof workspacePath !== 'string' || !workspacePath.trim()) {
-    logger.warn('getWorkspaceInitCommands: invalid workspace path');
-    return [];
-  }
-
-  try {
-    const projectData = await projectService.getProjectByWorkspace(workspacePath);
-    if (!projectData?.project?.config) {
-      return [];
-    }
-
-    const raw = projectData.project.config;
-    if (typeof raw !== 'string') {
-      return [];
-    }
-
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(raw);
-    } catch (err) {
-      logger.warn('WorkspaceInitCommands: invalid JSON', {
-        workspacePath,
-        error: err instanceof Error ? err.message : String(err),
-      });
-      return [];
-    }
-    return parseWorkspaceInitCommandsFromObject(parsed);
-  } catch (err) {
-    logger.warn('WorkspaceInitCommands: error resolving project', {
-      workspacePath,
-      error: err instanceof Error ? err.message : String(err),
-    });
-    return [];
-  }
 }
 
 /**
