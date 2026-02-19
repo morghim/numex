@@ -23,6 +23,7 @@ You can include this alongside other project settings in the same JSON payload.
 - Commands run after dependency installation during agent workspace creation and snapshot creation.
 - Snapshot creation includes temp snapshots and PR snapshots; snapshot rename does not re-run init commands.
 - Commands are executed sequentially in the workspace directory.
+- Commands stop at the first failure; remaining commands are skipped.
 - Each command uses a 10 minute timeout by default.
 - Missing or malformed config results in no commands being run.
 - Non-string entries and empty/whitespace-only strings are ignored.
