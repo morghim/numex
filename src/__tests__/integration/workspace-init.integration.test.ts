@@ -158,4 +158,50 @@ describe('Workspace init integration', () => {
     expect(initCall).toBeDefined();
     expect(initCall?.[2]).toEqual({ cwd: snapshotPath, timeoutMs: 10 * 60 * 1000 });
   });
+
+  it('runs workspace init commands during temp snapshot creation', async () => {
+    const mod = await import('../../services/workspace-snapshot.js');
+    const service = new mod.WorkspaceSnapshotService();
+
+    const snapshotPath = await service.createTempSnapshot('org/repo', 118);
+
+    const initCall = execCommandNoShellMock.mock.calls.find(
+      ([command, args]) => command === 'echo' && args?.[0] === 'init-one'
+    );
+
+    expect(initCall).toBeDefined();
+    expect(initCall?.[2]).toEqual({ cwd: snapshotPath, timeoutMs: 10 * 60 * 1000 });
+  });
+
+  it('runs workspace init commands during PR snapshot creation', async () => {
+    const mod = await import('../../services/workspace-snapshot.js');
+    const service = new mod.WorkspaceSnapshotService();
+
+    const snapshotPath = await service.createPRSnapshot(
+      'org/repo',
+      118,
+      'feature-branch',
+      'origin',
+      testWorkspace
+    );
+
+    const initCall = execCommandNoShellMock.mock.calls.find(
+      ([command, args]) => command === 'echo' && args?.[0] === 'init-one'
+    );
+
+    expect(initCall).toBeDefined();
+    expect(initCall?.[2]).toEqual({ cwd: snapshotPath, timeoutMs: 10 * 60 * 1000 });
+  });
+
+  it('does not rerun init commands during snapshot rename', async () => {
+    const mod = await import('../../services/workspace-snapshot.js');
+    const service = new mod.WorkspaceSnapshotService();
+
+    const snapshotPath = await service.createTempSnapshot('org/repo', 118);
+    execCommandNoShellMock.mockClear();
+
+    await service.renameSnapshot(snapshotPath, 'org/repo', 118, 'session-2');
+
+    expect(execCommandNoShellMock).not.toHaveBeenCalled();
+  });
 });
