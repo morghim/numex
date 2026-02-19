@@ -37,6 +37,7 @@ import {
   captureTaskKnowledgeActivity,
   buildLearnedContextActivity,
   runBuildChecksActivity,
+  runLintActivity,
   recordTaskOutcomeKpiActivity,
   recordSuggestionKpiActivity,
   captureExperienceActivity,
@@ -757,9 +758,14 @@ export async function agentCoordinationWorkflow(
       log.info('ℹ️  Skipping learning loop: task has incomplete todos', { taskId: input.taskId });
     }
 
-    // ── Step 13: Build + test verification ───────────────────────────────
-    log.info('🧪 Step 13: Running post-agent build and test verification', { taskId: input.taskId });
-    let postAgentTestResult: { ran: boolean; buildPassed?: boolean; testsPassed?: boolean } = { ran: false };
+    // ── Step 13: Build + lint + test verification ────────────────────────
+    log.info('🧪 Step 13: Running post-agent build, lint, and test verification', { taskId: input.taskId });
+    let postAgentTestResult: {
+      ran: boolean;
+      buildPassed?: boolean;
+      testsPassed?: boolean;
+      lintPassed?: boolean;
+    } = { ran: false };
     try {
       const buildCheckResult = await runBuildChecksActivity({
         workspacePath: agentWorkspacePath,
@@ -768,15 +774,32 @@ export async function agentCoordinationWorkflow(
       });
       const buildStep = buildCheckResult.steps.find((s) => s.label === 'yarn build');
       const testStep = buildCheckResult.steps.find((s) => s.label === 'yarn test');
+      let lintPassed: boolean | undefined;
+      try {
+        const lintResult = await runLintActivity({
+          workspacePath: agentWorkspacePath,
+          timeoutMs: 5 * 60 * 1000,
+        });
+        lintPassed = lintResult.ok;
+        log.info('✅ Lint check completed', { taskId: input.taskId, lintPassed });
+      } catch (lintError: unknown) {
+        log.warn('⚠️ Lint check failed (non-fatal)', {
+          taskId: input.taskId,
+          error: (lintError as Error).message,
+        });
+        lintPassed = false;
+      }
       postAgentTestResult = {
         ran: true,
         buildPassed: buildStep?.ok,
         testsPassed: testStep ? testStep.ok : undefined,
+        lintPassed,
       };
       log.info('✅ Post-agent verification completed', {
         taskId: input.taskId,
         buildPassed: postAgentTestResult.buildPassed,
         testsPassed: postAgentTestResult.testsPassed,
+        lintPassed: postAgentTestResult.lintPassed,
       });
     } catch (testError: unknown) {
       log.warn('⚠️ Post-agent verification failed (non-fatal)', {
@@ -932,6 +955,7 @@ export async function agentCoordinationWorkflow(
         isShortTask,
         prInfo,
         responseSnippet: truncateText(response, 600),
+        checks: postAgentTestResult.ran ? postAgentTestResult : undefined,
       });
       await createIssueCommentActivity(githubRepo, githubIssueNumber, completionComment);
     }
@@ -1008,7 +1032,8 @@ export async function agentCoordinationWorkflow(
         firstPassSuccess:
           allTodosCompleted &&
           postAgentTestResult.buildPassed !== false &&
-          postAgentTestResult.testsPassed !== false,
+          postAgentTestResult.testsPassed !== false &&
+          postAgentTestResult.lintPassed !== false,
         reopened: false,
         successful: true,
         runtimeMs: Date.now() - workflowStartMs,

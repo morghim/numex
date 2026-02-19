@@ -25,6 +25,7 @@ export interface TestResult {
   ran: boolean;
   buildPassed?: boolean;
   testsPassed?: boolean;
+  lintPassed?: boolean;
   buildOutput?: string;
   testOutput?: string;
 }
@@ -289,10 +290,17 @@ export function buildRichPRBody(options: PRBodyOptions): string {
       if (testResult.buildPassed !== undefined) {
         sections.push(`- Build: ${testResult.buildPassed ? '✅ passed' : '❌ failed'}`);
       }
+      if (testResult.lintPassed !== undefined) {
+        sections.push(`- Lint: ${testResult.lintPassed ? '✅ passed' : '❌ failed'}`);
+      }
       if (testResult.testsPassed !== undefined) {
         sections.push(`- Tests: ${testResult.testsPassed ? '✅ passed' : '❌ failed'}`);
       }
-      if (testResult.buildPassed === undefined && testResult.testsPassed === undefined) {
+      if (
+        testResult.buildPassed === undefined &&
+        testResult.testsPassed === undefined &&
+        testResult.lintPassed === undefined
+      ) {
         sections.push('- Checks: ✅ ran successfully');
       }
     }

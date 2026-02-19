@@ -70,6 +70,7 @@ export const buildLearnedContextActivity = learningProxies.buildLearnedContextAc
 
 const buildProxies = proxyActivities<typeof buildActivities>({ ...workflowOptions.long12mRetry1 });
 export const runBuildChecksActivity = buildProxies.runBuildChecksActivity;
+export const runLintActivity = buildProxies.runLintActivity;
 
 const kpiProxies = proxyActivities<typeof kpiActivities>({ ...workflowOptions.short1mNoRetry });
 export const recordTaskOutcomeKpiActivity = kpiProxies.recordTaskOutcomeKpiActivity;

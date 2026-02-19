@@ -65,6 +65,8 @@ export function buildCompletionComment(options: {
   isShortTask: boolean;
   prInfo?: { number: number; url: string; title: string } | null;
   responseSnippet?: string;
+  /** Optional: build/lint/test checks summary for completion comment */
+  checks?: { ran: boolean; buildPassed?: boolean; testsPassed?: boolean; lintPassed?: boolean };
 }): string {
   const mode = options.isShortTask ? 'Short task (commit only)' : 'Long task (PR after first commit)';
   const prLine = options.prInfo
@@ -75,6 +77,33 @@ export function buildCompletionComment(options: {
 
   const details = options.responseSnippet ? `- Notes: ${options.responseSnippet}` : undefined;
 
+  const checksLine =
+    options.checks?.ran &&
+    (options.checks.buildPassed !== undefined ||
+      options.checks.lintPassed !== undefined ||
+      options.checks.testsPassed !== undefined)
+      ? [
+          '- Checks:',
+          options.checks.buildPassed !== undefined
+            ? options.checks.buildPassed
+              ? 'build ✅'
+              : 'build ❌'
+            : null,
+          options.checks.lintPassed !== undefined
+            ? options.checks.lintPassed
+              ? 'lint ✅'
+              : 'lint ❌'
+            : null,
+          options.checks.testsPassed !== undefined
+            ? options.checks.testsPassed
+              ? 'tests ✅'
+              : 'tests ❌'
+            : null,
+        ]
+          .filter(Boolean)
+          .join(' ')
+      : undefined;
+
   return [
     '✅ **Agent Completed**',
     '',
@@ -82,6 +111,7 @@ export function buildCompletionComment(options: {
     `- Task: ${options.task.title}`,
     `- Mode: ${mode}`,
     prLine,
+    checksLine,
     details,
   ]
     .filter(Boolean)
