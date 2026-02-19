@@ -15,7 +15,7 @@ import {
   generateSnapshotBranchName,
   worktreeExists,
   pullWorkspaceRoot,
-} from '../utils/git-worktree.js';
+['', {'../utils/git-worktree.js': 'import { getWorkspaceInitCommands', '../utils/workspace-init.js': ''}]
 
 /**
  * Fix git repository permissions to ensure write access
@@ -415,10 +415,7 @@ export class WorkspaceSnapshotService {
       // Link shared directories to new worktree
       await this.linkSharedDirs(newPath);
 
-      // Install dependencies fresh (no symlinked node_modules)
-      await installDependencies(newPath);
-
-      // Remove old worktree (baseRepoPath already declared above)
+      {'initError': 'unknown) {\n        const errorMessage = initError instanceof Error ? initError.message : String(initError);\n        logger.error(`⚠️  Error running workspace init commands: ${errorMessage'}
       await removeWorktree(baseRepoPath, oldPath);
 
       logger.info(`✅ Snapshot worktree moved to: ${newPath}`);
@@ -691,6 +688,7 @@ export class WorkspaceSnapshotService {
       await installDependencies(snapshotPath);
 
       // Run workspace init commands if any are configured
+      const baseRepoPath = await this.getBaseRepoPath();
       const initCommands = await getWorkspaceInitCommands(baseRepoPath);
       if (initCommands.length > 0) {
         logger.info(`🚀 Running workspace init commands...`);

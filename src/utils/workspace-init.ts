@@ -1,1 +1,110 @@
-[{'../utils/logger.js': 'import { execCommand'}, {"../services/project.service.js';\n\nconst CONFIG_KEY_WORKSPACE_INIT_COMMANDS = 'workspaceInitCommands": "Parses workspace init commands from project config object.\n * Filters out non-string items and trims whitespace.\n * Returns empty array for invalid or missing data.\n */\nexport function parseWorkspaceInitCommandsFromObject(parsed: unknown): string[] {\n  if (parsed === null || typeof parsed !== 'object') {\n    return [];"}, ["CONFIG_KEY_WORKSPACE_INIT_COMMANDS];\n  \n  if (!Array.isArray(commandsConfig)) {\n    return [];\n  }\n\n  return commandsConfig\n    .filter((cmd): cmd is string => \n      typeof cmd === 'string' && cmd.trim().length > 0\n    )\n    .map(cmd => cmd.trim());\n}\n\n/**\n * Get workspace init commands for a workspace.\n * Uses project.config JSON.\n * - If workspace has no project or config is missing → returns empty array.\n * - If config is malformed → logs and returns empty array.\n */\nexport async function getWorkspaceInitCommands(\n  workspacePath: string | undefined\n): Promise<string[]> {\n  if (!workspacePath || typeof workspacePath !== 'string' || !workspacePath.trim()) {\n    logger.warn('getWorkspaceInitCommands: invalid workspace path');\n    return [];\n  }\n\n  try {\n    const projectData = await projectService.getProjectByWorkspace(workspacePath);\n    if (!projectData?.project?.config) {\n      return [];\n    }\n\n    const raw = projectData.project.config;\n    if (typeof raw !== 'string') {\n      return [];\n    }\n\n    let parsed: unknown;\n    try {\n      parsed = JSON.parse(raw);\n    } catch (err) {\n      logger.warn('WorkspaceInitCommands: invalid JSON', {\n        workspacePath,\n        error: err instanceof Error ? err.message : String(err),\n      });\n      return [];\n    }\n    return parseWorkspaceInitCommandsFromObject(parsed);\n  } catch (err) {\n    logger.warn('WorkspaceInitCommands: error resolving project', {\n      workspacePath,\n      error: err instanceof Error ? err.message : String(err),\n    });\n    return [];\n  }\n}\n\n/**\n * Run workspace init commands in the workspace directory.\n * Logs command output and handles errors gracefully.\n * Returns true if all commands succeed, false otherwise.\n */\nexport async function runWorkspaceInitCommands(\n  workspacePath: string,\n  commands: string[]\n): Promise<boolean> {\n  if (!Array.isArray(commands)) {\n    logger.warn('runWorkspaceInitCommands: commands must be an array');\n    return false;\n  }\n\n  if (commands.length === 0) {\n    logger.info('runWorkspaceInitCommands: no valid commands to run');\n    return true; // No commands to run\n  }\n\n  logger.info(`Running ${commands.length} workspace init commands...`);\n  \n  for (const [index, cmd] of commands.entries()) {\n    try {\n      logger.info(`   Running command ${index + 1}/${commands.length}: ${cmd}`);\n      await execCommand(cmd, { cwd: workspacePath });\n      logger.info(`   Command ${index + 1} succeeded`);\n    } catch (error: unknown) {\n      const errorMessage = error instanceof Error ? error.message : String(error);\n      logger.error(`   Command ${index + 1} failed: ${errorMessage}`, { cwd: workspacePath });\n      return false; // Stop on first failure\n    }\n  }\n\n  logger.info(`All ${commands.length} workspace init commands completed successfully`);\n  return true;\n}"]]
+/**
+ * Workspace initialization utilities
+ * Handles parsing and running workspace init commands from project config
+ */
+
+import { logger } from '../utils/logger.js';
+import { projectService } from '../services/project.service.js';
+import { execCommand, escapeShell } from './shell.js';
+
+const CONFIG_KEY_WORKSPACE_INIT_COMMANDS = 'workspaceInitCommands';
+
+/**
+ * Parses workspace init commands from project config object.
+ * Filters out non-string items and trims whitespace.
+ * Returns empty array for invalid or missing data.
+ */
+export function parseWorkspaceInitCommandsFromObject(parsed: unknown): string[] {
+  if (parsed === null || typeof parsed !== 'object') {
+    return [];
+  }
+
+  const commandsConfig = (parsed as Record<string, unknown>)[CONFIG_KEY_WORKSPACE_INIT_COMMANDS];
+  
+  if (!Array.isArray(commandsConfig)) {
+    return [];
+  }
+
+  return commandsConfig
+    .filter((cmd): cmd is string => 
+      typeof cmd === 'string' && cmd.trim().length > 0
+    )
+    .map(cmd => cmd.trim());
+}
+
+/**
+ * Get workspace init commands for a workspace.
+ * Uses project.config JSON.
+ * - If workspace has no project or config is missing → returns empty array.
+ * - If config is malformed → logs and returns empty array.
+ */
+export async function getWorkspaceInitCommands(
+  workspacePath: string | undefined
+): Promise<string[]> {
+  if (!workspacePath || typeof workspacePath !== 'string' || !workspacePath.trim()) {
+    logger.warn('getWorkspaceInitCommands: invalid workspace path');
+    return [];
+  }
+
+  try {
+    const projectData = await projectService.getProjectByWorkspace(workspacePath);
+    if (!projectData?.project?.config) {
+      return [];
+    }
+
+    const raw = projectData.project.config;
+    if (typeof raw !== 'string') {
+      return [];
+    }
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch (err) {
+      logger.warn('WorkspaceInitCommands: invalid JSON', {
+        workspacePath,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      return [];
+    }
+    return parseWorkspaceInitCommandsFromObject(parsed);
+  } catch (err) {
+    logger.warn('WorkspaceInitCommands: error resolving project', {
+      workspacePath,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    return [];
+  }
+}
+
+/**
+ * Run workspace init commands in the given workspace path.
+ * Returns true if all commands succeeded, false if any failed.
+ * Logs errors but does not throw.
+ */
+export async function runWorkspaceInitCommands(
+  workspacePath: string,
+  commands: string[]
+): Promise<boolean> {
+  if (!Array.isArray(commands) || commands.length === 0) {
+    logger.info('No workspace init commands to run');
+    return true;
+  }
+
+  logger.info(`Running ${commands.length} workspace init commands`, { commands });
+
+  for (const [index, command] of commands.entries()) {
+    try {
+      logger.info(`Running workspace init command ${index + 1}/${commands.length}: ${command}`);
+      await execCommand(command, { cwd: workspacePath });
+      logger.info(`✅ Workspace init command succeeded: ${command}`);
+    } catch (err) {
+      const errorMessage = err instanceof Error ? err.message : String(err);
+      logger.error(`❌ Workspace init command failed: ${command}`, { error: errorMessage });
+      return false;
+    }
+  }
+
+  logger.info(`✅ All ${commands.length} workspace init commands completed successfully`);
+  return true;
+}
