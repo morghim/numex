@@ -328,7 +328,7 @@ export class WorkspaceSnapshotService {
 
       await installDependencies(snapshotPath);
 
-      const initCommands = await getWorkspaceInitCommands(this.workspacePath);
+      const initCommands = await getWorkspaceInitCommands(baseRepoPath);
       if (initCommands.length > 0) {
         logger.info(`🚀 Running workspace init commands...`);
         const success = await runWorkspaceInitCommands(snapshotPath, initCommands);
@@ -436,7 +436,7 @@ export class WorkspaceSnapshotService {
 
       await installDependencies(snapshotPath);
 
-      const initCommands = await getWorkspaceInitCommands(this.workspacePath);
+      const initCommands = await getWorkspaceInitCommands(baseRepoPath);
       if (initCommands.length > 0) {
         logger.info(`🚀 Running workspace init commands...`);
         const success = await runWorkspaceInitCommands(snapshotPath, initCommands);
@@ -595,12 +595,14 @@ export class WorkspaceSnapshotService {
           const branchName = generateSnapshotBranchName(repo, prNumber, tempId);
           await createWorktree(baseRepoPath, snapshotPath, branchName);
 
-          await execCmd(`cd ${escape(snapshotPath)} && git fetch ${escape(prRemote)} ${escape(prBranchName)}`);
+          await execCmd(
+            `git -C ${escape(snapshotPath)} fetch ${escape(prRemote)} ${escape(prBranchName)}`
+          );
 
           let branchExists = false;
           try {
             await execCmd(
-              `cd ${escape(snapshotPath)} && git show-ref --verify --quiet refs/heads/${escape(prBranchName)}`
+              `git -C ${escape(snapshotPath)} show-ref --verify --quiet refs/heads/${escape(prBranchName)}`
             );
             branchExists = true;
             logger.info(`ℹ️  Branch ${prBranchName} already exists locally`);
@@ -610,19 +612,19 @@ export class WorkspaceSnapshotService {
 
           if (branchExists) {
             try {
-              await execCmd(`cd ${escape(snapshotPath)} && git checkout ${escape(prBranchName)}`);
+              await execCmd(`git -C ${escape(snapshotPath)} checkout ${escape(prBranchName)}`);
               logger.info(`✅ Checked out existing branch: ${prBranchName}`);
             } catch (checkoutError) {
               const errorMsg = checkoutError instanceof Error ? checkoutError.message : String(checkoutError);
               logger.warn(`⚠️  Checkout failed: ${errorMsg}, trying to reset to remote...`);
               await execCmd(
-                `cd ${escape(snapshotPath)} && git checkout -B ${escape(prBranchName)} ${escape(prRemote)}/${escape(prBranchName)}`
+                `git -C ${escape(snapshotPath)} checkout -B ${escape(prBranchName)} ${escape(prRemote)}/${escape(prBranchName)}`
               );
               logger.info(`✅ Reset branch to remote: ${prBranchName}`);
             }
           } else {
             await execCmd(
-              `cd ${escape(snapshotPath)} && git checkout -b ${escape(prBranchName)} ${escape(prRemote)}/${escape(prBranchName)}`
+              `git -C ${escape(snapshotPath)} checkout -b ${escape(prBranchName)} ${escape(prRemote)}/${escape(prBranchName)}`
             );
             logger.info(`✅ Created and checked out new branch: ${prBranchName}`);
           }
@@ -637,7 +639,7 @@ export class WorkspaceSnapshotService {
 
       await installDependencies(snapshotPath);
 
-      const initCommands = await getWorkspaceInitCommands(baseRepoPathOverride ?? this.workspacePath);
+      const initCommands = await getWorkspaceInitCommands(baseRepoPathToUse);
       if (initCommands.length > 0) {
         logger.info(`🚀 Running workspace init commands...`);
         const success = await runWorkspaceInitCommands(snapshotPath, initCommands);
