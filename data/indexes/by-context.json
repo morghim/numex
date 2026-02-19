@@ -22,5 +22,8 @@
   ],
   "workspace-init-hooks": [
     "4fc016b7-f7f5-4ed0-b7c3-19fae5a1b2a3"
+  ],
+  "workspace-init-tests": [
+    "2ae2684d-d472-4d38-81df-5dd4981698bc"
   ]
 }
