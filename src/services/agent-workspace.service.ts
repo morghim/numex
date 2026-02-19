@@ -240,7 +240,7 @@ export class AgentWorkspaceService {
     await installDependencies(agentWorkspacePath);
 
     // Run workspace init commands if any are configured
-    const initCommands = await getWorkspaceInitCommands(originalWorkspacePath);
+    const initCommands = await getWorkspaceInitCommands(baseRepoPath);
     if (initCommands.length > 0) {
       logger.info(`🚀 Running workspace init commands...`);
       const success = await runWorkspaceInitCommands(agentWorkspacePath, initCommands);
