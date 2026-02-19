@@ -300,8 +300,7 @@ open http://localhost:8080
 
 ### Project Files
 
-- Database: `./workspaces/<project>/.opencode/database.db`
-- Config: `./workspaces/<project>/.opencode/config.json`
+- Database: `./workspaces/<project>/.opencode/database.db` (projects table + config JSON)
 - Snapshots: `./workspaces/<project>/.opencode/snapshots/`
 
 ### Configuration Files
