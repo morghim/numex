@@ -11,6 +11,22 @@ const DISALLOWED_SHELL_PATTERNS = [/\|\|/, /&&/, /[<>;]/, /`/, /\$\(/];
 
 type ParsedCommand = { command: string; args: string[] };
 
+/**
+ * Parse optional command arrays.
+ * - Non-array input returns an empty array.
+ * - Non-string or whitespace-only items are skipped.
+ */
+export function parseOptionalCommandArray(value: unknown): string[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+
+  return value
+    .filter((command): command is string => typeof command === 'string')
+    .map(command => command.trim())
+    .filter(command => command.length > 0);
+}
+
 async function runWithTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
   let timeout: NodeJS.Timeout | undefined;
   const timer = new Promise<never>((_, reject) => {
@@ -117,18 +133,10 @@ function parseCommandLine(commandLine: string): ParsedCommand | null {
  */
 export async function runWorkspaceInitCommands(
   workspacePath: string,
-  commands: string[],
+  commands?: unknown,
   options?: { timeoutMs?: number }
 ): Promise<boolean> {
-  if (!Array.isArray(commands) || commands.length === 0) {
-    logger.info('No workspace init commands to run');
-    return true;
-  }
-
-  const sanitizedCommands = commands
-    .filter((command): command is string => typeof command === 'string' && command.trim().length > 0)
-    .map(command => command.trim());
-
+  const sanitizedCommands = parseOptionalCommandArray(commands);
   if (sanitizedCommands.length === 0) {
     logger.info('No workspace init commands to run');
     return true;
