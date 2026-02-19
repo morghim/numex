@@ -13,7 +13,7 @@ export function escapeShell(str: string): string {
   return `'${String(str).replace(/'/g, `'"'"'`)}'`;
 }
 
-import type { ExecOptions } from 'child_process';
+import type { ExecFileOptions, ExecOptions } from 'child_process';
 
 export type ExecCommandOptions = {
   cwd?: string;
@@ -42,4 +42,28 @@ export async function execCommand(
   }
   
   return execPromise(command, execOptions) as Promise<{ stdout: string; stderr: string }>;
+}
+
+/**
+ * Execute command without a shell (safer for untrusted input).
+ */
+export async function execCommandNoShell(
+  command: string,
+  args: string[],
+  options?: ExecCommandOptions
+): Promise<{ stdout: string; stderr: string }> {
+  const { execFile } = await import('child_process');
+  const { promisify } = await import('util');
+  const execFilePromise = promisify(execFile);
+
+  const execOptions: ExecFileOptions = {
+    cwd: options?.cwd,
+    env: options?.env,
+  };
+
+  if (typeof options?.timeoutMs === 'number') {
+    execOptions.timeout = options.timeoutMs;
+  }
+
+  return execFilePromise(command, args, execOptions) as Promise<{ stdout: string; stderr: string }>;
 }

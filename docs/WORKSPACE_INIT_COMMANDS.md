@@ -31,5 +31,5 @@ You can include this alongside other project settings in the same JSON payload.
 
 ## Notes
 
-- Commands are shell-executed, so keep them safe and predictable.
+- Commands are executed without a shell; shell operators like `&&`, `||`, pipes, redirects, and command substitution are skipped.
 - Snapshot rename does not re-run init commands because it does not reinstall dependencies.

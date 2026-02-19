@@ -11,6 +11,7 @@ import { createTestProject } from '../helpers/test-fixtures';
 import { ProjectRepository } from '../../database/repositories/project.repository';
 
 const execCommandMock = vi.fn().mockResolvedValue({ stdout: '', stderr: '' });
+const execCommandNoShellMock = vi.fn().mockResolvedValue({ stdout: '', stderr: '' });
 
 const mockedConfig = {
   snapshotsDir: '',
@@ -52,6 +53,11 @@ vi.mock('../../config/index.js', () => ({
 vi.mock('../../utils/shell.js', () => ({
   execCommand: (command: string, options?: { cwd?: string; timeoutMs?: number }) =>
     execCommandMock(command, options),
+  execCommandNoShell: (
+    command: string,
+    args: string[],
+    options?: { cwd?: string; timeoutMs?: number }
+  ) => execCommandNoShellMock(command, args, options),
   escapeShell: (s: string) => s,
 }));
 
@@ -121,22 +127,22 @@ describe('Workspace init integration', () => {
     const installCallIndex = execCommandMock.mock.calls.findIndex(
       ([command]) => command === 'yarn install --frozen-lockfile'
     );
-    const initOneCallIndex = execCommandMock.mock.calls.findIndex(
-      ([command]) => command === 'echo init-one'
+    const initOneCallIndex = execCommandNoShellMock.mock.calls.findIndex(
+      ([command, args]) => command === 'echo' && args?.[0] === 'init-one'
     );
-    const initTwoCallIndex = execCommandMock.mock.calls.findIndex(
-      ([command]) => command === 'echo init-two'
+    const initTwoCallIndex = execCommandNoShellMock.mock.calls.findIndex(
+      ([command, args]) => command === 'echo' && args?.[0] === 'init-two'
     );
 
     expect(installCallIndex).toBeGreaterThanOrEqual(0);
     expect(initOneCallIndex).toBeGreaterThan(installCallIndex);
     expect(initTwoCallIndex).toBeGreaterThan(initOneCallIndex);
 
-    const initOneCall = execCommandMock.mock.calls[initOneCallIndex];
-    const initTwoCall = execCommandMock.mock.calls[initTwoCallIndex];
+    const initOneCall = execCommandNoShellMock.mock.calls[initOneCallIndex];
+    const initTwoCall = execCommandNoShellMock.mock.calls[initTwoCallIndex];
 
-    expect(initOneCall[1]).toEqual({ cwd: agentWorkspacePath, timeoutMs: 10 * 60 * 1000 });
-    expect(initTwoCall[1]).toEqual({ cwd: agentWorkspacePath, timeoutMs: 10 * 60 * 1000 });
+    expect(initOneCall[2]).toEqual({ cwd: agentWorkspacePath, timeoutMs: 10 * 60 * 1000 });
+    expect(initTwoCall[2]).toEqual({ cwd: agentWorkspacePath, timeoutMs: 10 * 60 * 1000 });
   });
 
   it('runs workspace init commands during snapshot creation', async () => {
@@ -145,11 +151,11 @@ describe('Workspace init integration', () => {
 
     const snapshotPath = await service.createSnapshot('org/repo', 118, 'session-1');
 
-    const initCall = execCommandMock.mock.calls.find(
-      ([command]) => command === 'echo init-one'
+    const initCall = execCommandNoShellMock.mock.calls.find(
+      ([command, args]) => command === 'echo' && args?.[0] === 'init-one'
     );
 
     expect(initCall).toBeDefined();
-    expect(initCall?.[1]).toEqual({ cwd: snapshotPath, timeoutMs: 10 * 60 * 1000 });
+    expect(initCall?.[2]).toEqual({ cwd: snapshotPath, timeoutMs: 10 * 60 * 1000 });
   });
 });

@@ -5,10 +5,86 @@
 
 import { logger } from '../utils/logger.js';
 import { projectService } from '../services/project.service.js';
-import { execCommand } from './shell.js';
+import { execCommandNoShell } from './shell.js';
 
 const CONFIG_KEY_WORKSPACE_INIT_COMMANDS = 'workspaceInitCommands';
 const DEFAULT_WORKSPACE_INIT_TIMEOUT_MS = 10 * 60 * 1000;
+const DISALLOWED_SHELL_PATTERNS = [/\|\|/, /&&/, /[<>;]/, /`/, /\$\(/];
+
+type ParsedCommand = { command: string; args: string[] };
+
+function hasShellOperators(command: string): boolean {
+  return DISALLOWED_SHELL_PATTERNS.some(pattern => pattern.test(command));
+}
+
+function parseCommandLine(commandLine: string): ParsedCommand | null {
+  const tokens: string[] = [];
+  let current = '';
+  let quote: '"' | "'" | null = null;
+  let escaped = false;
+
+  for (const char of commandLine) {
+    if (escaped) {
+      current += char;
+      escaped = false;
+      continue;
+    }
+
+    if (quote === '"') {
+      if (char === '"') {
+        quote = null;
+      } else if (char === '\\') {
+        escaped = true;
+      } else {
+        current += char;
+      }
+      continue;
+    }
+
+    if (quote === "'") {
+      if (char === "'") {
+        quote = null;
+      } else {
+        current += char;
+      }
+      continue;
+    }
+
+    if (char === '"' || char === "'") {
+      quote = char;
+      continue;
+    }
+
+    if (char === '\\') {
+      escaped = true;
+      continue;
+    }
+
+    if (char.trim() === '') {
+      if (current.length > 0) {
+        tokens.push(current);
+        current = '';
+      }
+      continue;
+    }
+
+    current += char;
+  }
+
+  if (escaped || quote) {
+    return null;
+  }
+
+  if (current.length > 0) {
+    tokens.push(current);
+  }
+
+  if (tokens.length === 0) {
+    return null;
+  }
+
+  return { command: tokens[0], args: tokens.slice(1) };
+}
 
 /**
  * Parses workspace init commands from project config object.
@@ -108,8 +184,27 @@ export async function runWorkspaceInitCommands(
     timeoutMs,
   });
 
+  let hadInvalidCommand = false;
+
   for (const [index, command] of sanitizedCommands.entries()) {
     try {
+      if (hasShellOperators(command)) {
+        hadInvalidCommand = true;
+        logger.warn('Skipping workspace init command with shell operators', {
+          command,
+        });
+        continue;
+      }
+
+      const parsed = parseCommandLine(command);
+      if (!parsed) {
+        hadInvalidCommand = true;
+        logger.warn('Skipping workspace init command with invalid quoting', {
+          command,
+        });
+        continue;
+      }
+
       logger.info(
         `Running workspace init command ${index + 1}/${sanitizedCommands.length}: ${command}`,
         {
@@ -117,13 +212,18 @@ export async function runWorkspaceInitCommands(
           timeoutMs,
         }
       );
-      await execCommand(command, { cwd: workspacePath, timeoutMs });
+      await execCommandNoShell(parsed.command, parsed.args, { cwd: workspacePath, timeoutMs });
       logger.info(`✅ Workspace init command succeeded: ${command}`);
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : String(err);
       logger.error(`❌ Workspace init command failed: ${command}`, { error: errorMessage });
       return false;
     }
+  }
+
+  if (hadInvalidCommand) {
+    logger.warn('One or more workspace init commands were skipped due to invalid syntax');
+    return false;
   }
 
   logger.info(`✅ All ${sanitizedCommands.length} workspace init commands completed successfully`);
