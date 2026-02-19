@@ -132,9 +132,11 @@ describe('runWorkspaceInitCommands', () => {
     const commands = ['npm install', 'yarn build'];
     await expect(runWorkspaceInitCommands('/workspace/path', commands)).resolves.toBe(true);
 
-    expect(execCommand).toHaveBeenNthCalledWith(1, 'npm install', { cwd: '/workspace/path' });
-    expect(execCommand).toHaveBeenNthCalledWith(2, 'yarn build', { cwd: '/workspace/path' });
-    expect(logger.info).toHaveBeenCalledWith('Running 2 workspace init commands', { commands });
+    const timeoutMs = 10 * 60 * 1000;
+
+    expect(execCommand).toHaveBeenNthCalledWith(1, 'npm install', { cwd: '/workspace/path', timeoutMs });
+    expect(execCommand).toHaveBeenNthCalledWith(2, 'yarn build', { cwd: '/workspace/path', timeoutMs });
+    expect(logger.info).toHaveBeenCalledWith('Running 2 workspace init commands', { commands, timeoutMs });
   });
 
   it('returns false when a command fails', async () => {

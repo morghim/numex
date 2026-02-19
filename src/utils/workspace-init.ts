@@ -8,6 +8,7 @@ import { projectService } from '../services/project.service.js';
 import { execCommand } from './shell.js';
 
 const CONFIG_KEY_WORKSPACE_INIT_COMMANDS = 'workspaceInitCommands';
+const DEFAULT_WORKSPACE_INIT_TIMEOUT_MS = 10 * 60 * 1000;
 
 /**
  * Parses workspace init commands from project config object.
@@ -84,19 +85,24 @@ export async function getWorkspaceInitCommands(
  */
 export async function runWorkspaceInitCommands(
   workspacePath: string,
-  commands: string[]
+  commands: string[],
+  options?: { timeoutMs?: number }
 ): Promise<boolean> {
   if (!Array.isArray(commands) || commands.length === 0) {
     logger.info('No workspace init commands to run');
     return true;
   }
 
-  logger.info(`Running ${commands.length} workspace init commands`, { commands });
+  const timeoutMs = options?.timeoutMs ?? DEFAULT_WORKSPACE_INIT_TIMEOUT_MS;
+  logger.info(`Running ${commands.length} workspace init commands`, { commands, timeoutMs });
 
   for (const [index, command] of commands.entries()) {
     try {
-      logger.info(`Running workspace init command ${index + 1}/${commands.length}: ${command}`);
-      await execCommand(command, { cwd: workspacePath });
+      logger.info(`Running workspace init command ${index + 1}/${commands.length}: ${command}`, {
+        cwd: workspacePath,
+        timeoutMs,
+      });
+      await execCommand(command, { cwd: workspacePath, timeoutMs });
       logger.info(`✅ Workspace init command succeeded: ${command}`);
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : String(err);
