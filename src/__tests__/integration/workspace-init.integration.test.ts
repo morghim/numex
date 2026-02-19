@@ -193,6 +193,39 @@ describe('Workspace init integration', () => {
     expect(initCall?.[2]).toEqual({ cwd: snapshotPath, timeoutMs: 10 * 60 * 1000 });
   });
 
+  it('continues agent workspace creation when init command fails', async () => {
+    execCommandNoShellMock.mockRejectedValueOnce(new Error('Command failed'));
+
+    const mod = await import('../../services/agent-workspace.service.js');
+    const service = new mod.AgentWorkspaceService();
+
+    const agentWorkspacePath = await service.createAgentWorkspace(
+      testWorkspace,
+      'agent-123',
+      'developer',
+      'task-456'
+    );
+
+    const files = await fs.readdir(agentWorkspacePath);
+    expect(files.length).toBeGreaterThan(0);
+    expect(execCommandNoShellMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('continues snapshot creation when init command times out', async () => {
+    execCommandNoShellMock.mockRejectedValueOnce(
+      new Error('Workspace init command 1/2 timed out after 5ms')
+    );
+
+    const mod = await import('../../services/workspace-snapshot.js');
+    const service = new mod.WorkspaceSnapshotService();
+
+    const snapshotPath = await service.createSnapshot('org/repo', 118, 'session-timeout');
+
+    const files = await fs.readdir(snapshotPath);
+    expect(files.length).toBeGreaterThan(0);
+    expect(execCommandNoShellMock).toHaveBeenCalledTimes(1);
+  });
+
   it('does not rerun init commands during snapshot rename', async () => {
     const mod = await import('../../services/workspace-snapshot.js');
     const service = new mod.WorkspaceSnapshotService();
