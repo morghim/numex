@@ -150,6 +150,51 @@ describe('runWorkspaceInitCommands', () => {
     expect(logger.info).toHaveBeenCalledWith('Running 2 workspace init commands', { commands, timeoutMs });
   });
 
+  it('waits for each command to finish before starting the next', async () => {
+    let resolveFirst: ((value: { stdout: string; stderr: string }) => void) | undefined;
+
+    const firstPromise = new Promise<{ stdout: string; stderr: string }>(resolve => {
+      resolveFirst = resolve;
+    });
+
+    vi.mocked(execCommandNoShell)
+      .mockReturnValueOnce(firstPromise as Promise<{ stdout: string; stderr: string }>)
+      .mockResolvedValueOnce({ stdout: '', stderr: '' });
+
+    const runPromise = runWorkspaceInitCommands('/workspace/path', ['npm install', 'yarn build']);
+
+    await Promise.resolve();
+    expect(execCommandNoShell).toHaveBeenCalledTimes(1);
+
+    resolveFirst?.({ stdout: '', stderr: '' });
+    await runPromise;
+
+    expect(execCommandNoShell).toHaveBeenCalledTimes(2);
+  });
+
+  it('passes custom timeout and logs per-command context', async () => {
+    vi.mocked(execCommandNoShell).mockResolvedValue({ stdout: '', stderr: '' });
+
+    const timeoutMs = 1234;
+    const commands = ['npm install'];
+    await expect(
+      runWorkspaceInitCommands('/workspace/path', commands, { timeoutMs })
+    ).resolves.toBe(true);
+
+    expect(execCommandNoShell).toHaveBeenCalledWith('npm', ['install'], {
+      cwd: '/workspace/path',
+      timeoutMs,
+    });
+    expect(logger.info).toHaveBeenCalledWith(
+      'Running workspace init command 1/1: npm install',
+      {
+        cwd: '/workspace/path',
+        timeoutMs,
+      }
+    );
+    expect(logger.info).toHaveBeenCalledWith('✅ Workspace init command succeeded: npm install');
+  });
+
   it('preserves backslashes in quoted Windows paths', async () => {
     vi.mocked(execCommandNoShell).mockResolvedValue({ stdout: '', stderr: '' });
 
@@ -202,6 +247,26 @@ describe('runWorkspaceInitCommands', () => {
       '❌ Workspace init command failed: yarn build',
       { error: 'Command failed' }
     );
+  });
+
+  it('logs timeout failures and returns false', async () => {
+    vi.useFakeTimers();
+    vi.mocked(execCommandNoShell).mockReturnValueOnce(
+      new Promise<{ stdout: string; stderr: string }>(() => undefined)
+    );
+
+    const runPromise = runWorkspaceInitCommands('/workspace/path', ['npm install'], {
+      timeoutMs: 5,
+    });
+
+    await vi.runAllTimersAsync();
+    await expect(runPromise).resolves.toBe(false);
+
+    expect(logger.error).toHaveBeenCalledWith('⏱️ Workspace init command timed out: npm install', {
+      timeoutMs: 5,
+    });
+
+    vi.useRealTimers();
   });
 
   it('stops after the first failure', async () => {
