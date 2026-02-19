@@ -11,16 +11,17 @@ Dynamically selects which AI coding agent CLI runs each workflow stage — **Cur
 
 1. [How It Works](#how-it-works)
 2. [Architecture](#architecture)
-3. [Stage → Runtime Defaults](#stage--runtime-defaults)
-4. [Environment Variables](#environment-variables)
-5. [Model Options](#model-options)
-6. [Local LLM Server (Dockerfile.llm)](#local-llm-server-dockerfilellm)
-7. [OpenRouter Cloud Fallback](#openrouter-cloud-fallback)
-8. [Docker Compose](#docker-compose)
-9. [Quick Switch Cheatsheet](#quick-switch-cheatsheet)
-10. [Production Deployment](#production-deployment)
-11. [Testing](#testing)
-12. [Troubleshooting](#troubleshooting)
+3. [Feature Compatibility](#feature-compatibility)
+4. [Stage → Runtime Defaults](#stage--runtime-defaults)
+5. [Environment Variables](#environment-variables)
+6. [Model Options](#model-options)
+7. [Local LLM Server (Dockerfile.llm)](#local-llm-server-dockerfilellm)
+8. [OpenRouter Cloud Fallback](#openrouter-cloud-fallback)
+9. [Docker Compose](#docker-compose)
+10. [Quick Switch Cheatsheet](#quick-switch-cheatsheet)
+11. [Production Deployment](#production-deployment)
+12. [Testing](#testing)
+13. [Troubleshooting](#troubleshooting)
 
 ---
 
@@ -77,6 +78,63 @@ agent.activities.ts  ──────► AgentRuntimeRouter
 | `src/config/index.ts` | New config keys from env vars |
 | `Dockerfile.llm` | llama-server image for Qwen3-Coder-Next |
 | `opencode.json` | opencode provider config (local + openrouter) |
+
+---
+
+## Feature Compatibility
+
+All platform features work identically regardless of which runtime is selected. The table below shows how each feature is supported.
+
+| Feature | Cursor | opencode | Notes |
+|---|---|---|---|
+| **Rules & Skills** (learned context) | ✅ | ✅ | Injected into the prompt **before** reaching the agent — runtime-agnostic |
+| **Knowledge Base (KB)** | ✅ | ✅ | Same prompt injection mechanism |
+| **MCP Todo Server** | ✅ | ✅ | `enhancePromptWithMCPTodo()` runs in both services |
+| **GitHub MCP tools** | ✅ | ✅ | Configured in `opencode.json` → `mcp.github`; uses `GITHUB_TOKEN` env var |
+| **Subagents** | ✅ | ✅ | `subagentConfigs` forwarded through router; `buildPromptWithSubagents()` runs in both services |
+| **Session ID tracking** | ✅ | ✅ | Extracted from stream JSON in both services |
+| **PR review tool detection** | ✅ | ✅ | Detects `pull_request_review_write` in stream in both services |
+| **`returnToolCallInfo`** | ✅ | ✅ | Returns `AgentResponse` object with `mcpToolCalls`, `prReviewToolCalled`, `totalToolCalls` |
+| **Custom env vars** | ✅ | ✅ | `customEnv` merged into process env in both services |
+| **Timeout** | ✅ | ✅ | Configurable `timeout` option (default 5 min) |
+| **Model override** | ✅ | ✅ | `--model` flag passed in both services |
+| **Local Qwen3-Coder-Next** | ❌ | ✅ | opencode reads `OPENAI_BASE_URL` from `LOCAL_MODEL_BASE_URL` |
+| **OpenRouter** | ❌ | ✅ | opencode reads `OPENROUTER_API_KEY` natively |
+| **`--approve-mcps --force`** | ✅ | N/A | opencode manages MCP approval internally — not needed |
+
+### How Rules and Skills Reach the Agent
+
+Rules and skills are injected into the prompt text by `enhancePromptWithLearnedContext()` (called in the workflow) **before** `getAgentResponseActivity` is called. The agent service — whether Cursor or opencode — receives a single enhanced prompt string. No agent-specific integration is required.
+
+```
+Workflow
+  └─ enhancePromptWithLearnedContext(basePrompt)   ← rules + skills + KB injected here
+       └─ getAgentResponseActivity(enhancedPrompt)
+            └─ AgentRuntimeRouter
+                 ├─ CursorAgentService   (receives enhanced prompt)
+                 └─ OpencodeAgentService (receives same enhanced prompt)
+```
+
+### How GitHub MCP works with opencode
+
+`opencode.json` declares GitHub and Todo MCP servers:
+
+```json
+"mcp": {
+  "github": {
+    "type": "remote",
+    "url": "https://api.githubcopilot.com/mcp/",
+    "headers": { "Authorization": "Bearer ${GITHUB_TOKEN}" }
+  },
+  "todo": {
+    "type": "local",
+    "command": "npx",
+    "args": ["-y", "task-list-mcp@latest"]
+  }
+}
+```
+
+opencode reads `opencode.json` from the project root and auto-connects to these servers. No `--approve-mcps` flag is needed — opencode handles MCP approval internally.
 
 ---
 

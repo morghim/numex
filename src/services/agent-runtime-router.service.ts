@@ -13,6 +13,7 @@ import { cursorAgentService } from './cursor-agent.service.js';
 import { opencodeAgentService } from './opencode-agent.service.js';
 import { logger } from '../utils/logger.js';
 import type { AgentResponse } from './cursor-agent.service.js';
+import type { SubagentConfig } from './subagent.service.js';
 import type { ModelStage } from './model-routing.service.js';
 
 export type AgentRuntime = 'cursor' | 'opencode';
@@ -51,6 +52,8 @@ export class AgentRuntimeRouter {
       taskId?: string;
       returnToolCallInfo?: boolean;
       customEnv?: Record<string, string>;
+      /** Subagent configurations — forwarded to both Cursor and opencode services */
+      subagentConfigs?: SubagentConfig[];
     }
   ): Promise<string | AgentResponse> {
     const runtime = this.resolveRuntime(options?.stage);

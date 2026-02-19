@@ -17,7 +17,8 @@ import { logger } from '../utils/logger.js';
 import { config } from '../config/index.js';
 import { enhancePromptWithMCPTodo } from '../utils/prompt-mcp.js';
 import { todoService } from './todo.service.js';
-import type { AgentResponse, AgentStreamEvent } from './cursor-agent.service.js';
+import { subagentService, type SubagentConfig } from './subagent.service.js';
+import type { AgentResponse } from './cursor-agent.service.js';
 
 export class OpencodeAgentService {
   private agentCmd: string;
@@ -111,6 +112,8 @@ export class OpencodeAgentService {
       taskId?: string;
       returnToolCallInfo?: boolean;
       customEnv?: Record<string, string>;
+      /** Subagent configurations — injected as structured instructions into the prompt */
+      subagentConfigs?: SubagentConfig[];
     }
   ): Promise<string | AgentResponse> {
     await this.verifyAgent();
@@ -127,13 +130,23 @@ export class OpencodeAgentService {
       );
     }
 
+    // Enhance prompt with subagent instructions if provided (mirrors cursor-agent behaviour)
+    let enhancedPrompt = prompt;
+    if (options?.subagentConfigs && options.subagentConfigs.length > 0) {
+      enhancedPrompt = subagentService.buildPromptWithSubagents(
+        enhancedPrompt,
+        options.subagentConfigs,
+        workspacePath
+      );
+      logger.info(`opencode: enhanced prompt with ${options.subagentConfigs.length} subagent(s)`);
+    }
+
     // Enhance prompt with MCP todo instructions (mirrors cursor-agent behaviour)
     const hasGitHubMCP =
-      prompt.includes('GitHub MCP Server') ||
-      prompt.includes('pull_request_review_write') ||
-      prompt.includes('MUST Submit review using GitHub MCP');
+      enhancedPrompt.includes('GitHub MCP Server') ||
+      enhancedPrompt.includes('pull_request_review_write') ||
+      enhancedPrompt.includes('MUST Submit review using GitHub MCP');
 
-    let enhancedPrompt = prompt;
     if (options?.taskId) {
       try {
         const todos = await todoService.getTodosByTask(workspacePath, options.taskId);
