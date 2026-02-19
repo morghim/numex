@@ -16,11 +16,14 @@ You can define per-workspace init commands in `project.config` so the workspace 
 }
 ```
 
+You can include this alongside other project settings in the same JSON payload.
+
 ## Behavior
 
 - Commands run after dependency installation during agent workspace creation and snapshot creation.
 - Snapshot creation includes temp snapshots and PR snapshots; snapshot rename does not re-run init commands.
 - Commands are executed sequentially in the workspace directory.
+- Each command uses a 10 minute timeout by default.
 - Missing or malformed config results in no commands being run.
 - Non-string entries and empty/whitespace-only strings are ignored.
 - Failures are logged and the workspace creation continues.

@@ -345,15 +345,21 @@ View and edit project configuration:
 # View config
 cat ./workspaces/my-project/.opencode/config.json
 
-# Example config:
-{
-  "name": "my-project",
-  "githubRepo": "owner/repo",
-  "githubProjectId": "12345678",
-  "workspacePath": "./workspaces/my-project",
-  "createdAt": "2026-01-23T10:00:00Z"
-}
+ # Example config:
+ {
+   "name": "my-project",
+   "githubRepo": "owner/repo",
+   "githubProjectId": "12345678",
+   "workspacePath": "./workspaces/my-project",
+   "workspaceInitCommands": [
+     "npm rebuild better-sqlite3 --build-from-source",
+     "npm run postinstall"
+   ],
+   "createdAt": "2026-01-23T10:00:00Z"
+ }
 ```
+
+Optional keys like `workspaceInitCommands` are described in `docs/WORKSPACE_INIT_COMMANDS.md`.
 
 ---
 
