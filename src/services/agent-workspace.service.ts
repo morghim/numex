@@ -237,6 +237,16 @@ export class AgentWorkspaceService {
     // Install dependencies fresh (no symlinked node_modules)
     await installDependencies(agentWorkspacePath);
 
+    // Run workspace init commands if any are configured
+    const initCommands = await getWorkspaceInitCommands(originalWorkspacePath);
+    if (initCommands.length > 0) {
+      logger.info(`🚀 Running workspace init commands...`);
+      const success = await runWorkspaceInitCommands(agentWorkspacePath, initCommands);
+      if (!success) {
+        logger.error(`❌ Workspace init commands failed, but continuing...`);
+      }
+    }
+
     // Verify workspace was created
     const files = await fs.readdir(agentWorkspacePath);
     if (files.length === 0) {
