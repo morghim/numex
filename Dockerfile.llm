@@ -72,9 +72,14 @@ RUN git clone --depth 1 --branch ${LLAMA_CPP_TAG} https://github.com/ggerganov/l
 RUN mkdir -p /models
 
 RUN if [ "${DOWNLOAD_MODEL}" = "true" ]; then \
-        huggingface-cli download Qwen/Qwen3-Coder-Next-GGUF \
-            --include "Qwen3-Coder-Next-Q4_K_M/*" \
-            --local-dir /models/Qwen3-Coder-Next-Q4_K_M; \
+        python3 -c "\
+from huggingface_hub import snapshot_download; \
+snapshot_download( \
+    repo_id='Qwen/Qwen3-Coder-Next-GGUF', \
+    allow_patterns=['Qwen3-Coder-Next-Q4_K_M/*'], \
+    local_dir='/models/Qwen3-Coder-Next-Q4_K_M', \
+    repo_type='model' \
+)"; \
     else \
         echo "Skipping model download (DOWNLOAD_MODEL=false). Mount the model at /models/Qwen3-Coder-Next-Q4_K_M at runtime."; \
     fi
