@@ -1,0 +1,32 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "provider": {
+    "local": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "Local (Qwen3-Coder-Next via llama-server)",
+      "options": {
+        "baseURL": "${LOCAL_MODEL_BASE_URL}"
+      },
+      "models": {
+        "Qwen3-Coder-Next": {
+          "name": "Qwen3-Coder-Next (Q4_K_M local)",
+          "limit": {
+            "context": 40960,
+            "output": 8192
+          }
+        }
+      }
+    },
+    "openrouter": {
+      "models": {
+        "qwen/qwen3-coder": {
+          "name": "Qwen3 Coder (OpenRouter cloud)",
+          "limit": {
+            "context": 256000,
+            "output": 65536
+          }
+        }
+      }
+    }
+  }
+}

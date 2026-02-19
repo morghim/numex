@@ -167,6 +167,10 @@ RUN if [ -f /root/.cursor/bin/agent ]; then \
         ln -sf /root/.local/bin/agent /usr/local/bin/agent; \
     fi
 
+# Install opencode CLI (AI coding agent with OpenAI-compatible model support)
+RUN npm install -g opencode-ai \
+    && ln -sf "$(which opencode)" /usr/local/bin/opencode
+
 # Create workspace directory
 WORKDIR /workspace
 

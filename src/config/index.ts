@@ -57,6 +57,21 @@ export const config = {
     review: process.env.MODEL_REVIEW || process.env.MODEL || 'auto',
     planValidation: process.env.MODEL_PLAN_VALIDATION || process.env.MODEL_REVIEW || process.env.MODEL || 'auto',
   },
+  // Agent runtime routing: which CLI binary to use per stage
+  // cursor | opencode | auto  (auto = opencode for triage/planning/coding, cursor for review/planValidation)
+  agentRuntime: (process.env.AGENT_RUNTIME || 'auto') as 'cursor' | 'opencode' | 'auto',
+  agentRuntimePerStage: {
+    triage:         process.env.AGENT_RUNTIME_TRIAGE          || process.env.AGENT_RUNTIME || 'auto',
+    planning:       process.env.AGENT_RUNTIME_PLANNING         || process.env.AGENT_RUNTIME || 'auto',
+    coding:         process.env.AGENT_RUNTIME_CODING           || process.env.AGENT_RUNTIME || 'auto',
+    review:         process.env.AGENT_RUNTIME_REVIEW           || process.env.AGENT_RUNTIME || 'auto',
+    planValidation: process.env.AGENT_RUNTIME_PLAN_VALIDATION  || process.env.AGENT_RUNTIME || 'auto',
+  },
+  // opencode binary path
+  opencodeCmd: process.env.OPENCODE_CMD || '/usr/local/bin/opencode',
+  // Local LLM server base URL (llama-server / Ollama running Qwen3-Coder-Next)
+  // Leave empty to disable; opencode will use MODEL env var for cloud provider
+  localModelBaseUrl: process.env.LOCAL_MODEL_BASE_URL || '',
   agent: process.env.AGENT,
   
   // Share configuration
