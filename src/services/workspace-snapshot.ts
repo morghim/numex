@@ -16,7 +16,6 @@ import {
   worktreeExists,
   pullWorkspaceRoot,
 } from '../utils/git-worktree.js';
-import { getWorkspaceInitCommands, runWorkspaceInitCommands } from '../utils/workspace-init.js';
 
 /**
  * Fix git repository permissions to ensure write access
@@ -328,15 +327,6 @@ export class WorkspaceSnapshotService {
 
       await installDependencies(snapshotPath);
 
-      const initCommands = await getWorkspaceInitCommands(baseRepoPath);
-      if (initCommands.length > 0) {
-        logger.info(`🚀 Running workspace init commands...`);
-        const success = await runWorkspaceInitCommands(snapshotPath, initCommands);
-        if (!success) {
-          logger.error(`❌ Workspace init commands failed, but continuing...`);
-        }
-      }
-
       const files = await fs.readdir(snapshotPath);
       if (files.length === 0) {
         throw new Error(`CRITICAL: Snapshot worktree creation failed! No files in worktree: ${snapshotPath}`);
@@ -435,15 +425,6 @@ export class WorkspaceSnapshotService {
       await this.linkSharedDirs(snapshotPath);
 
       await installDependencies(snapshotPath);
-
-      const initCommands = await getWorkspaceInitCommands(baseRepoPath);
-      if (initCommands.length > 0) {
-        logger.info(`🚀 Running workspace init commands...`);
-        const success = await runWorkspaceInitCommands(snapshotPath, initCommands);
-        if (!success) {
-          logger.error(`❌ Workspace init commands failed, but continuing...`);
-        }
-      }
 
       const files = await fs.readdir(snapshotPath);
       if (files.length === 0) {
@@ -638,15 +619,6 @@ export class WorkspaceSnapshotService {
       await this.linkSharedDirs(snapshotPath, baseRepoPathToUse);
 
       await installDependencies(snapshotPath);
-
-      const initCommands = await getWorkspaceInitCommands(baseRepoPathToUse);
-      if (initCommands.length > 0) {
-        logger.info(`🚀 Running workspace init commands...`);
-        const success = await runWorkspaceInitCommands(snapshotPath, initCommands);
-        if (!success) {
-          logger.error(`❌ Workspace init commands failed, but continuing...`);
-        }
-      }
 
       const files = await fs.readdir(snapshotPath);
       if (files.length === 0) {

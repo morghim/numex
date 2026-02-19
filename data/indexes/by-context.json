@@ -44,5 +44,8 @@
   "workspace-init-session": [
     "227c0c66-ba64-4287-b242-5a5a2692ec13",
     "2907f177-d8ae-45b5-b177-1a8bd5ade69b"
+  ],
+  "workspace-init-removal": [
+    "32b17735-1adf-4476-9c76-e98b7a52b5da"
   ]
 }

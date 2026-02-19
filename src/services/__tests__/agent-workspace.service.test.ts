@@ -3,69 +3,7 @@
  * Tests agent-specific workspace management
  */
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-
-const mockMkdir = vi.fn();
-const mockReaddir = vi.fn();
-const mockReadFile = vi.fn();
-const mockStat = vi.fn();
-const mockAccess = vi.fn();
-const mockLstat = vi.fn();
-const mockSymlink = vi.fn();
-
-vi.mock('fs', async (importOriginal) => {
-  const actual = (await importOriginal()) as typeof import('fs');
-  return {
-    ...actual,
-    promises: {
-      ...actual.promises,
-      mkdir: (...args: unknown[]) => mockMkdir(...args),
-      readdir: (...args: unknown[]) => mockReaddir(...args),
-      readFile: (...args: unknown[]) => mockReadFile(...args),
-      stat: (...args: unknown[]) => mockStat(...args),
-      access: (...args: unknown[]) => mockAccess(...args),
-      lstat: (...args: unknown[]) => mockLstat(...args),
-      symlink: (...args: unknown[]) => mockSymlink(...args),
-    },
-  };
-});
-
-vi.mock('../../utils/git-worktree.js', () => ({
-  createWorktree: vi.fn().mockResolvedValue(undefined),
-  removeWorktree: vi.fn().mockResolvedValue(undefined),
-  generateAgentBranchName: vi.fn().mockReturnValue('agent-branch'),
-  worktreeExists: vi.fn().mockResolvedValue(false),
-}));
-
-vi.mock('../../utils/shell.js', () => ({
-  execCommand: vi.fn().mockResolvedValue({ stdout: '', stderr: '' }),
-  escapeShell: (s: string) => s,
-}));
-
-const mockGetWorkspaceInitCommands = vi.fn();
-const mockRunWorkspaceInitCommands = vi.fn();
-
-vi.mock('../../utils/workspace-init.js', () => ({
-  getWorkspaceInitCommands: (...args: unknown[]) => mockGetWorkspaceInitCommands(...args),
-  runWorkspaceInitCommands: (...args: unknown[]) => mockRunWorkspaceInitCommands(...args),
-}));
-
-vi.mock('../../config/index.js', () => ({
-  config: {
-    snapshotsDir: '/tmp/snapshots',
-    workspacePath: '/workspace',
-  },
-}));
-
-const mockLogger = {
-  info: vi.fn(),
-  warn: vi.fn(),
-  error: vi.fn(),
-};
-
-vi.mock('../../utils/logger.js', () => ({
-  logger: mockLogger,
-}));
+import { describe, expect, it } from 'vitest';
 
 // Type definitions
 interface AgentWorkspace {
@@ -76,77 +14,6 @@ interface AgentWorkspace {
   sessionId: string | null;
   createdAt: Date;
 }
-
-describe('AgentWorkspaceService init commands', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    mockMkdir.mockResolvedValue(undefined);
-    mockReaddir.mockResolvedValue(['package.json', 'src']);
-    mockStat.mockRejectedValue(new Error('not a worktree'));
-    mockAccess.mockImplementation((target: string) => {
-      if (String(target).endsWith('package.json')) {
-        return Promise.resolve();
-      }
-      return Promise.reject(new Error('not exists'));
-    });
-    mockReadFile.mockResolvedValue('{}');
-    mockLstat.mockRejectedValue(new Error('not exists'));
-    mockSymlink.mockResolvedValue(undefined);
-    mockGetWorkspaceInitCommands.mockResolvedValue([]);
-    mockRunWorkspaceInitCommands.mockResolvedValue(true);
-  });
-
-  it('runs workspace init commands after workspace creation', async () => {
-    const mod = await import('../agent-workspace.service.js');
-    const service = new mod.AgentWorkspaceService();
-
-    mockGetWorkspaceInitCommands.mockResolvedValue(['npm rebuild better-sqlite3']);
-
-    const workspacePath = await service.createAgentWorkspace(
-      '/original/workspace',
-      'agent-123',
-      'developer',
-      'task-456'
-    );
-
-    expect(workspacePath).toContain('/tmp/snapshots');
-    expect(mockGetWorkspaceInitCommands).toHaveBeenCalledWith('/original/workspace');
-    expect(mockRunWorkspaceInitCommands).toHaveBeenCalledWith(
-      expect.stringContaining('/tmp/snapshots'),
-      ['npm rebuild better-sqlite3']
-    );
-  });
-
-  it('skips init command execution when no commands are configured', async () => {
-    const mod = await import('../agent-workspace.service.js');
-    const service = new mod.AgentWorkspaceService();
-
-    mockGetWorkspaceInitCommands.mockResolvedValue([]);
-
-    await service.createAgentWorkspace(
-      '/original/workspace',
-      'agent-123',
-      'developer',
-      'task-456'
-    );
-
-    expect(mockRunWorkspaceInitCommands).not.toHaveBeenCalled();
-  });
-
-  it('logs an error but continues when init commands fail', async () => {
-    const mod = await import('../agent-workspace.service.js');
-    const service = new mod.AgentWorkspaceService();
-
-    mockGetWorkspaceInitCommands.mockResolvedValue(['npm rebuild better-sqlite3']);
-    mockRunWorkspaceInitCommands.mockResolvedValue(false);
-
-    await expect(
-      service.createAgentWorkspace('/original/workspace', 'agent-123', 'developer', 'task-456')
-    ).resolves.toContain('/tmp/snapshots');
-
-    expect(mockLogger.error).toHaveBeenCalledWith('❌ Workspace init commands failed, but continuing...');
-  });
-});
 
 describe('Agent Workspace Service', () => {
   describe('AgentWorkspace', () => {
