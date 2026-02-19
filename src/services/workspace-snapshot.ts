@@ -15,7 +15,8 @@ import {
   generateSnapshotBranchName,
   worktreeExists,
   pullWorkspaceRoot,
-['', }]
+} from '../utils/git-worktree.js';
+import { getWorkspaceInitCommands, runWorkspaceInitCommands } from '../utils/workspace-init.js';
 
 /**
  * Fix git repository permissions to ensure write access
@@ -25,7 +26,7 @@ async function fixGitRepositoryPermissions(repoPath: string): Promise<void> {
   try {
     const gitDir = join(repoPath, '.git');
     const objectsDir = join(gitDir, 'objects');
-    
+
     // Try to fix permissions on .git/objects directory
     // This might fail if we don't have root permissions, but we try anyway
     try {
@@ -37,10 +38,12 @@ async function fixGitRepositoryPermissions(repoPath: string): Promise<void> {
         await execCommand(`chmod -R 777 ${escapeShell(objectsDir)}`, { cwd: repoPath });
         logger.info(`✅ Fixed permissions (777) for ${objectsDir}`);
       } catch (chmodError) {
-        logger.warn(`⚠️  Could not fix permissions for ${objectsDir}: ${chmodError instanceof Error ? chmodError.message : String(chmodError)}`);
+        logger.warn(
+          `⚠️  Could not fix permissions for ${objectsDir}: ${chmodError instanceof Error ? chmodError.message : String(chmodError)}`
+        );
       }
     }
-    
+
     // Also try to fix permissions on the entire .git directory
     try {
       await execCommand(`chmod -R u+w ${escapeShell(gitDir)}`, { cwd: repoPath });
@@ -53,7 +56,9 @@ async function fixGitRepositoryPermissions(repoPath: string): Promise<void> {
     }
   } catch (error) {
     // Non-critical - just log and continue
-    logger.warn(`⚠️  Could not fix git repository permissions: ${error instanceof Error ? error.message : String(error)}`);
+    logger.warn(
+      `⚠️  Could not fix git repository permissions: ${error instanceof Error ? error.message : String(error)}`
+    );
   }
 }
 
@@ -102,11 +107,11 @@ async function findGitRepository(basePath: string): Promise<string> {
  */
 function workspacePathToProjectDirName(workspacePath: string): string {
   return workspacePath
-    .replace(/^\/+/, '')          // strip leading slashes
-    .replace(/\./g, '')           // remove dots (e.g. .opencode → opencode)
-    .replace(/[/_]/g, '-')        // replace / and _ with -
-    .replace(/-+/g, '-')          // collapse consecutive dashes
-    .replace(/-+$/, '')           // strip trailing dash
+    .replace(/^\/+/, '')
+    .replace(/\./g, '')
+    .replace(/[/_]/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/-+$/, '')
     .toLowerCase();
 }
 
@@ -120,42 +125,36 @@ function workspacePathToProjectDirName(workspacePath: string): string {
  */
 async function ensureMCPWorkspaceFiles(snapshotPath: string): Promise<void> {
   try {
-    // Determine Cursor agent config directory (HOME/.cursor or /root/.cursor in containers)
     const home = process.env.HOME || '/root';
     const cursorConfigDir = join(home, '.cursor');
 
     const projectDirName = workspacePathToProjectDirName(snapshotPath);
     const projectDir = join(cursorConfigDir, 'projects', projectDirName);
 
-    // Ensure project directory exists
     await fs.mkdir(projectDir, { recursive: true });
 
-    // 1. Write .workspace-trusted
     const trustedPath = join(projectDir, '.workspace-trusted');
     try {
       await fs.access(trustedPath);
-      // Already exists — skip
     } catch {
-      const trustedContent = JSON.stringify({
-        trustedAt: new Date().toISOString(),
-        workspacePath: snapshotPath,
-      }, null, 2);
+      const trustedContent = JSON.stringify(
+        {
+          trustedAt: new Date().toISOString(),
+          workspacePath: snapshotPath,
+        },
+        null,
+        2
+      );
       await fs.writeFile(trustedPath, trustedContent, 'utf-8');
       logger.info(`✅ Created .workspace-trusted for ${projectDirName}`);
     }
 
-    // 2. Write mcp-approvals.json — prefer current mcp.json server names so new/renamed
-    //    MCPs (e.g. "todo") are always included; copy from another project only if mcp.json
-    //    is missing. Placeholder hashes are accepted by Cursor when --approve-mcps is used.
     const approvalsPath = join(projectDir, 'mcp-approvals.json');
     try {
       await fs.access(approvalsPath);
-      // Already exists — skip
     } catch {
       let approvals: string[] = [];
 
-      // Prefer generating from mcp.json so the list stays in sync with current config
-      // (avoids stale list when MCPs are added/renamed, e.g. in Docker with .cursur mounted)
       try {
         const mcpJsonPath = join(cursorConfigDir, 'mcp.json');
         const mcpContent = await fs.readFile(mcpJsonPath, 'utf-8');
@@ -163,13 +162,14 @@ async function ensureMCPWorkspaceFiles(snapshotPath: string): Promise<void> {
         const serverNames = Object.keys(mcpConfig.mcpServers || mcpConfig || {});
         if (serverNames.length > 0) {
           approvals = serverNames.map(name => `${name}-0000000000000000`);
-          logger.info(`✅ Generated mcp-approvals from mcp.json for ${projectDirName} (${approvals.length} servers)`);
+          logger.info(
+            `✅ Generated mcp-approvals from mcp.json for ${projectDirName} (${approvals.length} servers)`
+          );
         }
       } catch {
         // mcp.json missing or invalid — try copy below
       }
 
-      // Fallback: copy from an existing project if we have no list from mcp.json
       if (approvals.length === 0) {
         try {
           const projectsDir = join(cursorConfigDir, 'projects');
@@ -198,7 +198,6 @@ async function ensureMCPWorkspaceFiles(snapshotPath: string): Promise<void> {
       logger.info(`✅ Created mcp-approvals.json for ${projectDirName} (${approvals.length} servers)`);
     }
   } catch (error) {
-    // Non-critical — agent may still work with --approve-mcps flag alone
     const msg = error instanceof Error ? error.message : String(error);
     logger.warn(`⚠️ Could not set up MCP workspace files: ${msg}`);
   }
@@ -246,10 +245,8 @@ async function installDependencies(workspacePath: string): Promise<void> {
     return;
   }
 
-  // Enable Corepack if packageManager field is present (e.g. yarn@4.x)
   await enableCorepackIfNeeded(workspacePath);
 
-  // Detect package manager from lock files
   let installCmd = 'yarn install --frozen-lockfile';
   try {
     await fsLocal.access(joinLocal(workspacePath, 'pnpm-lock.yaml'));
@@ -269,18 +266,14 @@ async function installDependencies(workspacePath: string): Promise<void> {
     logger.info(`   ✅ Dependencies installed successfully`);
   } catch (error: unknown) {
     const msg = error instanceof Error ? error.message : String(error);
-    // Try without frozen-lockfile as fallback (lock file might be out of sync)
     logger.warn(`   ⚠️ Install failed with frozen lockfile, retrying without: ${msg}`);
-    const fallbackCmd = installCmd
-      .replace(' --frozen-lockfile', '')
-      .replace(' ci', ' install');
+    const fallbackCmd = installCmd.replace(' --frozen-lockfile', '').replace(' ci', ' install');
     try {
       await execCommand(fallbackCmd, { cwd: workspacePath });
       logger.info(`   ✅ Dependencies installed (fallback)`);
     } catch (fallbackError: unknown) {
       const fallbackMsg = fallbackError instanceof Error ? fallbackError.message : String(fallbackError);
       logger.error(`   ❌ Dependency install failed: ${fallbackMsg}`);
-      // Don't throw — let the build step report the actual error
     }
   }
 }
@@ -313,36 +306,37 @@ export class WorkspaceSnapshotService {
    */
   async createTempSnapshot(repo: string, issueNum: number): Promise<string> {
     try {
-      // Ensure snapshots directory exists
       await fs.mkdir(this.snapshotsDir, { recursive: true });
 
-      // Create temp snapshot with timestamp
       const tempId = `temp_${Date.now()}`;
       const snapshotPath = getSnapshotPath(this.snapshotsDir, repo, issueNum, tempId);
 
-      // Check if worktree already exists
       if (await worktreeExists(snapshotPath)) {
         logger.info(`📸 Snapshot worktree already exists: ${snapshotPath}`);
         return snapshotPath;
       }
 
       logger.info(`📸 Creating snapshot worktree at: ${snapshotPath}`);
-      
-      // Generate branch name for this snapshot
+
       const branchName = generateSnapshotBranchName(repo, issueNum, tempId);
 
-      // Create worktree using git worktree
       const baseRepoPath = await this.getBaseRepoPath();
       logger.info(`📸 Base repository: ${baseRepoPath}`);
       await createWorktree(baseRepoPath, snapshotPath, branchName);
 
-      // Link shared directories to avoid duplicating heavy folders
       await this.linkSharedDirs(snapshotPath);
 
-      // Install dependencies fresh (no symlinked node_modules)
       await installDependencies(snapshotPath);
 
-      // Verify worktree was created
+      const initCommands = await getWorkspaceInitCommands(this.workspacePath);
+      if (initCommands.length > 0) {
+        logger.info(`🚀 Running workspace init commands...`);
+        const success = await runWorkspaceInitCommands(snapshotPath, initCommands);
+        if (!success) {
+          logger.error(`❌ Workspace init commands failed, but continuing...`);
+        }
+      }
+
       const files = await fs.readdir(snapshotPath);
       if (files.length === 0) {
         throw new Error(`CRITICAL: Snapshot worktree creation failed! No files in worktree: ${snapshotPath}`);
@@ -350,7 +344,6 @@ export class WorkspaceSnapshotService {
       logger.info(`✅ Snapshot worktree verified: ${files.length} items`);
       logger.info(`✅ Worktree branch: ${branchName}`);
 
-      // Ensure MCP workspace files exist so agent can use MCP tools
       await ensureMCPWorkspaceFiles(snapshotPath);
 
       logger.info(`✅ Temporary snapshot workspace created: ${snapshotPath}`);
@@ -369,25 +362,19 @@ export class WorkspaceSnapshotService {
     try {
       const newPath = getSnapshotPath(this.snapshotsDir, repo, issueNum, sessionId);
       const baseRepoPath = await this.getBaseRepoPath();
-      
-      // Check if new path already exists
+
       if (await worktreeExists(newPath)) {
         logger.info(`📸 Snapshot already exists at target: ${newPath}`);
-        // Remove old temp snapshot worktree
         await removeWorktree(baseRepoPath, oldPath);
         return newPath;
       }
 
-      // For worktrees, we can't just rename - we need to create a new worktree
-      // First, get the branch name from the old worktree (if it exists)
       let branchName: string | undefined;
       if (await worktreeExists(oldPath)) {
         try {
-          // Try to get the current branch from the old worktree
           const { stdout } = await execCommand(`git -C ${oldPath} rev-parse --abbrev-ref HEAD`);
           branchName = stdout.trim();
         } catch {
-          // If we can't get branch, generate new one
           branchName = generateSnapshotBranchName(repo, issueNum, sessionId);
         }
       } else {
@@ -395,13 +382,10 @@ export class WorkspaceSnapshotService {
       }
 
       logger.info(`🔄 Moving snapshot worktree: ${oldPath} → ${newPath}`);
-      
-      // Create new worktree at the new path
+
       const newBranchName = generateSnapshotBranchName(repo, issueNum, sessionId);
       await createWorktree(baseRepoPath, newPath, newBranchName);
 
-      // Copy any uncommitted changes from old worktree to new (if needed)
-      // Note: This is a simplified approach - in practice, you might want to stash/commit first
       try {
         const { stdout: status } = await execCommand(`git -C ${oldPath} status --porcelain`);
         if (status.trim()) {
@@ -412,19 +396,8 @@ export class WorkspaceSnapshotService {
         // Ignore status check errors
       }
 
-      // Link shared directories to new worktree
       await this.linkSharedDirs(newPath);
 
-      // Run workspace init commands if any are configured
-      const baseRepoPath = await this.getBaseRepoPath();
-      const initCommands = await getWorkspaceInitCommands(baseRepoPath);
-      if (initCommands.length > 0) {
-        logger.info(`🚀 Running ${initCommands.length} workspace init commands...`);
-        const success = await runWorkspaceInitCommands(snapshotPath, initCommands);
-        if (!success) {
-          logger.error(`❌ Workspace init commands failed, but continuing...`);
-        }
-      }
       await removeWorktree(baseRepoPath, oldPath);
 
       logger.info(`✅ Snapshot worktree moved to: ${newPath}`);
@@ -442,34 +415,36 @@ export class WorkspaceSnapshotService {
    */
   async createSnapshot(repo: string, issueNum: number, sessionId: string): Promise<string> {
     try {
-      // Ensure snapshots directory exists
       await fs.mkdir(this.snapshotsDir, { recursive: true });
 
       const snapshotPath = getSnapshotPath(this.snapshotsDir, repo, issueNum, sessionId);
 
-      // Check if worktree already exists
       if (await worktreeExists(snapshotPath)) {
         logger.info(`📸 Snapshot worktree already exists: ${snapshotPath}`);
         return snapshotPath;
       }
 
       logger.info(`📸 Creating snapshot worktree at: ${snapshotPath}`);
-      
-      // Generate branch name for this snapshot
+
       const branchName = generateSnapshotBranchName(repo, issueNum, sessionId);
 
-      // Create worktree using git worktree
       const baseRepoPath = await this.getBaseRepoPath();
       logger.info(`📸 Base repository: ${baseRepoPath}`);
       await createWorktree(baseRepoPath, snapshotPath, branchName);
 
-      // Link shared directories to avoid duplicating heavy folders
       await this.linkSharedDirs(snapshotPath);
 
-      // Install dependencies fresh (no symlinked node_modules)
       await installDependencies(snapshotPath);
 
-      // Verify worktree was created
+      const initCommands = await getWorkspaceInitCommands(this.workspacePath);
+      if (initCommands.length > 0) {
+        logger.info(`🚀 Running workspace init commands...`);
+        const success = await runWorkspaceInitCommands(snapshotPath, initCommands);
+        if (!success) {
+          logger.error(`❌ Workspace init commands failed, but continuing...`);
+        }
+      }
+
       const files = await fs.readdir(snapshotPath);
       if (files.length === 0) {
         throw new Error(`CRITICAL: Snapshot worktree creation failed! No files in worktree: ${snapshotPath}`);
@@ -477,7 +452,6 @@ export class WorkspaceSnapshotService {
       logger.info(`✅ Snapshot worktree verified: ${files.length} items`);
       logger.info(`✅ Worktree branch: ${branchName}`);
 
-      // Ensure MCP workspace files exist so agent can use MCP tools
       await ensureMCPWorkspaceFiles(snapshotPath);
 
       logger.info(`✅ Snapshot workspace created: ${snapshotPath}`);
@@ -495,20 +469,17 @@ export class WorkspaceSnapshotService {
     const { resolve: pathResolve } = await import('path');
     const resolved = pathResolve(targetPath);
 
-    // Never delete root-level or very short paths
     if (resolved === '/' || resolved.split('/').filter(Boolean).length < 2) {
       logger.error(`🛡️ SAFETY: Refusing to delete root-level path: ${resolved}`);
       return false;
     }
 
-    // Never delete the configured workspace path
     const configWorkspace = pathResolve(this.workspacePath);
     if (resolved === configWorkspace) {
       logger.error(`🛡️ SAFETY: Refusing to delete workspace path: ${resolved}`);
       return false;
     }
 
-    // Never delete the base repo path
     if (baseRepoPath) {
       const resolvedBase = pathResolve(baseRepoPath);
       if (resolved === resolvedBase) {
@@ -517,7 +488,6 @@ export class WorkspaceSnapshotService {
       }
     }
 
-    // Check if this is a real git repo (has .git as a directory, not a file)
     try {
       const gitPath = join(resolved, '.git');
       const gitStat = await fs.stat(gitPath);
@@ -540,23 +510,22 @@ export class WorkspaceSnapshotService {
   async cleanup(snapshotPath: string, baseRepoPathOverride?: string): Promise<void> {
     try {
       logger.info(`🧹 Cleaning up snapshot workspace: ${snapshotPath}`);
-      
-      const baseRepoPath = baseRepoPathOverride != null
-        ? await findGitRepository(baseRepoPathOverride)
-        : await this.getBaseRepoPath();
 
-      // Safety check: refuse to delete project workspaces
+      const baseRepoPath =
+        baseRepoPathOverride != null
+          ? await findGitRepository(baseRepoPathOverride)
+          : await this.getBaseRepoPath();
+
       if (!(await this.isSafeToDelete(snapshotPath, baseRepoPath))) {
         logger.error(`🛡️ BLOCKED: workspace-snapshot cleanup refusing to delete: ${snapshotPath}`);
         return;
       }
 
       await removeWorktree(baseRepoPath, snapshotPath);
-      
+
       logger.info(`✅ Snapshot workspace cleaned up: ${snapshotPath}`);
     } catch (e) {
       logger.error('❌ Error cleaning up snapshot workspace:', e);
-      // Don't throw - cleanup failures shouldn't break the flow
     }
   }
 
@@ -574,14 +543,11 @@ export class WorkspaceSnapshotService {
     baseRepoPathOverride?: string
   ): Promise<string> {
     try {
-      // Ensure snapshots directory exists
       await fs.mkdir(this.snapshotsDir, { recursive: true });
 
-      // Create temp snapshot with timestamp
       const tempId = `temp_${Date.now()}`;
       const snapshotPath = getSnapshotPath(this.snapshotsDir, repo, prNumber, tempId);
 
-      // Check if worktree already exists
       if (await worktreeExists(snapshotPath)) {
         logger.info(`📸 PR snapshot worktree already exists: ${snapshotPath}`);
         return snapshotPath;
@@ -590,115 +556,88 @@ export class WorkspaceSnapshotService {
       logger.info(`📸 Creating optimized PR snapshot worktree at: ${snapshotPath}`);
       logger.info(`📸 PR branch: ${prBranchName} from ${prRemote}`);
 
-      // Import optimized function
       const { createWorktreeOnRemoteBranch } = await import('../utils/git-worktree.js');
-      const { execCommand, escapeShell } = await import('../utils/shell.js');
+      const { execCommand: execCmd, escapeShell: escape } = await import('../utils/shell.js');
 
-      // Resolve base repo path: use override from request (e.g. webhook workspace) or singleton config
-      const baseRepoPathToUse = baseRepoPathOverride != null
-        ? await findGitRepository(baseRepoPathOverride)
-        : await this.getBaseRepoPath();
+      const baseRepoPathToUse =
+        baseRepoPathOverride != null ? await findGitRepository(baseRepoPathOverride) : await this.getBaseRepoPath();
 
-      // Fetch and pull workspace root so PR worktree is created from latest code (avoids conflicts)
       try {
         logger.info(`📥 Fetching latest from origin on base repo: ${baseRepoPathToUse}`);
-        await execCommand(`git -C ${escapeShell(baseRepoPathToUse)} fetch origin`, { cwd: baseRepoPathToUse });
+        await execCmd(`git -C ${escape(baseRepoPathToUse)} fetch origin`, { cwd: baseRepoPathToUse });
         logger.info(`✅ Base repo fetched latest from origin`);
         await pullWorkspaceRoot(baseRepoPathToUse);
       } catch (fetchErr) {
-        logger.warn(`⚠️  git fetch/pull on base repo failed (non-fatal): ${fetchErr instanceof Error ? fetchErr.message : String(fetchErr)}`);
+        logger.warn(
+          `⚠️  git fetch/pull on base repo failed (non-fatal): ${fetchErr instanceof Error ? fetchErr.message : String(fetchErr)}`
+        );
       }
 
-      // Prune stale worktrees before creating a new one to avoid BRANCH_ALREADY_CHECKED_OUT
       try {
-        await execCommand(`git -C ${escapeShell(baseRepoPathToUse)} worktree prune`);
+        await execCmd(`git -C ${escape(baseRepoPathToUse)} worktree prune`);
         logger.info(`🧹 Pruned stale worktrees`);
       } catch (pruneErr) {
         logger.warn(`⚠️  Worktree prune failed (non-fatal): ${pruneErr instanceof Error ? pruneErr.message : String(pruneErr)}`);
       }
 
-      // Try to create worktree directly on PR branch (OPTIMIZED PATH)
       try {
         logger.info(`📸 Base repository: ${baseRepoPathToUse}`);
         const remoteBranch = `${prRemote}/${prBranchName}`;
-        await createWorktreeOnRemoteBranch(
-          baseRepoPathToUse,
-          snapshotPath,
-          remoteBranch,
-          prBranchName
-        );
+        await createWorktreeOnRemoteBranch(baseRepoPathToUse, snapshotPath, remoteBranch, prBranchName);
         logger.info(`✅ Worktree created directly on PR branch: ${prBranchName}`);
       } catch (error: unknown) {
         const errorMessage = error instanceof Error ? error.message : String(error);
-        
-        // If branch is already checked out, fall back to base branch + checkout
-        if (errorMessage.includes('BRANCH_ALREADY_CHECKED_OUT') || 
-            errorMessage.includes('already checked out')) {
+
+        if (errorMessage.includes('BRANCH_ALREADY_CHECKED_OUT') || errorMessage.includes('already checked out')) {
           logger.warn(`⚠️  PR branch ${prBranchName} already checked out, using fallback method...`);
-          
-          // Fallback: Create on base branch, then checkout PR branch
+
           const baseRepoPath = baseRepoPathToUse;
           const branchName = generateSnapshotBranchName(repo, prNumber, tempId);
           await createWorktree(baseRepoPath, snapshotPath, branchName);
-          
-          // Fetch and checkout PR branch
-          await execCommand(
-            `cd ${escapeShell(snapshotPath)} && git fetch ${escapeShell(prRemote)} ${escapeShell(prBranchName)}`
-          );
-          
-          // Check if branch exists locally
+
+          await execCmd(`cd ${escape(snapshotPath)} && git fetch ${escape(prRemote)} ${escape(prBranchName)}`);
+
           let branchExists = false;
           try {
-            await execCommand(
-              `cd ${escapeShell(snapshotPath)} && git show-ref --verify --quiet refs/heads/${escapeShell(prBranchName)}`
+            await execCmd(
+              `cd ${escape(snapshotPath)} && git show-ref --verify --quiet refs/heads/${escape(prBranchName)}`
             );
             branchExists = true;
             logger.info(`ℹ️  Branch ${prBranchName} already exists locally`);
           } catch {
-            // Branch doesn't exist locally
             branchExists = false;
           }
-          
+
           if (branchExists) {
-            // Branch exists, just checkout
             try {
-              await execCommand(
-                `cd ${escapeShell(snapshotPath)} && git checkout ${escapeShell(prBranchName)}`
-              );
+              await execCmd(`cd ${escape(snapshotPath)} && git checkout ${escape(prBranchName)}`);
               logger.info(`✅ Checked out existing branch: ${prBranchName}`);
             } catch (checkoutError) {
-              // If checkout fails (e.g., branch is already checked out), try to reset to remote
               const errorMsg = checkoutError instanceof Error ? checkoutError.message : String(checkoutError);
               logger.warn(`⚠️  Checkout failed: ${errorMsg}, trying to reset to remote...`);
-              await execCommand(
-                `cd ${escapeShell(snapshotPath)} && git checkout -B ${escapeShell(prBranchName)} ${escapeShell(prRemote)}/${escapeShell(prBranchName)}`
+              await execCmd(
+                `cd ${escape(snapshotPath)} && git checkout -B ${escape(prBranchName)} ${escape(prRemote)}/${escape(prBranchName)}`
               );
               logger.info(`✅ Reset branch to remote: ${prBranchName}`);
             }
           } else {
-            // Branch doesn't exist, create it with tracking
-            await execCommand(
-              `cd ${escapeShell(snapshotPath)} && git checkout -b ${escapeShell(prBranchName)} ${escapeShell(prRemote)}/${escapeShell(prBranchName)}`
+            await execCmd(
+              `cd ${escape(snapshotPath)} && git checkout -b ${escape(prBranchName)} ${escape(prRemote)}/${escape(prBranchName)}`
             );
             logger.info(`✅ Created and checked out new branch: ${prBranchName}`);
           }
-          
+
           logger.info(`✅ Fallback: Worktree created on base branch, then checked out PR branch`);
         } else {
-          // Re-throw other errors
           throw error;
         }
       }
 
-// Link shared directories to avoid duplicating heavy folders
-      await this.linkSharedDirs(snapshotPath);
+      await this.linkSharedDirs(snapshotPath, baseRepoPathToUse);
 
-      // Install dependencies fresh (no symlinked node_modules)
       await installDependencies(snapshotPath);
 
-      // Run workspace init commands if any are configured
-      const baseRepoPath = await this.getBaseRepoPath();
-      const initCommands = await getWorkspaceInitCommands(baseRepoPath);
+      const initCommands = await getWorkspaceInitCommands(baseRepoPathOverride ?? this.workspacePath);
       if (initCommands.length > 0) {
         logger.info(`🚀 Running workspace init commands...`);
         const success = await runWorkspaceInitCommands(snapshotPath, initCommands);
@@ -707,14 +646,12 @@ export class WorkspaceSnapshotService {
         }
       }
 
-      // Verify worktree was created
       const files = await fs.readdir(snapshotPath);
       if (files.length === 0) {
         throw new Error(`CRITICAL: PR snapshot worktree creation failed! No files in worktree: ${snapshotPath}`);
       }
       logger.info(`✅ PR snapshot worktree verified: ${files.length} items`);
 
-      // Ensure MCP workspace files exist so agent can use MCP tools
       await ensureMCPWorkspaceFiles(snapshotPath);
 
       logger.info(`✅ Optimized PR snapshot workspace created: ${snapshotPath}`);
@@ -738,8 +675,7 @@ export class WorkspaceSnapshotService {
   }
 
   private async linkSharedDirs(snapshotPath: string, baseRepoPathOverride?: string): Promise<void> {
-    const baseRepoPath = baseRepoPathOverride ?? await this.getBaseRepoPath();
-    // Don't symlink node_modules — install fresh per workspace to avoid build errors
+    const baseRepoPath = baseRepoPathOverride ?? (await this.getBaseRepoPath());
     const sharedDirs = ['.cache'];
 
     for (const dir of sharedDirs) {

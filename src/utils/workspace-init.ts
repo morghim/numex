@@ -5,7 +5,7 @@
 
 import { logger } from '../utils/logger.js';
 import { projectService } from '../services/project.service.js';
-import { execCommand, escapeShell } from './shell.js';
+import { execCommand } from './shell.js';
 
 const CONFIG_KEY_WORKSPACE_INIT_COMMANDS = 'workspaceInitCommands';
 

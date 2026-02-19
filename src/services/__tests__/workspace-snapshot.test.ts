@@ -32,6 +32,7 @@ vi.mock('../../utils/paths.js', () => ({
 
 vi.mock('../../utils/git-worktree.js', () => ({
   createWorktree: vi.fn().mockResolvedValue(undefined),
+  createWorktreeOnRemoteBranch: vi.fn().mockResolvedValue(undefined),
   removeWorktree: vi.fn().mockResolvedValue(undefined),
   worktreeExists: vi.fn().mockResolvedValue(false),
   generateSnapshotBranchName: vi.fn().mockReturnValue('snapshot-branch'),
@@ -41,6 +42,14 @@ vi.mock('../../utils/git-worktree.js', () => ({
 vi.mock('../../utils/shell.js', () => ({
   execCommand: vi.fn().mockResolvedValue(undefined),
   escapeShell: (s: string) => s,
+}));
+
+const mockGetWorkspaceInitCommands = vi.fn();
+const mockRunWorkspaceInitCommands = vi.fn();
+
+vi.mock('../../utils/workspace-init.js', () => ({
+  getWorkspaceInitCommands: (...args: unknown[]) => mockGetWorkspaceInitCommands(...args),
+  runWorkspaceInitCommands: (...args: unknown[]) => mockRunWorkspaceInitCommands(...args),
 }));
 
 vi.mock('../../config/index.js', () => ({
@@ -69,6 +78,8 @@ describe('WorkspaceSnapshotService', () => {
       return Promise.reject(new Error('unknown file'));
     });
     mockWriteFile.mockResolvedValue(undefined);
+    mockGetWorkspaceInitCommands.mockResolvedValue([]);
+    mockRunWorkspaceInitCommands.mockResolvedValue(true);
   });
 
   it('exports WorkspaceSnapshotService and workspaceSnapshot instance', async () => {
@@ -83,5 +94,54 @@ describe('WorkspaceSnapshotService', () => {
     const service = new mod.WorkspaceSnapshotService();
     expect(typeof service.createTempSnapshot).toBe('function');
     expect(typeof service.createSnapshot).toBe('function');
+  });
+
+  it('runs workspace init commands during snapshot creation', async () => {
+    const mod = await import('../workspace-snapshot.js');
+    const service = new mod.WorkspaceSnapshotService();
+
+    mockGetWorkspaceInitCommands.mockResolvedValue(['npm rebuild better-sqlite3']);
+
+    await service.createSnapshot('org/repo', 118, 'session-1');
+
+    expect(mockGetWorkspaceInitCommands).toHaveBeenCalled();
+    expect(mockRunWorkspaceInitCommands).toHaveBeenCalledWith(
+      '/tmp/snapshots/org-repo-118-session-1',
+      ['npm rebuild better-sqlite3']
+    );
+  });
+
+  it('runs workspace init commands during temp snapshot creation', async () => {
+    const mod = await import('../workspace-snapshot.js');
+    const service = new mod.WorkspaceSnapshotService();
+
+    const dateNowSpy = vi.spyOn(Date, 'now').mockReturnValue(1234567890);
+    mockGetWorkspaceInitCommands.mockResolvedValue(['npm rebuild better-sqlite3']);
+
+    await service.createTempSnapshot('org/repo', 118);
+
+    dateNowSpy.mockRestore();
+
+    expect(mockRunWorkspaceInitCommands).toHaveBeenCalledWith(
+      '/tmp/snapshots/org-repo-118-temp_1234567890',
+      ['npm rebuild better-sqlite3']
+    );
+  });
+
+  it('runs workspace init commands during PR snapshot creation', async () => {
+    const mod = await import('../workspace-snapshot.js');
+    const service = new mod.WorkspaceSnapshotService();
+
+    const dateNowSpy = vi.spyOn(Date, 'now').mockReturnValue(1234567890);
+    mockGetWorkspaceInitCommands.mockResolvedValue(['npm rebuild better-sqlite3']);
+
+    await service.createPRSnapshot('org/repo', 118, 'feature-branch');
+
+    dateNowSpy.mockRestore();
+
+    expect(mockRunWorkspaceInitCommands).toHaveBeenCalledWith(
+      '/tmp/snapshots/org-repo-118-temp_1234567890',
+      ['npm rebuild better-sqlite3']
+    );
   });
 });

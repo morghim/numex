@@ -1,1 +1,163 @@
-[{'vitest': 'import { \n  parseWorkspaceInitCommandsFromObject', '../workspace-init': 'import { logger'}, {'../../services/project.service': 'import { execCommand'}, {'workspaceInitCommands': 'not an array'}, [], {'otherKey': 'value'}, [], {'workspaceInitCommands': []}, [], {'workspaceInitCommands': ['npm install', 123, 'yarn build', None, 'echo hello', "undefined,\n          {},\n          [],\n          'ls -la'\n        ]\n      };\n      const result = parseWorkspaceInitCommandsFromObject(input);\n      expect(result).toEqual(['npm install', 'yarn build', 'echo hello', 'ls -la']);\n    });\n\n    it('should trim whitespace from commands', () => {\n      const input = {\n        workspaceInitCommands: [\n          '  npm install  ',\n          '\tyarn build\t',\n          '\necho hello\n',\n          'ls -la'\n        ]\n      };\n      const result = parseWorkspaceInitCommandsFromObject(input);\n      expect(result).toEqual(['npm install', 'yarn build', 'echo hello', 'ls -la']);\n    });\n\n    it('should filter out empty strings after trimming', () => {\n      const input = {\n        workspaceInitCommands: [\n          'npm install',\n          '   ',\n          '\t',\n          '\n',\n          'yarn build'\n        ]\n      };\n      const result = parseWorkspaceInitCommandsFromObject(input);\n      expect(result).toEqual(['npm install', 'yarn build']);\n    });\n  });\n\n  describe('getWorkspaceInitCommands', () => {\n    it('should return empty array for invalid workspace path', async () => {\n      const result = await getWorkspaceInitCommands(undefined);\n      expect(result).toEqual([]);\n      expect(logger.warn).toHaveBeenCalledWith('getWorkspaceInitCommands: invalid workspace path');\n    });\n\n    it('should return empty array for non-string workspace path', async () => {\n      const result = await getWorkspaceInitCommands(123 as any);\n      expect(result).toEqual([]);\n      expect(logger.warn).toHaveBeenCalledWith('getWorkspaceInitCommands: invalid workspace path');\n    });\n\n    it('should return empty array for empty string workspace path', async () => {\n      const result = await getWorkspaceInitCommands('');\n      expect(result).toEqual([]);\n      expect(logger.warn).toHaveBeenCalledWith('getWorkspaceInitCommands: invalid workspace path');\n    });\n\n    it('should return empty array when project is not found', async () => {\n      vi.mocked(projectService.getProjectByWorkspace).mockResolvedValue(null);\n      \n      const result = await getWorkspaceInitCommands('/workspace/path');\n      expect(result).toEqual([]);\n    });\n\n    it('should return empty array when project has no config', async () => {\n      vi.mocked(projectService.getProjectByWorkspace).mockResolvedValue({\n        project: {}\n      } as any);\n      \n      const result = await getWorkspaceInitCommands('/workspace/path');\n      expect(result).toEqual([]);\n    });\n\n    it('should return empty array when config is not a string', async () => {\n      vi.mocked(projectService.getProjectByWorkspace).mockResolvedValue({\n        project: {\n          config: 123\n        }\n      } as any);\n      \n      const result = await getWorkspaceInitCommands('/workspace/path');\n      expect(result).toEqual([]);\n    });\n\n    it('should return empty array when config is invalid JSON', async () => {\n      vi.mocked(projectService.getProjectByWorkspace).mockResolvedValue({\n        project: {\n          config: '{ invalid json'\n        }\n      } as any);\n      \n      const result = await getWorkspaceInitCommands('/workspace/path');\n      expect(result).toEqual([]);\n      expect(logger.warn).toHaveBeenCalledWith('WorkspaceInitCommands: invalid JSON', expect.any(Object));\n    });\n\n    it('should return parsed commands when config is valid', async () => {\n      const config = {\n        workspaceInitCommands: ['npm install', 'yarn build']\n      };\n      vi.mocked(projectService.getProjectByWorkspace).mockResolvedValue({\n        project: {\n          config: JSON.stringify(config)\n        }\n      } as any);\n      \n      const result = await getWorkspaceInitCommands('/workspace/path');\n      expect(result).toEqual(['npm install', 'yarn build']);\n    });\n\n    it('should handle errors when resolving project', async () => {\n      vi.mocked(projectService.getProjectByWorkspace).mockRejectedValue(new Error('Database error'));\n      \n      const result = await getWorkspaceInitCommands('/workspace/path');\n      expect(result).toEqual([]);\n      expect(logger.warn).toHaveBeenCalledWith('WorkspaceInitCommands: error resolving project', expect.any(Object));\n    });\n  });\n\n  describe('runWorkspaceInitCommands', () => {\n    it('should return true for empty commands array', async () => {\n      const result = await runWorkspaceInitCommands('/workspace/path', []);\n      expect(result).toBe(true);\n      expect(logger.info).toHaveBeenCalledWith('No workspace init commands to run');\n    });\n\n    it('should return true when all commands succeed', async () => {\n      vi.mocked(execCommand).mockResolvedValue(undefined);\n      \n      const commands = ['npm install', 'yarn build'];\n      const result = await runWorkspaceInitCommands('/workspace/path', commands);\n      \n      expect(result).toBe(true);\n      expect(execCommand).toHaveBeenCalledTimes(2);\n      expect(execCommand).toHaveBeenNthCalledWith(1, 'npm install', { cwd: '/workspace/path' });\n      expect(execCommand).toHaveBeenNthCalledWith(2, 'yarn build', { cwd: '/workspace/path' });\n      expect(logger.info).toHaveBeenCalledWith('Running 2 workspace init commands', { commands });\n      expect(logger.info).toHaveBeenCalledWith('✅ All 2 workspace init commands completed successfully');\n    });\n\n    it('should return false when a command fails', async () => {\n      vi.mocked(execCommand).mockResolvedValueOnce(undefined);\n      vi.mocked(execCommand).mockRejectedValueOnce(new Error('Command failed'));\n      \n      const commands = ['npm install', 'yarn build'];\n      const result = await runWorkspaceInitCommands('/workspace/path', commands);\n      \n      expect(result).toBe(false);\n      expect(execCommand).toHaveBeenCalledTimes(2);\n      expect(logger.error).toHaveBeenCalledWith(\n        '❌ Workspace init command failed: yarn build', \n        { error: 'Command failed' }\n      );\n    });\n\n    it('should stop executing commands after first failure', async () => {\n      vi.mocked(execCommand).mockRejectedValueOnce(new Error('Command failed'));\n      \n      const commands = ['npm install', 'yarn build'];\n      await runWorkspaceInitCommands('/workspace/path', commands);\n      \n      expect(execCommand).toHaveBeenCalledTimes(1);\n      expect(logger.info).toHaveBeenCalledWith('Running 2 workspace init commands', { commands });\n    });\n  });\n});"]}]
+/**
+ * Unit tests for workspace init command utilities
+ */
+
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  getWorkspaceInitCommands,
+  parseWorkspaceInitCommandsFromObject,
+  runWorkspaceInitCommands,
+} from '../workspace-init.js';
+import { projectService } from '../../services/project.service.js';
+import { execCommand } from '../shell.js';
+import { logger } from '../logger.js';
+
+vi.mock('../../services/project.service.js', () => ({
+  projectService: {
+    getProjectByWorkspace: vi.fn(),
+  },
+}));
+
+vi.mock('../shell.js', () => ({
+  execCommand: vi.fn(),
+}));
+
+vi.mock('../logger.js', () => ({
+  logger: {
+    warn: vi.fn(),
+    info: vi.fn(),
+    error: vi.fn(),
+  },
+}));
+
+describe('parseWorkspaceInitCommandsFromObject', () => {
+  it('returns empty array for null or non-object inputs', () => {
+    expect(parseWorkspaceInitCommandsFromObject(null)).toEqual([]);
+    expect(parseWorkspaceInitCommandsFromObject(42)).toEqual([]);
+  });
+
+  it('returns empty array when key is missing or not an array', () => {
+    expect(parseWorkspaceInitCommandsFromObject({})).toEqual([]);
+    expect(parseWorkspaceInitCommandsFromObject({ otherKey: 'value' })).toEqual([]);
+    expect(parseWorkspaceInitCommandsFromObject({ workspaceInitCommands: 'nope' })).toEqual([]);
+  });
+
+  it('filters non-strings and trims whitespace', () => {
+    const input = {
+      workspaceInitCommands: [
+        'npm install',
+        123,
+        '  yarn build  ',
+        null,
+        '',
+        '   ',
+        'echo hello',
+      ],
+    };
+
+    expect(parseWorkspaceInitCommandsFromObject(input)).toEqual([
+      'npm install',
+      'yarn build',
+      'echo hello',
+    ]);
+  });
+});
+
+describe('getWorkspaceInitCommands', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('returns empty array for invalid workspace path', async () => {
+    await expect(getWorkspaceInitCommands(undefined)).resolves.toEqual([]);
+    expect(logger.warn).toHaveBeenCalledWith('getWorkspaceInitCommands: invalid workspace path');
+  });
+
+  it('returns empty array when project is missing or config is absent', async () => {
+    vi.mocked(projectService.getProjectByWorkspace).mockResolvedValue(null);
+    await expect(getWorkspaceInitCommands('/workspace/path')).resolves.toEqual([]);
+
+    vi.mocked(projectService.getProjectByWorkspace).mockResolvedValue({
+      project: { config: null },
+    } as any);
+    await expect(getWorkspaceInitCommands('/workspace/path')).resolves.toEqual([]);
+  });
+
+  it('returns empty array when config is invalid JSON', async () => {
+    vi.mocked(projectService.getProjectByWorkspace).mockResolvedValue({
+      project: { config: '{ bad json' },
+    } as any);
+
+    await expect(getWorkspaceInitCommands('/workspace/path')).resolves.toEqual([]);
+    expect(logger.warn).toHaveBeenCalledWith('WorkspaceInitCommands: invalid JSON', expect.any(Object));
+  });
+
+  it('returns parsed commands when config is valid', async () => {
+    vi.mocked(projectService.getProjectByWorkspace).mockResolvedValue({
+      project: {
+        config: JSON.stringify({ workspaceInitCommands: ['npm install', 'yarn build'] }),
+      },
+    } as any);
+
+    await expect(getWorkspaceInitCommands('/workspace/path')).resolves.toEqual([
+      'npm install',
+      'yarn build',
+    ]);
+  });
+
+  it('returns empty array on project lookup failure', async () => {
+    vi.mocked(projectService.getProjectByWorkspace).mockRejectedValue(new Error('DB error'));
+
+    await expect(getWorkspaceInitCommands('/workspace/path')).resolves.toEqual([]);
+    expect(logger.warn).toHaveBeenCalledWith(
+      'WorkspaceInitCommands: error resolving project',
+      expect.any(Object)
+    );
+  });
+});
+
+describe('runWorkspaceInitCommands', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('returns true for empty commands', async () => {
+    await expect(runWorkspaceInitCommands('/workspace/path', [])).resolves.toBe(true);
+    expect(logger.info).toHaveBeenCalledWith('No workspace init commands to run');
+  });
+
+  it('runs commands sequentially and returns true on success', async () => {
+    vi.mocked(execCommand).mockResolvedValue({ stdout: '', stderr: '' });
+
+    const commands = ['npm install', 'yarn build'];
+    await expect(runWorkspaceInitCommands('/workspace/path', commands)).resolves.toBe(true);
+
+    expect(execCommand).toHaveBeenNthCalledWith(1, 'npm install', { cwd: '/workspace/path' });
+    expect(execCommand).toHaveBeenNthCalledWith(2, 'yarn build', { cwd: '/workspace/path' });
+    expect(logger.info).toHaveBeenCalledWith('Running 2 workspace init commands', { commands });
+  });
+
+  it('returns false when a command fails', async () => {
+    vi.mocked(execCommand)
+      .mockResolvedValueOnce({ stdout: '', stderr: '' })
+      .mockRejectedValueOnce(new Error('Command failed'));
+
+    const commands = ['npm install', 'yarn build'];
+    await expect(runWorkspaceInitCommands('/workspace/path', commands)).resolves.toBe(false);
+
+    expect(execCommand).toHaveBeenCalledTimes(2);
+    expect(logger.error).toHaveBeenCalledWith(
+      '❌ Workspace init command failed: yarn build',
+      { error: 'Command failed' }
+    );
+  });
+
+  it('stops after the first failure', async () => {
+    vi.mocked(execCommand).mockRejectedValueOnce(new Error('Command failed'));
+
+    const commands = ['npm install', 'yarn build'];
+    await runWorkspaceInitCommands('/workspace/path', commands);
+
+    expect(execCommand).toHaveBeenCalledTimes(1);
+  });
+});
