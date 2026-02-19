@@ -5,14 +5,22 @@
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { cursorAgentService } from '../../../services/cursor-agent.service';
+import { agentRuntimeRouter } from '../../../services/agent-runtime-router.service';
 import { agentService } from '../../../services/agent.service';
 import * as workspacePathUtil from '../../../utils/workspace-path';
 import { Task } from '../../../database/repositories/task.repository';
 
-// Mock dependencies
+// Mock cursor service (used by spawnAgentActivity directly)
 vi.mock('../../../services/cursor-agent.service', () => ({
   cursorAgentService: {
     spawnAgent: vi.fn(),
+    spawnAgentAndCollectResponse: vi.fn(),
+  },
+}));
+
+// Mock agentRuntimeRouter (used by getAgentResponseActivity)
+vi.mock('../../../services/agent-runtime-router.service', () => ({
+  agentRuntimeRouter: {
     spawnAgentAndCollectResponse: vi.fn(),
   },
 }));
@@ -125,22 +133,22 @@ describe('Agent Activities', () => {
 
   describe('getAgentResponseActivity', () => {
     it('should get agent response successfully', async () => {
-      vi.mocked(cursorAgentService.spawnAgentAndCollectResponse).mockResolvedValue(
+      vi.mocked(agentRuntimeRouter.spawnAgentAndCollectResponse).mockResolvedValue(
         'Agent response text'
       );
 
       const result = await getAgentResponseActivity('Test prompt', '/workspace');
 
-      expect(cursorAgentService.spawnAgentAndCollectResponse).toHaveBeenCalledWith(
+      expect(agentRuntimeRouter.spawnAgentAndCollectResponse).toHaveBeenCalledWith(
         'Test prompt',
         '/workspace',
-        { taskId: undefined }
+        expect.objectContaining({ taskId: undefined })
       );
       expect(result).toBe('Agent response text');
     });
 
     it('should handle response object with text property', async () => {
-      vi.mocked(cursorAgentService.spawnAgentAndCollectResponse).mockResolvedValue({
+      vi.mocked(agentRuntimeRouter.spawnAgentAndCollectResponse).mockResolvedValue({
         text: 'Response from object',
       } as any);
 
@@ -150,7 +158,7 @@ describe('Agent Activities', () => {
     });
 
     it('should return sessionId when present from agent stream', async () => {
-      vi.mocked(cursorAgentService.spawnAgentAndCollectResponse).mockResolvedValue({
+      vi.mocked(agentRuntimeRouter.spawnAgentAndCollectResponse).mockResolvedValue({
         text: 'Plan from agent',
         sessionId: 'stream-session-123',
       } as any);
@@ -163,49 +171,63 @@ describe('Agent Activities', () => {
     });
 
     it('should pass timeout option', async () => {
-      vi.mocked(cursorAgentService.spawnAgentAndCollectResponse).mockResolvedValue(
+      vi.mocked(agentRuntimeRouter.spawnAgentAndCollectResponse).mockResolvedValue(
         'Response'
       );
 
       await getAgentResponseActivity('Prompt', '/workspace', { timeout: 60000 });
 
-      expect(cursorAgentService.spawnAgentAndCollectResponse).toHaveBeenCalledWith(
+      expect(agentRuntimeRouter.spawnAgentAndCollectResponse).toHaveBeenCalledWith(
         'Prompt',
         '/workspace',
-        { timeout: 60000, taskId: undefined }
+        expect.objectContaining({ timeout: 60000 })
       );
     });
 
     it('should pass mode option', async () => {
-      vi.mocked(cursorAgentService.spawnAgentAndCollectResponse).mockResolvedValue(
+      vi.mocked(agentRuntimeRouter.spawnAgentAndCollectResponse).mockResolvedValue(
         'Response'
       );
 
       await getAgentResponseActivity('Prompt', '/workspace', { mode: 'ask' });
 
-      expect(cursorAgentService.spawnAgentAndCollectResponse).toHaveBeenCalledWith(
+      expect(agentRuntimeRouter.spawnAgentAndCollectResponse).toHaveBeenCalledWith(
         'Prompt',
         '/workspace',
-        { mode: 'ask', taskId: undefined }
+        expect.objectContaining({ mode: 'ask' })
       );
     });
 
     it('should pass task ID option', async () => {
-      vi.mocked(cursorAgentService.spawnAgentAndCollectResponse).mockResolvedValue(
+      vi.mocked(agentRuntimeRouter.spawnAgentAndCollectResponse).mockResolvedValue(
         'Response'
       );
 
       await getAgentResponseActivity('Prompt', '/workspace', { taskId: 'task-123' });
 
-      expect(cursorAgentService.spawnAgentAndCollectResponse).toHaveBeenCalledWith(
+      expect(agentRuntimeRouter.spawnAgentAndCollectResponse).toHaveBeenCalledWith(
         'Prompt',
         '/workspace',
-        { taskId: 'task-123' }
+        expect.objectContaining({ taskId: 'task-123' })
+      );
+    });
+
+    it('should pass modelStage as stage to router', async () => {
+      vi.mocked(agentRuntimeRouter.spawnAgentAndCollectResponse).mockResolvedValue(
+        'Response'
+      );
+
+      await getAgentResponseActivity('Prompt', '/workspace', { modelStage: 'coding' });
+
+      expect(agentRuntimeRouter.spawnAgentAndCollectResponse).toHaveBeenCalledWith(
+        'Prompt',
+        '/workspace',
+        expect.objectContaining({ stage: 'coding' })
       );
     });
 
     it('should throw error on response failure', async () => {
-      vi.mocked(cursorAgentService.spawnAgentAndCollectResponse).mockRejectedValue(
+      vi.mocked(agentRuntimeRouter.spawnAgentAndCollectResponse).mockRejectedValue(
         new Error('Response collection failed')
       );
 
