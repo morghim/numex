@@ -151,6 +151,12 @@ export class ProjectService {
    */
   async getProjectByWorkspace(workspacePath: string): Promise<ProjectWithAgents | null> {
     const resolvedPath = path.resolve(workspacePath);
+    const databaseFile = path.join(resolvedPath, '.opencode', 'database.db');
+    try {
+      await fs.access(databaseFile);
+    } catch {
+      return null;
+    }
     const dbManager = createProjectDatabase(resolvedPath);
     
     try {

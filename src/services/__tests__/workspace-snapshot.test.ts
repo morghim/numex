@@ -32,6 +32,7 @@ vi.mock('../../utils/paths.js', () => ({
 
 vi.mock('../../utils/git-worktree.js', () => ({
   createWorktree: vi.fn().mockResolvedValue(undefined),
+  createWorktreeOnRemoteBranch: vi.fn().mockResolvedValue(undefined),
   removeWorktree: vi.fn().mockResolvedValue(undefined),
   worktreeExists: vi.fn().mockResolvedValue(false),
   generateSnapshotBranchName: vi.fn().mockReturnValue('snapshot-branch'),
@@ -84,4 +85,5 @@ describe('WorkspaceSnapshotService', () => {
     expect(typeof service.createTempSnapshot).toBe('function');
     expect(typeof service.createSnapshot).toBe('function');
   });
+
 });

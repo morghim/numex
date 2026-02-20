@@ -22,12 +22,13 @@ export function parseAutomationConfigFromObject(parsed: unknown): WorkspaceAutom
 
   const obj = parsed as Record<string, unknown>;
   const automations = obj[CONFIG_KEY_AUTOMATIONS];
-  if (automations === null || typeof automations !== 'object') {
+  if (automations === null || typeof automations !== 'object' || Array.isArray(automations)) {
     return { ...DEFAULT_WORKSPACE_AUTOMATION_CONFIG };
   }
 
   const a = automations as Record<string, unknown>;
   return {
+    ...DEFAULT_WORKSPACE_AUTOMATION_CONFIG,
     actionFailureToIssue: a[AUTOMATION_KEY_ACTION_FAILURE_TO_ISSUE] === true,
   };
 }

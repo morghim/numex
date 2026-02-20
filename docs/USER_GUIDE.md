@@ -333,26 +333,22 @@ workspaces/my-project/
 ```
 
 **Key Files**:
-- `.opencode/database.db`: All project data (tasks, agents, knowledge base)
-- `.opencode/config.json`: Project metadata and GitHub Project ID
+- `.opencode/database.db`: Project data and configuration (projects table + config JSON)
 - `.opencode/snapshots/`: Isolated workspaces where agents work
 
 ### Project Configuration
 
-View and edit project configuration:
+View project details and config:
 
 ```bash
-# View config
-cat ./workspaces/my-project/.opencode/config.json
+# Show project details
+npm run cli project show --workspace ./workspaces/my-project
+```
 
-# Example config:
-{
-  "name": "my-project",
-  "githubRepo": "owner/repo",
-  "githubProjectId": "12345678",
-  "workspacePath": "./workspaces/my-project",
-  "createdAt": "2026-01-23T10:00:00Z"
-}
+Project config lives in the database as `projects.config` (JSON). Example config:
+
+```json
+{}
 ```
 
 ---
@@ -543,8 +539,7 @@ npm run cli agent show backend --workspace ./workspaces/my-project --json
 
 3. **Link Project Later**:
    ```bash
-   # Update project config manually
-   # Edit .opencode/config.json and add githubProjectId
+   npm run cli project configure-github --workspace ./workspaces/my-project --project-id <id>
    ```
 
 ### Syncing from GitHub
@@ -1022,17 +1017,13 @@ SNAPSHOT_CLEAN_AGENT_WORKSPACES=true         # Clean agent workspaces
 
 ### Project Configuration
 
-Each project has `.opencode/config.json`:
+Project metadata is stored in `.opencode/database.db` (projects table). Optional settings live in `projects.config` (JSON):
+
 ```json
 {
-  "name": "my-project",
-  "githubRepo": "owner/repo",
-  "githubProjectId": "12345678",
-  "workspacePath": "./workspaces/my-project",
-  "createdAt": "2026-01-23T10:00:00Z",
-  "agents": {
-    "backend": { "enabled": true },
-    "frontend": { "enabled": true }
+  "description": "my-project",
+  "automations": {
+    "actionFailureToIssue": true
   }
 }
 ```
@@ -1186,8 +1177,8 @@ ls -la ./workspaces/my-project/.opencode/
 # Check database exists
 ls -la ./workspaces/my-project/.opencode/database.db
 
-# Verify config exists
-cat ./workspaces/my-project/.opencode/config.json
+# Verify project config is readable
+npm run cli project show --workspace ./workspaces/my-project
 ```
 
 ### Issue 5: Sync Errors
