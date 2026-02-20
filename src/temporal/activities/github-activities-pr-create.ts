@@ -20,7 +20,7 @@ export async function createDraftPullRequestActivity(
     /** Rich context for structured PR body, commit messages, and labels */
     issueContext?: { number: number; title: string; body?: string; url?: string };
     agentContext?: { name: string; type: string; responseSummary?: string };
-    testResult?: { ran: boolean; buildPassed?: boolean; testsPassed?: boolean };
+    testResult?: { ran: boolean; buildPassed?: boolean; testsPassed?: boolean; lintPassed?: boolean };
     todoStatus?: { total: number; completed: number; pending: number };
     triggerCommand?: string;
     labels?: string[];

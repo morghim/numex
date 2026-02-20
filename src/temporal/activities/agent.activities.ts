@@ -4,7 +4,7 @@
  */
 
 import { logger } from '../../utils/logger.js';
-import { cursorAgentService } from '../../services/cursor-agent.service.js';
+import { agentRuntimeRouter } from '../../services/agent-runtime-router.service.js';
 import { agentService } from '../../services/agent.service.js';
 import { Task } from '../../database/repositories/task.repository.js';
 import { mapWorkspacePath } from '../../utils/workspace-path.js';
@@ -27,6 +27,11 @@ export async function spawnAgentActivity(
   processId: number;
 }> {
   try {
+    // spawnAgentActivity delegates through the router using a lightweight path:
+    // opencode does not have a separate "spawn without collect" mode, so we use
+    // the cursor service directly here for backward-compat session tracking.
+    // Runtime selection is applied in getAgentResponseActivity (the main execution path).
+    const { cursorAgentService } = await import('../../services/cursor-agent.service.js');
     const result = await cursorAgentService.spawnAgent(prompt, workspacePath, {
       resumeSessionId: options?.resumeSessionId,
       mode: options?.mode,
@@ -85,11 +90,12 @@ export async function getAgentResponseActivity(
       options?.model ||
       (options?.modelStage ? modelRoutingService.route(options.modelStage).model : undefined);
 
-    const response = await cursorAgentService.spawnAgentAndCollectResponse(
+    const response = await agentRuntimeRouter.spawnAgentAndCollectResponse(
       prompt,
       workspacePath,
       {
         ...options,
+        stage: options?.modelStage,
         model: resolvedModel,
         taskId: options?.taskId,
       }

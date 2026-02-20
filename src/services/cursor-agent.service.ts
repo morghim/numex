@@ -12,6 +12,7 @@ import { config } from '../config/index.js';
 import { enhancePromptWithMCPTodo } from '../utils/prompt-mcp.js';
 import { todoService } from './todo.service.js';
 import { subagentService, SubagentConfig } from './subagent.service.js';
+import { countTokens } from '../utils/token-budget.js';
 
 export interface AgentStreamEvent {
   type: string;
@@ -160,7 +161,7 @@ export class CursorAgentService {
     } else {
       logger.info(`🤖 Model: ${modelToUse}`);
     }
-    logger.info(`📝 Prompt length: ${prompt.length} characters`);
+    logger.info(`📝 Prompt length: ${prompt.length} characters (~${countTokens(prompt)} tokens)`);
     
     // Display command args (truncate prompt in display if too long)
     const displayArgs = [...args];
@@ -309,6 +310,7 @@ export class CursorAgentService {
       logger.info(`   Workspace path included in subagent instructions: ${workspacePath}`);
     }
 
+    const isResuming = !!options?.resumeSessionId;
     // Load todos if taskId provided and enhance prompt with MCP todo instructions
     if (options?.taskId) {
       try {
@@ -317,19 +319,19 @@ export class CursorAgentService {
         const todos = await todoService.getTodosByTask(workspacePath, options.taskId);
         if (hasGitHubMCP) {
           // Prompt already has GitHub MCP, append TODO MCP instead of replacing
-          const todoInstructions = enhancePromptWithMCPTodo('', todos);
+          const todoInstructions = enhancePromptWithMCPTodo('', todos, { resumingSession: isResuming });
           // Extract just the MCP instructions part (skip the empty base prompt)
           const todoMCPPart = todoInstructions.replace(/^## MCP Todo Server Integration/, '## Additional: MCP Todo Server Integration');
           enhancedPrompt = `${enhancedPrompt}\n\n${todoMCPPart}`;
           logger.info(`ℹ️  Prompt has GitHub MCP, appending TODO MCP instructions`);
         } else {
-          enhancedPrompt = enhancePromptWithMCPTodo(enhancedPrompt, todos);
+          enhancedPrompt = enhancePromptWithMCPTodo(enhancedPrompt, todos, { resumingSession: isResuming });
         }
       } catch (error: any) {
         // If todo loading fails, still enhance with MCP instructions (without todos)
         logger.warn(`Failed to load todos for task ${options.taskId}: ${error.message}`);
         if (!hasGitHubMCP) {
-          enhancedPrompt = enhancePromptWithMCPTodo(enhancedPrompt);
+          enhancedPrompt = enhancePromptWithMCPTodo(enhancedPrompt, undefined, { resumingSession: isResuming });
         } else {
           logger.info(`ℹ️  Prompt has GitHub MCP, skipping TODO MCP enhancement`);
         }
@@ -337,7 +339,7 @@ export class CursorAgentService {
     } else {
       // Only enhance with TODO MCP if prompt doesn't already have GitHub MCP
       if (!hasGitHubMCP) {
-        enhancedPrompt = enhancePromptWithMCPTodo(enhancedPrompt);
+        enhancedPrompt = enhancePromptWithMCPTodo(enhancedPrompt, undefined, { resumingSession: isResuming });
       } else {
         logger.info(`ℹ️  Prompt already has GitHub MCP instructions, preserving them`);
       }
@@ -389,7 +391,7 @@ export class CursorAgentService {
     } else {
       logger.info(`🤖 Model: ${modelToUse}`);
     }
-    logger.info(`📝 Prompt length: ${enhancedPrompt.length} characters`);
+    logger.info(`📝 Prompt length: ${enhancedPrompt.length} characters (~${countTokens(enhancedPrompt)} tokens)`);
     
     // Display command args (truncate prompt in display if too long)
     const displayArgs = [...args];
@@ -411,6 +413,7 @@ export class CursorAgentService {
     }
 
     let collectedText = '';
+    let stderrChunks: string[] = [];
     let hasError = false;
     let errorMessage = '';
     let toolCallsDetected = 0;
@@ -836,6 +839,7 @@ export class CursorAgentService {
 
       child.stderr?.on('data', (data: Buffer) => {
         const chunk = data.toString();
+        stderrChunks.push(chunk);
         logger.info(`⚠️ Agent stderr: ${chunk.substring(0, 200)}`);
       });
 
@@ -886,7 +890,17 @@ export class CursorAgentService {
         } else if (collectedText.trim()) {
           resolve(toResult(collectedText.trim()));
         } else if (code !== 0) {
-          reject(new Error(`Agent command exited with code ${code}, signal ${signal}`));
+          const stderrText = stderrChunks.length
+            ? stderrChunks.join('').trim().slice(-1200)
+            : '';
+          const hint = [
+            'Agent process exited without returning text.',
+            'Check: 1) AGENT_CMD path and that the binary runs (e.g. agent --help), 2) MODEL and API keys, 3) workspace path is valid.',
+          ].join(' ');
+          const msg = stderrText
+            ? `Agent command exited with code ${code}${signal ? `, signal ${signal}` : ''}. ${hint} Stderr (last 1200 chars): ${stderrText}`
+            : `Agent command exited with code ${code}${signal ? `, signal ${signal}` : ''}. ${hint}`;
+          reject(new Error(msg));
         } else {
           resolve(toResult(collectedText.trim() || 'Agent completed but returned no text response.'));
         }

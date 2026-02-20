@@ -4,6 +4,10 @@
  */
 
 import { Todo } from '../database/repositories/todo.repository.js';
+import { countTokens } from './token-budget.js';
+
+/** Sentinel substring used to detect that MCP todo instructions are already present. */
+const MCP_TODO_SENTINEL = 'MCP Todo Server Integration';
 
 /**
  * Get MCP todo instructions for agent
@@ -91,29 +95,49 @@ export function getTodoSummary(todos: Todo[]): string {
   return `## Current Todos\n${parts.join('\n')}\n\nTotal: ${todos.length} todos (${byStatus.completed.length} completed, ${byStatus.pending.length} pending, ${byStatus.in_progress.length} in progress, ${byStatus.blocked.length} blocked)`;
 }
 
+export interface EnhancePromptWithMCPTodoOptions {
+  /** When true (e.g. resuming a session), skip long static MCP instructions to save tokens. */
+  resumingSession?: boolean;
+}
+
 /**
- * Enhance prompt with MCP todo instructions
+ * Enhance prompt with MCP todo instructions.
+ * Skips injecting static MCP instructions when already present in the prompt
+ * or when resumingSession is true (session already has instructions).
  */
 export function enhancePromptWithMCPTodo(
   basePrompt: string,
-  todos?: Todo[]
+  todos?: Todo[],
+  options?: EnhancePromptWithMCPTodoOptions
 ): string {
+  const alreadyHasMCPInstructions = basePrompt.includes(MCP_TODO_SENTINEL);
+  const skipStatic = options?.resumingSession === true || alreadyHasMCPInstructions;
+
   const parts: string[] = [basePrompt];
 
-  // Add MCP todo instructions
-  parts.push(getMCPTodoInstructions());
+  if (!skipStatic) {
+    parts.push(getMCPTodoInstructions());
+  }
 
-  // Add todo summary if todos provided
+  // Add todo summary if todos provided (always useful for context)
   if (todos && todos.length > 0) {
     parts.push(getTodoSummary(todos));
     parts.push(
       '\n**Current Focus**: Work on the todos listed above. Use the MCP todo server to update their status as you progress.'
     );
-  } else {
+  } else if (!skipStatic) {
     parts.push(
       '\n**Note**: No todos are currently available. You can create new todos using the MCP todo server as you identify work items.'
     );
   }
 
   return parts.join('\n\n');
+}
+
+/**
+ * Returns the token count of the final enhanced prompt.
+ * Useful for observability / budget enforcement at call sites.
+ */
+export function countPromptTokens(prompt: string): number {
+  return countTokens(prompt);
 }

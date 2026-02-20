@@ -7,7 +7,6 @@
  */
 
 import { logger } from '../../utils/logger.js';
-import { randomUUID } from 'crypto';
 import { sessionManager } from '../../services/session-manager.js';
 
 export interface GetOrCreateSessionIdResult {
@@ -34,17 +33,25 @@ export async function getOrCreateSessionIdActivity(
   try {
     const existing = await sessionManager.getSessionInfo(repo, issueNum, agentWorkspacePath);
     if (existing) {
-      logger.info(`✅ [Activity] Using existing session: ${existing.sessionId} (scoped to workspace)`);
-      return {
-        sessionId: existing.sessionId,
-        isNew: false,
-        snapshotWorkspacePath: existing.snapshotWorkspacePath,
-      };
+      // Only reuse session IDs that match opencode's "ses..." format.
+      // UUID-format IDs are legacy Cursor sessions — treat them as missing so the
+      // agent creates a new session and we capture the real ses_... ID from the stream.
+      if (!existing.sessionId.startsWith('ses')) {
+        logger.info(`⚠️ [Activity] Ignoring legacy UUID session ${existing.sessionId} — opencode will create a new ses_... session`);
+      } else {
+        logger.info(`✅ [Activity] Using existing session: ${existing.sessionId} (scoped to workspace)`);
+        return {
+          sessionId: existing.sessionId,
+          isNew: false,
+          snapshotWorkspacePath: existing.snapshotWorkspacePath,
+        };
+      }
     }
-    const sessionId = randomUUID();
-    logger.info(`✅ [Activity] Created new session: ${sessionId} (scoped to workspace)`);
+    // Return empty string so callers know this is a new session but don't pass a
+    // pre-generated ID to opencode (opencode generates its own ses_... ID on first run).
+    logger.info(`✅ [Activity] New session — opencode will generate ses_... ID on first run`);
     return {
-      sessionId,
+      sessionId: '',
       isNew: true,
     };
   } catch (e: unknown) {

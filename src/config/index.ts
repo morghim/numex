@@ -42,8 +42,8 @@ export const config = {
   planValidationTimeoutMs: parseInt(process.env.PLAN_VALIDATION_TIMEOUT_MS || '86400000', 10), // default 24h
   // When timeout is reached: 'approve' = treat as approved and allow create-issues; 'reject' = treat as rejected; 'skip-create' = do not run create-issues, post comment.
   planValidationSkipIfTimeout: (process.env.PLAN_VALIDATION_SKIP_IF_TIMEOUT || 'skip-create') as 'approve' | 'reject' | 'skip-create',
-  // Create GitHub issues from plan todos when validation is approved. Set ENABLE_CREATE_ISSUES_FROM_PLAN=false to disable.
-  enableCreateIssuesFromPlan: process.env.ENABLE_CREATE_ISSUES_FROM_PLAN !== 'false',
+  // Create GitHub issues from plan todos when validation is approved. Set ENABLE_CREATE_ISSUES_FROM_PLAN=true to enable.
+  enableCreateIssuesFromPlan: process.env.ENABLE_CREATE_ISSUES_FROM_PLAN === 'true',
   // Issue #90: When to create GitHub issues from plan (MCP todos always come from existing createTodosFromPlanActivity).
   // true = always create GH issues when validation approved; false = never (MCP todos only); undefined = auto: true when project has githubProjectNumber.
   createGitHubIssuesFromPlan: process.env.CREATE_GITHUB_ISSUES_FROM_PLAN === 'false' ? false : process.env.CREATE_GITHUB_ISSUES_FROM_PLAN === 'true' ? true : undefined,
@@ -57,6 +57,25 @@ export const config = {
     review: process.env.MODEL_REVIEW || process.env.MODEL || 'auto',
     planValidation: process.env.MODEL_PLAN_VALIDATION || process.env.MODEL_REVIEW || process.env.MODEL || 'auto',
   },
+  // Agent runtime routing: which CLI binary to use per stage
+  // cursor | opencode | auto  (auto = opencode for triage/planning/coding, cursor for review/planValidation)
+  agentRuntime: (process.env.AGENT_RUNTIME || 'auto') as 'cursor' | 'opencode' | 'auto',
+  agentRuntimePerStage: {
+    triage:         process.env.AGENT_RUNTIME_TRIAGE          || process.env.AGENT_RUNTIME || 'auto',
+    planning:       process.env.AGENT_RUNTIME_PLANNING         || process.env.AGENT_RUNTIME || 'auto',
+    coding:         process.env.AGENT_RUNTIME_CODING           || process.env.AGENT_RUNTIME || 'auto',
+    review:         process.env.AGENT_RUNTIME_REVIEW           || process.env.AGENT_RUNTIME || 'auto',
+    planValidation: process.env.AGENT_RUNTIME_PLAN_VALIDATION  || process.env.AGENT_RUNTIME || 'auto',
+  },
+  // opencode binary path
+  opencodeCmd: process.env.OPENCODE_CMD || '/usr/local/bin/opencode',
+  // Local LLM server base URL (llama-server / Ollama running Qwen3-Coder-Next)
+  // Leave empty to disable; opencode will use MODEL env var for cloud provider
+  localModelBaseUrl: process.env.LOCAL_MODEL_BASE_URL || '',
+  // Optional: URL for local compressor/summarizer (e.g. Ollama). If set, long context can be summarized before main agent.
+  compressorModelUrl: process.env.COMPRESSOR_MODEL_URL || process.env.LOCAL_MODEL_BASE_URL || '',
+  // Optional: enable prompt template versioning and logging (template name/version + token count per run).
+  promptTemplatesEnabled: process.env.PROMPT_TEMPLATES_ENABLED !== 'false',
   agent: process.env.AGENT,
   
   // Share configuration
@@ -66,6 +85,14 @@ export const config = {
   embeddingModel: process.env.EMBEDDING_MODEL || 'BGESmallEN',
   learningPatternThreshold: parseInt(process.env.LEARNING_PATTERN_THRESHOLD || '3', 10),
   learningRuleThreshold: parseInt(process.env.LEARNING_RULE_THRESHOLD || '3', 10),
+
+  // Prompt token budgets (config-driven for tuning without deploy)
+  promptTokenBudget: {
+    default: parseInt(process.env.PROMPT_TOKEN_BUDGET_DEFAULT || '6000', 10),
+    planning: parseInt(process.env.PROMPT_TOKEN_BUDGET_PLANNING || '5000', 10),
+    coding: parseInt(process.env.PROMPT_TOKEN_BUDGET_CODING || '6000', 10),
+    review: parseInt(process.env.PROMPT_TOKEN_BUDGET_REVIEW || '4000', 10),
+  },
 } as const;
 
 /**

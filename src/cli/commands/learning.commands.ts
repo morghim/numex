@@ -14,6 +14,35 @@ export function registerLearningCommands(program: Command) {
     .description('Learning loop operations — auto-skills, rules, and patterns')
     .alias('learn');
 
+  // Auto-discover skills from existing task patterns (one-shot)
+  learningCmd
+    .command('discover-skills')
+    .description('Discover and generate skills from task patterns that meet the threshold')
+    .option('--workspace <path>', 'Workspace path')
+    .option('--json', 'Output as JSON')
+    .action(async (options) => {
+      try {
+        const workspacePath = options.workspace || (await selectProject());
+        if (!workspacePath) {
+          formatError('No project selected');
+          process.exit(1);
+        }
+
+        const result = await learningLoopService.discoverAndGenerateSkills(workspacePath);
+
+        if (options.json) {
+          console.log(JSON.stringify(result, null, 2));
+          return;
+        }
+
+        formatSection('Auto-discover skills');
+        formatSuccess(`Generated ${result.generated} skill(s), skipped ${result.skipped} (already had skills).`);
+      } catch (error: unknown) {
+        formatError(error instanceof Error ? error.message : String(error));
+        process.exit(1);
+      }
+    });
+
   // List task patterns
   learningCmd
     .command('patterns')

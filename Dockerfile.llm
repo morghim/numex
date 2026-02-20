@@ -1,0 +1,102 @@
+# Dockerfile.llm — Local LLM server (Qwen3-Coder-Next via llama-server)
+#
+# Serves an OpenAI-compatible HTTP API on port 8080.
+# opencode connects via LOCAL_MODEL_BASE_URL=http://llm:8080/v1
+#
+# Build:
+#   docker build -f Dockerfile.llm -t numex-llm .
+#
+# Run (CPU-only):
+#   docker run --rm -p 8080:8080 numex-llm
+#
+# Run (GPU — requires nvidia-container-toolkit):
+#   docker run --rm --gpus all -p 8080:8080 -e N_GPU_LAYERS=99 numex-llm
+#
+# Run with externally mounted model (skip HuggingFace download at build time):
+#   docker build --build-arg DOWNLOAD_MODEL=false -f Dockerfile.llm -t numex-llm .
+#   docker run --rm -p 8080:8080 \
+#     -v /your/models/Qwen3-Coder-Next-Q4_K_M:/models/Qwen3-Coder-Next-Q4_K_M \
+#     numex-llm
+
+FROM ubuntu:22.04
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+# --- Tuneable at runtime ---
+# Number of model layers to offload to GPU (0 = CPU-only, 99 = full GPU)
+ENV N_GPU_LAYERS=0
+# Context window size (tokens). 40960 = 40K context, safe for most hardware.
+ENV CTX_SIZE=40960
+# Port the server listens on
+ENV LLAMA_PORT=8080
+# Parallelism — number of simultaneous requests
+ENV N_PARALLEL=1
+# Model file path inside the container
+ENV MODEL_FILE=/models/Qwen3-Coder-Next-Q4_K_M/Qwen3-Coder-Next-Q4_K_M-00001-of-00004.gguf
+
+# Build arg: set to "false" to skip downloading the model at build time
+ARG DOWNLOAD_MODEL=true
+
+# --- System dependencies ---
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    curl \
+    wget \
+    git \
+    ca-certificates \
+    cmake \
+    build-essential \
+    python3 \
+    python3-pip \
+    libcurl4-openssl-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+# --- Install huggingface-cli (for model download) ---
+RUN pip3 install --no-cache-dir huggingface-hub
+
+# --- Build llama.cpp (includes llama-server) ---
+# Pin to a stable release tag for reproducibility
+ARG LLAMA_CPP_TAG=b4908
+RUN git clone --depth 1 --branch ${LLAMA_CPP_TAG} https://github.com/ggerganov/llama.cpp /llama.cpp \
+    && cd /llama.cpp \
+    && cmake -B build \
+        -DLLAMA_CURL=ON \
+        -DCMAKE_BUILD_TYPE=Release \
+    && cmake --build build --config Release -j$(nproc) \
+    && cp build/bin/llama-server /usr/local/bin/llama-server \
+    && rm -rf /llama.cpp
+
+# --- Download model ---
+# Qwen3-Coder-Next-Q4_K_M: ~48 GB, balanced quality/speed quantisation
+# The model is split across multiple shards; only the first shard is listed in
+# MODEL_FILE — llama-server auto-discovers the remaining shards.
+RUN mkdir -p /models
+
+RUN if [ "${DOWNLOAD_MODEL}" = "true" ]; then \
+        python3 -c "\
+from huggingface_hub import snapshot_download; \
+snapshot_download( \
+    repo_id='Qwen/Qwen3-Coder-Next-GGUF', \
+    allow_patterns=['Qwen3-Coder-Next-Q4_K_M/*'], \
+    local_dir='/models/Qwen3-Coder-Next-Q4_K_M', \
+    repo_type='model' \
+)"; \
+    else \
+        echo "Skipping model download (DOWNLOAD_MODEL=false). Mount the model at /models/Qwen3-Coder-Next-Q4_K_M at runtime."; \
+    fi
+
+# --- Health check ---
+# Allow 3 minutes for the model to load before health checks start
+EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=15s --start-period=180s --retries=5 \
+    CMD curl -fsS http://localhost:${LLAMA_PORT}/health | grep -q '"status":"ok"' || exit 1
+
+# --- Entrypoint ---
+CMD llama-server \
+    --model "${MODEL_FILE}" \
+    --port "${LLAMA_PORT}" \
+    --host 0.0.0.0 \
+    --ctx-size "${CTX_SIZE}" \
+    -ngl "${N_GPU_LAYERS}" \
+    --parallel "${N_PARALLEL}" \
+    --flash-attn \
+    --log-format json

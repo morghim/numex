@@ -28,6 +28,7 @@ A comprehensive AI development platform that bridges GitHub Projects with specia
 - ✅ **Skill System v2** - Context-aware skill matching with versioned promotion/rollback
 - ✅ **Decision Policy + Confidence Gating** - Agent/skill/model selection by impact/risk/confidence/cost/deadline
 - ✅ **Stage-Based Model Routing** - Separate routing for `triage`, `planning`, `coding`, and `review`
+- ✅ **Agent Runtime Routing** - Switch between Cursor and opencode per stage; local Qwen3-Coder-Next via `Dockerfile.llm`; OpenRouter cloud fallback
 - ✅ **Critic Merge for Parallel Subagents** - Final confidence verdict and conflict detection
 - ✅ **KPI Dashboard** - First-pass success, reopen rate, suggestion acceptance, rule/skill effectiveness
 - ✅ **Output Contracts** - Structured planning/review/decision contracts for safer automation

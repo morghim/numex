@@ -15,6 +15,7 @@
 - **[LEARNING_LOOP_GUIDE.md](LEARNING_LOOP_GUIDE.md)** - Auto-generated skills, rules, and pattern detection system
 - **[PR_REVIEW_GUIDE.md](PR_REVIEW_GUIDE.md)** - AI-powered PR review workflow with inline comments
 - **[BUILD_AND_FIX_GUIDE.md](BUILD_AND_FIX_GUIDE.md)** - Automated build → fail → fix → rebuild workflow
+- **[AGENT_RUNTIME_ROUTING.md](AGENT_RUNTIME_ROUTING.md)** - Agent runtime routing: Cursor vs opencode, local Qwen3-Coder-Next, OpenRouter, Dockerfile.llm, Docker Compose, env vars, troubleshooting
 - **[USER_GUIDE.md](USER_GUIDE.md#blueprint-v2-unified-learning-decision-loop)** - Blueprint v2: unified learning decision loop overview
 - **[USER_GUIDE.md](USER_GUIDE.md#shared-memory--retrieval)** - Shared Memory v2 scopes and hybrid retrieval
 - **[USER_GUIDE.md](USER_GUIDE.md#decision-policy--model-routing)** - Decision policy, confidence gates, and stage model routing
@@ -101,6 +102,7 @@ The following files document the original webhook-based system:
 - [User Guide](USER_GUIDE.md)
 
 ### Features
+- [Agent Runtime Routing](AGENT_RUNTIME_ROUTING.md)
 - [Learning Loop](LEARNING_LOOP_GUIDE.md)
 - [Blueprint v2 (User Guide)](USER_GUIDE.md#blueprint-v2-unified-learning-decision-loop)
 - [Shared Memory & Retrieval](USER_GUIDE.md#shared-memory--retrieval)

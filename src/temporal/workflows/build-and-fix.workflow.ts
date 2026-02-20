@@ -276,7 +276,7 @@ export async function buildAndFixWorkflow(
           runPath,
         });
         const sessionInfo = await getOrCreateSessionIdActivity(input.repo, input.issueNum, runPath ?? undefined);
-        resumeSessionId = sessionInfo.sessionId;
+        resumeSessionId = sessionInfo.sessionId || undefined;
         log.info('✅ [Workflow] Session resolved (workspace-scoped)', {
           sessionId: resumeSessionId,
           isNew: sessionInfo.isNew,

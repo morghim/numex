@@ -768,6 +768,51 @@ export class LearningLoopService {
   }
 
   /**
+   * Run discovery: find task patterns that meet the threshold and have no auto-skill yet,
+   * and generate skills for them. Use this for one-shot "discover skills" from existing data.
+   */
+  async discoverAndGenerateSkills(workspacePath: string): Promise<{ generated: number; skipped: number }> {
+    const dbManager = this.getDbManager(workspacePath);
+    await dbManager.initialize();
+    const threshold = config.learningPatternThreshold;
+    let generated = 0;
+    let skipped = 0;
+
+    try {
+      const db = dbManager.getDatabase();
+      const patterns = db.prepare(
+        `SELECT * FROM task_patterns WHERE occurrence_count >= ? ORDER BY occurrence_count DESC`
+      ).all(threshold) as any[];
+
+      for (const row of patterns) {
+        const existing = db.prepare(
+          'SELECT id FROM auto_skills WHERE source_pattern_id = ?'
+        ).get(row.id);
+        if (existing) {
+          skipped += 1;
+          continue;
+        }
+
+        const pattern = {
+          id: row.id,
+          patternKeywords: JSON.parse(row.pattern_keywords || '[]'),
+          patternFiles: JSON.parse(row.pattern_files || '[]'),
+          patternCommands: JSON.parse(row.pattern_commands || '[]'),
+          lastTaskTitle: row.last_task_title || '',
+          occurrenceCount: row.occurrence_count,
+          projectId: row.project_id,
+        };
+        await this.generateAutoSkill(workspacePath, pattern);
+        generated += 1;
+      }
+
+      return { generated, skipped };
+    } finally {
+      dbManager.close();
+    }
+  }
+
+  /**
    * Get all task patterns for a workspace.
    */
   async getTaskPatterns(workspacePath: string): Promise<TaskPattern[]> {

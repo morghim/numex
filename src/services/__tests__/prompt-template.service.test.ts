@@ -1,0 +1,80 @@
+/**
+ * Unit tests for Prompt Template Service
+ */
+
+import { describe, it, expect, beforeEach } from 'vitest';
+import {
+  registerTemplate,
+  getTemplate,
+  fillPlaceholders,
+  resolveTemplate,
+  listTemplates,
+  clearTemplates,
+  registerDefaultTemplates,
+} from '../prompt-template.service.js';
+
+describe('Prompt Template Service', () => {
+  beforeEach(() => {
+    clearTemplates();
+  });
+
+  it('registers and retrieves template by name and version', () => {
+    const t = registerTemplate({
+      name: 'test',
+      version: 'v1',
+      body: 'Hello {{name}}',
+    });
+    expect(t.id).toBeDefined();
+    expect(t.createdAt).toBeDefined();
+    expect(getTemplate('test', 'v1')).toEqual(t);
+  });
+
+  it('returns latest by createdAt when version omitted', () => {
+    registerTemplate({ name: 'x', version: 'v1', body: 'a' });
+    const later = registerTemplate({ name: 'x', version: 'v2', body: 'b' });
+    expect(getTemplate('x')).toEqual(later);
+  });
+
+  it('fillPlaceholders replaces {{key}} with data', () => {
+    expect(fillPlaceholders('Hi {{name}}', { name: 'Alice' })).toBe('Hi Alice');
+    expect(fillPlaceholders('{{a}} {{b}}', { a: 1, b: 'two' })).toBe('1 two');
+    expect(fillPlaceholders('{{missing}}', {})).toBe('{{missing}}');
+  });
+
+  it('resolveTemplate returns filled prompt and token count', () => {
+    registerTemplate({ name: 'greet', version: 'v1', body: 'Hello {{who}}' });
+    const result = resolveTemplate('greet', { who: 'World' }, 'v1');
+    expect(result).not.toBeNull();
+    expect(result!.prompt).toBe('Hello World');
+    expect(result!.promptTokens).toBeGreaterThan(0);
+    expect(result!.templateName).toBe('greet');
+    expect(result!.templateVersion).toBe('v1');
+  });
+
+  it('resolveTemplate returns null for unknown template', () => {
+    expect(resolveTemplate('nonexistent', {})).toBeNull();
+  });
+
+  it('listTemplates returns all registered', () => {
+    registerTemplate({ name: 'a', version: '1', body: 'x' });
+    registerTemplate({ name: 'b', version: '1', body: 'y' });
+    expect(listTemplates().length).toBe(2);
+  });
+
+  it('clearTemplates removes all', () => {
+    registerTemplate({ name: 'a', version: '1', body: 'x' });
+    clearTemplates();
+    expect(listTemplates().length).toBe(0);
+    expect(getTemplate('a')).toBeNull();
+  });
+
+  it('registerDefaultTemplates adds planning and coding templates', () => {
+    registerDefaultTemplates();
+    const planning = getTemplate('planning', 'v1');
+    const coding = getTemplate('coding', 'v1');
+    expect(planning).not.toBeNull();
+    expect(planning!.body).toContain('{{taskTitle}}');
+    expect(coding).not.toBeNull();
+    expect(coding!.body).toContain('{{todos}}');
+  });
+});

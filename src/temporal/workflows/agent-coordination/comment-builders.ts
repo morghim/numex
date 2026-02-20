@@ -49,6 +49,7 @@ export function buildStartComment(options: {
   return [
     '🤖 **Agent Started**',
     '',
+    '- **Status:** In progress',
     `- Agent: ${options.agentName} (${options.agentType})`,
     `- Task: ${options.task.title}`,
     `- Mode: ${mode}`,
@@ -65,6 +66,8 @@ export function buildCompletionComment(options: {
   isShortTask: boolean;
   prInfo?: { number: number; url: string; title: string } | null;
   responseSnippet?: string;
+  /** Optional: build/lint/test checks summary for completion comment */
+  checks?: { ran: boolean; buildPassed?: boolean; testsPassed?: boolean; lintPassed?: boolean };
 }): string {
   const mode = options.isShortTask ? 'Short task (commit only)' : 'Long task (PR after first commit)';
   const prLine = options.prInfo
@@ -75,6 +78,33 @@ export function buildCompletionComment(options: {
 
   const details = options.responseSnippet ? `- Notes: ${options.responseSnippet}` : undefined;
 
+  const checksLine =
+    options.checks?.ran &&
+    (options.checks.buildPassed !== undefined ||
+      options.checks.lintPassed !== undefined ||
+      options.checks.testsPassed !== undefined)
+      ? [
+          '- Checks:',
+          options.checks.buildPassed !== undefined
+            ? options.checks.buildPassed
+              ? 'build ✅'
+              : 'build ❌'
+            : null,
+          options.checks.lintPassed !== undefined
+            ? options.checks.lintPassed
+              ? 'lint ✅'
+              : 'lint ❌'
+            : null,
+          options.checks.testsPassed !== undefined
+            ? options.checks.testsPassed
+              ? 'tests ✅'
+              : 'tests ❌'
+            : null,
+        ]
+          .filter(Boolean)
+          .join(' ')
+      : undefined;
+
   return [
     '✅ **Agent Completed**',
     '',
@@ -82,6 +112,7 @@ export function buildCompletionComment(options: {
     `- Task: ${options.task.title}`,
     `- Mode: ${mode}`,
     prLine,
+    checksLine,
     details,
   ]
     .filter(Boolean)
@@ -179,6 +210,11 @@ Your current working directory is already set to this path. Do not \`cd\` out of
 **Database/MCP operations:** The MCP todo server is pre-configured to use the correct database automatically. You do NOT need a separate path for database operations — just use the MCP tools normally.`;
 }
 
+/** Short reference when resuming a session (workspace and MCP rules unchanged from previous turn). Saves tokens. */
+export function buildWorkspaceInstructionsResuming(agentWorkspacePath: string): string {
+  return `\n\n=== WORKSPACE & RULES ===\nSame as previous turn. Workspace: \`${agentWorkspacePath}\`. MCP and workspace rules unchanged.\n`;
+}
+
 export function formatTodosForPrompt(pendingTodos: Array<{ title: string; priority: string }>): string {
   if (pendingTodos.length === 0) {
     return '\n\n=== TODOS ===\nNo todos defined yet. You can create todos using the MCP todo server as you identify work items.';
@@ -196,4 +232,35 @@ export function formatTodosForPrompt(pendingTodos: Array<{ title: string; priori
     })
     .join('\n');
   return `\n\n=== TODOS (${pendingTodos.length} pending) ===\n${todosList}\n\nWork on these todos. Use the MCP todo server to update their status as you progress.`;
+}
+
+/**
+ * Compact todo reminder for resuming sessions.
+ * The full todo list is already in the session chat history — only send a short count
+ * so the agent knows to check MCP for current status without wasting tokens.
+ */
+export function formatTodosForPromptResuming(pendingCount: number): string {
+  if (pendingCount === 0) {
+    return '\n\n=== TODOS ===\nCheck MCP todo server for current status.';
+  }
+  return `\n\n=== TODOS (${pendingCount} pending) ===\nFull list in session history. Check MCP todo server for current status and continue where you left off.`;
+}
+
+/**
+ * One-line workflow guidance reminder for resuming sessions.
+ * Full guidance was already sent in the first turn — avoid re-sending the full block.
+ */
+export function buildWorkflowGuidanceLinesResuming(
+  isShortTask: boolean,
+  githubIssueNumber: number | null
+): string[] {
+  const lines = [
+    isShortTask
+      ? 'Short task: commit directly (no PR).'
+      : 'Long task: continue pushing commits; PR already created or will be created.',
+  ];
+  if (githubIssueNumber) {
+    lines.push(`Reference issue #${githubIssueNumber} in commits.`);
+  }
+  return lines;
 }
