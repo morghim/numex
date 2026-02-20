@@ -2,7 +2,7 @@
 # Using Ubuntu 22.04 base image
 
 # Stage 1: Builder
-FROM ubuntu:22.04 AS builder
+FROM ubuntu:24.04 AS builder
 
 WORKDIR /app
 
