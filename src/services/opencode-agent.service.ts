@@ -95,7 +95,11 @@ export class OpencodeAgentService {
       (config.model && config.model.trim()) ||
       'auto';
 
-    args.push('--model', modelToUse);
+    // opencode does not support "auto" as a model (treats it as provider and fails with "Model not found: auto/").
+    // Omit --model when auto so opencode uses its own default.
+    if (modelToUse.toLowerCase() !== 'auto') {
+      args.push('--model', modelToUse);
+    }
 
     args.push('--format', 'json', prompt);
     return args;

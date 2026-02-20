@@ -51,7 +51,9 @@ function buildArgs(
     args.push('--session', options.resumeSessionId);
   }
   const model = (options?.model && options.model.trim()) || 'auto';
-  args.push('--model', model);
+  if (model.toLowerCase() !== 'auto') {
+    args.push('--model', model);
+  }
   args.push('--print', '--output-format', 'stream-json', prompt);
   return args;
 }
@@ -136,11 +138,10 @@ describe('OpencodeAgentService', () => {
       expect(args[idx + 1]).toBe('local/Qwen3-Coder-Next');
     });
 
-    it('defaults --model to auto when no model provided', () => {
+    it('omits --model when no model provided (auto) so opencode uses its default', () => {
       const args = buildArgs('prompt', '/ws');
       const idx = args.indexOf('--model');
-      expect(idx).toBeGreaterThan(-1);
-      expect(args[idx + 1]).toBe('auto');
+      expect(idx).toBe(-1);
     });
 
     it('prompt is the last argument', () => {

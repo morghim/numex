@@ -18,6 +18,7 @@ import {
   updateTaskStateActivity,
   createAgentWorkspaceActivity,
   getAgentWorkspaceActivity,
+  getOrCreateWorkspaceForIssueActivity,
   createDraftPullRequestActivity,
   createIssueCommentActivity,
   getProjectRepoActivity,
@@ -463,54 +464,43 @@ export async function agentCoordinationWorkflow(
     agentType = matchResult.agent?.type || 'unknown';
     agentName = matchResult.agent?.name || 'Unknown Agent';
 
-    // ─── Step 8: Get or create agent workspace, safety checks, workspace instructions ─
-    log.info('📁 Step 8: Getting or creating agent workspace', { 
-      taskId: input.taskId, 
-      agentId,
-      inputWorkspacePath: input.workspacePath,
-    });
-    let agentWorkspacePath = await getAgentWorkspaceActivity(
-      input.workspacePath,
-      agentId,
-      input.taskId
-    );
-
-    log.info('🔍 Step 8a: getAgentWorkspaceActivity returned', {
+    // ─── Step 8: One workspace per issue — get or create the single workspace for this issue (planning, fix, coding all use it).
+    log.info('📁 Step 8: Getting or creating workspace for issue', {
       taskId: input.taskId,
-      agentWorkspacePath: agentWorkspacePath || 'null (no existing workspace)',
-      inputWorkspacePath: input.workspacePath,
+      agentId,
+      githubIssueNumber: githubIssueNumber ?? 'none',
     });
-
-    if (!agentWorkspacePath) {
-      // Create new agent-specific workspace
-      log.info('📦 Creating new agent-specific workspace', {
-        agentId: agentId,
-        agentType: agentType,
-        taskId: input.taskId,
-        inputWorkspacePath: input.workspacePath,
+    let agentWorkspacePath: string;
+    if (githubRepo && githubIssueNumber) {
+      agentWorkspacePath = await getOrCreateWorkspaceForIssueActivity(
+        input.workspacePath,
+        githubRepo,
+        githubIssueNumber
+      );
+      log.info('✅ Using issue workspace (one per issue)', {
+        agentWorkspacePath,
+        issueNumber: githubIssueNumber,
       });
-      
-      agentWorkspacePath = await createAgentWorkspaceActivity(
+    } else {
+      const existing = await getAgentWorkspaceActivity(
         input.workspacePath,
         agentId,
         agentType,
-        input.taskId,
-        task.sessionId || undefined
+        input.taskId
       );
-      
-      log.info('✅ Step 8b: Agent workspace created', { 
-        agentWorkspacePath,
-        inputWorkspacePath: input.workspacePath,
-        taskId: input.taskId,
-        pathsMatch: agentWorkspacePath === input.workspacePath,
-      });
-    } else {
-      log.info('✅ Step 8b: Using existing agent workspace', { 
-        agentWorkspacePath,
-        inputWorkspacePath: input.workspacePath,
-        taskId: input.taskId,
-        pathsMatch: agentWorkspacePath === input.workspacePath,
-      });
+      if (existing) {
+        agentWorkspacePath = existing;
+        log.info('✅ Using existing agent workspace', { agentWorkspacePath });
+      } else {
+        agentWorkspacePath = await createAgentWorkspaceActivity(
+          input.workspacePath,
+          agentId,
+          agentType,
+          input.taskId,
+          task.sessionId || undefined
+        );
+        log.info('✅ Agent workspace created', { agentWorkspacePath });
+      }
     }
 
     // Safety check: agentWorkspacePath must NOT equal the project workspace
@@ -543,7 +533,7 @@ export async function agentCoordinationWorkflow(
       });
     }
 
-    // Get or create session before building final prompt so we can use session-scoped static blocks when resuming.
+    // Get or create session before building final prompt. One workspace per issue → one session per issue.
     let resumeSessionId: string | undefined = task.sessionId || undefined;
     let sessionIsNew = true;
     if (githubRepo && githubIssueNumber) {
@@ -551,11 +541,10 @@ export async function agentCoordinationWorkflow(
         const sessionInfo = await getOrCreateSessionIdActivity(githubRepo, githubIssueNumber, agentWorkspacePath);
         resumeSessionId = sessionInfo.sessionId || undefined;
         sessionIsNew = sessionInfo.isNew;
-        log.info('✅ Session resolved before agent chat (workspace-scoped)', {
+        log.info('✅ Session resolved before agent chat (one per issue)', {
           taskId: input.taskId,
           sessionId: resumeSessionId,
           isNew: sessionIsNew,
-          agentWorkspacePath,
         });
       } catch (sessionError: unknown) {
         log.warn('⚠️ Session get-or-create failed, continuing without resume', {

@@ -17,6 +17,7 @@ interface CreateAgentWorkspaceInput {
 interface GetAgentWorkspaceInput {
   projectWorkspacePath: string;
   agentId: string;
+  agentType: string;
   taskId: string;
 }
 
@@ -89,11 +90,13 @@ describe('Agent Workspace Activities', () => {
       const input: GetAgentWorkspaceInput = {
         projectWorkspacePath: '/project/workspace',
         agentId: 'agent-789',
+        agentType: 'planner',
         taskId: 'task-abc',
       };
 
       expect(input.projectWorkspacePath).toBe('/project/workspace');
       expect(input.agentId).toBe('agent-789');
+      expect(input.agentType).toBe('planner');
       expect(input.taskId).toBe('task-abc');
     });
 
@@ -110,14 +113,16 @@ describe('Agent Workspace Activities', () => {
       expect(workspacePath).toBeNull();
     });
 
-    it('should find workspace by agent and task', () => {
+    it('should find workspace by agent type and task', () => {
       const input: GetAgentWorkspaceInput = {
         projectWorkspacePath: '/workspace',
         agentId: 'agent-specific',
+        agentType: 'coding',
         taskId: 'task-specific',
       };
 
       expect(input.agentId).toBe('agent-specific');
+      expect(input.agentType).toBe('coding');
       expect(input.taskId).toBe('task-specific');
     });
   });

@@ -28,9 +28,10 @@ export const getTaskActivity = taskProxies.getTaskActivity;
 export const assignTaskActivity = taskProxies.assignTaskActivity;
 export const updateTaskStateActivity = taskProxies.updateTaskStateActivity;
 
-const agentWorkspaceProxies = proxyActivities<typeof agentWorkspaceActivities>({ ...workflowOptions.medium5mRetry1 });
+const agentWorkspaceProxies = proxyActivities<typeof agentWorkspaceActivities>({ ...workflowOptions.long15mRetry1 });
 export const createAgentWorkspaceActivity = agentWorkspaceProxies.createAgentWorkspaceActivity;
 export const getAgentWorkspaceActivity = agentWorkspaceProxies.getAgentWorkspaceActivity;
+export const getOrCreateWorkspaceForIssueActivity = agentWorkspaceProxies.getOrCreateWorkspaceForIssueActivity;
 
 const githubProxies = proxyActivities<typeof githubActivities>({ ...workflowOptions.medium5mRetry2 });
 export const createDraftPullRequestActivity = githubProxies.createDraftPullRequestActivity;

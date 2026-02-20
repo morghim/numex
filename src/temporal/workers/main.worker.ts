@@ -160,6 +160,7 @@ async function run() {
       // Agent Workspace activities
       createAgentWorkspaceActivity: agentWorkspaceActivities.createAgentWorkspaceActivity,
       getAgentWorkspaceActivity: agentWorkspaceActivities.getAgentWorkspaceActivity,
+      getOrCreateWorkspaceForIssueActivity: agentWorkspaceActivities.getOrCreateWorkspaceForIssueActivity,
       cleanupAgentWorkspaceActivity: agentWorkspaceActivities.cleanupAgentWorkspaceActivity,
       listAgentWorkspacesActivity: agentWorkspaceActivities.listAgentWorkspacesActivity,
       // Knowledge Base activities

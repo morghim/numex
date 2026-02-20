@@ -13,6 +13,7 @@ import {
   createWorktree,
   removeWorktree,
   generateAgentBranchName,
+  generateIssueBranchName,
   worktreeExists,
 } from '../utils/git-worktree.js';
 
@@ -252,17 +253,27 @@ export class AgentWorkspaceService {
     return agentWorkspacePath;
   }
 
+  /** Escape special regex characters for use in RegExp */
+  private escapeRegex(s: string): string {
+    return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+
   /**
-   * Get agent workspace for a task.
+   * Get agent workspace for a task and agent type.
+   * One workspace per (task, agent type) so planner and coder (etc.) do not share workspaces.
    * Searches the primary (external) snapshots directory first, then falls back
    * to the legacy location inside the project root for backwards compatibility.
    */
   async getAgentWorkspace(
     projectWorkspacePath: string,
     agentId: string,
+    agentType: string,
     taskId: string
   ): Promise<string | null> {
-    const workspacePattern = new RegExp(`agent_.*_${agentId.slice(-8)}.*_${taskId.slice(-8)}`);
+    const a8 = this.escapeRegex(agentId.slice(-8));
+    const t8 = this.escapeRegex(taskId.slice(-8));
+    const typeEsc = this.escapeRegex(agentType);
+    const workspacePattern = new RegExp(`_agent_${typeEsc}_${a8}_${t8}(_|$)`);
 
     // 1. Search in the primary (external) snapshots directory
     const snapshotsDir = this.getSnapshotsBaseDir(projectWorkspacePath);
@@ -292,6 +303,126 @@ export class AgentWorkspaceService {
     }
 
     return null;
+  }
+
+  /**
+   * Get existing workspace for an issue (one workspace per issue for all agents).
+   * Directory name pattern: *_issue_<issueNum>_* or *_issue<issueNum>_*
+   */
+  async getWorkspaceForIssue(
+    projectWorkspacePath: string,
+    repo: string,
+    issueNum: number
+  ): Promise<string | null> {
+    const issueEsc = this.escapeRegex(String(issueNum));
+    const workspacePattern = new RegExp(`_issue_${issueEsc}_|_issue${issueEsc}_`);
+
+    const snapshotsDir = this.getSnapshotsBaseDir(projectWorkspacePath);
+    try {
+      const snapshots = await fs.readdir(snapshotsDir);
+      const matchingWorkspace = snapshots.find(s => workspacePattern.test(s));
+      if (matchingWorkspace) {
+        return path.join(snapshotsDir, matchingWorkspace);
+      }
+    } catch {
+      // Snapshots directory doesn't exist yet
+    }
+
+    const legacyDir = path.join(path.resolve(projectWorkspacePath), '.opencode', 'snapshots');
+    if (legacyDir !== snapshotsDir) {
+      try {
+        const legacySnapshots = await fs.readdir(legacyDir);
+        const matchingLegacy = legacySnapshots.find(s => workspacePattern.test(s));
+        if (matchingLegacy) {
+          logger.warn(`⚠️  Found issue workspace in legacy location: ${path.join(legacyDir, matchingLegacy)}`);
+          return path.join(legacyDir, matchingLegacy);
+        }
+      } catch {
+        // Legacy directory doesn't exist
+      }
+    }
+
+    return null;
+  }
+
+  /**
+   * Create a single workspace for an issue (used by planning, fix, coding — all share this workspace).
+   */
+  async createWorkspaceForIssue(
+    originalWorkspacePath: string,
+    repo: string,
+    issueNum: number
+  ): Promise<string> {
+    const snapshotsBaseDir = this.getSnapshotsBaseDir(originalWorkspacePath);
+    await fs.mkdir(snapshotsBaseDir, { recursive: true });
+
+    const repoName = path.basename(originalWorkspacePath);
+    const timestamp = Date.now();
+    const workspaceName = `${repoName}_issue_${issueNum}_${timestamp}`;
+    const agentWorkspacePath = path.join(snapshotsBaseDir, workspaceName);
+
+    if (await worktreeExists(agentWorkspacePath)) {
+      logger.info(`📸 Issue workspace worktree already exists: ${agentWorkspacePath}`);
+      return agentWorkspacePath;
+    }
+
+    logger.info(`📸 Creating issue workspace for repo#${issueNum}...`);
+    logger.info(`   Workspace: ${agentWorkspacePath}`);
+
+    let baseRepoPath = originalWorkspacePath;
+    try {
+      const gitPath = path.join(originalWorkspacePath, '.git');
+      const gitStats = await fs.stat(gitPath);
+      if (gitStats.isFile()) {
+        const gitdirContent = await fs.readFile(gitPath, 'utf-8');
+        const gitdirMatch = gitdirContent.match(/^gitdir:\s*(.+)$/m);
+        if (gitdirMatch) {
+          const worktreeGitDir = gitdirMatch[1].trim();
+          const mainGitDir = path.dirname(path.dirname(worktreeGitDir));
+          baseRepoPath = path.dirname(mainGitDir);
+          logger.info(`   Detected worktree, using base repo: ${baseRepoPath}`);
+        }
+      }
+    } catch {
+      // Not a worktree
+    }
+
+    if (!(await this.isGitRepo(baseRepoPath))) {
+      const mainPath = await this.resolveMainProjectPath(originalWorkspacePath);
+      if (mainPath) {
+        baseRepoPath = mainPath;
+      }
+    }
+
+    const branchName = generateIssueBranchName(repoName, issueNum, timestamp);
+    logger.info(`📋 Creating git worktree...`);
+    await createWorktree(baseRepoPath, agentWorkspacePath, branchName);
+    await this.linkSharedDirs(originalWorkspacePath, agentWorkspacePath);
+    await installDependencies(agentWorkspacePath);
+
+    const files = await fs.readdir(agentWorkspacePath);
+    if (files.length === 0) {
+      throw new Error(`CRITICAL: Issue workspace creation failed! No files in workspace: ${agentWorkspacePath}`);
+    }
+
+    logger.info(`✅ Issue workspace created: ${agentWorkspacePath}`);
+    return agentWorkspacePath;
+  }
+
+  /**
+   * Get or create the single workspace for an issue. All agents (planning, fix, coding) use this workspace.
+   */
+  async getOrCreateWorkspaceForIssue(
+    originalWorkspacePath: string,
+    repo: string,
+    issueNum: number
+  ): Promise<string> {
+    const existing = await this.getWorkspaceForIssue(originalWorkspacePath, repo, issueNum);
+    if (existing) {
+      logger.info(`✅ Using existing issue workspace: ${existing}`);
+      return existing;
+    }
+    return this.createWorkspaceForIssue(originalWorkspacePath, repo, issueNum);
   }
 
   /**

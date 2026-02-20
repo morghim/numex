@@ -53,8 +53,9 @@ const {
 const {
   createAgentWorkspaceActivity,
   getAgentWorkspaceActivity,
+  getOrCreateWorkspaceForIssueActivity,
 } = proxyActivities<typeof agentWorkspaceActivities>({
-  startToCloseTimeout: '5 minutes',
+  startToCloseTimeout: '15 minutes',
   retry: { maximumAttempts: 1 },
 });
 
@@ -455,30 +456,33 @@ export async function planningWorkflow(
       promptLength: enhancedPrompt.length,
     });
 
-    // Step 4: Create or get planner workspace
-    log.info('📁 Step 4: Getting or creating planner workspace', { taskId });
-    
-    let plannerWorkspacePath = await getAgentWorkspaceActivity(
-      input.workspacePath,
-      plannerAgent.id,
-      taskId
-    );
-
-    if (!plannerWorkspacePath) {
-      plannerWorkspacePath = await createAgentWorkspaceActivity(
+    // Step 4: One workspace per issue — get or create the single workspace for this issue (planning, fix, coding all use it).
+    log.info('📁 Step 4: Getting or creating workspace for issue', { taskId });
+    let plannerWorkspacePath: string;
+    if (githubRepo && input.githubIssueNumber) {
+      plannerWorkspacePath = await getOrCreateWorkspaceForIssueActivity(
+        input.workspacePath,
+        githubRepo,
+        input.githubIssueNumber
+      );
+      log.info('✅ Using issue workspace (one per issue)', {
+        workspacePath: plannerWorkspacePath,
+        issueNumber: input.githubIssueNumber,
+      });
+    } else {
+      plannerWorkspacePath = await getAgentWorkspaceActivity(
+        input.workspacePath,
+        plannerAgent.id,
+        'planner',
+        taskId
+      ) ?? await createAgentWorkspaceActivity(
         input.workspacePath,
         plannerAgent.id,
         'planner',
         taskId,
         undefined
       );
-      log.info('✅ Planner workspace created', {
-        workspacePath: plannerWorkspacePath,
-      });
-    } else {
-      log.info('✅ Using existing planner workspace', {
-        workspacePath: plannerWorkspacePath,
-      });
+      log.info('✅ Using planner workspace', { workspacePath: plannerWorkspacePath });
     }
 
     // Step 5: Build planning prompt — short schema reference to save tokens (full schema in planning.contract)
@@ -495,15 +499,13 @@ export async function planningWorkflow(
       .filter(Boolean)
       .join('\n');
 
-    // Step 5a: Get or create session when repo + issue exist (for Cursor chat / resume)
-    // Session is scoped to the planner workspace so it doesn't leak into other agent types.
+    // Step 5a: Get or create session when repo + issue exist. One workspace per issue → one session per issue.
     let sessionInfo: { sessionId: string; isNew: boolean; snapshotWorkspacePath?: string } | null = null;
     if (githubRepo && input.githubIssueNumber) {
       sessionInfo = await getOrCreateSessionIdActivity(githubRepo, input.githubIssueNumber, plannerWorkspacePath);
-      log.info('✅ Session for chat (workspace-scoped)', {
+      log.info('✅ Session for chat (one per issue)', {
         sessionId: sessionInfo.sessionId,
         isNew: sessionInfo.isNew,
-        plannerWorkspacePath,
       });
     }
 

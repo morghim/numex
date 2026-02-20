@@ -160,7 +160,7 @@ async function resolveTodoLoopAgentWorkspace(
       projectWorkspacePath: input.workspacePath,
       githubIssueNumber,
     });
-    let path = await getAgentWorkspaceActivity(input.workspacePath, agentId, input.taskId);
+    let path = await getAgentWorkspaceActivity(input.workspacePath, agentId, agentType, input.taskId);
     if (!path) {
       log.info('📦 Creating agent workspace for todo loop', {
         taskId: input.taskId,

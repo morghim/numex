@@ -64,54 +64,75 @@ export async function createAgentWorkspaceActivity(
 }
 
 /**
- * Get agent workspace for task
+ * Get agent workspace for task and agent type (legacy; prefer getOrCreateWorkspaceForIssueActivity when repo+issue exist).
  */
 export async function getAgentWorkspaceActivity(
   projectWorkspacePath: string,
   agentId: string,
+  agentType: string,
   taskId: string
 ): Promise<string | null> {
   logger.info(`🔍 [Activity] Getting agent workspace`);
   logger.info(`   Task ID: ${taskId}`);
   logger.info(`   Agent ID: ${agentId}`);
+  logger.info(`   Agent type: ${agentType}`);
   logger.info(`   Project workspace path (input): ${projectWorkspacePath}`);
   logger.info(`   Status: CHECKING_WORKSPACE`);
-  
+
   try {
-    // Map workspace path for Docker container
     const mappedWorkspacePath = mapWorkspacePath(projectWorkspacePath);
-    logger.info(`   Mapped workspace path: ${mappedWorkspacePath}`);
-    logger.info(`   Path changed by mapping: ${mappedWorkspacePath !== projectWorkspacePath}`);
-    
     const workspacePath = await agentWorkspaceService.getAgentWorkspace(
       mappedWorkspacePath,
       agentId,
+      agentType,
       taskId
     );
-    
+
     if (workspacePath) {
       logger.info(`✅ [Activity] Existing workspace found`);
-      logger.info(`   Task ID: ${taskId}`);
       logger.info(`   Found workspace path (output): ${workspacePath}`);
-      logger.info(`   Output equals input: ${workspacePath === projectWorkspacePath}`);
-      logger.info(`   Output equals mapped: ${workspacePath === mappedWorkspacePath}`);
       logger.info(`   Status: WORKSPACE_FOUND`);
     } else {
       logger.info(`ℹ️ [Activity] No existing workspace found`);
-      logger.info(`   Task ID: ${taskId}`);
-      logger.info(`   Searched in mapped path: ${mappedWorkspacePath}`);
       logger.info(`   Status: NO_WORKSPACE_FOUND`);
     }
-    
+
     return workspacePath;
   } catch (error: unknown) {
     const errorMessage = error instanceof Error ? error.message : String(error);
-    logger.error(`❌ [Activity] Failed to get agent workspace`);
-    logger.error(`   Task ID: ${taskId}`);
-    logger.error(`   Agent ID: ${agentId}`);
-    logger.error(`   Error: ${errorMessage}`);
-    logger.error(`   Status: WORKSPACE_CHECK_FAILED`);
+    logger.error(`❌ [Activity] Failed to get agent workspace: ${errorMessage}`);
     const err = new Error(`Failed to get agent workspace: ${errorMessage}`);
+    (err as Error & { cause?: unknown }).cause = error;
+    throw err;
+  }
+}
+
+/**
+ * Get or create the single workspace for an issue. One workspace per issue for planning, fix, and coding.
+ */
+export async function getOrCreateWorkspaceForIssueActivity(
+  originalWorkspacePath: string,
+  repo: string,
+  issueNum: number
+): Promise<string> {
+  logger.info(`📁 [Activity] Get or create workspace for issue`);
+  logger.info(`   Repo: ${repo}`);
+  logger.info(`   Issue: #${issueNum}`);
+  logger.info(`   Original workspace path: ${originalWorkspacePath}`);
+
+  try {
+    const mappedWorkspacePath = mapWorkspacePath(originalWorkspacePath);
+    const workspacePath = await agentWorkspaceService.getOrCreateWorkspaceForIssue(
+      mappedWorkspacePath,
+      repo,
+      issueNum
+    );
+    logger.info(`✅ [Activity] Issue workspace: ${workspacePath}`);
+    return workspacePath;
+  } catch (error: unknown) {
+    const errorMessage = error instanceof Error ? error.message : String(error);
+    logger.error(`❌ [Activity] Failed to get or create issue workspace: ${errorMessage}`);
+    const err = new Error(`Failed to get or create issue workspace: ${errorMessage}`);
     (err as Error & { cause?: unknown }).cause = error;
     throw err;
   }

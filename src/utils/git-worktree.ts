@@ -48,6 +48,14 @@ export function generateAgentBranchName(
 }
 
 /**
+ * Generate branch name for issue-scoped worktree (one workspace per issue)
+ */
+export function generateIssueBranchName(repoName: string, issueNum: number, timestamp: number): string {
+  const branchName = `opencode/issue/${repoName}/issue${issueNum}/${timestamp}`;
+  return sanitizeBranchName(branchName);
+}
+
+/**
  * Check if a worktree path exists
  */
 export async function worktreeExists(worktreePath: string): Promise<boolean> {

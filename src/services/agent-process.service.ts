@@ -6,6 +6,7 @@
 
 import { spawn, ChildProcess } from 'child_process';
 import { promises as fs } from 'fs';
+import * as path from 'path';
 import { config } from '../config/index.js';
 import { logger } from '../utils/logger.js';
 
@@ -105,20 +106,22 @@ export class AgentProcessService {
     if (options?.resumeSessionId) args.push('--resume', options.resumeSessionId);
     if (options?.mode) args.push('--mode', options.mode);
     // Add model argument: use options.model, then config.model, default to 'auto'
-    // Check for both undefined and empty string values
-    const modelToUse = (options?.model && options.model.trim()) || 
-                       (config.model && config.model.trim()) || 
+    const modelToUse = (options?.model && options.model.trim()) ||
+                       (config.model && config.model.trim()) ||
                        'auto';
-    
-    // Always pass --model flag to ensure agent uses explicit value
-    args.push('--model', modelToUse);
-    
+
+    // opencode CLI does not support "auto" (fails with "Model not found: auto/"). When AGENT_CMD points to opencode and model is auto, omit --model.
+    const isOpencode = this.agentCmd.includes('opencode') || (config.opencodeCmd && path.resolve(this.agentCmd) === path.resolve(config.opencodeCmd));
+    if (modelToUse.toLowerCase() !== 'auto' || !isOpencode) {
+      args.push('--model', modelToUse);
+    }
+
     if (modelToUse.toLowerCase() === 'auto') {
       logger.info(`✅ Model: auto (default, explicitly passed to agent)`);
     } else {
       logger.info(`✅ Model configured: ${modelToUse}`);
     }
-    
+
     args.push('--print', '--output-format', 'stream-json', prompt);
 
     // Enhanced logging with full command details
@@ -274,20 +277,22 @@ export class AgentProcessService {
     if (options?.resumeSessionId) args.push('--resume', options.resumeSessionId);
     if (options?.mode) args.push('--mode', options.mode);
     // Add model argument: use options.model, then config.model, default to 'auto'
-    // Check for both undefined and empty string values
-    const modelToUse = (options?.model && options.model.trim()) || 
-                       (config.model && config.model.trim()) || 
+    const modelToUse = (options?.model && options.model.trim()) ||
+                       (config.model && config.model.trim()) ||
                        'auto';
-    
-    // Always pass --model flag to ensure agent uses explicit value
-    args.push('--model', modelToUse);
-    
+
+    // opencode CLI does not support "auto" (fails with "Model not found: auto/"). When AGENT_CMD points to opencode and model is auto, omit --model.
+    const isOpencode = this.agentCmd.includes('opencode') || (config.opencodeCmd && path.resolve(this.agentCmd) === path.resolve(config.opencodeCmd));
+    if (modelToUse.toLowerCase() !== 'auto' || !isOpencode) {
+      args.push('--model', modelToUse);
+    }
+
     if (modelToUse.toLowerCase() === 'auto') {
       logger.info(`✅ Model: auto (default, explicitly passed to agent)`);
     } else {
       logger.info(`✅ Model configured: ${modelToUse}`);
     }
-    
+
     args.push('--print', '--output-format', 'stream-json', prompt);
 
     // Enhanced logging with full command details

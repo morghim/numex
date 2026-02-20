@@ -133,20 +133,22 @@ export class CursorAgentService {
       args.push('--mode', options.mode);
     }
     // Add model argument: use options.model, then config.model, default to 'auto'
-    // Check for both undefined and empty string values
-    const modelToUse = (options?.model && options.model.trim()) || 
-                       (config.model && config.model.trim()) || 
+    const modelToUse = (options?.model && options.model.trim()) ||
+                       (config.model && config.model.trim()) ||
                        'auto';
-    
-    // Always pass --model flag to ensure agent uses explicit value
-    args.push('--model', modelToUse);
-    
+
+    // opencode CLI does not support "auto" (fails with "Model not found: auto/"). When AGENT_CMD points to opencode and model is auto, omit --model.
+    const isOpencode = this.agentCmd.includes('opencode') || (config.opencodeCmd && path.resolve(this.agentCmd) === path.resolve(config.opencodeCmd));
+    if (modelToUse.toLowerCase() !== 'auto' || !isOpencode) {
+      args.push('--model', modelToUse);
+    }
+
     if (modelToUse.toLowerCase() === 'auto') {
       logger.info(`✅ Model: auto (default, explicitly passed to agent)`);
     } else {
       logger.info(`✅ Model configured: ${modelToUse}`);
     }
-    
+
     // Auto-approve MCP servers and force-allow commands in headless/print mode
     // Without these flags, the agent cannot use MCP tools (e.g. GitHub MCP for PR reviews)
     args.push('--approve-mcps', '--force');
@@ -362,20 +364,22 @@ export class CursorAgentService {
       args.push('--mode', options.mode);
     }
     // Add model argument: use options.model, then config.model, default to 'auto'
-    // Check for both undefined and empty string values
-    const modelToUse = (options?.model && options.model.trim()) || 
-                       (config.model && config.model.trim()) || 
+    const modelToUse = (options?.model && options.model.trim()) ||
+                       (config.model && config.model.trim()) ||
                        'auto';
-    
-    // Always pass --model flag to ensure agent uses explicit value
-    args.push('--model', modelToUse);
-    
+
+    // opencode CLI does not support "auto" (fails with "Model not found: auto/"). When AGENT_CMD points to opencode and model is auto, omit --model.
+    const isOpencode = this.agentCmd.includes('opencode') || (config.opencodeCmd && path.resolve(this.agentCmd) === path.resolve(config.opencodeCmd));
+    if (modelToUse.toLowerCase() !== 'auto' || !isOpencode) {
+      args.push('--model', modelToUse);
+    }
+
     if (modelToUse.toLowerCase() === 'auto') {
       logger.info(`✅ Model: auto (default, explicitly passed to agent)`);
     } else {
       logger.info(`✅ Model configured: ${modelToUse}`);
     }
-    
+
     // Auto-approve MCP servers and force-allow commands in headless/print mode
     // Without these flags, the agent cannot use MCP tools (e.g. GitHub MCP for PR reviews)
     args.push('--approve-mcps', '--force');
@@ -413,7 +417,7 @@ export class CursorAgentService {
     }
 
     let collectedText = '';
-    let stderrChunks: string[] = [];
+    const stderrChunks: string[] = [];
     let hasError = false;
     let errorMessage = '';
     let toolCallsDetected = 0;
