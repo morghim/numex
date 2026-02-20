@@ -5,13 +5,12 @@
       "type": "remote",
       "url": "https://api.githubcopilot.com/mcp/",
       "headers": {
-        "Authorization": "Bearer ${GITHUB_TOKEN}"
+        "Authorization": "Bearer {env:GITHUB_TOKEN}"
       }
     },
     "todo": {
       "type": "local",
-      "command": "npx",
-      "args": ["-y", "task-list-mcp@latest"]
+      "command": ["npx", "-y", "task-list-mcp@latest"]
     }
   },
   "provider": {
@@ -19,7 +18,7 @@
       "npm": "@ai-sdk/openai-compatible",
       "name": "Local (Qwen3-Coder-Next via llama-server)",
       "options": {
-        "baseURL": "${LOCAL_MODEL_BASE_URL}"
+        "baseURL": "{env:LOCAL_MODEL_BASE_URL}"
       },
       "models": {
         "Qwen3-Coder-Next": {
@@ -47,7 +46,7 @@
       "name": "Zen API",
       "options": {
         "baseURL": "https://api.zen.ai/v1",
-        "apiKey": "${ZEN_API_KEY}"
+        "apiKey": "{env:ZEN_API_KEY}"
       },
       "models": {
         "claude-3-5-sonnet-20241022": {

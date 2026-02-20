@@ -44,7 +44,8 @@ describe('Context Pack Activities', () => {
             testPlan: 'Test plan',
             outputFormat: 'Output format',
           },
-          selectedKnowledgeEntryIds: ['kb-1', 'kb-2'],
+          selectedKnowledgeEntryIds: ["kb-1", "kb-2"],
+          promptTokens: 50,
         },
       };
 

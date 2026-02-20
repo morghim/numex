@@ -325,6 +325,9 @@ services:
       # Local LLM server — set to http://llm:8080/v1 when llm profile is enabled
       - LOCAL_MODEL_BASE_URL=${LOCAL_MODEL_BASE_URL:-}
       - OPENROUTER_API_KEY=${OPENROUTER_API_KEY:-}
+      # OpenCode (opencode.ai) — for MODEL=opencode/... (e.g. opencode/gpt-5.2-codex). Get key at https://opencode.ai/auth
+      - OPENCODE_API_KEY=${OPENCODE_API_KEY:-}
+      # Zen API (api.zen.ai) — for MODEL=zen/... (e.g. zen/claude-3-5-sonnet-20241022)
       - ZEN_API_KEY=${ZEN_API_KEY:-}
       # OpenCode configuration
       - MODEL=${MODEL:-anthropic/claude-3-5-sonnet-20241022}

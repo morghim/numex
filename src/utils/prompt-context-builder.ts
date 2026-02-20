@@ -2,6 +2,7 @@
  * Prompt Context Builder
  * Injects learned knowledge (auto-rules, auto-skills, KB entries)
  * into agent prompts to close the learning feedback loop.
+ * Uses token-based budgets for accurate context sizing.
  *
  * بنّاء سياق الأوامر: يحقن المعرفة المكتسبة في أوامر الوكلاء
  */
@@ -10,6 +11,7 @@ import { logger } from './logger.js';
 import { learningLoopService, AutoSkill, AutoRule } from '../services/learning-loop.service.js';
 import { knowledgeBaseService } from '../services/knowledge-base.service.js';
 import { ruleEngineService } from '../services/rule-engine.service.js';
+import { countTokens, truncateToTokens } from './token-budget.js';
 
 export interface PromptContextOptions {
   /** Workspace path for database lookups */
@@ -26,7 +28,9 @@ export interface PromptContextOptions {
   filePaths?: string[];
   /** Maximum number of KB entries to include */
   maxKBEntries?: number;
-  /** Maximum total context characters to inject */
+  /** Maximum total context tokens to inject (replaces char-based limit). Default 1000. */
+  maxContextTokens?: number;
+  /** @deprecated Use maxContextTokens. Kept for backward compat; ignored if maxContextTokens is set. */
   maxContextChars?: number;
   /** Whether to include auto-rules */
   includeRules?: boolean;
@@ -45,11 +49,17 @@ export interface PromptContextResult {
   skillsIncluded: number;
   /** Number of KB entries included */
   knowledgeIncluded: number;
+  /** Total tokens in the context block */
+  contextTokens: number;
 }
+
+/** Default learned-context token budget (~1000 tokens ≈ 4000 chars). */
+const DEFAULT_MAX_CONTEXT_TOKENS = 1000;
 
 /**
  * Build a context block from the learning loop and knowledge base.
  * Returns a formatted markdown string to prepend/append to agent prompts.
+ * Uses token-based budgeting for accurate sizing.
  */
 export async function buildPromptContext(
   options: PromptContextOptions
@@ -60,27 +70,32 @@ export async function buildPromptContext(
     taskTitle,
     taskDescription,
     maxKBEntries = 5,
-    maxContextChars = 4000,
+    maxContextChars,
+    maxContextTokens: optTokens,
     includeRules = true,
     includeSkills = true,
     includeKnowledge = true,
   } = options;
 
+  const maxContextTokens =
+    optTokens ?? (maxContextChars != null ? Math.ceil(maxContextChars / 4) : DEFAULT_MAX_CONTEXT_TOKENS);
+
   const sections: string[] = [];
   let rulesIncluded = 0;
   let skillsIncluded = 0;
   let knowledgeIncluded = 0;
-  let currentChars = 0;
+  let currentTokens = 0;
 
-  // Helper to check if we can add more content
-  const canAdd = (text: string): boolean => (currentChars + text.length) <= maxContextChars;
+  const tokensOf = (text: string) => countTokens(text);
   const addSection = (text: string): boolean => {
-    if (canAdd(text)) {
-      sections.push(text);
-      currentChars += text.length;
-      return true;
-    }
-    return false;
+    const need = tokensOf(text);
+    const remaining = maxContextTokens - currentTokens;
+    if (remaining <= 0) return false;
+    const toAdd = need <= remaining ? text : truncateToTokens(text, remaining);
+    const addedTokens = tokensOf(toAdd);
+    sections.push(toAdd);
+    currentTokens += addedTokens;
+    return addedTokens > 0;
   };
 
   // 1. Fetch and inject active auto-rules
@@ -149,9 +164,10 @@ export async function buildPromptContext(
     ? `\n\n=== LEARNED CONTEXT (auto-generated from past work) ===\n${sections.join('\n\n')}\n=== END LEARNED CONTEXT ===\n`
     : '';
 
+  const contextTokens = countTokens(contextBlock);
   if (sections.length > 0) {
     logger.info(
-      `📚 Prompt context built: ${rulesIncluded} rules, ${skillsIncluded} skills, ${knowledgeIncluded} KB entries (${currentChars} chars)`
+      `📚 Prompt context built: ${rulesIncluded} rules, ${skillsIncluded} skills, ${knowledgeIncluded} KB entries (~${contextTokens} tokens)`
     );
   }
 
@@ -160,6 +176,7 @@ export async function buildPromptContext(
     rulesIncluded,
     skillsIncluded,
     knowledgeIncluded,
+    contextTokens,
   };
 }
 

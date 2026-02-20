@@ -19,6 +19,7 @@ import { enhancePromptWithMCPTodo } from '../utils/prompt-mcp.js';
 import { todoService } from './todo.service.js';
 import { subagentService, type SubagentConfig } from './subagent.service.js';
 import type { AgentResponse } from './cursor-agent.service.js';
+import { countTokens } from '../utils/token-budget.js';
 
 export class OpencodeAgentService {
   private agentCmd: string;
@@ -79,10 +80,14 @@ export class OpencodeAgentService {
       mode?: 'plan' | 'ask';
     }
   ): string[] {
-    const args: string[] = ['--cwd', workspacePath];
+    // opencode v1+ uses the `run` subcommand with --dir and --format
+    const args: string[] = ['run', '--dir', workspacePath];
 
-    if (options?.resumeSessionId) {
+    // opencode v1+ requires session IDs in "ses_..." format; skip stale UUID-format IDs
+    if (options?.resumeSessionId && options.resumeSessionId.startsWith('ses')) {
       args.push('--session', options.resumeSessionId);
+    } else if (options?.resumeSessionId) {
+      logger.warn(`Skipping invalid opencode session ID (expected "ses..." prefix): ${options.resumeSessionId}`);
     }
 
     const modelToUse =
@@ -92,7 +97,7 @@ export class OpencodeAgentService {
 
     args.push('--model', modelToUse);
 
-    args.push('--print', '--output-format', 'stream-json', prompt);
+    args.push('--format', 'json', prompt);
     return args;
   }
 
@@ -147,27 +152,28 @@ export class OpencodeAgentService {
       enhancedPrompt.includes('pull_request_review_write') ||
       enhancedPrompt.includes('MUST Submit review using GitHub MCP');
 
+    const isResuming = !!(options?.resumeSessionId && options.resumeSessionId.startsWith('ses'));
     if (options?.taskId) {
       try {
         const todos = await todoService.getTodosByTask(workspacePath, options.taskId);
         if (hasGitHubMCP) {
-          const todoInstructions = enhancePromptWithMCPTodo('', todos);
+          const todoInstructions = enhancePromptWithMCPTodo('', todos, { resumingSession: isResuming });
           const todoMCPPart = todoInstructions.replace(
             /^## MCP Todo Server Integration/,
             '## Additional: MCP Todo Server Integration'
           );
           enhancedPrompt = `${enhancedPrompt}\n\n${todoMCPPart}`;
         } else {
-          enhancedPrompt = enhancePromptWithMCPTodo(enhancedPrompt, todos);
+          enhancedPrompt = enhancePromptWithMCPTodo(enhancedPrompt, todos, { resumingSession: isResuming });
         }
       } catch (error: any) {
         logger.warn(`Failed to load todos for task ${options.taskId}: ${error.message}`);
         if (!hasGitHubMCP) {
-          enhancedPrompt = enhancePromptWithMCPTodo(enhancedPrompt);
+          enhancedPrompt = enhancePromptWithMCPTodo(enhancedPrompt, undefined, { resumingSession: isResuming });
         }
       }
     } else if (!hasGitHubMCP) {
-      enhancedPrompt = enhancePromptWithMCPTodo(enhancedPrompt);
+      enhancedPrompt = enhancePromptWithMCPTodo(enhancedPrompt, undefined, { resumingSession: isResuming });
     }
 
     const modelToUse =
@@ -181,10 +187,11 @@ export class OpencodeAgentService {
       mode: options?.mode,
     });
 
+    const promptTokenCount = countTokens(enhancedPrompt);
     logger.info(`Spawning opencode: ${this.agentCmd}`);
     logger.info(`Working directory: ${workspacePath}`);
     logger.info(`Model: ${modelToUse}`);
-    logger.info(`Prompt length: ${enhancedPrompt.length} characters`);
+    logger.info(`Prompt length: ${enhancedPrompt.length} characters (~${promptTokenCount} tokens)`);
 
     // If a local model base URL is configured, pass it to opencode via env
     const extraEnv: Record<string, string> = {};
@@ -222,43 +229,39 @@ export class OpencodeAgentService {
             const parsed: any = JSON.parse(line);
 
             // Session ID extraction
-            if (parsed.session_id && !streamSessionId) {
-              streamSessionId = parsed.session_id;
+            const sessionIdField = parsed.sessionID ?? parsed.session_id;
+            if (sessionIdField && !streamSessionId) {
+              streamSessionId = sessionIdField;
               logger.info(`Session ID from opencode stream: ${streamSessionId}`);
             }
 
+            // opencode v1 stream-json event schema:
+            //   { type: "text",     part: { type: "text",     text: "..." } }
+            //   { type: "tool_use", part: { type: "tool",     tool: "bash", callID: "...", state: { input, output } } }
+            //   { type: "error",    error: { name, data: { message } } }
+
             // Collect assistant text
-            if (parsed.type === 'assistant' && parsed.message) {
-              const content = parsed.message.content;
-              if (Array.isArray(content)) {
-                for (const part of content) {
-                  if (part.type === 'text' && part.text) collectedText += part.text;
-                  if (part.type === 'tool_use' && part.name) {
-                    toolCallsDetected++;
-                    mcpToolCallsSet.add(part.name);
-                    if (part.name.includes('pull_request_review_write') || part.name.includes('review_write')) {
-                      prReviewToolCalled = true;
-                    }
-                  }
-                }
-              } else if (typeof content === 'string') {
-                collectedText += content;
-              }
+            if (parsed.type === 'text' && parsed.part?.text) {
+              collectedText += parsed.part.text;
             }
 
-            // opencode uses "tool" type events
-            if (parsed.type === 'tool' && parsed.tool?.name) {
-              toolCallsDetected++;
-              mcpToolCallsSet.add(parsed.tool.name);
-              if (parsed.tool.name.includes('pull_request_review_write') || parsed.tool.name.includes('review_write')) {
-                prReviewToolCalled = true;
+            // Tool use events
+            if (parsed.type === 'tool_use' && parsed.part) {
+              const toolName = parsed.part.tool ?? parsed.part.name ?? parsed.part.callID;
+              if (toolName) {
+                toolCallsDetected++;
+                mcpToolCallsSet.add(toolName);
+                if (toolName.includes('pull_request_review_write') || toolName.includes('review_write')) {
+                  prReviewToolCalled = true;
+                }
               }
             }
 
             // Error events
-            if (parsed.type === 'error' || parsed.type === 'message.error') {
+            if (parsed.type === 'error') {
               hasError = true;
               errorMessage =
+                parsed.error?.data?.message ??
                 parsed.error?.message ??
                 (typeof parsed.message === 'string' ? parsed.message : 'Unknown error');
             }
@@ -268,8 +271,11 @@ export class OpencodeAgentService {
         }
       });
 
+      let stderrBuffer = '';
       child.stderr?.on('data', (data: Buffer) => {
-        logger.info(`opencode stderr: ${data.toString().substring(0, 200)}`);
+        const chunk = data.toString();
+        stderrBuffer += chunk;
+        logger.warn(`opencode stderr: ${chunk.substring(0, 500)}`);
       });
 
       const toResult = (text: string): ResolveT => {
@@ -299,7 +305,8 @@ export class OpencodeAgentService {
         } else if (collectedText.trim()) {
           resolve(toResult(collectedText.trim()));
         } else if (code !== 0) {
-          reject(new Error(`opencode exited with code ${code}, signal ${signal}`));
+          const stderrDetail = stderrBuffer.trim() ? ` | stderr: ${stderrBuffer.trim().substring(0, 500)}` : '';
+          reject(new Error(`opencode exited with code ${code}, signal ${signal}${stderrDetail}`));
         } else {
           resolve(toResult(collectedText.trim() || 'opencode completed but returned no text response.'));
         }

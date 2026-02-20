@@ -14,6 +14,7 @@ import apiRoutes from './api/routes/index.js';
 import webhookRoutes from './api/routes/webhook.routes.js';
 import workspaceWebhookRoutes from './api/routes/workspace-webhook.routes.js';
 import { sessionManager } from './services/session-manager.js';
+import { registerDefaultTemplates } from './services/prompt-template.service.js';
 import { logger } from './utils/logger.js';
 
 /**
@@ -127,6 +128,9 @@ export async function startServer(): Promise<void> {
 
   return new Promise((resolve) => {
     app.listen(config.port, async () => {
+      if (config.promptTemplatesEnabled) {
+        registerDefaultTemplates();
+      }
       logger.info(`OpenCode Bridge Server Active on http://localhost:${config.port}`, {
         workspace: config.workspacePath,
         snapshots: config.snapshotsDir,

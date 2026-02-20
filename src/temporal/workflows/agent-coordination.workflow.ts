@@ -58,8 +58,11 @@ import {
   buildCompletionComment,
   buildErrorComment,
   buildWorkflowGuidanceLines,
+  buildWorkflowGuidanceLinesResuming,
   buildWorkspaceInstructions,
+  buildWorkspaceInstructionsResuming,
   formatTodosForPrompt,
+  formatTodosForPromptResuming,
 } from './agent-coordination/comment-builders.js';
 
 // ─── Public API types ──────────────────────────────────────────────────────
@@ -246,24 +249,26 @@ export async function agentCoordinationWorkflow(
       });
 
       try {
-        await recordSuggestionKpiActivity(input.workspacePath, {
-          taskId: input.taskId,
-          stage: 'pre',
-          suggestion: decisionResult.suggestions.preExecution.join(' '),
-          accepted: true,
-        });
-        await recordSuggestionKpiActivity(input.workspacePath, {
-          taskId: input.taskId,
-          stage: 'during',
-          suggestion: decisionResult.suggestions.duringExecution.join(' '),
-          accepted: true,
-        });
-        await recordSuggestionKpiActivity(input.workspacePath, {
-          taskId: input.taskId,
-          stage: 'post',
-          suggestion: decisionResult.suggestions.postExecution.join(' '),
-          accepted: true,
-        });
+        await Promise.all([
+          recordSuggestionKpiActivity(input.workspacePath, {
+            taskId: input.taskId,
+            stage: 'pre',
+            suggestion: decisionResult.suggestions.preExecution.join(' '),
+            accepted: true,
+          }),
+          recordSuggestionKpiActivity(input.workspacePath, {
+            taskId: input.taskId,
+            stage: 'during',
+            suggestion: decisionResult.suggestions.duringExecution.join(' '),
+            accepted: true,
+          }),
+          recordSuggestionKpiActivity(input.workspacePath, {
+            taskId: input.taskId,
+            stage: 'post',
+            suggestion: decisionResult.suggestions.postExecution.join(' '),
+            accepted: true,
+          }),
+        ]);
       } catch (kpiSuggestionError: unknown) {
         log.warn('⚠️ Failed to record KPI suggestion events', {
           taskId: input.taskId,
@@ -271,33 +276,32 @@ export async function agentCoordinationWorkflow(
         });
       }
 
-      try {
-        await captureExperienceActivity(input.workspacePath, {
-          stage: 'triage',
-          taskId: input.taskId,
-          agentId: decisionResult.decision.selectedAgentId || undefined,
-          input: {
-            title: task.title,
-            description: task.description,
-            filesToModify: task.filesToModify,
-            filesToRead: task.filesToRead,
-          },
-          appliedSkills: decisionResult.decision.selectedSkillIds,
-          verification: {
-            decisionScore: decisionResult.decision.score,
-            scoreBreakdown: decisionResult.decision.scoreBreakdown,
-            routing: decisionResult.decision.routing,
-            traceId: decisionResult.decision.traceId,
-          },
-          confidence: decisionResult.decision.confidence,
-          outcome: decisionResult.decision.requiresEscalation ? 'escalated' : 'partial',
-        });
-      } catch (experienceError: unknown) {
+      // Fire-and-forget: triage experience capture does not affect critical path
+      void captureExperienceActivity(input.workspacePath, {
+        stage: 'triage',
+        taskId: input.taskId,
+        agentId: decisionResult.decision.selectedAgentId || undefined,
+        input: {
+          title: task.title,
+          description: task.description,
+          filesToModify: task.filesToModify,
+          filesToRead: task.filesToRead,
+        },
+        appliedSkills: decisionResult.decision.selectedSkillIds,
+        verification: {
+          decisionScore: decisionResult.decision.score,
+          scoreBreakdown: decisionResult.decision.scoreBreakdown,
+          routing: decisionResult.decision.routing,
+          traceId: decisionResult.decision.traceId,
+        },
+        confidence: decisionResult.decision.confidence,
+        outcome: decisionResult.decision.requiresEscalation ? 'escalated' : 'partial',
+      }).catch((experienceError: unknown) => {
         log.warn('⚠️ Failed to capture decision experience (non-fatal)', {
           taskId: input.taskId,
           error: (experienceError as Error)?.message,
         });
-      }
+      });
     } catch (decisionError: unknown) {
       log.warn('⚠️ Decision policy evaluation failed, continuing with baseline flow', {
         taskId: input.taskId,
@@ -435,36 +439,25 @@ export async function agentCoordinationWorkflow(
       });
     }
 
-    // Load or create todos for this task
+    // Load todos for task — stored for later injection after session is resolved
     log.info('📋 Step 7d: Loading todos for task', { taskId: input.taskId });
-    let todosInfo = '';
+    let pendingTodos: Array<{ title: string; priority: string }> = [];
     try {
-      // First, check if todos already exist
-      const existingTodos = await getPendingTodosActivity(input.workspacePath, input.taskId);
-      
-      if (existingTodos.length === 0) {
+      pendingTodos = await getPendingTodosActivity(input.workspacePath, input.taskId);
+      if (pendingTodos.length === 0) {
         log.info('ℹ️  No existing todos found, agent can create via MCP', { taskId: input.taskId });
       } else {
-        log.info(`✅ Loaded ${existingTodos.length} existing todos`, {
+        log.info(`✅ Loaded ${pendingTodos.length} existing todos`, {
           taskId: input.taskId,
-          todoCount: existingTodos.length,
+          todoCount: pendingTodos.length,
         });
       }
-      todosInfo = formatTodosForPrompt(existingTodos);
     } catch (error: unknown) {
       log.warn('⚠️  Failed to load todos, continuing without them', {
         taskId: input.taskId,
         error: (error as Error).message,
       });
-      todosInfo = '\n\n=== TODOS ===\nYou can create and manage todos using the MCP todo server.';
     }
-
-    const workflowGuidance = buildWorkflowGuidanceLines(
-      isShortTask,
-      githubIssueNumber ?? null,
-      decisionResult
-    );
-    enhancedPrompt = `${enhancedPrompt}${todosInfo}\n\n=== WORKFLOW RULES ===\n${workflowGuidance.join('\n')}`;
 
     // Use agent info from match result (avoids redundant getTaskActivity call)
     agentType = matchResult.agent?.type || 'unknown';
@@ -550,8 +543,44 @@ export async function agentCoordinationWorkflow(
       });
     }
 
-    // Add workspace instructions to prompt — only expose the agent workspace path.
-    enhancedPrompt = `${enhancedPrompt}${buildWorkspaceInstructions(agentWorkspacePath)}`;
+    // Get or create session before building final prompt so we can use session-scoped static blocks when resuming.
+    let resumeSessionId: string | undefined = task.sessionId || undefined;
+    let sessionIsNew = true;
+    if (githubRepo && githubIssueNumber) {
+      try {
+        const sessionInfo = await getOrCreateSessionIdActivity(githubRepo, githubIssueNumber, agentWorkspacePath);
+        resumeSessionId = sessionInfo.sessionId || undefined;
+        sessionIsNew = sessionInfo.isNew;
+        log.info('✅ Session resolved before agent chat (workspace-scoped)', {
+          taskId: input.taskId,
+          sessionId: resumeSessionId,
+          isNew: sessionIsNew,
+          agentWorkspacePath,
+        });
+      } catch (sessionError: unknown) {
+        log.warn('⚠️ Session get-or-create failed, continuing without resume', {
+          taskId: input.taskId,
+          error: (sessionError as Error)?.message,
+        });
+      }
+    }
+
+    // Inject todos + workflow guidance: full detail for new sessions, compact reminder when resuming.
+    // Resuming sessions already carry this context in their chat history — re-sending it wastes tokens.
+    if (sessionIsNew) {
+      const todosInfo = pendingTodos.length > 0
+        ? formatTodosForPrompt(pendingTodos)
+        : '\n\n=== TODOS ===\nNo todos defined yet. You can create todos using the MCP todo server as you identify work items.';
+      const workflowGuidance = buildWorkflowGuidanceLines(isShortTask, githubIssueNumber ?? null, decisionResult);
+      enhancedPrompt = `${enhancedPrompt}${todosInfo}\n\n=== WORKFLOW RULES ===\n${workflowGuidance.join('\n')}`;
+    } else {
+      const todosInfo = formatTodosForPromptResuming(pendingTodos.length);
+      const workflowGuidance = buildWorkflowGuidanceLinesResuming(isShortTask, githubIssueNumber ?? null);
+      enhancedPrompt = `${enhancedPrompt}${todosInfo}\n\n=== WORKFLOW RULES ===\n${workflowGuidance.join('\n')}`;
+    }
+
+    // Add workspace instructions: full block for new session, short reference when resuming (saves tokens).
+    enhancedPrompt = `${enhancedPrompt}${sessionIsNew ? buildWorkspaceInstructions(agentWorkspacePath) : buildWorkspaceInstructionsResuming(agentWorkspacePath)}`;
 
     workspaceLabel = agentWorkspacePath.split('/').pop() || agentWorkspacePath;
     if (githubRepo && githubIssueNumber) {
@@ -564,27 +593,6 @@ export async function agentCoordinationWorkflow(
         planLines,
       });
       await createIssueCommentActivity(githubRepo, githubIssueNumber, startComment);
-    }
-
-    // Get or create session before agent chat when issue context exists (for Cursor chat resume).
-    // Session is now scoped to the agent workspace path so different agent types get independent sessions.
-    let resumeSessionId: string | undefined = task.sessionId || undefined;
-    if (githubRepo && githubIssueNumber) {
-      try {
-        const sessionInfo = await getOrCreateSessionIdActivity(githubRepo, githubIssueNumber, agentWorkspacePath);
-        resumeSessionId = sessionInfo.sessionId;
-        log.info('✅ Session resolved before agent chat (workspace-scoped)', {
-          taskId: input.taskId,
-          sessionId: resumeSessionId,
-          isNew: sessionInfo.isNew,
-          agentWorkspacePath,
-        });
-      } catch (sessionError: unknown) {
-        log.warn('⚠️ Session get-or-create failed, continuing without resume', {
-          taskId: input.taskId,
-          error: (sessionError as Error)?.message,
-        });
-      }
     }
 
     const codingModel = decisionResult?.decision.routing.find((route) => route.stage === 'coding')?.model;

@@ -3,12 +3,18 @@
  * Builds a compact, ranked context bundle for an agent run.
  *
  * هدف الخدمة: إنشاء "حزمة سياق" صغيرة ومركّزة لتحسين أداء الوكلاء وتقليل تضخم الـ prompt.
+ *
+ * Token optimisations applied:
+ *  1. All section budgets are now in TOKENS (via js-tiktoken) instead of character counts.
+ *  2. Knowledge entries capped at top-3 (was 10) — vector ranking already selects the best.
+ *  3. Static sections (testPlan, outputFormat) are marked for Anthropic Prompt Caching.
  */
  
 import { knowledgeBaseService } from './knowledge-base.service.js';
 import { taskService } from './task.service.js';
 import { errorTrackingService } from './error-tracking.service.js';
 import type { KnowledgeBaseEntry } from '../database/repositories/knowledge-base.repository.js';
+import { countTokens, truncateToTokens, TOKEN_BUDGETS } from '../utils/token-budget.js';
  
 export type ContextPackBudgets = {
   task: number;
@@ -19,6 +25,9 @@ export type ContextPackBudgets = {
   testPlan: number;
   outputFormat: number;
 };
+
+/** Maximum number of knowledge entries to include — top-3 via ranked scoring is sufficient. */
+const MAX_KNOWLEDGE_ENTRIES = 3;
  
 export type ContextPackInput = {
   workspacePath: string;
@@ -51,21 +60,19 @@ export type ContextPack = {
 export type BuildContextPackResult = {
   pack: ContextPack;
   prompt: string;
+  /** Accurate token count for the assembled prompt (cl100k_base encoding). */
+  promptTokens: number;
 };
  
-const DEFAULT_BUDGETS: ContextPackBudgets = {
-  task: 1800,
-  projectContext: 1800,
-  files: 1000,
-  knowledge: 4500,
-  errorPrevention: 2200,
-  testPlan: 1200,
-  outputFormat: 800,
-};
- 
-function truncate(text: string, max: number): string {
-  if (!text) return '';
-  return text.length > max ? `${text.slice(0, Math.max(0, max - 3))}...` : text;
+/**
+ * Default token budgets per section (replaces old character-based limits).
+ * Values are in TOKENS (cl100k_base encoding).
+ * Total ≈ 2,150 tokens — precise and model-agnostic.
+ */
+const DEFAULT_BUDGETS: ContextPackBudgets = { ...TOKEN_BUDGETS };
+
+function truncate(text: string, maxTokens: number): string {
+  return truncateToTokens(text, maxTokens);
 }
  
 function safeStringify(value: any): string {
@@ -209,7 +216,7 @@ export class ContextPackService {
         }),
       }))
       .sort((a, b) => b.score - a.score)
-      .slice(0, 10)
+      .slice(0, MAX_KNOWLEDGE_ENTRIES)
       .map((x) => x.entry);
  
     const knowledgeText = ranked
@@ -302,8 +309,10 @@ export class ContextPackService {
       '=== OUTPUT FORMAT ===',
       sections.outputFormat,
     ].join('\n');
- 
-    return { pack, prompt };
+
+    const promptTokens = countTokens(prompt);
+
+    return { pack, prompt, promptTokens };
   }
 }
  

@@ -22,9 +22,9 @@ describe('Session Activities', () => {
   });
 
   describe('getOrCreateSessionIdActivity', () => {
-    it('returns existing session when SessionManager has one', async () => {
+    it('returns existing session when SessionManager has one with ses... ID', async () => {
       const existing = {
-        sessionId: 'existing-session-123',
+        sessionId: 'ses_existing-session-123',
         repo: 'owner/repo',
         issueNum: 42,
         snapshotWorkspacePath: '/snapshots/workspace',
@@ -35,7 +35,7 @@ describe('Session Activities', () => {
       const result = await getOrCreateSessionIdActivity('owner/repo', 42);
 
       expect(result).toEqual<GetOrCreateSessionIdResult>({
-        sessionId: 'existing-session-123',
+        sessionId: 'ses_existing-session-123',
         isNew: false,
         snapshotWorkspacePath: '/snapshots/workspace',
       });
@@ -43,9 +43,9 @@ describe('Session Activities', () => {
       expect(mockGetSessionInfo).toHaveBeenCalledWith('owner/repo', 42, undefined);
     });
 
-    it('returns existing session scoped to workspace', async () => {
+    it('returns existing session scoped to workspace with ses... ID', async () => {
       const existing = {
-        sessionId: 'workspace-scoped-session',
+        sessionId: 'ses_workspace-scoped-session',
         repo: 'owner/repo',
         issueNum: 42,
         snapshotWorkspacePath: '/agent-workspaces/frontend',
@@ -56,16 +56,16 @@ describe('Session Activities', () => {
       const result = await getOrCreateSessionIdActivity('owner/repo', 42, '/agent-workspaces/frontend');
 
       expect(result).toEqual<GetOrCreateSessionIdResult>({
-        sessionId: 'workspace-scoped-session',
+        sessionId: 'ses_workspace-scoped-session',
         isNew: false,
         snapshotWorkspacePath: '/agent-workspaces/frontend',
       });
       expect(mockGetSessionInfo).toHaveBeenCalledWith('owner/repo', 42, '/agent-workspaces/frontend');
     });
 
-    it('returns existing session without snapshotWorkspacePath when SessionManager has none', async () => {
+    it('ignores legacy UUID session and returns new session when stored ID lacks ses... prefix', async () => {
       const existing = {
-        sessionId: 'existing-no-path',
+        sessionId: 'existing-no-path', // legacy UUID-style — not ses... prefix
         repo: 'owner/repo',
         issueNum: 7,
         createdAt: new Date().toISOString(),
@@ -76,24 +76,22 @@ describe('Session Activities', () => {
       const { getOrCreateSessionIdActivity } = await import('../session.activities.js');
       const result = await getOrCreateSessionIdActivity('owner/repo', 7);
 
+      // Legacy IDs are ignored; activity returns empty string so opencode generates its own
       expect(result).toEqual<GetOrCreateSessionIdResult>({
-        sessionId: 'existing-no-path',
-        isNew: false,
-        snapshotWorkspacePath: undefined,
+        sessionId: '',
+        isNew: true,
       });
       expect(mockGetSessionInfo).toHaveBeenCalledWith('owner/repo', 7, undefined);
     });
 
-    it('returns new session when SessionManager has none', async () => {
+    it('returns new session with empty sessionId when SessionManager has none', async () => {
       mockGetSessionInfo.mockResolvedValue(null);
 
       const { getOrCreateSessionIdActivity } = await import('../session.activities.js');
       const result = await getOrCreateSessionIdActivity('owner/repo', 1);
 
-      expect(result.sessionId).toBeDefined();
-      expect(result.sessionId).toMatch(
-        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-      );
+      // New sessions return '' so opencode generates its own ses_... ID on first run
+      expect(result.sessionId).toBe('');
       expect(result.isNew).toBe(true);
       expect(result.snapshotWorkspacePath).toBeUndefined();
       expect(mockGetSessionInfo).toHaveBeenCalledWith('owner/repo', 1, undefined);

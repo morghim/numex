@@ -171,6 +171,10 @@ RUN if [ -f /root/.cursor/bin/agent ]; then \
 RUN npm install -g opencode-ai \
     && ln -sf "$(which opencode)" /usr/local/bin/opencode
 
+# Global OpenCode config (providers: OpenRouter, Zen, local; MCP) — see https://opencode.ai/docs/config/
+RUN mkdir -p /root/.config/opencode
+COPY opencode.json /root/.config/opencode/opencode.json
+
 # Create workspace directory
 WORKDIR /workspace
 

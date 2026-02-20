@@ -44,9 +44,10 @@ export function createServer(opts: ServerOptions = {}): Express {
   const options = { ...DEFAULT_OPTIONS, ...opts };
   const app = express();
 
-  // Trust proxy
+  // Trust proxy: use number (1 = trust one nginx hop) not boolean true,
+  // to satisfy express-rate-limit's ERR_ERL_PERMISSIVE_TRUST_PROXY check.
   if (options.trustProxy) {
-    app.set('trust proxy', true);
+    app.set('trust proxy', 1);
   }
 
   // Request logger (first middleware)

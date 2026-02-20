@@ -195,7 +195,7 @@ export async function prFixWorkflow(input: PRFixWorkflowInput): Promise<PRFixWor
     let resumeSessionId: string | undefined;
     try {
       const sessionInfo = await getOrCreateSessionIdActivity(input.repo, input.prNumber, fixWorkspacePath);
-      resumeSessionId = sessionInfo.sessionId;
+      resumeSessionId = sessionInfo.sessionId || undefined;
       log.info('✅ [Workflow] Session resolved (workspace-scoped)', { sessionId: resumeSessionId, fixWorkspacePath });
     } catch {
       log.warn('⚠️ [Workflow] Session resolution failed, agent will start new session');

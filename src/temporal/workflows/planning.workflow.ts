@@ -481,7 +481,7 @@ export async function planningWorkflow(
       });
     }
 
-    // Step 5: Build planning prompt (matching current /plan format)
+    // Step 5: Build planning prompt — short schema reference to save tokens (full schema in planning.contract)
     const planningPrompt = [
       `Create a practical execution plan for this task.`,
       '',
@@ -490,24 +490,7 @@ export async function planningWorkflow(
       task.description ? `Description:\n${task.description}` : 'Description: (empty)',
       input.prompt ? `Additional context:\n${input.prompt}` : '',
       '',
-      'Output format (use these headings):',
-      '## Plan',
-      '## Files to inspect',
-      '## Risks',
-      '## Test plan',
-      '## Rollback',
-      '',
-      '## Todos',
-      'At the end, include a "## Todos" section with actionable todos in this format:',
-      '- [ ] **HIGH**: Todo title (description)',
-      '- [ ] **MEDIUM**: Another todo',
-      '- [ ] **LOW**: Low priority todo',
-      '',
-      'Each todo should be:',
-      '- Actionable and specific',
-      '- Include priority (CRITICAL, HIGH, MEDIUM, LOW)',
-      '- Have a clear description',
-      '- Be independent or note dependencies',
+      'Respond with a single ```json block only. Schema: summary (string), plan (markdown), filesToInspect (string[]), risks (string[]), testPlan (string[]), rollback (string[]), todos (array of { title, description?, priority }). Todo priority: critical | high | medium | low. No text outside the block.',
     ]
       .filter(Boolean)
       .join('\n');
@@ -540,7 +523,7 @@ export async function planningWorkflow(
         taskId: taskId, // ← This enables MCP todo access for planner agent
         timeout: 15 * 60 * 1000, // 15 minutes
         modelStage: 'planning',
-        resumeSessionId: sessionInfo?.sessionId, // Resume Cursor chat when session exists
+        resumeSessionId: sessionInfo?.sessionId || undefined, // only pass non-empty ses_... IDs
       }
     );
 
@@ -568,10 +551,10 @@ export async function planningWorkflow(
       '- [ ] **MEDIUM**: Define actionable implementation tasks',
     ].join('\n');
 
-    // Step 5b: Connect session to issue after agent (use stream sessionId when available, else pre-created)
+    // Step 5b: Connect session to issue after agent (prefer stream ses_... ID over pre-created)
     // Pass plannerWorkspacePath as both snapshot and scope key for workspace-scoped sessions.
-    if (sessionInfo && githubRepo && input.githubIssueNumber) {
-      const sessionIdToConnect = sessionIdFromStream ?? sessionInfo.sessionId;
+    const sessionIdToConnect = sessionIdFromStream ?? (sessionInfo?.sessionId || undefined);
+    if (sessionIdToConnect && githubRepo && input.githubIssueNumber) {
       await connectSessionToIssueActivity(
         githubRepo,
         input.githubIssueNumber,
@@ -619,10 +602,16 @@ export async function planningWorkflow(
       validationReason = 'Approved: validation step failed (no gaps).';
     }
 
-    // Step 6b: Cover-gaps loop (Issue #98) — up to 2 revise + re-validate rounds when gaps exist.
+    // Step 6b: Cover-gaps loop (Issue #98) — only when high/critical gaps exist (saves tokens).
+    const hasHighOrCriticalGaps = (gaps: PlanValidationGap[]) =>
+      gaps.some((g) => g.severity === 'high' || g.severity === 'critical');
     let currentPlan = safePlanForTodoExtraction;
     let iteration = 0;
-    while (validationGaps.length > 0 && iteration < PLAN_COVER_GAPS_MAX_ITERATIONS) {
+    while (
+      validationGaps.length > 0 &&
+      hasHighOrCriticalGaps(validationGaps) &&
+      iteration < PLAN_COVER_GAPS_MAX_ITERATIONS
+    ) {
       iteration += 1;
       try {
         const revisePrompt = buildRevisePlanPrompt(currentPlan, validationGaps);

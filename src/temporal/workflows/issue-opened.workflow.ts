@@ -117,18 +117,20 @@ export async function issueOpenedWorkflow(
       try {
         if (!sessionId) {
           const sessionInfo = await getOrCreateSessionIdActivity(input.repo, input.issueNum, tempSnapshotPath);
-          sessionId = sessionInfo.sessionId;
+          sessionId = sessionInfo.sessionId || null;
           log.info('✅ [Workflow] Session get-or-create for issue (workspace-scoped)', {
             sessionId,
             isNew: sessionInfo.isNew,
             snapshotPath: tempSnapshotPath,
           });
         }
-        await connectSessionToIssueActivity(input.repo, input.issueNum, sessionId, tempSnapshotPath, tempSnapshotPath);
-        log.info('✅ [Workflow] Session connected to issue (workspace-scoped, ready before agent chat)', {
-          sessionId,
-          snapshotPath: tempSnapshotPath,
-        });
+        if (sessionId) {
+          await connectSessionToIssueActivity(input.repo, input.issueNum, sessionId, tempSnapshotPath, tempSnapshotPath);
+          log.info('✅ [Workflow] Session connected to issue (workspace-scoped, ready before agent chat)', {
+            sessionId,
+            snapshotPath: tempSnapshotPath,
+          });
+        }
       } catch (sessionError: unknown) {
         const msg = sessionError instanceof Error ? sessionError.message : String(sessionError);
         log.warn('⚠️ [Workflow] Session activity failed, continuing', { error: msg });

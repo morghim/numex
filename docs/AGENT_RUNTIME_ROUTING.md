@@ -102,7 +102,8 @@ All platform features work identically regardless of which runtime is selected. 
 | **Model override** | ✅ | ✅ | `--model` flag passed in both services |
 | **Local Qwen3-Coder-Next** | ❌ | ✅ | opencode reads `OPENAI_BASE_URL` from `LOCAL_MODEL_BASE_URL` |
 | **OpenRouter** | ❌ | ✅ | opencode reads `OPENROUTER_API_KEY` natively |
-| **Zen API** | ❌ | ✅ | Configured in `opencode.json` → `provider.zen`; uses `ZEN_API_KEY` env var |
+| **OpenCode (opencode.ai)** | ❌ | ✅ | opencode reads `OPENCODE_API_KEY` from env (OpenCode Zen models: `opencode/gpt-5.2-codex`, etc.) |
+| **Zen API** (api.zen.ai) | ❌ | ✅ | Configured in `opencode.json` → `provider.zen`; uses `ZEN_API_KEY` env var |
 | **`--approve-mcps --force`** | ✅ | N/A | opencode manages MCP approval internally — not needed |
 
 ### How Rules and Skills Reach the Agent
@@ -190,7 +191,11 @@ LOCAL_MODEL_BASE_URL=
 
 OPENROUTER_API_KEY=
 
-# ── Zen API ───────────────────────────────────────────────────────────────────
+# ── OpenCode (opencode.ai) ───────────────────────────────────────────────────
+# For MODEL=opencode/... (e.g. opencode/gpt-5.2-codex). Get key at: https://opencode.ai/auth
+OPENCODE_API_KEY=
+
+# ── Zen API (api.zen.ai) ───────────────────────────────────────────────────────
 # OpenAI-compatible gateway proxying Anthropic, OpenAI, Google, and more.
 # Get a key at: https://zen.ai
 ZEN_API_KEY=
@@ -201,6 +206,8 @@ ZEN_API_KEY=
 #   MODEL=local/Qwen3-Coder-Next
 # OpenRouter cloud Qwen3 Coder:
 #   MODEL=openrouter/qwen/qwen3-coder
+# OpenCode (opencode.ai) — e.g. GPT 5.2 Codex:
+#   MODEL=opencode/gpt-5.2-codex
 # Zen API — Claude 3.5 Sonnet:
 #   MODEL=zen/claude-3-5-sonnet-20241022
 # Zen API — Claude 3.7 Sonnet:
@@ -373,9 +380,43 @@ declares the `openrouter` provider with the `qwen/qwen3-coder` model.
 
 ---
 
-## Zen API Provider
+## OpenCode (opencode.ai / OpenCode Zen)
 
-Zen is an **OpenAI-compatible API gateway** that proxies requests to Anthropic, OpenAI, Google, and other providers under a single API key and billing account.
+**OpenCode’s own cloud** (opencode.ai) provides models under the `opencode` provider (e.g. `opencode/gpt-5.2-codex`, `opencode/qwen3-coder`). This is **not** the same as Zen API (api.zen.ai). Authentication is via **`OPENCODE_API_KEY`** (the opencode CLI reads this env var; see `opencode auth list` in the container).
+
+### Setup
+
+```bash
+# .env — get your key at https://opencode.ai/auth (OpenCode Zen console)
+OPENCODE_API_KEY=your_opencode_key_here
+MODEL=opencode/gpt-5.2-codex
+AGENT_RUNTIME=opencode
+```
+
+### Verify in container
+
+```bash
+# Pass the key and list auth; "OpenCode Zen" should show OPENCODE_API_KEY
+docker compose -f docker-compose.prod.yml run --rm --no-deps -e OPENCODE_API_KEY=your_key temporal-worker opencode auth list
+```
+
+### Available models (examples)
+
+| Model ID | Notes |
+|---|---|
+| `opencode/gpt-5.2-codex` | GPT 5.2 Codex (recommended for coding) |
+| `opencode/gpt-5.1-codex` | GPT 5.1 Codex |
+| `opencode/qwen3-coder` | Qwen3 Coder 480B |
+| `opencode/claude-sonnet-4-5` | Claude Sonnet 4.5 |
+| `opencode/big-pickle` | Free tier model |
+
+No `opencode.json` provider block is required — the opencode CLI has the `opencode` provider built-in; it uses `OPENCODE_API_KEY` from the environment. Ensure `OPENCODE_API_KEY` is set in the `temporal-worker` service (e.g. in docker-compose and `.env`).
+
+---
+
+## Zen API Provider (api.zen.ai)
+
+Zen (api.zen.ai) is an **OpenAI-compatible API gateway** that proxies requests to Anthropic, OpenAI, Google, and other providers under a single API key and billing account. Use **`ZEN_API_KEY`** for Zen; use **`OPENCODE_API_KEY`** for OpenCode’s own cloud (opencode.ai).
 
 ### Setup
 
@@ -529,6 +570,7 @@ Requires: [nvidia-container-toolkit](https://docs.nvidia.com/datacenter/cloud-na
 |---|---|
 | Cursor only (default) | `MODEL=anthropic/claude-3-5-sonnet-20241022` |
 | OpenRouter Qwen3 cloud | `MODEL=openrouter/qwen/qwen3-coder` + `OPENROUTER_API_KEY=sk-or-...` + `AGENT_RUNTIME=opencode` |
+| OpenCode (opencode.ai) | `MODEL=opencode/gpt-5.2-codex` (or other opencode/...) + `OPENCODE_API_KEY=...` + `AGENT_RUNTIME=opencode` |
 | Zen — Claude 3.5 Sonnet | `MODEL=zen/claude-3-5-sonnet-20241022` + `ZEN_API_KEY=...` + `AGENT_RUNTIME=opencode` |
 | Zen — Claude 3.7 Sonnet | `MODEL=zen/claude-3-7-sonnet-20250219` + `ZEN_API_KEY=...` + `AGENT_RUNTIME=opencode` |
 | Zen — GPT-4o | `MODEL=zen/gpt-4o` + `ZEN_API_KEY=...` + `AGENT_RUNTIME=opencode` |

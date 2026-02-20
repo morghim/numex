@@ -237,6 +237,26 @@ describe('MCP Prompt Enhancement Utilities', () => {
       expect(enhanced).toContain('Task line 2');
       expect(enhanced).toContain('Task line 3');
     });
+
+    it('should skip static MCP instructions when resumingSession is true (saves tokens)', () => {
+      const basePrompt = 'Continue the task';
+      const todos = [{ id: '1', title: 'Next step', status: 'pending', priority: 'high' }] as any;
+      const enhanced = enhancePromptWithMCPTodo(basePrompt, todos, { resumingSession: true });
+
+      expect(enhanced).toContain(basePrompt);
+      expect(enhanced).toContain('Current Todos');
+      expect(enhanced).toContain('Next step');
+      // Long static block should be omitted when resuming
+      expect(enhanced).not.toContain('Available MCP Todo Operations');
+      expect(enhanced).not.toContain('Best Practices');
+    });
+
+    it('should omit static instructions and note when resuming with no todos', () => {
+      const basePrompt = 'Continue';
+      const enhanced = enhancePromptWithMCPTodo(basePrompt, undefined, { resumingSession: true });
+
+      expect(enhanced).toBe(basePrompt);
+    });
   });
 
   describe('Integration scenarios', () => {

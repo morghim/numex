@@ -112,7 +112,7 @@ export async function validatePlanActivity(
     logger.info(`   Model stage: planValidation, model: ${routing.model}`);
 
     const prompt = buildValidationPrompt(input);
-    const response = await cursorAgentService.spawnAgentAndCollectResponse(
+    let response = await cursorAgentService.spawnAgentAndCollectResponse(
       prompt,
       input.workspacePath,
       {
@@ -121,8 +121,22 @@ export async function validatePlanActivity(
       }
     );
 
-    const text = typeof response === 'string' ? response : response.text;
-    const parsed = parsePlanValidationOutput(text ?? '');
+    let text = typeof response === 'string' ? response : response.text;
+    let parsed = parsePlanValidationOutput(text ?? '');
+
+    // One minimal retry on parse failure (Zod/JSON) to save tokens vs full re-prompt
+    if (!parsed && (text ?? '').trim().length > 0) {
+      logger.info('🔄 [Activity] Plan validation parse failed, one retry with fix-JSON prompt');
+      const fixPrompt = `Your previous response was invalid JSON. Reply with ONLY a valid JSON object: {"gaps": [{"description": "string", "severity": "low|medium|high|critical", "suggestedFix": "string"}]}. No markdown, no explanation.\n\nPrevious response:\n${(text ?? '').slice(0, 500)}`;
+      response = await cursorAgentService.spawnAgentAndCollectResponse(
+        fixPrompt,
+        input.workspacePath,
+        { timeout: VALIDATION_TIMEOUT_MS, model: routing.model }
+      );
+      text = typeof response === 'string' ? response : response.text;
+      parsed = parsePlanValidationOutput(text ?? '');
+    }
+
     const gaps = parsed?.gaps ?? [];
 
     const critical = gaps.filter((g) => g.severity === 'critical').length;
