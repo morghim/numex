@@ -66,6 +66,21 @@ opencode-bridge skill add owner/repo --yes
 opencode-bridge skill add https://example.com/skill.md --dry-run
 ```
 
+**Add all skills from a repo (clone → preview → approve selection → add):** Use `skill add-repo <owner/repo>` to clone the repo, discover all `SKILL.md` files, show a table, and let you select which skills to add (or `--yes` to add all, `--dry-run` to preview only). Requires `git` to be installed.
+
+```bash
+opencode-bridge skill add-repo owner/repo --workspace /path/to/repo
+opencode-bridge skill add-repo owner/repo --branch main --yes
+opencode-bridge skill add-repo owner/repo --dry-run
+```
+
+**Validate a skill (parse and structure checks):** Use `skill validate <name>` to run validation (e.g. name and description present) on an existing skill. Skills are stored under `.opencode/skills/<name>/SKILL.md` so they are discoverable by `skill list` and `skill validate`.
+
+```bash
+opencode-bridge skill validate my-skill --workspace /path/to/repo
+opencode-bridge skill validate my-skill --json
+```
+
 **Option B – Manual copy:** Clone the repository and copy the skill folder into `.cursur/skills/`:
 
 ```bash

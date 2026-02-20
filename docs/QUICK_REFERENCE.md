@@ -150,6 +150,13 @@ npm run cli skill show <skill-name> --workspace ./workspaces/my-project
 npm run cli skill add https://raw.githubusercontent.com/org/repo/main/skills/foo.md --workspace ./workspaces/my-project
 npm run cli skill add owner/repo --yes --workspace ./workspaces/my-project
 
+# Add all skills from a repo (clone → preview → select or --yes to add all)
+npm run cli skill add-repo owner/repo --workspace ./workspaces/my-project
+npm run cli skill add-repo owner/repo --branch main --yes
+
+# Validate a skill (parse/structure checks)
+npm run cli skill validate <skill-name> --workspace ./workspaces/my-project
+
 # Add rule from URL or GitHub (same flow; writes to .cursur/rules/)
 npm run cli cursur rule add owner/repo/path/to/rule.mdc --dry-run --workspace ./workspaces/my-project
 npm run cli cursur rule add https://example.com/rule.mdc --yes --workspace ./workspaces/my-project

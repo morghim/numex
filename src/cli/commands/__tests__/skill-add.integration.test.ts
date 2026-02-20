@@ -47,7 +47,11 @@ describe('skill add integration', () => {
       expect(existsSync(skillsDir)).toBe(true);
       const files = readdirSync(skillsDir);
       expect(files.length).toBeGreaterThanOrEqual(1);
-      expect(files.some((f) => f.endsWith('.md'))).toBe(true);
+      // Skills are stored as <name>/SKILL.md
+      const hasSkill = files.some(
+        (f) => existsSync(join(skillsDir, f, 'SKILL.md')) || f.endsWith('.md')
+      );
+      expect(hasSkill).toBe(true);
     } finally {
       rmSync(workspace, { recursive: true, force: true });
     }

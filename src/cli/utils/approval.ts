@@ -80,3 +80,49 @@ export async function confirmApproval(options: ApprovalOptions): Promise<boolean
 
   return approved;
 }
+
+export interface MultiSelectApprovalOptions {
+  message?: string;
+  /** If true, return all names (select all) */
+  selectAll?: boolean;
+}
+
+/**
+ * Multi-select approval: show checklist and return selected names.
+ * Use for "add-repo" flow where user picks which skills to add.
+ * Returns [] when not TTY (caller should use --yes to add all or treat as none).
+ */
+export async function confirmMultiSelect(
+  items: { name: string; description: string }[],
+  options: MultiSelectApprovalOptions = {}
+): Promise<string[]> {
+  const { message = 'Select skills to add', selectAll = false } = options;
+
+  if (selectAll || items.length === 0) {
+    return items.map((i) => i.name);
+  }
+
+  const isTty = Boolean(process.stdin.isTTY && process.stdout.isTTY);
+  if (!isTty) {
+    formatWarning('Non-interactive terminal; use --yes to add all skills.');
+    return [];
+  }
+
+  const choices = items.map((item) => ({
+    name: `${item.name}: ${item.description.substring(0, 60)}${item.description.length > 60 ? '...' : ''}`,
+    value: item.name,
+    short: item.name,
+  }));
+
+  const { selected } = await inquirer.prompt<{ selected: string[] }>([
+    {
+      type: 'checkbox',
+      name: 'selected',
+      message,
+      choices,
+      default: choices.map((c) => c.value),
+    },
+  ]);
+
+  return selected ?? [];
+}

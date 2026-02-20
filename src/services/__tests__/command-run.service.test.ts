@@ -3,8 +3,10 @@
  * Tests command tracking and idempotency
  */
 
-import { describe, it, expect } from 'vitest';
-import { buildCommandKey, getCommandKeyCommand } from '../command-run.service';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { TestDatabase, createTestWorkspace, cleanupTestWorkspace } from '../../__tests__/helpers/test-db';
+import { createTestProject } from '../../__tests__/helpers/test-fixtures';
+import { buildCommandKey, getCommandKeyCommand, commandRunService } from '../command-run.service';
 
 describe('Command Run Service', () => {
   describe('buildCommandKey', () => {
@@ -107,6 +109,142 @@ describe('Command Run Service', () => {
     it('should return other commands unchanged', () => {
       expect(getCommandKeyCommand('/review')).toBe('/review');
       expect(getCommandKeyCommand('/fix')).toBe('/fix');
+    });
+  });
+
+  describe('getByKey, start, markDone, markFailed (critical path)', () => {
+    let testWorkspace: string;
+    let testDb: TestDatabase;
+
+    beforeEach(async () => {
+      testWorkspace = await createTestWorkspace('command-run-service-integration');
+      testDb = new TestDatabase(testWorkspace, 'command-run-service');
+      const dbManager = await testDb.initialize();
+      createTestProject(dbManager, { workspacePath: testWorkspace });
+    });
+
+    afterEach(async () => {
+      await testDb.cleanup();
+      await cleanupTestWorkspace(testWorkspace);
+    });
+
+    it('getByKey returns null when no run exists', async () => {
+      const key = buildCommandKey('owner/repo', 'issue', 42, '/plan');
+      const run = await commandRunService.getByKey(testWorkspace, key);
+      expect(run).toBeNull();
+    });
+
+    it('start creates run and getByKey returns it', async () => {
+      const key = buildCommandKey('owner/repo', 'issue', 42, '/plan');
+      const created = await commandRunService.start(testWorkspace, {
+        repo: 'owner/repo',
+        targetType: 'issue',
+        targetNumber: 42,
+        command: '/plan',
+      });
+      expect(created.commandKey).toBe(key);
+      expect(created.status).toBe('processing');
+
+      const found = await commandRunService.getByKey(testWorkspace, key);
+      expect(found).not.toBeNull();
+      expect(found!.id).toBe(created.id);
+      expect(found!.status).toBe('processing');
+    });
+
+    it('start returns existing run when forceNew is false (dedupe)', async () => {
+      const first = await commandRunService.start(testWorkspace, {
+        repo: 'owner/repo',
+        targetType: 'issue',
+        targetNumber: 42,
+        command: '/plan',
+      });
+      const second = await commandRunService.start(testWorkspace, {
+        repo: 'owner/repo',
+        targetType: 'issue',
+        targetNumber: 42,
+        command: '/plan',
+        forceNew: false,
+      });
+      expect(second.id).toBe(first.id);
+      expect(second.status).toBe('processing');
+    });
+
+    it('start creates new run when forceNew is true with commandKeyOverride', async () => {
+      const first = await commandRunService.start(testWorkspace, {
+        repo: 'owner/repo',
+        targetType: 'issue',
+        targetNumber: 42,
+        command: '/plan',
+      });
+      const second = await commandRunService.start(testWorkspace, {
+        repo: 'owner/repo',
+        targetType: 'issue',
+        targetNumber: 42,
+        command: '/plan',
+        forceNew: true,
+        commandKeyOverride: 'owner/repo:issue:42:/plan:force-2',
+      });
+      expect(second.id).not.toBe(first.id);
+      expect(second.commandKey).toBe('owner/repo:issue:42:/plan:force-2');
+    });
+
+    it('markDone updates status and result', async () => {
+      const run = await commandRunService.start(testWorkspace, {
+        repo: 'owner/repo',
+        targetType: 'issue',
+        targetNumber: 42,
+        command: '/plan',
+      });
+      const updated = await commandRunService.markDone(testWorkspace, run.commandKey, {
+        url: 'https://example.com/run',
+        json: { workflowId: 'wf-1' },
+      });
+      expect(updated).not.toBeNull();
+      expect(updated!.status).toBe('done');
+      expect(updated!.resultUrl).toBe('https://example.com/run');
+      expect(updated!.resultJson).toEqual({ workflowId: 'wf-1' });
+
+      const found = await commandRunService.getByKey(testWorkspace, run.commandKey);
+      expect(found!.status).toBe('done');
+    });
+
+    it('markFailed updates status and resultJson with error', async () => {
+      const run = await commandRunService.start(testWorkspace, {
+        repo: 'owner/repo',
+        targetType: 'issue',
+        targetNumber: 42,
+        command: '/plan',
+      });
+      const updated = await commandRunService.markFailed(testWorkspace, run.commandKey, {
+        message: 'Workflow failed',
+        details: { code: 'ERR_TIMEOUT' },
+      });
+      expect(updated).not.toBeNull();
+      expect(updated!.status).toBe('failed');
+      expect(updated!.resultJson).toEqual({ error: 'Workflow failed', details: { code: 'ERR_TIMEOUT' } });
+
+      const found = await commandRunService.getByKey(testWorkspace, run.commandKey);
+      expect(found!.status).toBe('failed');
+    });
+
+    it('start throws when project not found for workspace', async () => {
+      const emptyWorkspace = await createTestWorkspace('command-run-empty-ws');
+      const emptyDb = new TestDatabase(emptyWorkspace, 'empty');
+      await emptyDb.initialize();
+      // Do not create a project — DB exists but has no projects
+      try {
+        await expect(
+          commandRunService.start(emptyWorkspace, {
+            repo: 'owner/repo',
+            targetType: 'issue',
+            targetNumber: 42,
+            command: '/plan',
+          })
+        ).rejects.toThrow(/Project not found for workspace path/);
+      } finally {
+        await emptyDb.cleanup();
+        await cleanupTestWorkspace(emptyWorkspace);
+      }
     });
   });
 });

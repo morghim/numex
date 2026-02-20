@@ -36,11 +36,37 @@ export interface SkillMatch {
   reasons: string[];
 }
 
+export interface SkillValidationResult {
+  valid: boolean;
+  errors: string[];
+}
+
 export class SkillService {
   private skillsDir: string;
 
   constructor(skillsDir?: string) {
     this.skillsDir = skillsDir || process.env.SKILLS_DIR || '.opencode/skills';
+  }
+
+  /**
+   * Validate parsed skill definition (name, description, structure).
+   * Use before adding a skill or in `skill validate` command.
+   */
+  validateSkillDefinition(parsed: SkillDefinition | null): SkillValidationResult {
+    if (!parsed) {
+      return { valid: false, errors: ['Failed to parse skill content.'] };
+    }
+    const errors: string[] = [];
+    if (!parsed.name || !String(parsed.name).trim()) {
+      errors.push('Skill must have a non-empty name (e.g. first # heading or frontmatter).');
+    }
+    if (!parsed.description || !String(parsed.description).trim()) {
+      errors.push('Skill should have a description (recommended for discovery).');
+    }
+    return {
+      valid: errors.length === 0,
+      errors,
+    };
   }
 
   /**
@@ -53,6 +79,7 @@ export class SkillService {
     try {
       const skillFiles = await glob(skillPattern, {
         ignore: ['**/node_modules/**', '**/.git/**'],
+        dot: true, // match .opencode/skills/**/SKILL.md
       });
 
       for (const skillFile of skillFiles) {
@@ -87,6 +114,36 @@ export class SkillService {
   }
 
   /**
+   * Parse YAML frontmatter (simple key: value, single-line) for name and description.
+   * No external dependency; handles quoted and unquoted values.
+   */
+  private parseFrontmatter(content: string): { name?: string; description?: string } {
+    const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+    if (!match) return {};
+    const block = match[1];
+    const result: { name?: string; description?: string } = {};
+    for (const line of block.split('\n')) {
+      const nameMatch = line.match(/^name\s*:\s*(.+)$/i);
+      if (nameMatch) {
+        result.name = this.unquoteYamlValue(nameMatch[1].trim());
+        continue;
+      }
+      const descMatch = line.match(/^description\s*:\s*(.+)$/i);
+      if (descMatch) {
+        result.description = this.unquoteYamlValue(descMatch[1].trim());
+      }
+    }
+    return result;
+  }
+
+  private unquoteYamlValue(value: string): string {
+    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
+      return value.slice(1, -1).replace(/\\"/g, '"').replace(/\\'/g, "'");
+    }
+    return value;
+  }
+
+  /**
    * Parse skill content from markdown
    */
   parseSkillContent(content: string, filePath?: string): SkillDefinition | null {
@@ -108,6 +165,11 @@ export class SkillService {
       version: 1,
     };
 
+    // Pre-fill from YAML frontmatter (e.g. vercel-labs/agent-skills style)
+    const front = this.parseFrontmatter(content);
+    if (front.name?.trim()) skill.name = front.name.trim();
+    if (front.description?.trim()) skill.description = front.description.trim();
+
     let currentSection: string | null = null;
     let inCodeBlock = false;
 
@@ -121,7 +183,7 @@ export class SkillService {
       }
       if (inCodeBlock) continue;
 
-      // Parse title (first # heading)
+      // Parse title (first # heading) only if name not already set from frontmatter
       if (line.startsWith('# ') && !skill.name) {
         skill.name = line.substring(2).trim();
         continue;
@@ -408,7 +470,7 @@ export class SkillService {
 
   /**
    * Add a skill from raw markdown content (e.g. from remote fetch).
-   * Writes to .opencode/skills/<skillName>.md.
+   * Writes to .opencode/skills/<skillName>/SKILL.md so discoverSkills finds it.
    */
   async addSkillFromContent(
     workspacePath: string,
@@ -416,8 +478,9 @@ export class SkillService {
     skillName: string
   ): Promise<string> {
     const skillDir = path.join(workspacePath, this.skillsDir);
-    await fs.mkdir(skillDir, { recursive: true });
-    const skillFile = path.join(skillDir, `${skillName}.md`);
+    const skillSubDir = path.join(skillDir, skillName);
+    await fs.mkdir(skillSubDir, { recursive: true });
+    const skillFile = path.join(skillSubDir, 'SKILL.md');
     await fs.writeFile(skillFile, content, 'utf-8');
     logger.info(`✅ Added skill from content: ${skillFile}`);
     return skillFile;
@@ -432,9 +495,10 @@ export class SkillService {
     skillDefinition: Partial<SkillDefinition>
   ): Promise<string> {
     const skillDir = path.join(workspacePath, this.skillsDir);
-    await fs.mkdir(skillDir, { recursive: true });
+    const skillSubDir = path.join(skillDir, skillName);
+    await fs.mkdir(skillSubDir, { recursive: true });
 
-    const skillFile = path.join(skillDir, `${skillName}.md`);
+    const skillFile = path.join(skillSubDir, 'SKILL.md');
     const content = this.formatSkillMarkdown({
       name: skillName,
       description: skillDefinition.description || '',
