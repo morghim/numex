@@ -40,7 +40,7 @@
     "@temporalio/client": "^1.8.0",
     "@temporalio/worker": "^1.8.0",
     "@temporalio/workflow": "^1.8.0",
-    "bcryptjs": "^2.4.3",
+    "bcryptjs": "^3.0.3",
     "better-sqlite3": "^9.6.0",
     "bottleneck": "^2.19.0",
     "commander": "^11.0.0",
@@ -68,7 +68,7 @@
   "devDependencies": {
     "@eslint/js": "^9.39.2",
     "@temporalio/testing": "^1.8.0",
-    "@types/bcryptjs": "^2.4.6",
+    "@types/bcryptjs": "^3.0.0",
     "@types/better-sqlite3": "^7.6.0",
     "@types/cookie-parser": "^1.4.6",
     "@types/express": "^5.0.6",
