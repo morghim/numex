@@ -4,11 +4,18 @@
  * Activity proxies, comment builders, and plan helpers live in agent-coordination/*.ts.
  */
 
-import { proxyActivities, log, startChild, ParentClosePolicy } from '@temporalio/workflow';
+import { proxyActivities, log } from '@temporalio/workflow';
 import type { Task } from '../../database/repositories/task.repository.js';
 import type * as agentActivities from '../activities/agent.activities.js';
 import { subagentOrchestrationWorkflow } from './subagent.workflow.js';
-import { todoLoopWorkflow, type TodoLoopWorkflowInput } from './todo-loop.workflow.js';
+import {
+  verifyAndFixLoop,
+  type VerifyFixLoopActivities,
+} from './agent-coordination/verify-fix-loop.js';
+import {
+  ensurePlanCompleteness,
+  type PlanCompletenessActivities,
+} from './agent-coordination/plan-completeness.js';
 
 import {
   DEFAULT_AGENT_ACTIVITY_TIMEOUT_MS,
@@ -39,6 +46,7 @@ import {
   buildLearnedContextActivity,
   runBuildChecksActivity,
   runLintActivity,
+  getBuildStrategyInfoActivity,
   recordTaskOutcomeKpiActivity,
   recordSuggestionKpiActivity,
   captureExperienceActivity,
@@ -677,59 +685,79 @@ export async function agentCoordinationWorkflow(
       }
     }
 
-    // ─── Step 10–16: Todo completion, state update, learning, build check, commit, PR, comment, todo loop ─
-    log.info('📋 Step 10: Checking todo completion status', { taskId: input.taskId });
-    let allTodosCompleted = false;
-    let allTodos: Array<{ id: string; title: string; status: string; priority: string }> = [];
-    try {
-      allTodos = await getTodosByTaskActivity(input.workspacePath, input.taskId);
-      
-      if (allTodos.length === 0) {
-        allTodosCompleted = true;
-        log.info('✅ No todos found for task, considering completed', { taskId: input.taskId });
-      } else {
-        allTodosCompleted = await checkTodosCompletionActivity(input.workspacePath, input.taskId);
-        log.info('✅ Todo completion check done', {
-          taskId: input.taskId,
-          allTodosCompleted,
-          totalTodos: allTodos.length,
-          completedCount: allTodos.filter(t => t.status === 'completed').length,
-        });
+    // ─── Step 10: Plan completeness check ─────────────────────────────────
+    log.info('📋 Step 10: Ensuring plan completeness', { taskId: input.taskId });
+    const planCompletenessResult = await ensurePlanCompleteness(
+      {
+        workspacePath: input.workspacePath,
+        agentWorkspacePath,
+        taskId: input.taskId,
+        resumeSessionId,
+        maxIterations: 2,
+      },
+      {
+        getTodosByTaskActivity,
+        getAgentResponseActivity: getAgentResponseActivity as PlanCompletenessActivities['getAgentResponseActivity'],
+        checkTodosCompletionActivity,
       }
-    } catch (error: unknown) {
-      log.warn('⚠️  Failed to check todo completion, continuing', {
-        taskId: input.taskId,
-        error: (error as Error).message,
-      });
-      allTodosCompleted = false;
-    }
-
-    // ── Step 11: Update task state ───────────────────────────────────────
-    log.info('🔄 Step 11: Updating task state', { 
+    );
+    log.info('✅ Plan completeness check done', {
       taskId: input.taskId,
-      allTodosCompleted,
-      totalTodos: allTodos.length,
+      allComplete: planCompletenessResult.allComplete,
+      completedCount: planCompletenessResult.completedCount,
+      totalCount: planCompletenessResult.totalCount,
+      iterations: planCompletenessResult.iterations,
     });
-    
-    if (allTodosCompleted) {
+
+    // ─── Step 11: Verify-fix loop (build + lint + tests) ───────────────────
+    log.info('🧪 Step 11: Running verify-fix loop', { taskId: input.taskId });
+    let strategyInfo: Awaited<ReturnType<typeof getBuildStrategyInfoActivity>> = null;
+    try {
+      strategyInfo = await getBuildStrategyInfoActivity(agentWorkspacePath);
+    } catch {
+      // non-fatal; verify loop will use generic prompt
+    }
+    const verifyResult = await verifyAndFixLoop(
+      {
+        agentWorkspacePath,
+        taskId: input.taskId,
+        resumeSessionId,
+        maxAttempts: 3,
+        strategyInfo,
+      },
+      {
+        runBuildChecksActivity,
+        runLintActivity,
+        getAgentResponseActivity: getAgentResponseActivity as VerifyFixLoopActivities['getAgentResponseActivity'],
+        commitAndPushTodoChangesActivity,
+      }
+    );
+    log.info('✅ Verify-fix loop completed', {
+      taskId: input.taskId,
+      allPassed: verifyResult.allPassed,
+      buildPassed: verifyResult.buildPassed,
+      lintPassed: verifyResult.lintPassed,
+      testsPassed: verifyResult.testsPassed,
+      fixAttempts: verifyResult.fixAttempts,
+    });
+
+    // ─── Step 12: Update task state ───────────────────────────────────────
+    if (planCompletenessResult.allComplete && verifyResult.allPassed) {
       await updateTaskStateActivity(input.workspacePath, input.taskId, 'testing');
-      log.info('✅ Task state updated to TESTING', { 
-        taskId: input.taskId,
-        reason: allTodos.length === 0 ? 'No todos defined' : 'All todos completed',
-        totalTodos: allTodos.length,
-      });
+      log.info('✅ Task state updated to TESTING (all checks passed)');
+    } else if (!verifyResult.allPassed) {
+      await updateTaskStateActivity(input.workspacePath, input.taskId, 'blocked');
+      log.info('⚠️ Task state updated to BLOCKED (verification failed after max attempts)');
     } else {
-      log.info('⏳ Task has incomplete todos, keeping state as IN_PROGRESS', { 
-        taskId: input.taskId,
-        pendingCount: allTodos.filter(t => t.status !== 'completed').length,
-        totalTodos: allTodos.length,
-      });
+      log.info('⏳ Task has incomplete todos, keeping state as IN_PROGRESS');
     }
 
-    // ── Step 12: Learning loop (only when task is fully completed) ────────
-    if (allTodosCompleted) {
+    const allTodos = await getTodosByTaskActivity(input.workspacePath, input.taskId);
+
+    // ─── Step 13: Learning loop (only when plan complete and verification passed) ─
+    if (planCompletenessResult.allComplete && verifyResult.allPassed) {
       try {
-        log.info('🧠 Step 12: Recording task for learning loop');
+        log.info('🧠 Step 13: Recording task for learning loop');
         await recordCompletedTaskForLearningActivity(input.workspacePath, {
           id: input.taskId,
           title: task.title,
@@ -752,61 +780,10 @@ export async function agentCoordinationWorkflow(
         log.warn('⚠️ Learning loop recording failed (non-fatal)', { error: msg });
       }
     } else {
-      log.info('ℹ️  Skipping learning loop: task has incomplete todos', { taskId: input.taskId });
+      log.info('ℹ️ Skipping learning loop: plan incomplete or verification failed', { taskId: input.taskId });
     }
 
-    // ── Step 13: Build + lint + test verification ────────────────────────
-    log.info('🧪 Step 13: Running post-agent build, lint, and test verification', { taskId: input.taskId });
-    let postAgentTestResult: {
-      ran: boolean;
-      buildPassed?: boolean;
-      testsPassed?: boolean;
-      lintPassed?: boolean;
-    } = { ran: false };
-    try {
-      const buildCheckResult = await runBuildChecksActivity({
-        workspacePath: agentWorkspacePath,
-        mode: 'tests-full',
-        timeoutMs: 10 * 60 * 1000,
-      });
-      const buildStep = buildCheckResult.steps.find((s) => s.label === 'yarn build');
-      const testStep = buildCheckResult.steps.find((s) => s.label === 'yarn test');
-      let lintPassed: boolean | undefined;
-      try {
-        const lintResult = await runLintActivity({
-          workspacePath: agentWorkspacePath,
-          timeoutMs: 5 * 60 * 1000,
-        });
-        lintPassed = lintResult.ok;
-        log.info('✅ Lint check completed', { taskId: input.taskId, lintPassed });
-      } catch (lintError: unknown) {
-        log.warn('⚠️ Lint check failed (non-fatal)', {
-          taskId: input.taskId,
-          error: (lintError as Error).message,
-        });
-        lintPassed = false;
-      }
-      postAgentTestResult = {
-        ran: true,
-        buildPassed: buildStep?.ok,
-        testsPassed: testStep ? testStep.ok : undefined,
-        lintPassed,
-      };
-      log.info('✅ Post-agent verification completed', {
-        taskId: input.taskId,
-        buildPassed: postAgentTestResult.buildPassed,
-        testsPassed: postAgentTestResult.testsPassed,
-        lintPassed: postAgentTestResult.lintPassed,
-      });
-    } catch (testError: unknown) {
-      log.warn('⚠️ Post-agent verification failed (non-fatal)', {
-        taskId: input.taskId,
-        error: (testError as Error).message,
-      });
-      postAgentTestResult = { ran: false };
-    }
-
-    // ── Step 13b: Final commit & push of any uncommitted agent changes ──
+    // ── Step 14: Final commit & push of any uncommitted agent changes ──
     log.info('💾 Step 13b: Checking for uncommitted changes in agent workspace', {
       taskId: input.taskId,
       agentWorkspacePath,
@@ -842,7 +819,7 @@ export async function agentCoordinationWorkflow(
       });
     }
 
-    // Prepare todo status for PR body (reuse allTodos from Step 10)
+    // Prepare todo status for PR body (allTodos from Step 12)
     let todoStatusForPR: { total: number; completed: number; pending: number } | undefined;
     if (allTodos.length > 0) {
       const completedCount = allTodos.filter((t) => t.status === 'completed').length;
@@ -853,15 +830,19 @@ export async function agentCoordinationWorkflow(
       };
     }
 
-    // ── Step 14: PR creation ─────────────────────────────────────────────
-    log.info('🔀 Step 14: Checking PR creation requirements', { 
+    // ── Step 15: PR creation (gated on verification passed) ─────────────────
+    log.info('🔀 Step 15: Checking PR creation requirements', { 
       taskId: input.taskId,
       isShortTask,
       hasGitHubIssue: !!task.githubIssueNumber,
+      verificationPassed: verifyResult.allPassed,
       triggerCommand: input.triggerCommand || null,
     });
     let prInfo: { number: number; url: string; title: string } | null = null;
-    const shouldCreateOrUpdatePR = !!task.githubIssueNumber && (!isShortTask || input.triggerCommand === '/continue');
+    const shouldCreateOrUpdatePR =
+      !!task.githubIssueNumber &&
+      (!isShortTask || input.triggerCommand === '/continue') &&
+      verifyResult.allPassed;
     if (shouldCreateOrUpdatePR) {
       try {
         log.info('📝 PR creation conditions met, proceeding...', {
@@ -898,7 +879,12 @@ export async function agentCoordinationWorkflow(
                 type: agentType,
                 responseSummary: typeof response === 'string' ? response : undefined,
               },
-              testResult: postAgentTestResult,
+              testResult: {
+                ran: true,
+                buildPassed: verifyResult.buildPassed,
+                testsPassed: verifyResult.testsPassed,
+                lintPassed: verifyResult.lintPassed,
+              },
               todoStatus: todoStatusForPR,
             }
           );
@@ -943,7 +929,7 @@ export async function agentCoordinationWorkflow(
       });
     }
 
-    // ── Step 15: Post completion comment ──────────────────────────────
+    // ── Step 16: Post completion comment ──────────────────────────────
     if (githubRepo && githubIssueNumber) {
       const completionComment = buildCompletionComment({
         agentName,
@@ -952,64 +938,9 @@ export async function agentCoordinationWorkflow(
         isShortTask,
         prInfo,
         responseSnippet: truncateText(response, 600),
-        checks: postAgentTestResult.ran ? postAgentTestResult : undefined,
+        verifyFixResult: verifyResult,
       });
       await createIssueCommentActivity(githubRepo, githubIssueNumber, completionComment);
-    }
-
-    // ── Step 16: Start todo loop workflow (when pending todos exist) ────
-    // Start regardless of PR status — orphaned todos must still be processed.
-    // Reuse allTodos from Step 10 to avoid a third getTodosByTaskActivity call.
-    const pendingTodosForLoop = allTodos.filter(t => t.status !== 'completed');
-    if (pendingTodosForLoop.length > 0) {
-      log.info('🔄 Step 16: Starting todo loop workflow for pending todos', {
-        taskId: input.taskId,
-        pendingCount: pendingTodosForLoop.length,
-        totalTodos: allTodos.length,
-        hasPR: !!prInfo,
-        agentWorkspacePath,
-        projectWorkspacePath: input.workspacePath,
-      });
-
-      try {
-        const todoLoopWorkflowId = `todo-loop-${input.taskId}-${Date.now()}`;
-
-        // Start todo loop workflow as a child workflow (non-blocking).
-        // parentClosePolicy: ABANDON so the child keeps running after this workflow completes.
-        // Pass agent workspace so todo loop works in the same workspace instead of creating a new one.
-        await startChild(todoLoopWorkflow, {
-          workflowId: todoLoopWorkflowId,
-          parentClosePolicy: ParentClosePolicy.ABANDON,
-          args: [
-            {
-              workspacePath: input.workspacePath,
-              taskId: input.taskId,
-              agentWorkspacePath: agentWorkspacePath ?? undefined,
-              resumeSessionId: resumeSessionId ?? undefined,
-              maxIterations: 50,
-              checkIntervalMs: 5000,
-            } as TodoLoopWorkflowInput,
-          ],
-        });
-
-        log.info('✅ Todo loop workflow started successfully', {
-          taskId: input.taskId,
-          workflowId: todoLoopWorkflowId,
-          pendingCount: pendingTodosForLoop.length,
-        });
-      } catch (todoLoopError: unknown) {
-        // Don't fail the workflow if todo loop start fails
-        log.warn('⚠️  Failed to start todo loop workflow, continuing', {
-          taskId: input.taskId,
-          error: (todoLoopError as Error).message,
-        });
-      }
-    } else {
-      log.info('ℹ️  Skipping todo loop workflow: No pending todos', {
-        taskId: input.taskId,
-        totalTodos: allTodos.length,
-        reason: allTodos.length === 0 ? 'No todos defined' : 'All todos already completed',
-      });
     }
 
     log.info('🎉 Workflow completed successfully', { 
@@ -1027,10 +958,9 @@ export async function agentCoordinationWorkflow(
         taskId: input.taskId,
         taskType: agentType || 'general',
         firstPassSuccess:
-          allTodosCompleted &&
-          postAgentTestResult.buildPassed !== false &&
-          postAgentTestResult.testsPassed !== false &&
-          postAgentTestResult.lintPassed !== false,
+          verifyResult.fixAttempts === 0 &&
+          verifyResult.allPassed &&
+          planCompletenessResult.allComplete,
         reopened: false,
         successful: true,
         runtimeMs: Date.now() - workflowStartMs,
@@ -1058,8 +988,11 @@ export async function agentCoordinationWorkflow(
         },
         diff: truncateText(response, 2000),
         verification: {
-          allTodosCompleted,
-          postAgentTestResult,
+          planComplete: planCompletenessResult.allComplete,
+          verifyResult: {
+            allPassed: verifyResult.allPassed,
+            fixAttempts: verifyResult.fixAttempts,
+          },
           prCreated: !!prInfo,
           prNumber: prInfo?.number || null,
         },

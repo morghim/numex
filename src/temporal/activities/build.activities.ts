@@ -2,104 +2,63 @@
  * Build Activities
  * Temporal activities for running build and test checks.
  *
- * Supports:
- *  - Automatic package manager detection (yarn / pnpm / npm)
- *  - package.json script introspection (skips missing scripts)
+ * Supports (via build-strategies):
+ *  - Node: yarn / pnpm / npm with package.json script introspection
+ *  - PHP: Composer (PHP 8.x)
+ *  - Flutter: pub get, build, test, analyze
+ *  - Makefile fallback
  *  - Monorepo-aware targeted build checks
- *  - Makefile fallback for non-Node projects
  */
 
 import { logger } from '../../utils/logger.js';
 import { execCommand } from '../../utils/shell.js';
+import { detectBuildStrategy } from './build-strategies/index.js';
+import type { DetectedProject } from './build-strategies/index.js';
 
 // ─── Shared Helpers ──────────────────────────────────────────────────────────
 
-interface ProjectInfo {
-  /** 'yarn' | 'pnpm' | 'npm' | 'make' | 'unknown' */
+export interface ProjectInfo {
+  /** 'yarn' | 'pnpm' | 'npm' | 'make' | 'flutter' | 'composer' | 'unknown' */
   pm: string;
-  /** Available scripts from package.json (empty for non-Node) */
+  /** Available scripts (from package.json or composer.json) */
   scripts: Record<string, string>;
-  /** Whether this is a monorepo (has workspaces field) */
   isMonorepo: boolean;
-  /** Workspace globs from package.json (e.g. ["services/*", "shared/*"]) */
   workspaceGlobs: string[];
-  /** Whether a Makefile exists */
   hasMakefile: boolean;
+  /** Set when detection used strategy (for workflows that need promptLabel/buildCommand). */
+  detected?: DetectedProject;
 }
 
 /**
- * Detect project type, package manager, and available scripts.
- * Also enables Corepack when the project declares a packageManager field.
+ * Detect project type using build-strategy registry.
+ * Enables Corepack for Node when packageManager field is present.
  */
 async function detectProject(workspacePath: string): Promise<ProjectInfo> {
-  const { promises: fs } = await import('fs');
-  const { join } = await import('path');
-
-  const info: ProjectInfo = {
-    pm: 'unknown',
-    scripts: {},
-    isMonorepo: false,
-    workspaceGlobs: [],
-    hasMakefile: false,
-  };
-
-  // Check for Makefile
-  try {
-    await fs.access(join(workspacePath, 'Makefile'));
-    info.hasMakefile = true;
-  } catch { /* no Makefile */ }
-
-  // Check for package.json
-  let rootPkg: Record<string, unknown>;
-  try {
-    const raw = await fs.readFile(join(workspacePath, 'package.json'), 'utf-8');
-    rootPkg = JSON.parse(raw);
-    info.scripts = (rootPkg.scripts && typeof rootPkg.scripts === 'object' && !Array.isArray(rootPkg.scripts))
-      ? (rootPkg.scripts as Record<string, string>)
-      : {};
-  } catch {
-    // No package.json — might be a non-Node project
-    if (info.hasMakefile) info.pm = 'make';
-    return info;
+  const detected = await detectBuildStrategy(workspacePath);
+  if (!detected) {
+    return {
+      pm: 'unknown',
+      scripts: {},
+      isMonorepo: false,
+      workspaceGlobs: [],
+      hasMakefile: false,
+    };
   }
-
-  // Enable Corepack if packageManager field is present (e.g. yarn@4.x)
-  // This must happen before any yarn/pnpm commands are run.
-  if (rootPkg?.packageManager && typeof rootPkg.packageManager === 'string') {
+  const { strategy, context } = detected;
+  if (strategy.name === 'node') {
     await enableCorepackIfNeeded(workspacePath);
   }
-
-  // Detect package manager from lock files
-  try {
-    await fs.access(join(workspacePath, 'pnpm-lock.yaml'));
-    info.pm = 'pnpm';
-  } catch {
-    try {
-      await fs.access(join(workspacePath, 'package-lock.json'));
-      info.pm = 'npm';
-    } catch {
-      info.pm = 'yarn'; // default for Node projects
-    }
-  }
-
-  // Detect monorepo
-  const workspaces = rootPkg?.workspaces;
-  if (workspaces) {
-    if (Array.isArray(workspaces)) {
-      info.workspaceGlobs = workspaces;
-    } else {
-      const packages = (workspaces as { packages?: string[] })?.packages;
-      if (Array.isArray(packages)) {
-        info.workspaceGlobs = packages;
-      }
-    }
-    info.isMonorepo = info.workspaceGlobs.length > 0;
-  }
-
-  return info;
+  return {
+    pm: context.pm ?? strategy.name,
+    scripts: context.scripts,
+    isMonorepo: context.isMonorepo,
+    workspaceGlobs: context.workspaceGlobs,
+    hasMakefile: strategy.name === 'make',
+    detected,
+  };
 }
 
-/** Build the correct command for a given script and package manager. */
+/** Build the correct command for a given script and package manager (Node). */
 function buildCmd(pm: string, script: string): string {
   switch (pm) {
     case 'pnpm': return `pnpm run ${script}`;
@@ -135,23 +94,32 @@ async function enableCorepackIfNeeded(workspacePath: string): Promise<void> {
 }
 
 /**
- * Ensure node_modules exists and is not a stale symlink.
- * If missing or symlinked, install dependencies fresh.
- * Enables Corepack when the project declares a packageManager field.
+ * Ensure dependencies are installed (Node: node_modules; Flutter: pub get; PHP: composer install).
+ * Enables Corepack for Node when packageManager field is present.
  */
 async function ensureDependencies(workspacePath: string): Promise<void> {
   const { promises: fs } = await import('fs');
   const { join } = await import('path');
 
-  const nodeModulesPath = join(workspacePath, 'node_modules');
+  const detected = await detectBuildStrategy(workspacePath);
+  if (!detected) return;
 
-  // Check if package.json exists — skip if not a Node project
-  try {
-    await fs.access(join(workspacePath, 'package.json'));
-  } catch {
+  const { strategy } = detected;
+
+  if (strategy.name === 'flutter' || strategy.name === 'composer') {
+    try {
+      await strategy.install(workspacePath);
+      logger.info(`   ✅ Dependencies installed (${strategy.name})`);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      logger.warn(`   ⚠️ ${strategy.name} install failed (non-fatal): ${msg}`);
+    }
     return;
   }
 
+  if (strategy.name !== 'node') return;
+
+  const nodeModulesPath = join(workspacePath, 'node_modules');
   let needsInstall = false;
   try {
     const stat = await fs.lstat(nodeModulesPath);
@@ -169,28 +137,16 @@ async function ensureDependencies(workspacePath: string): Promise<void> {
 
   if (!needsInstall) return;
 
-  // Enable Corepack if packageManager field is present (e.g. yarn@4.x)
   await enableCorepackIfNeeded(workspacePath);
 
-  // Detect package manager
-  let installCmd = 'yarn install --frozen-lockfile';
-  try {
-    await fs.access(join(workspacePath, 'pnpm-lock.yaml'));
-    installCmd = 'pnpm install --frozen-lockfile';
-  } catch {
-    try {
-      await fs.access(join(workspacePath, 'package-lock.json'));
-      installCmd = 'npm ci';
-    } catch {
-      // Default to yarn
-    }
-  }
+  const context = detected.context;
+  const pm = context.pm ?? 'yarn';
+  let installCmd = pm === 'pnpm' ? 'pnpm install --frozen-lockfile' : pm === 'npm' ? 'npm ci' : 'yarn install --frozen-lockfile';
 
   try {
     await execCommand(installCmd, { cwd: workspacePath });
     logger.info(`   ✅ Dependencies installed: ${installCmd}`);
   } catch {
-    // Retry without frozen-lockfile
     const fallbackCmd = installCmd
       .replace(' --frozen-lockfile', '')
       .replace(' ci', ' install');
@@ -210,12 +166,9 @@ async function ensureDependencies(workspacePath: string): Promise<void> {
 // Fix #5: Reads package.json scripts before running
 
 /**
- * Run build checks with automatic package manager detection and script introspection.
- * - Detects yarn/pnpm/npm/make
- * - Reads package.json scripts to skip missing build/test scripts
+ * Run build checks using build-strategy (Node/pnpm/yarn/npm, Flutter, PHP, Make).
  * - 'check' mode: build only
- * - 'tests-default': build + test
- * - 'tests-full': build + test (same, kept for API compat)
+ * - 'tests-default' / 'tests-full': build + test
  */
 export async function runBuildChecksActivity(input: {
   workspacePath: string;
@@ -227,45 +180,32 @@ export async function runBuildChecksActivity(input: {
   logger.info(`   Mode: ${input.mode}`);
   logger.info(`   Timeout: ${input.timeoutMs}ms`);
 
-  // Safety net: ensure node_modules exists and is not a stale symlink
   await ensureDependencies(input.workspacePath);
 
-  const project = await detectProject(input.workspacePath);
-  logger.info(`   Package manager: ${project.pm}`);
-  logger.info(`   Monorepo: ${project.isMonorepo}`);
-  logger.info(`   Available scripts: ${Object.keys(project.scripts).join(', ') || '(none)'}`);
+  const detected = await detectBuildStrategy(input.workspacePath);
+  if (!detected) {
+    logger.info(`   ⏭️ No supported project detected — skipping build checks`);
+    return { ok: true, steps: [] };
+  }
+
+  const { strategy, context } = detected;
+  logger.info(`   Strategy: ${strategy.name}`);
+  logger.info(`   Prompt label: ${strategy.promptLabel(context)}`);
 
   const steps: Array<{ label: string; ok: boolean; stdout: string; stderr: string }> = [];
   const commands: Array<{ label: string; cmd: string }> = [];
 
-  if (project.pm === 'unknown' && !project.hasMakefile) {
-    logger.info(`   ⏭️ No package.json or Makefile found — skipping build checks`);
-    return { ok: true, steps };
-  }
-
-  // Build command
-  if (project.pm === 'make') {
-    // For Makefile projects, try 'make build' if target exists
-    commands.push({ label: 'make build', cmd: 'make build' });
-  } else if (project.scripts.build) {
-    commands.push({ label: `${project.pm} build`, cmd: buildCmd(project.pm, 'build') });
-  } else if (project.scripts.typecheck || project.scripts['type-check']) {
-    // No build script but has typecheck
-    const script = project.scripts.typecheck ? 'typecheck' : 'type-check';
-    commands.push({ label: `${project.pm} ${script}`, cmd: buildCmd(project.pm, script) });
+  const buildCmdStr = strategy.buildCommand(context);
+  if (buildCmdStr) {
+    commands.push({ label: buildCmdStr, cmd: buildCmdStr });
   } else {
-    logger.info(`   ⏭️ No "build" script in package.json — skipping build step`);
+    logger.info(`   ⏭️ No build command for this strategy`);
   }
 
-  // Test command (for tests-default and tests-full)
   if (input.mode === 'tests-default' || input.mode === 'tests-full') {
-    if (project.pm === 'make') {
-      commands.push({ label: 'make test', cmd: 'make test' });
-    } else if (project.scripts.test) {
-      commands.push({ label: `${project.pm} test`, cmd: buildCmd(project.pm, 'test') });
-    } else {
-      logger.info(`   ⏭️ No "test" script in package.json — skipping test step`);
-    }
+    const testCmdStr = strategy.testCommand(context);
+    if (testCmdStr) commands.push({ label: testCmdStr, cmd: testCmdStr });
+    else logger.info(`   ⏭️ No test command for this strategy`);
   }
 
   if (commands.length === 0) {
@@ -303,19 +243,35 @@ export async function runBuildChecksActivity(input: {
   return { ok: true, steps };
 }
 
+// ─── getBuildStrategyInfoActivity ────────────────────────────────────────────
+
+/**
+ * Return strategy info (promptLabel, buildCommand, testCommand) for a workspace.
+ * Used by workflows to build strategy-aware prompts (e.g. Builder Agent, fix prompt).
+ */
+export async function getBuildStrategyInfoActivity(workspacePath: string): Promise<BuildStrategyInfo | null> {
+  const detected = await detectBuildStrategy(workspacePath);
+  if (!detected) return null;
+  const { strategy, context } = detected;
+  return {
+    promptLabel: strategy.promptLabel(context),
+    buildCommand: strategy.buildCommand(context) ?? '',
+    testCommand: strategy.testCommand(context) ?? null,
+  };
+}
+
 // ─── runLintActivity ─────────────────────────────────────────────────────────
 
 function isMissingLintScript(stderr: string): boolean {
   return /missing script|Unknown script|Command ".*" not found/i.test(stderr);
 }
 
-function isYarnNotFound(stderr: string): boolean {
-  return /yarn: command not found|yarn: not found|command not found/i.test(stderr);
+function isPmNotFound(stderr: string): boolean {
+  return /command not found|not found|: command not found/i.test(stderr);
 }
 
 /**
- * Run lint in the workspace: try yarn lint, then npm run lint, then eslint@8 fallback.
- * Returns ok, stdout, and stderr for posting to GitHub.
+ * Run lint: use strategy lint command when available, else try yarn → npm → eslint fallback.
  */
 export async function runLintActivity(input: {
   workspacePath: string;
@@ -324,13 +280,34 @@ export async function runLintActivity(input: {
   logger.info(`🔍 [Activity] Running lint`);
   logger.info(`   Workspace: ${input.workspacePath}`);
 
-  // Safety net: ensure node_modules exists and is not a stale symlink
   await ensureDependencies(input.workspacePath);
 
   const timeoutMs = input.timeoutMs;
-  const eslintFallbackCmd = 'npx eslint@8 . --ext .ts,.tsx,.js,.jsx --max-warnings 0';
+  const detected = await detectBuildStrategy(input.workspacePath);
 
-  // 1. Try yarn lint
+  if (detected) {
+    const lintCmd = detected.strategy.lintCommand(detected.context);
+    if (lintCmd) {
+      try {
+        const res = await runWithTimeout(
+          execCommand(lintCmd, { cwd: input.workspacePath }),
+          timeoutMs,
+          lintCmd
+        );
+        logger.info(`   ✅ lint (${detected.strategy.name}) completed`);
+        return { ok: true, stdout: res.stdout ?? '', stderr: res.stderr ?? '' };
+      } catch (e: unknown) {
+        const err = e as Error & { stdout?: string; stderr?: string };
+        const stdout = typeof err?.stdout === 'string' ? err.stdout : '';
+        const stderr = typeof err?.stderr === 'string' ? err.stderr : (e instanceof Error ? e.message : String(e));
+        logger.error(`   ❌ lint (${detected.strategy.name}) failed`);
+        return { ok: false, stdout, stderr };
+      }
+    }
+  }
+
+  // Fallback: Node-only yarn → npm → eslint (for projects without strategy or no lint script)
+  const eslintFallbackCmd = 'npx eslint@8 . --ext .ts,.tsx,.js,.jsx --max-warnings 0';
   try {
     const res = await runWithTimeout(
       execCommand('yarn lint', { cwd: input.workspacePath }),
@@ -340,47 +317,43 @@ export async function runLintActivity(input: {
     logger.info(`   ✅ yarn lint completed`);
     return { ok: true, stdout: res.stdout ?? '', stderr: res.stderr ?? '' };
   } catch (e: unknown) {
-    const stderr: string = typeof (e as Error & { stderr?: string; stdout?: string })?.stderr === 'string' ? (e as Error & { stderr?: string; stdout?: string }).stderr ?? '' : (e instanceof Error ? e.message : String(e));
-    const tryNpm = isMissingLintScript(stderr) || isYarnNotFound(stderr);
+    const stderr: string = typeof (e as Error & { stderr?: string })?.stderr === 'string' ? (e as Error & { stderr?: string }).stderr ?? '' : (e instanceof Error ? e.message : String(e));
+    if (!isMissingLintScript(stderr) && !isPmNotFound(stderr)) {
+      const stdout: string = typeof (e as Error & { stdout?: string })?.stdout === 'string' ? (e as Error & { stdout?: string }).stdout ?? '' : '';
+      logger.error(`   ❌ yarn lint failed: ${stderr}`);
+      return { ok: false, stdout, stderr };
+    }
+  }
 
-    if (tryNpm) {
-      // 2. Try npm run lint (npm-only or no lint script)
+  try {
+    const res = await runWithTimeout(
+      execCommand('npm run lint', { cwd: input.workspacePath }),
+      timeoutMs,
+      'npm run lint'
+    );
+    logger.info(`   ✅ npm run lint completed`);
+    return { ok: true, stdout: res.stdout ?? '', stderr: res.stderr ?? '' };
+  } catch (npmErr: unknown) {
+    const npmStderr: string = typeof (npmErr as Error & { stderr?: string })?.stderr === 'string' ? (npmErr as Error & { stderr?: string }).stderr ?? '' : (npmErr instanceof Error ? npmErr.message : String(npmErr));
+    if (isMissingLintScript(npmStderr)) {
       try {
-        const res = await runWithTimeout(
-          execCommand('npm run lint', { cwd: input.workspacePath }),
+        const fallback = await runWithTimeout(
+          execCommand(eslintFallbackCmd, { cwd: input.workspacePath }),
           timeoutMs,
-          'npm run lint'
+          'eslint'
         );
-        logger.info(`   ✅ npm run lint completed`);
-        return { ok: true, stdout: res.stdout ?? '', stderr: res.stderr ?? '' };
-      } catch (npmErr: unknown) {
-        const npmStderr: string = typeof (npmErr as Error & { stderr?: string; stdout?: string })?.stderr === 'string' ? (npmErr as Error & { stderr?: string; stdout?: string }).stderr ?? '' : (npmErr instanceof Error ? npmErr.message : String(npmErr));
-        if (isMissingLintScript(npmStderr)) {
-          // 3. Fallback: eslint@8 (works with no config or .eslintrc)
-          try {
-            const fallback = await runWithTimeout(
-              execCommand(eslintFallbackCmd, { cwd: input.workspacePath }),
-              timeoutMs,
-              'eslint'
-            );
-            logger.info(`   ✅ eslint (fallback) completed`);
-            return { ok: true, stdout: fallback.stdout ?? '', stderr: fallback.stderr ?? '' };
-          } catch (eslintErr: unknown) {
-            const fbStdout: string = typeof (eslintErr as Error & { stderr?: string; stdout?: string })?.stdout === 'string' ? (eslintErr as Error & { stderr?: string; stdout?: string }).stdout ?? '' : '';
-            const fbStderr: string = typeof (eslintErr as Error & { stderr?: string; stdout?: string })?.stderr === 'string' ? (eslintErr as Error & { stderr?: string; stdout?: string }).stderr ?? '' : (eslintErr instanceof Error ? eslintErr.message : String(eslintErr));
-            logger.error(`   ❌ eslint fallback failed`);
-            return { ok: false, stdout: fbStdout, stderr: fbStderr };
-          }
-        }
-        const npmStdout: string = typeof (npmErr as Error & { stderr?: string; stdout?: string })?.stdout === 'string' ? (npmErr as Error & { stderr?: string; stdout?: string }).stdout ?? '' : '';
-        logger.error(`   ❌ npm run lint failed: ${npmStderr}`);
-        return { ok: false, stdout: npmStdout, stderr: npmStderr };
+        logger.info(`   ✅ eslint (fallback) completed`);
+        return { ok: true, stdout: fallback.stdout ?? '', stderr: fallback.stderr ?? '' };
+      } catch (eslintErr: unknown) {
+        const fbStdout: string = typeof (eslintErr as Error & { stdout?: string })?.stdout === 'string' ? (eslintErr as Error & { stdout?: string }).stdout ?? '' : '';
+        const fbStderr: string = typeof (eslintErr as Error & { stderr?: string })?.stderr === 'string' ? (eslintErr as Error & { stderr?: string }).stderr ?? '' : (eslintErr instanceof Error ? eslintErr.message : String(eslintErr));
+        logger.error(`   ❌ eslint fallback failed`);
+        return { ok: false, stdout: fbStdout, stderr: fbStderr };
       }
     }
-
-    const stdout: string = typeof (e as Error & { stderr?: string; stdout?: string })?.stdout === 'string' ? (e as Error & { stderr?: string; stdout?: string }).stdout ?? '' : '';
-    logger.error(`   ❌ yarn lint failed: ${stderr}`);
-    return { ok: false, stdout, stderr };
+    const npmStdout: string = typeof (npmErr as Error & { stdout?: string })?.stdout === 'string' ? (npmErr as Error & { stdout?: string }).stdout ?? '' : '';
+    logger.error(`   ❌ npm run lint failed: ${npmStderr}`);
+    return { ok: false, stdout: npmStdout, stderr: npmStderr };
   }
 }
 
@@ -604,6 +577,12 @@ async function runTscOnFiles(
  * 4. If single project: runs the project's build script.
  * 5. Falls back to full `build` if detection or targeted build fails.
  */
+export interface BuildStrategyInfo {
+  promptLabel: string;
+  buildCommand: string;
+  testCommand: string | null;
+}
+
 export async function runSmartBuildCheckActivity(input: {
   workspacePath: string;
   timeoutMs: number;
@@ -613,6 +592,7 @@ export async function runSmartBuildCheckActivity(input: {
   affectedWorkspaces: string[];
   changedFiles: string[];
   isMonorepo: boolean;
+  strategyInfo?: BuildStrategyInfo;
 }> {
   const { workspacePath, timeoutMs } = input;
   const steps: Array<{ label: string; ok: boolean; stdout: string; stderr: string }> = [];
@@ -621,17 +601,25 @@ export async function runSmartBuildCheckActivity(input: {
   logger.info(`   Workspace: ${workspacePath}`);
   logger.info(`   Timeout: ${timeoutMs}ms`);
 
-  // Safety net: ensure node_modules exists and is not a stale symlink
   await ensureDependencies(workspacePath);
+
+  const detected = await detectBuildStrategy(workspacePath);
+  const strategyInfo: BuildStrategyInfo | undefined = detected
+    ? {
+        promptLabel: detected.strategy.promptLabel(detected.context),
+        buildCommand: detected.strategy.buildCommand(detected.context) ?? '',
+        testCommand: detected.strategy.testCommand(detected.context) ?? null,
+      }
+    : undefined;
 
   const project = await detectProject(workspacePath);
   logger.info(`   Package manager: ${project.pm}`);
   logger.info(`   Monorepo detected: ${project.isMonorepo}${project.isMonorepo ? ` (${project.workspaceGlobs.join(', ')})` : ''}`);
 
   if (!project.isMonorepo) {
-    // Single project — run build normally
     logger.info(`   Single project — running full build`);
-    return runFullBuildFallback(workspacePath, timeoutMs, [], [], false);
+    const result = await runFullBuildFallback(workspacePath, timeoutMs, [], [], false);
+    return { ...result, strategyInfo };
   }
 
   // --- Get changed files ---
@@ -639,7 +627,7 @@ export async function runSmartBuildCheckActivity(input: {
   logger.info(`   Changed files: ${changedFiles.length}`);
   if (changedFiles.length === 0) {
     logger.info(`   ⏭️  No changed files detected, skipping build`);
-    return { ok: true, steps: [], affectedWorkspaces: [], changedFiles: [], isMonorepo: true };
+    return { ok: true, steps: [], affectedWorkspaces: [], changedFiles: [], isMonorepo: true, strategyInfo };
   }
   if (changedFiles.length > 0) {
     logger.info(`   Files: ${changedFiles.slice(0, 10).join(', ')}${changedFiles.length > 10 ? ` ... +${changedFiles.length - 10} more` : ''}`);
@@ -670,10 +658,10 @@ export async function runSmartBuildCheckActivity(input: {
     }
   }
 
-  // If root config files changed with no workspace changes, fall back to full build
   if (rootFilesChanged && affectedDirs.size === 0) {
     logger.info(`   Root files changed with no workspace changes — running full build`);
-    return runFullBuildFallback(workspacePath, timeoutMs, changedFiles, [], true);
+    const result = await runFullBuildFallback(workspacePath, timeoutMs, changedFiles, [], true);
+    return { ...result, strategyInfo };
   }
 
   logger.info(`   Affected workspace dirs: ${Array.from(affectedDirs).join(', ')}`);
@@ -727,7 +715,8 @@ export async function runSmartBuildCheckActivity(input: {
 
   if (affectedWorkspaces.length === 0) {
     logger.info(`   No affected workspaces resolved — running full build`);
-    return runFullBuildFallback(workspacePath, timeoutMs, changedFiles, [], true);
+    const result = await runFullBuildFallback(workspacePath, timeoutMs, changedFiles, [], true);
+    return { ...result, strategyInfo };
   }
 
   // --- Build order — shared/lib packages first, then services ---
@@ -787,7 +776,7 @@ export async function runSmartBuildCheckActivity(input: {
   }
 
   logger.info(`${allOk ? '✅' : '❌'} [Activity] Smart build check ${allOk ? 'passed' : 'failed'} (${workspaceNames.length} workspace(s))`);
-  return { ok: allOk, steps, affectedWorkspaces: workspaceNames, changedFiles, isMonorepo: true };
+  return { ok: allOk, steps, affectedWorkspaces: workspaceNames, changedFiles, isMonorepo: true, strategyInfo };
 }
 
 // ─── Shared Utility Functions ────────────────────────────────────────────────
@@ -840,7 +829,7 @@ async function discoverChangedFiles(workspacePath: string): Promise<string[]> {
   return Array.from(allFiles).sort();
 }
 
-/** Fallback: run the project's full build script. */
+/** Fallback: run the project's full build script (strategy-aware). */
 async function runFullBuildFallback(
   workspacePath: string,
   timeoutMs: number,
@@ -857,16 +846,26 @@ async function runFullBuildFallback(
   const steps: Array<{ label: string; ok: boolean; stdout: string; stderr: string }> = [];
 
   const project = await detectProject(workspacePath);
-  const scriptName = project.scripts.build ? 'build' : null;
+  let fullBuildCmd: string | null = null;
 
-  if (!scriptName && !project.hasMakefile) {
+  if (project.detected) {
+    fullBuildCmd = project.detected.strategy.buildCommand(project.detected.context);
+  }
+  if (!fullBuildCmd && project.scripts.build) {
+    fullBuildCmd = buildCmd(project.pm, 'build');
+  }
+  if (!fullBuildCmd && project.hasMakefile) {
+    fullBuildCmd = 'make build';
+  }
+  if (!fullBuildCmd && (project.scripts.typecheck || project.scripts['type-check'])) {
+    const script = project.scripts.typecheck ? 'typecheck' : 'type-check';
+    fullBuildCmd = buildCmd(project.pm, script);
+  }
+
+  if (!fullBuildCmd) {
     logger.info(`   ⏭️ No build script or Makefile — skipping full build`);
     return { ok: true, steps, affectedWorkspaces, changedFiles, isMonorepo };
   }
-
-  const fullBuildCmd = project.hasMakefile && !scriptName
-    ? 'make build'
-    : buildCmd(project.pm, 'build');
 
   logger.info(`   Running full build: ${fullBuildCmd}`);
   try {

@@ -343,6 +343,7 @@ services:
       - LEARNING_PATTERN_THRESHOLD=${LEARNING_PATTERN_THRESHOLD:-3}
       - LEARNING_RULE_THRESHOLD=${LEARNING_RULE_THRESHOLD:-3}
       - NODE_OPTIONS=--max-old-space-size=1024
+      - ENABLE_DISCUSSION_QA=${ENABLE_DISCUSSION_QA:-false}
     volumes:
       - worker-workspace:/workspace:rw
       - worker-workspaces:/workspaces:rw
@@ -469,6 +470,8 @@ services:
       # Cursor configuration
       - CURSOR_API_KEY=${CURSOR_API_KEY:-}
       - GITHUB_TOOLSETS=all
+      - ENABLE_DISCUSSION_QA=${ENABLE_DISCUSSION_QA:-false}
+
     volumes:
       - api-workspace:/workspace:rw
       - worker-workspaces:/workspaces:rw

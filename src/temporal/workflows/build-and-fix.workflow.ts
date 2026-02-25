@@ -1,22 +1,29 @@
 /**
  * Build-and-Fix Workflow
- * Runs yarn build; if it fails, runs the agent to fix the code, re-runs build, and opens a draft PR
- * only when there is no open PR already for the issue.
+ * Runs build (strategy-aware: yarn/pnpm/npm, Flutter, PHP, Make); if it fails, runs the agent to fix
+ * the code, re-runs build, and opens a draft PR when there is no open PR already for the issue.
  */
 
 import { proxyActivities, log } from '@temporalio/workflow';
 import type * as githubActivities from '../activities/github.activities.js';
 import type * as buildActivities from '../activities/build.activities.js';
+import type { BuildStrategyInfo } from '../activities/build.activities.js';
 import type * as fileActivities from '../activities/file.activities.js';
 import type * as agentActivities from '../activities/agent.activities.js';
 import type * as sessionActivities from '../activities/session.activities.js';
 import type * as learningActivities from '../activities/learning.activities.js';
+import {
+  buildFixCodeAgentPrompt as buildFixPromptFromBuilder,
+  buildBuilderAgentPrompt,
+} from './agent-coordination/builder-agent.js';
 
 export interface BuildAndFixWorkflowInput {
   repo: string;
   issueNum: number;
   workspacePath: string;
   isPR: boolean;
+  /** Optional: run Builder Agent first to review/prepare code before running build */
+  runBuilderAgentFirst?: boolean;
   /** Optional task list ID for the agent to add a fix todo to (Task List MCP) when only adding todo */
   taskListId?: string;
   /** Optional session ID to resume an existing Cursor session for this issue */
@@ -55,6 +62,7 @@ const {
 const {
   runBuildChecksActivity,
   runSmartBuildCheckActivity,
+  getBuildStrategyInfoActivity,
 } = proxyActivities<typeof buildActivities>({
   startToCloseTimeout: '12 minutes',
   retry: {
@@ -120,26 +128,14 @@ function isSafeCleanupTarget(runPath: string, workspacePath: string): boolean {
   return normalizePath(runPath) !== normalizePath(workspacePath);
 }
 
-/** Prompt for agent to fix the build by editing code (no todo-only flow). */
-function buildFixCodeAgentPrompt(buildErrorOutput: string): string {
-  return [
-    'The **yarn build** in this workspace has already been run and **failed**.',
-    'Your task: **fix the build** by editing the necessary files in this workspace.',
-    'Do NOT only add a todo or describe the fix — actually edit the code so the build passes.',
-    'Do NOT run yarn build yourself; the workflow will re-run it after you finish.',
-    '',
-    '### Build failure output',
-    '```',
-    truncate(buildErrorOutput, 6000),
-    '```',
-    '',
-    '### Instructions',
-    '1. Identify the failing file(s) and the error (syntax, type, missing export, etc.).',
-    '2. Apply the minimal code changes to fix the build.',
-    '3. Reply briefly with what you changed (file names and a one-line summary).',
-    '',
-    '⛔ STRICT RULE: You MUST ONLY edit files inside your current workspace directory. NEVER navigate outside it with `cd`. NEVER use absolute paths pointing to a different directory. All file edits MUST stay within this workspace.',
-  ].join('\n');
+function buildFixCodeAgentPrompt(
+  buildErrorOutput: string,
+  strategyInfo: BuildStrategyInfo | undefined
+): string {
+  return buildFixPromptFromBuilder(buildErrorOutput, strategyInfo, {
+    truncate: (t, max) => truncate(t, max),
+    maxErrorLen: 6000,
+  });
 }
 
 /**
@@ -215,6 +211,48 @@ export async function buildAndFixWorkflow(
       );
     }
 
+    // Step 1.5 (optional): Builder Agent — review/prepare code before build
+    if (input.runBuilderAgentFirst) {
+      log.info('🔨 [Workflow] Step 1.5: Running Builder Agent (review before build)');
+      const strategyInfo = await getBuildStrategyInfoActivity(runPath);
+      if (strategyInfo) {
+        const builderPrompt = buildBuilderAgentPrompt({
+          projectType: strategyInfo.promptLabel,
+          buildCommand: strategyInfo.buildCommand,
+          testCommand: strategyInfo.testCommand,
+          isMonorepo: false, // Will be set from buildResult when we have it
+          issueContext: `Issue #${input.issueNum}`,
+        });
+        let sessionId: string | undefined = input.resumeSessionId;
+        if (!sessionId) {
+          try {
+            const sessionInfo = await getOrCreateSessionIdActivity(input.repo, input.issueNum, runPath ?? undefined);
+            sessionId = sessionInfo.sessionId ?? undefined;
+          } catch {
+            // continue without session
+          }
+        }
+        try {
+          await getAgentResponseActivity(builderPrompt, runPath, {
+            timeout: AGENT_TIMEOUT_MS,
+            modelStage: 'coding',
+            resumeSessionId: sessionId,
+          });
+          if (sessionId) {
+            try {
+              await connectSessionToIssueActivity(input.repo, input.issueNum, sessionId, runPath ?? undefined, runPath ?? undefined);
+            } catch {
+              // non-fatal
+            }
+          }
+        } catch (builderErr: unknown) {
+          log.warn('⚠️ [Workflow] Builder Agent run failed (non-fatal)', {
+            error: builderErr instanceof Error ? builderErr.message : String(builderErr),
+          });
+        }
+      }
+    }
+
     // Step 2: Run smart build (detects monorepo, builds only affected workspaces)
     log.info('🧠 [Workflow] Step 2: Running smart build check');
     const buildStartedAt = Date.now();
@@ -288,12 +326,12 @@ export async function buildAndFixWorkflow(
       }
     }
 
-    // Step 3: Build failed — run agent to fix the code
+    // Step 3: Build failed — run agent to fix the code (strategy-aware prompt)
     const failedStep = buildResult.steps.find((s) => !s.ok);
     const buildErrorOutput = failedStep
       ? [failedStep.stdout, failedStep.stderr].filter(Boolean).join('\n\n')
       : 'Build failed (no step output).';
-    let agentPrompt = buildFixCodeAgentPrompt(buildErrorOutput);
+    let agentPrompt = buildFixCodeAgentPrompt(buildErrorOutput, buildResult.strategyInfo);
 
     // Inject learned context (build failure patterns, past resolutions)
     try {
