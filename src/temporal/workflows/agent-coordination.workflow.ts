@@ -47,6 +47,7 @@ import {
   runBuildChecksActivity,
   runLintActivity,
   getBuildStrategyInfoActivity,
+  getEffectiveWorkspacePathActivity,
   recordTaskOutcomeKpiActivity,
   recordSuggestionKpiActivity,
   captureExperienceActivity,
@@ -711,9 +712,19 @@ export async function agentCoordinationWorkflow(
 
     // ─── Step 11: Verify-fix loop (build + lint + tests) ───────────────────
     log.info('🧪 Step 11: Running verify-fix loop', { taskId: input.taskId });
+    let effectivePath = agentWorkspacePath;
+    try {
+      const effective = await getEffectiveWorkspacePathActivity(agentWorkspacePath);
+      effectivePath = effective.effectivePath;
+      if (effective.subdir) {
+        log.info('📂 Using effective workspace (subdir with package.json)', { subdir: effective.subdir });
+      }
+    } catch {
+      // non-fatal; use agent workspace path
+    }
     let strategyInfo: Awaited<ReturnType<typeof getBuildStrategyInfoActivity>> = null;
     try {
-      strategyInfo = await getBuildStrategyInfoActivity(agentWorkspacePath);
+      strategyInfo = await getBuildStrategyInfoActivity(effectivePath);
     } catch {
       // non-fatal; verify loop will use generic prompt
     }
@@ -724,6 +735,7 @@ export async function agentCoordinationWorkflow(
         resumeSessionId,
         maxAttempts: 3,
         strategyInfo,
+        effectiveWorkspacePath: effectivePath !== agentWorkspacePath ? effectivePath : undefined,
       },
       {
         runBuildChecksActivity,

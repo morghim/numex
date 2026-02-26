@@ -15,6 +15,8 @@ export interface VerifyFixLoopParams {
   maxAttempts?: number;
   /** When set, fix prompt names the actual build/test commands (e.g. "Do NOT run pnpm run build"). */
   strategyInfo?: BuildStrategyInfo | null;
+  /** When set, build and lint run in this path (e.g. subdir with package.json) instead of agentWorkspacePath. */
+  effectiveWorkspacePath?: string;
 }
 
 export interface VerifyFixResult {
@@ -68,7 +70,8 @@ export async function verifyAndFixLoop(
   activities: VerifyFixLoopActivities
 ): Promise<VerifyFixResult> {
   const maxAttempts = params.maxAttempts ?? 3;
-  const { agentWorkspacePath, taskId, resumeSessionId } = params;
+  const { agentWorkspacePath, taskId, resumeSessionId, effectiveWorkspacePath } = params;
+  const buildLintPath = effectiveWorkspacePath ?? agentWorkspacePath;
   let fixAttempts = 0;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -76,16 +79,17 @@ export async function verifyAndFixLoop(
       taskId,
       attempt,
       maxAttempts,
+      buildLintPath: buildLintPath !== agentWorkspacePath ? buildLintPath : undefined,
     });
 
     const [buildResult, lintResult] = await Promise.all([
       activities.runBuildChecksActivity({
-        workspacePath: agentWorkspacePath,
+        workspacePath: buildLintPath,
         mode: 'tests-full',
         timeoutMs: BUILD_TIMEOUT_MS,
       }),
       activities.runLintActivity({
-        workspacePath: agentWorkspacePath,
+        workspacePath: buildLintPath,
         timeoutMs: LINT_TIMEOUT_MS,
       }),
     ]);

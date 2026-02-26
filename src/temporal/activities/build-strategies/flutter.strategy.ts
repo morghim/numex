@@ -45,4 +45,8 @@ export const flutterStrategy: BuildStrategy = {
   promptLabel(): string {
     return 'Flutter (Dart)';
   },
+
+  dockerImage(): string {
+    return 'ghcr.io/cirruslabs/flutter:3.22.0';
+  },
 };

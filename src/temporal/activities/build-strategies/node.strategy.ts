@@ -92,6 +92,10 @@ export const nodeStrategy: BuildStrategy = {
     const pm = context?.pm ?? 'yarn';
     return `${pm} (Node.js)`;
   },
+
+  dockerImage(): string {
+    return 'node:20-slim';
+  },
 };
 
 /** Build command for Node given pm and script name. */

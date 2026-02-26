@@ -276,6 +276,52 @@ services:
       #       count: all
       #       capabilities: [gpu]
 
+  # DeepSeek (R1-Distill) via llama.cpp (llama-server) — OpenAI-compatible API on port 8000 (optional)
+  # CPU and GPU friendly. Build: docker build -f Dockerfile.deepseek -t numex-deepseek .
+  # Start: docker compose -f docker-compose.prod.yml --profile deepseek up -d
+  # Set LOCAL_MODEL_BASE_URL=http://deepseek:8000/v1 and MODEL=deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B for temporal-worker.
+  # GPU: set N_GPU_LAYERS=99 and uncomment deploy.reservations.devices below.
+  # Test (from host): SKIP_HEALTH=1 MODEL_NAME=deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B ./scripts/testing/test-llm-server.sh http://localhost:8000
+  deepseek:
+    build:
+      context: .
+      dockerfile: Dockerfile.deepseek
+    image: numex-deepseek:latest
+    container_name: opencode-deepseek
+    restart: unless-stopped
+    profiles:
+      - deepseek
+    environment:
+      - N_GPU_LAYERS=${DEEPSEEK_GPU_LAYERS:-0}
+      - CTX_SIZE=${DEEPSEEK_CTX_SIZE:-32768}
+      - LLAMA_PORT=8000
+      - N_PARALLEL=${DEEPSEEK_PARALLEL:-1}
+    # Expose on host only when debugging; worker reaches it via http://deepseek:8000/v1
+    # ports:
+    #   - "${DEEPSEEK_HOST_PORT:-8000}:8000"
+    networks:
+      - opencode-network
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 15s
+      retries: 5
+      start_period: 120s
+    deploy:
+      resources:
+        limits:
+          cpus: '${DEEPSEEK_CPU_LIMIT:-8}'
+          memory: ${DEEPSEEK_MEM_LIMIT:-16G}
+        reservations:
+          cpus: '2'
+          memory: 4G
+      # Uncomment for GPU (requires nvidia-container-toolkit):
+      # reservations:
+      #   devices:
+      #     - driver: nvidia
+      #       count: 1
+      #       capabilities: [gpu]
+
   # Temporal Worker - Processes workflow tasks
   # When scaling with replicas, each worker gets a unique identity from its
   # container hostname. The short sticky queue timeout (5s) ensures Temporal
@@ -322,7 +368,7 @@ services:
       - AGENT_RUNTIME_REVIEW=${AGENT_RUNTIME_REVIEW:-}
       - AGENT_RUNTIME_PLAN_VALIDATION=${AGENT_RUNTIME_PLAN_VALIDATION:-}
       - OPENCODE_CMD=/usr/local/bin/opencode
-      # Local LLM server — set to http://llm:8080/v1 when llm profile is enabled
+      # Local LLM server — http://llm:8080/v1 (local-llm) or http://deepseek:8000/v1 (deepseek profile)
       - LOCAL_MODEL_BASE_URL=${LOCAL_MODEL_BASE_URL:-}
       - OPENROUTER_API_KEY=${OPENROUTER_API_KEY:-}
       # OpenCode (opencode.ai) — for MODEL=opencode/... (e.g. opencode/gpt-5.2-codex). Get key at https://opencode.ai/auth
@@ -338,17 +384,23 @@ services:
       - GIT_USER_EMAIL=${GIT_USER_EMAIL:-info@numrh.com}
       # Feature flags
       - ENABLE_SUBAGENTS=${ENABLE_SUBAGENTS:-false}
+      # Sandbox builds: run build/test/lint in ephemeral Docker containers (requires Docker socket mount below)
+      - ENABLE_SANDBOX_BUILDS=${ENABLE_SANDBOX_BUILDS:-false}
+      - SANDBOX_NETWORK=${SANDBOX_NETWORK:-none}
       # Learning loop
       - EMBEDDING_MODEL=${EMBEDDING_MODEL:-BGESmallEN}
       - LEARNING_PATTERN_THRESHOLD=${LEARNING_PATTERN_THRESHOLD:-3}
       - LEARNING_RULE_THRESHOLD=${LEARNING_RULE_THRESHOLD:-3}
       - NODE_OPTIONS=--max-old-space-size=1024
       - ENABLE_DISCUSSION_QA=${ENABLE_DISCUSSION_QA:-false}
+      - NODE_AUTH_TOKEN=${NODE_AUTH_TOKEN:-}
     volumes:
       - worker-workspace:/workspace:rw
       - worker-workspaces:/workspaces:rw
       - worker-snapshots:/app/workspace-snapshots:rw
       - worker-logs:/app/logs:rw
+      # Docker socket for sandbox builds (spawns sibling containers; only used when ENABLE_SANDBOX_BUILDS=true)
+      - /var/run/docker.sock:/var/run/docker.sock:ro
       # Mount Cursor global config from host
       - .cursur:/root/.cursor/
     networks:

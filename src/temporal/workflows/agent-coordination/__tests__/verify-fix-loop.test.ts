@@ -127,6 +127,40 @@ describe('verify-fix-loop', () => {
       expect(mockActivities.runBuildChecksActivity).toHaveBeenCalledTimes(2);
     });
 
+    it('uses effectiveWorkspacePath for build and lint when provided', async () => {
+      vi.mocked(mockActivities.runBuildChecksActivity).mockResolvedValue({
+        ok: true,
+        steps: [
+          { label: 'pnpm run build', ok: true, stdout: '', stderr: '' },
+          { label: 'pnpm test', ok: true, stdout: '', stderr: '' },
+        ],
+      });
+      vi.mocked(mockActivities.runLintActivity).mockResolvedValue({
+        ok: true,
+        stdout: '',
+        stderr: '',
+      });
+
+      await verifyAndFixLoop(
+        {
+          agentWorkspacePath: '/ws',
+          taskId: 't1',
+          effectiveWorkspacePath: '/ws/frontend',
+        },
+        mockActivities
+      );
+
+      expect(mockActivities.runBuildChecksActivity).toHaveBeenCalledWith({
+        workspacePath: '/ws/frontend',
+        mode: 'tests-full',
+        timeoutMs: expect.any(Number),
+      });
+      expect(mockActivities.runLintActivity).toHaveBeenCalledWith({
+        workspacePath: '/ws/frontend',
+        timeoutMs: expect.any(Number),
+      });
+    });
+
     it('returns allPassed false when max attempts reached and still failing', async () => {
       vi.mocked(mockActivities.runBuildChecksActivity).mockResolvedValue({
         ok: false,

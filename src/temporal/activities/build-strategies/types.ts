@@ -30,6 +30,8 @@ export interface BuildStrategy {
   lintCommand(context: ProjectContext): string | null;
   /** Human-readable label for prompts (e.g. "pnpm (Node.js)", "Composer (PHP 8.x)"). Context optional for pm-specific label. */
   promptLabel(context?: ProjectContext): string;
+  /** Docker image for sandboxed execution, or null to run on host. */
+  dockerImage?(context?: ProjectContext): string | null;
 }
 
 /** Result of detecting project type in a workspace. */

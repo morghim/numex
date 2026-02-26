@@ -209,6 +209,8 @@ async function run() {
       runTargetedBuildCheckActivity: buildActivities.runTargetedBuildCheckActivity,
       runSmartBuildCheckActivity: buildActivities.runSmartBuildCheckActivity,
       runLintActivity: buildActivities.runLintActivity,
+      getBuildStrategyInfoActivity: buildActivities.getBuildStrategyInfoActivity,
+      getEffectiveWorkspacePathActivity: buildActivities.getEffectiveWorkspacePathActivity,
       // Todo activities
       createTodosFromPlanActivity: todoActivities.createTodosFromPlanActivity,
       getPendingTodosActivity: todoActivities.getPendingTodosActivity,

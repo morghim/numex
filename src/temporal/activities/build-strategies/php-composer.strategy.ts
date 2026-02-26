@@ -55,4 +55,8 @@ export const phpComposerStrategy: BuildStrategy = {
   promptLabel(): string {
     return 'Composer (PHP 8.x)';
   },
+
+  dockerImage(): string {
+    return 'composer:2';
+  },
 };

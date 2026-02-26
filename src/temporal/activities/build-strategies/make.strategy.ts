@@ -42,4 +42,8 @@ export const makeStrategy: BuildStrategy = {
   promptLabel(): string {
     return 'Make';
   },
+
+  dockerImage(): string | null {
+    return null;
+  },
 };

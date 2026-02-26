@@ -40,7 +40,7 @@ describe('Build Activities', () => {
       expect(result.steps[0].ok).toBe(true);
       expect(shellUtil.execCommand).toHaveBeenCalledWith(
         expect.stringMatching(/build$/),
-        { cwd: workspacePath }
+        expect.objectContaining({ cwd: workspacePath })
       );
     });
 

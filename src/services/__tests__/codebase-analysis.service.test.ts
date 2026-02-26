@@ -4,7 +4,10 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { CodebaseAnalysis } from '../codebase-analysis.service';
+import { CodebaseAnalysis, analyzeCodebase } from '../codebase-analysis.service';
+import { promises as fs } from 'fs';
+import * as path from 'path';
+import * as os from 'os';
 
 describe('Codebase Analysis Service', () => {
   describe('CodebaseAnalysis interface', () => {
@@ -383,6 +386,81 @@ describe('Codebase Analysis Service', () => {
       };
 
       expect(analysis.totalFiles).toBe(250);
+    });
+  });
+
+  describe('analyzeCodebase() PHP/Flutter/Dart detection', () => {
+    let tmpDir: string;
+
+    beforeEach(async () => {
+      tmpDir = path.join(os.tmpdir(), `codebase-analysis-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+      await fs.mkdir(tmpDir, { recursive: true });
+    });
+
+    it('should detect Flutter/Dart when pubspec.yaml exists', async () => {
+      await fs.writeFile(
+        path.join(tmpDir, 'pubspec.yaml'),
+        'name: my_app\nenvironment:\n  sdk: ">=3.0.0 <4.0.0"\n',
+        'utf-8'
+      );
+      const analysis = await analyzeCodebase(tmpDir);
+      expect(analysis.primaryLanguage).toBe('dart');
+      expect(analysis.framework).toBe('flutter');
+      expect(analysis.backendPackageManager).toBe('flutter');
+      expect(analysis.languages).toContain('dart');
+    });
+
+    it('should detect Laravel when composer.json has laravel/framework', async () => {
+      await fs.writeFile(
+        path.join(tmpDir, 'composer.json'),
+        JSON.stringify({ name: 'my/app', require: { 'laravel/framework': '^11.0', 'php': '^8.2' } }),
+        'utf-8'
+      );
+      const analysis = await analyzeCodebase(tmpDir);
+      expect(analysis.primaryLanguage).toBe('php');
+      expect(analysis.framework).toBe('laravel');
+      expect(analysis.backendPackageManager).toBe('composer');
+      expect(analysis.languages).toContain('php');
+    });
+
+    it('should detect PHP (non-Laravel) when composer.json has no Laravel', async () => {
+      await fs.writeFile(
+        path.join(tmpDir, 'composer.json'),
+        JSON.stringify({ name: 'my/package', require: { 'php': '^8.1' } }),
+        'utf-8'
+      );
+      const analysis = await analyzeCodebase(tmpDir);
+      expect(analysis.primaryLanguage).toBe('php');
+      expect(analysis.framework).toBe('php');
+      expect(analysis.backendPackageManager).toBe('composer');
+    });
+
+    it('should prefer Flutter over Node when both pubspec.yaml and package.json exist', async () => {
+      await fs.writeFile(path.join(tmpDir, 'pubspec.yaml'), 'name: flutter_app\n', 'utf-8');
+      await fs.writeFile(
+        path.join(tmpDir, 'package.json'),
+        JSON.stringify({ dependencies: { react: '^18.0.0' } }),
+        'utf-8'
+      );
+      const analysis = await analyzeCodebase(tmpDir);
+      expect(analysis.primaryLanguage).toBe('dart');
+      expect(analysis.framework).toBe('flutter');
+    });
+
+    it('should prefer Laravel over Node when both composer.json and package.json exist', async () => {
+      await fs.writeFile(
+        path.join(tmpDir, 'composer.json'),
+        JSON.stringify({ require: { 'laravel/framework': '^11.0' } }),
+        'utf-8'
+      );
+      await fs.writeFile(
+        path.join(tmpDir, 'package.json'),
+        JSON.stringify({ dependencies: { react: '^18.0.0' } }),
+        'utf-8'
+      );
+      const analysis = await analyzeCodebase(tmpDir);
+      expect(analysis.primaryLanguage).toBe('php');
+      expect(analysis.framework).toBe('laravel');
     });
   });
 });

@@ -12,8 +12,15 @@
 
 import { logger } from '../../utils/logger.js';
 import { execCommand } from '../../utils/shell.js';
+import { execMaybeInSandbox } from '../../utils/sandbox.js';
 import { detectBuildStrategy } from './build-strategies/index.js';
 import type { DetectedProject } from './build-strategies/index.js';
+
+/** Resolve docker image for a detected project (strategy.dockerImage or null). */
+function resolveDockerImage(detected: DetectedProject | null | undefined): string | null {
+  if (!detected) return null;
+  return detected.strategy.dockerImage?.(detected.context) ?? null;
+}
 
 // ─── Shared Helpers ──────────────────────────────────────────────────────────
 
@@ -96,6 +103,7 @@ async function enableCorepackIfNeeded(workspacePath: string): Promise<void> {
 /**
  * Ensure dependencies are installed (Node: node_modules; Flutter: pub get; PHP: composer install).
  * Enables Corepack for Node when packageManager field is present.
+ * When sandbox builds are enabled, install commands run inside the strategy's Docker image.
  */
 async function ensureDependencies(workspacePath: string): Promise<void> {
   const { promises: fs } = await import('fs');
@@ -104,15 +112,27 @@ async function ensureDependencies(workspacePath: string): Promise<void> {
   const detected = await detectBuildStrategy(workspacePath);
   if (!detected) return;
 
-  const { strategy } = detected;
+  const { strategy, context } = detected;
+  const dockerImage = resolveDockerImage(detected);
 
-  if (strategy.name === 'flutter' || strategy.name === 'composer') {
+  if (strategy.name === 'flutter') {
     try {
-      await strategy.install(workspacePath);
-      logger.info(`   ✅ Dependencies installed (${strategy.name})`);
+      await execMaybeInSandbox('flutter pub get', workspacePath, dockerImage, { allowNetwork: true });
+      logger.info(`   ✅ Dependencies installed (flutter)`);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
-      logger.warn(`   ⚠️ ${strategy.name} install failed (non-fatal): ${msg}`);
+      logger.warn(`   ⚠️ flutter pub get failed (non-fatal): ${msg}`);
+    }
+    return;
+  }
+
+  if (strategy.name === 'composer') {
+    try {
+      await execMaybeInSandbox('composer install --no-interaction', workspacePath, dockerImage, { allowNetwork: true });
+      logger.info(`   ✅ Dependencies installed (composer)`);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      logger.warn(`   ⚠️ composer install failed (non-fatal): ${msg}`);
     }
     return;
   }
@@ -139,19 +159,18 @@ async function ensureDependencies(workspacePath: string): Promise<void> {
 
   await enableCorepackIfNeeded(workspacePath);
 
-  const context = detected.context;
   const pm = context.pm ?? 'yarn';
   let installCmd = pm === 'pnpm' ? 'pnpm install --frozen-lockfile' : pm === 'npm' ? 'npm ci' : 'yarn install --frozen-lockfile';
 
   try {
-    await execCommand(installCmd, { cwd: workspacePath });
+    await execMaybeInSandbox(installCmd, workspacePath, dockerImage, { allowNetwork: true });
     logger.info(`   ✅ Dependencies installed: ${installCmd}`);
   } catch {
     const fallbackCmd = installCmd
       .replace(' --frozen-lockfile', '')
       .replace(' ci', ' install');
     try {
-      await execCommand(fallbackCmd, { cwd: workspacePath });
+      await execMaybeInSandbox(fallbackCmd, workspacePath, dockerImage, { allowNetwork: true });
       logger.info(`   ✅ Dependencies installed (fallback): ${fallbackCmd}`);
     } catch (fallbackError: unknown) {
       const msg = fallbackError instanceof Error ? fallbackError.message : String(fallbackError);
@@ -189,8 +208,10 @@ export async function runBuildChecksActivity(input: {
   }
 
   const { strategy, context } = detected;
+  const dockerImage = resolveDockerImage(detected);
   logger.info(`   Strategy: ${strategy.name}`);
   logger.info(`   Prompt label: ${strategy.promptLabel(context)}`);
+  if (dockerImage) logger.info(`   Sandbox image: ${dockerImage}`);
 
   const steps: Array<{ label: string; ok: boolean; stdout: string; stderr: string }> = [];
   const commands: Array<{ label: string; cmd: string }> = [];
@@ -217,7 +238,7 @@ export async function runBuildChecksActivity(input: {
     try {
       logger.info(`   Running: ${c.label}`);
       const res = await runWithTimeout(
-        execCommand(c.cmd, { cwd: input.workspacePath }),
+        execMaybeInSandbox(c.cmd, input.workspacePath, dockerImage, { timeoutMs: input.timeoutMs }),
         input.timeoutMs,
         c.label
       );
@@ -284,13 +305,14 @@ export async function runLintActivity(input: {
 
   const timeoutMs = input.timeoutMs;
   const detected = await detectBuildStrategy(input.workspacePath);
+  const dockerImage = resolveDockerImage(detected);
 
   if (detected) {
     const lintCmd = detected.strategy.lintCommand(detected.context);
     if (lintCmd) {
       try {
         const res = await runWithTimeout(
-          execCommand(lintCmd, { cwd: input.workspacePath }),
+          execMaybeInSandbox(lintCmd, input.workspacePath, dockerImage, { timeoutMs }),
           timeoutMs,
           lintCmd
         );
@@ -304,13 +326,18 @@ export async function runLintActivity(input: {
         return { ok: false, stdout, stderr };
       }
     }
+    // Strategy has no lint command (e.g. PHP/Composer, Flutter, Make). Do not run Node-only fallback.
+    if (detected.strategy.name !== 'node') {
+      logger.info(`   ⏭️ No lint command for strategy "${detected.strategy.name}" — skipping lint`);
+      return { ok: true, stdout: '', stderr: '' };
+    }
   }
 
-  // Fallback: Node-only yarn → npm → eslint (for projects without strategy or no lint script)
+  // Fallback: Node-only yarn → npm → eslint (for Node projects without lint script or no strategy)
   const eslintFallbackCmd = 'npx eslint@8 . --ext .ts,.tsx,.js,.jsx --max-warnings 0';
   try {
     const res = await runWithTimeout(
-      execCommand('yarn lint', { cwd: input.workspacePath }),
+      execMaybeInSandbox('yarn lint', input.workspacePath, dockerImage, { timeoutMs }),
       timeoutMs,
       'yarn lint'
     );
@@ -327,7 +354,7 @@ export async function runLintActivity(input: {
 
   try {
     const res = await runWithTimeout(
-      execCommand('npm run lint', { cwd: input.workspacePath }),
+      execMaybeInSandbox('npm run lint', input.workspacePath, dockerImage, { timeoutMs }),
       timeoutMs,
       'npm run lint'
     );
@@ -338,7 +365,7 @@ export async function runLintActivity(input: {
     if (isMissingLintScript(npmStderr)) {
       try {
         const fallback = await runWithTimeout(
-          execCommand(eslintFallbackCmd, { cwd: input.workspacePath }),
+          execMaybeInSandbox(eslintFallbackCmd, input.workspacePath, dockerImage, { timeoutMs }),
           timeoutMs,
           'eslint'
         );
@@ -466,9 +493,11 @@ export async function runTargetedBuildCheckActivity(input: {
     const tscCmd = `npx tsc --noEmit --project tsconfig.json`;
     logger.info(`   Running: tsc --noEmit in ${wsDir} (${relativeFiles.length} changed file(s))`);
 
+    const targetedDetected = await detectBuildStrategy(wsPath);
+    const targetedImage = resolveDockerImage(targetedDetected);
     try {
       const res = await runWithTimeout(
-        execCommand(tscCmd, { cwd: wsPath }),
+        execMaybeInSandbox(tscCmd, wsPath, targetedImage, { timeoutMs: input.timeoutMs }),
         input.timeoutMs,
         `tsc (${wsDir})`
       );
@@ -496,9 +525,11 @@ export async function runTargetedBuildCheckActivity(input: {
     if (hasRootTsConfig) {
       const tscCmd = `npx tsc --noEmit --project tsconfig.json`;
       logger.info(`   Running: tsc --noEmit at root (${rootFiles.length} file(s))`);
+      const rootDetected = await detectBuildStrategy(input.workspacePath);
+      const rootImage = resolveDockerImage(rootDetected);
       try {
         const res = await runWithTimeout(
-          execCommand(tscCmd, { cwd: input.workspacePath }),
+          execMaybeInSandbox(tscCmd, input.workspacePath, rootImage, { timeoutMs: input.timeoutMs }),
           input.timeoutMs,
           'tsc (root)'
         );
@@ -547,9 +578,11 @@ async function runTscOnFiles(
   const tscCmd = `npx tsc --noEmit ${fileArgs}`;
   logger.info(`   Running: tsc --noEmit on ${tsFiles.length} file(s)`);
 
+  const tscDetected = await detectBuildStrategy(workspacePath);
+  const tscImage = resolveDockerImage(tscDetected);
   try {
     const res = await runWithTimeout(
-      execCommand(tscCmd, { cwd: workspacePath }),
+      execMaybeInSandbox(tscCmd, workspacePath, tscImage, { timeoutMs }),
       timeoutMs,
       'tsc --noEmit (targeted)'
     );
@@ -615,6 +648,99 @@ export async function runSmartBuildCheckActivity(input: {
   const project = await detectProject(workspacePath);
   logger.info(`   Package manager: ${project.pm}`);
   logger.info(`   Monorepo detected: ${project.isMonorepo}${project.isMonorepo ? ` (${project.workspaceGlobs.join(', ')})` : ''}`);
+
+  // --- No strategy at root: discover subdirs with package.json and run build/test in affected subdirs ---
+  if (!project.detected) {
+    const subdirs = await discoverPackageJsonDirs(workspacePath);
+    if (subdirs.length > 0) {
+      const changedFiles = await discoverChangedFiles(workspacePath);
+      const affectedDirs = new Set<string>();
+      for (const file of changedFiles) {
+        for (const dir of subdirs) {
+          if (file === dir || file.startsWith(dir + '/')) {
+            affectedDirs.add(dir);
+            break;
+          }
+        }
+      }
+      const toBuild = affectedDirs.size > 0 ? Array.from(affectedDirs).sort() : subdirs;
+      logger.info(`   Subdirs with package.json: ${subdirs.join(', ')}; building: ${toBuild.join(', ')}`);
+
+      let firstStrategyInfo: BuildStrategyInfo | undefined;
+      let allOk = true;
+      const { join } = await import('path');
+
+      for (const subdir of toBuild) {
+        const subdirPath = join(workspacePath, subdir);
+        await ensureDependencies(subdirPath);
+        const subDetected = await detectBuildStrategy(subdirPath);
+        if (!subDetected) continue;
+        const subStrategyInfo: BuildStrategyInfo = {
+          promptLabel: subDetected.strategy.promptLabel(subDetected.context),
+          buildCommand: subDetected.strategy.buildCommand(subDetected.context) ?? '',
+          testCommand: subDetected.strategy.testCommand(subDetected.context) ?? null,
+        };
+        if (!firstStrategyInfo) firstStrategyInfo = subStrategyInfo;
+
+        const buildCmdStr = subDetected.strategy.buildCommand(subDetected.context);
+        if (buildCmdStr) {
+          const dockerImage = resolveDockerImage(subDetected);
+          try {
+            const res = await runWithTimeout(
+              execMaybeInSandbox(buildCmdStr, subdirPath, dockerImage, { timeoutMs }),
+              timeoutMs,
+              `build ${subdir}`
+            );
+            steps.push({ label: `build ${subdir}`, ok: true, stdout: res.stdout ?? '', stderr: res.stderr ?? '' });
+          } catch (e: unknown) {
+            allOk = false;
+            const err = e as Error & { stdout?: string; stderr?: string };
+            steps.push({
+              label: `build ${subdir}`,
+              ok: false,
+              stdout: typeof err?.stdout === 'string' ? err.stdout : '',
+              stderr: typeof err?.stderr === 'string' ? err.stderr : (e instanceof Error ? e.message : String(e)),
+            });
+            break;
+          }
+        }
+        const testCmdStr = subDetected.strategy.testCommand(subDetected.context);
+        if (testCmdStr) {
+          const dockerImage = resolveDockerImage(subDetected);
+          try {
+            const res = await runWithTimeout(
+              execMaybeInSandbox(testCmdStr, subdirPath, dockerImage, { timeoutMs }),
+              timeoutMs,
+              `test ${subdir}`
+            );
+            steps.push({ label: `test ${subdir}`, ok: true, stdout: res.stdout ?? '', stderr: res.stderr ?? '' });
+          } catch (e: unknown) {
+            allOk = false;
+            const err = e as Error & { stdout?: string; stderr?: string };
+            steps.push({
+              label: `test ${subdir}`,
+              ok: false,
+              stdout: typeof err?.stdout === 'string' ? err.stdout : '',
+              stderr: typeof err?.stderr === 'string' ? err.stderr : (e instanceof Error ? e.message : String(e)),
+            });
+            break;
+          }
+        }
+      }
+
+      return {
+        ok: allOk,
+        steps,
+        affectedWorkspaces: toBuild,
+        changedFiles: await discoverChangedFiles(workspacePath),
+        isMonorepo: false,
+        strategyInfo: firstStrategyInfo,
+      };
+    }
+    logger.info(`   Single project — running full build`);
+    const result = await runFullBuildFallback(workspacePath, timeoutMs, [], [], false);
+    return { ...result, strategyInfo };
+  }
 
   if (!project.isMonorepo) {
     logger.info(`   Single project — running full build`);
@@ -755,9 +881,11 @@ export async function runSmartBuildCheckActivity(input: {
 
     const label = `build ${ws.name}`;
     logger.info(`   🔨 Running: ${cmd}`);
+    const smartDetected = await detectBuildStrategy(workspacePath);
+    const smartImage = resolveDockerImage(smartDetected);
     try {
       const res = await runWithTimeout(
-        execCommand(cmd, { cwd: workspacePath }),
+        execMaybeInSandbox(cmd, workspacePath, smartImage, { timeoutMs }),
         timeoutMs,
         label
       );
@@ -805,6 +933,85 @@ async function resolveWorkspaceDirs(workspacePath: string, workspaceGlobs: strin
     }
   }
   return workspaceDirs;
+}
+
+/**
+ * Discover subdirectories that contain package.json (for workspaces with no root package.json).
+ * Skips node_modules. Scans up to maxDepth levels below workspacePath.
+ */
+export async function discoverPackageJsonDirs(
+  workspacePath: string,
+  options?: { maxDepth?: number }
+): Promise<string[]> {
+  const { promises: fs } = await import('fs');
+  const { join } = await import('path');
+  const maxDepth = options?.maxDepth ?? 4;
+  const found: string[] = [];
+
+  async function scan(dir: string, depth: number): Promise<void> {
+    if (depth > maxDepth) return;
+    let entries: import('fs').Dirent[];
+    try {
+      entries = await fs.readdir(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (entry.name === 'node_modules' || entry.name.startsWith('.')) continue;
+      if (!entry.isDirectory()) continue;
+      const full = join(dir, entry.name);
+      const rel = full.slice(workspacePath.length).replace(/^\//, '');
+      try {
+        await fs.access(join(full, 'package.json'));
+        found.push(rel);
+      } catch {
+        // no package.json, recurse
+        await scan(full, depth + 1);
+      }
+    }
+  }
+
+  await scan(workspacePath, 1);
+  return found.sort();
+}
+
+/**
+ * Resolve the effective workspace path for build/test when project may be in a subdir.
+ * If root has a strategy, returns root. Else discovers subdirs with package.json,
+ * maps changed files to affected subdirs, and returns the first affected subdir path
+ * (or root if none).
+ */
+export async function getEffectiveWorkspacePathActivity(workspacePath: string): Promise<{
+  effectivePath: string;
+  subdir?: string;
+}> {
+  const { join } = await import('path');
+  const detected = await detectBuildStrategy(workspacePath);
+  if (detected) {
+    return { effectivePath: workspacePath };
+  }
+  const subdirs = await discoverPackageJsonDirs(workspacePath);
+  if (subdirs.length === 0) {
+    return { effectivePath: workspacePath };
+  }
+  const changedFiles = await discoverChangedFiles(workspacePath);
+  const affectedDirs = new Set<string>();
+  for (const file of changedFiles) {
+    for (const dir of subdirs) {
+      if (file === dir || file.startsWith(dir + '/')) {
+        affectedDirs.add(dir);
+        break;
+      }
+    }
+  }
+  const firstAffected = affectedDirs.size > 0
+    ? Array.from(affectedDirs).sort()[0]
+    : subdirs[0];
+  const subdir = firstAffected ?? subdirs[0];
+  return {
+    effectivePath: join(workspacePath, subdir),
+    subdir,
+  };
 }
 
 /** Discover changed files from git (uncommitted, staged, branch diff, untracked). */
@@ -867,10 +1074,11 @@ async function runFullBuildFallback(
     return { ok: true, steps, affectedWorkspaces, changedFiles, isMonorepo };
   }
 
+  const fullBuildImage = resolveDockerImage(project.detected);
   logger.info(`   Running full build: ${fullBuildCmd}`);
   try {
     const res = await runWithTimeout(
-      execCommand(fullBuildCmd, { cwd: workspacePath }),
+      execMaybeInSandbox(fullBuildCmd, workspacePath, fullBuildImage, { timeoutMs }),
       timeoutMs,
       fullBuildCmd
     );
