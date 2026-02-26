@@ -6,7 +6,7 @@ Event-driven automation layer for GitHub webhooks: factory-style registry, per-w
 
 - **Registry:** `GitHubEventAutomationRegistry` in `src/webhook/automation/registry.ts` maps event types to route handlers.
 - **Routes:** `webhook.routes.ts` and `workspace-webhook.routes.ts` dispatch by event type via the registry (no long if/else).
-- **Handlers:** Registered for `workflow_run` and `check_suite`; new event types can be added by registering handlers without changing the router.
+- **Handlers:** Registered for `workflow_run`, `check_suite`, and `push`; new event types can be added by registering handlers without changing the router.
 
 ## Per-workspace config
 
@@ -28,6 +28,54 @@ Store the following in your project’s config (e.g. in the database as `project
 
 If `automations` is missing or `actionFailureToIssue` is not exactly `true`, the automation stays disabled for that workspace.
 
+### PR review and DevSecOps automations
+
+Additional keys under `automations` (all default off):
+
+| Key | Type | Description |
+|-----|------|-------------|
+| `autoReviewOnPR` | boolean | Start PR review workflow when a PR is opened. |
+| `autoReReviewOnPush` | boolean | Re-run PR review when new commits are pushed (synchronize). |
+| `reviewCooldownMs` | number | Min ms between starting a review for the same PR (default 300000). |
+| `autoFixOnReviewChanges` | boolean | When a **human** submits "changes requested", start the PR fix workflow. |
+| `autoMergeOnApproval` | boolean | (Optional) Merge PR when agent approved and CI green. |
+| `preReviewTools` | object | `{ eslint?: boolean, semgrep?: boolean }` — run before agent review. |
+| `securityScanOnPR` | boolean | Run security scan workflow (SAST + SCA + secrets) on PR open/sync. |
+| `dependencyAuditOnPR` | boolean | Run dependency audit workflow on PR open/sync. |
+| `secretsScanOnPush` | boolean | Run secrets scan on push (scans workspace; workflow `secretsScanOnPushWorkflow`). |
+| `containerScanOnBuild` | boolean | Run container scan when a build-like `workflow_run` completes successfully (image ref derived from repo + SHA). |
+| `autoRemediateSecurity` | string | `'issue'` \| `'pr_comment'` \| `'block'` — how to remediate security findings. |
+
+Example config enabling auto PR review and security scan:
+
+```json
+{
+  "automations": {
+    "actionFailureToIssue": true,
+    "autoReviewOnPR": true,
+    "autoReReviewOnPush": true,
+    "reviewCooldownMs": 300000,
+    "autoFixOnReviewChanges": true,
+    "preReviewTools": { "eslint": true, "semgrep": true },
+    "securityScanOnPR": true,
+    "dependencyAuditOnPR": true,
+    "autoRemediateSecurity": "pr_comment"
+  }
+}
+```
+
+See `docs/DEVSECOPS_TOOLCHAIN.md` for the security toolchain and worker image requirements.
+
+### Global webhook and workspace resolution
+
+- **Workspace webhook** (`/api/:workspace_name/github/event`): The URL path identifies the workspace, so PR automation (auto-review, security scan, dependency audit) runs when the corresponding config flags are enabled.
+- **Global webhook** (`/api/github/event`): The app resolves the workspace from the repository via `getProjectByGithubRepo(repo)`. If a project exists with that `githubRepo`, the same PR automation (auto-review, security scan, dependency audit) runs as for the workspace webhook. If no project matches, only the core `handlePullRequest` logic runs (no automation workflows).
+
+### Push and workflow_run (success) handlers
+
+- **Push:** When `push` is received and `secretsScanOnPush` is enabled for the workspace (resolved from repo for global webhook), the app starts `secretsScanOnPushWorkflow`, which runs `runSecretsScanActivity(workspacePath)` on the workspace.
+- **workflow_run (success):** When a `workflow_run` completes with `conclusion === 'success'` and the workflow name/path suggests a build (e.g. contains `build`, `docker`, `image`), and `containerScanOnBuild` is enabled, the app derives an image ref (e.g. `ghcr.io/owner/repo:sha`) and starts `containerScanWorkflow`.
+
 ### Enabling or disabling via CLI
 
 You can turn the automation **on** or **off** per workspace from the CLI:
@@ -36,14 +84,24 @@ You can turn the automation **on** or **off** per workspace from the CLI:
 # Show current automation settings for the workspace
 npm run cli -- project automation show [--workspace <path>]
 
-# Enable: create an issue when an Actions run fails (when it looks like a code problem)
+# Action failure -> create issue when Actions run fails (code-problem heuristic)
 npm run cli -- project automation action-failure-to-issue on [--workspace <path>]
-
-# Disable
 npm run cli -- project automation action-failure-to-issue off [--workspace <path>]
+
+# Auto PR review when PR is opened/synced
+npm run cli -- project automation auto-review-on-pr on [--workspace <path>]
+npm run cli -- project automation auto-review-on-pr off [--workspace <path>]
+
+# Security scan (SAST + SCA + secrets) on PR open/sync
+npm run cli -- project automation security-scan on [--workspace <path>]
+npm run cli -- project automation security-scan off [--workspace <path>]
+
+# Dependency audit on PR open/sync
+npm run cli -- project automation dependency-audit on [--workspace <path>]
+npm run cli -- project automation dependency-audit off [--workspace <path>]
 ```
 
-If you omit `--workspace`, the CLI will prompt you to select a workspace (or use the default). The setting is stored in the project’s config in the database and is applied the next time a `workflow_run` or `check_suite` webhook is received for that workspace.
+If you omit `--workspace`, the CLI will prompt you to select a workspace (or use the default). The setting is stored in the project’s config in the database and is applied the next time the relevant webhook is received for that workspace.
 
 ## Payload types
 

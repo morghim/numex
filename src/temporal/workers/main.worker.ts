@@ -33,6 +33,7 @@ import * as sessionActivities from '../activities/session.activities.js';
 import * as planValidationActivities from '../activities/plan-validation.activities.js';
 import * as createIssuesFromPlanActivities from '../activities/create-issues-from-plan.activities.js';
 import * as prReviewActivities from '../activities/pr-review.activities.js';
+import * as securityScanActivities from '../activities/security-scan.activities.js';
 import * as validateImplementationActivities from '../activities/validate-implementation.activities.js';
 import * as learningActivities from '../activities/learning.activities.js';
 import * as kpiActivities from '../activities/kpi.activities.js';
@@ -54,6 +55,9 @@ import { processBacklogWorkflow, continuousBacklogProcessor } from '../workflows
 import { planningWorkflow } from '../workflows/planning.workflow.js';
 import { buildAndFixWorkflow } from '../workflows/build-and-fix.workflow.js';
 import { todoLoopWorkflow } from '../workflows/todo-loop.workflow.js';
+import { securityScanWorkflow, secretsScanOnPushWorkflow } from '../workflows/security-scan.workflow.js';
+import { dependencyAuditWorkflow } from '../workflows/dependency-audit.workflow.js';
+import { containerScanWorkflow } from '../workflows/container-scan.workflow.js';
 
 async function prewarmEmbeddingModel(): Promise<void> {
   try {
@@ -125,6 +129,7 @@ async function run() {
       updateProjectItemField: githubActivities.updateProjectItemField,
       createIssueComment: githubActivities.createIssueComment,
       createIssueCommentActivity: githubActivities.createIssueCommentActivity,
+      createIssueActivity: githubActivities.createIssueActivity,
       getIssueDetails: githubActivities.getIssueDetails,
       syncFromGitHub: githubActivities.syncFromGitHubActivity,
       getSyncState: githubActivities.getSyncStateActivity,
@@ -146,12 +151,18 @@ async function run() {
       releasePRFixLockActivity: githubActivities.releasePRFixLockActivity,
       // PR Review activities
       runPRReviewWithAgentActivity: prReviewActivities.runPRReviewWithAgentActivity,
+      runPreReviewToolsActivity: prReviewActivities.runPreReviewToolsActivity,
       verifyPRReviewSubmissionActivity: prReviewActivities.verifyPRReviewSubmissionActivity,
       submitPRReviewActivity: prReviewActivities.submitPRReviewActivity,
       markCommandRunDoneActivity: prReviewActivities.markCommandRunDoneActivity,
       getPRDiffLineMapSerializableActivity: prReviewActivities.getPRDiffLineMapSerializableActivity,
       getPRDiffWithContextSerializableActivity: prReviewActivities.getPRDiffWithContextSerializableActivity,
       getPRReviewFeedbackActivity: prReviewActivities.getPRReviewFeedbackActivity,
+      // Security scan activities
+      runSemgrepActivity: securityScanActivities.runSemgrepActivity,
+      runDependencyAuditActivity: securityScanActivities.runDependencyAuditActivity,
+      runSecretsScanActivity: securityScanActivities.runSecretsScanActivity,
+      runTrivyScanActivity: securityScanActivities.runTrivyScanActivity,
       // Agent activities
       spawnAgent: agentActivities.spawnAgentActivity,
       getAgentResponseActivity: agentActivities.getAgentResponseActivity,
@@ -312,6 +323,10 @@ async function run() {
   logger.info('   - planningWorkflow');
   logger.info('   - buildAndFixWorkflow');
   logger.info('   - todoLoopWorkflow');
+  logger.info('   - securityScanWorkflow');
+  logger.info('   - dependencyAuditWorkflow');
+  logger.info('   - containerScanWorkflow');
+  logger.info('   - secretsScanOnPushWorkflow');
   logger.info('⚙️  Scaling config:');
   logger.info(`   - Identity: ${scalingConfig.identity}`);
   logger.info(`   - Sticky queue timeout: ${scalingConfig.stickyQueueScheduleToStartTimeout}`);

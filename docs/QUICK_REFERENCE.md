@@ -100,6 +100,10 @@ npm run cli project remove <name>
 npm run cli project status <name> --workspace ./workspaces/my-project
 npm run cli project configure-github <name> --workspace ./workspaces/my-project
 npm run cli project automation show --workspace ./workspaces/my-project
+npm run cli project automation auto-review-on-pr on|off [--workspace <path>]
+npm run cli project automation security-scan on|off [--workspace <path>]
+npm run cli project automation dependency-audit on|off [--workspace <path>]
+npm run cli project automation action-failure-to-issue on|off [--workspace <path>]
 ```
 
 ### Agent Management / إدارة الوكلاء

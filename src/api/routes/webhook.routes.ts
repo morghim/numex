@@ -19,6 +19,12 @@ import type { GitHubIssue, GitHubComment, GitHubPullRequest, GitHubWebhookPayloa
 import { parseMentionCommand } from '../../webhook/utils/webhook.helpers.js';
 import { GitHubEventAutomationRegistry } from '../../webhook/automation/registry.js';
 import { registerAutomationHandlers } from '../../webhook/automation/route-handlers.js';
+import { projectService } from '../../services/project.service.js';
+import {
+  maybeStartAutoPRReview,
+  maybeStartSecurityScan,
+  maybeStartDependencyAudit,
+} from '../../webhook/automation/pr-automation.js';
 
 const router = Router();
 
@@ -131,10 +137,26 @@ async function handlePullRequestEvent(
     message: 'Processing PR event...',
   });
 
-  // Process asynchronously
-  handlePullRequest(repo, pull_request as GitHubPullRequest, action || 'unknown').catch((err: Error) => {
-    logger.error('❌ Unhandled error in handlePullRequest:', err);
-  });
+  // Process asynchronously: resolve workspace for global webhook so automation can run
+  (async () => {
+    const workspacePath = (await projectService.getProjectByGithubRepo(repo))?.project.workspacePath ?? undefined;
+    const prNumber = (pull_request as GitHubPullRequest).number;
+    const act = action || 'unknown';
+    handlePullRequest(repo, pull_request as GitHubPullRequest, act, workspacePath).catch((err: Error) => {
+      logger.error('❌ Unhandled error in handlePullRequest:', err);
+    });
+    if (workspacePath) {
+      maybeStartAutoPRReview(repo, prNumber, act, workspacePath).catch((err: Error) => {
+        logger.error('❌ Unhandled error in maybeStartAutoPRReview', { error: err.message });
+      });
+      maybeStartSecurityScan(repo, prNumber, act, workspacePath).catch((err: Error) => {
+        logger.error('❌ Unhandled error in maybeStartSecurityScan', { error: err.message });
+      });
+      maybeStartDependencyAudit(repo, prNumber, act, workspacePath).catch((err: Error) => {
+        logger.error('❌ Unhandled error in maybeStartDependencyAudit', { error: err.message });
+      });
+    }
+  })();
 }
 
 /**
