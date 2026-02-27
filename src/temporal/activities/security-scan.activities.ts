@@ -50,7 +50,7 @@ export async function runSemgrepActivity(
         line: r.start?.line ?? 0,
         rule_id: r.check_id || '',
         message: r.extra?.message ?? '',
-        severity: (data?.severity || r.severity || 'warning').toLowerCase(),
+        severity: (r.severity || 'warning').toLowerCase(),
       });
     }
     logger.info('Semgrep activity completed', { workspacePath, count: findings.length });

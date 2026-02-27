@@ -10,8 +10,9 @@ Event-driven automation layer for GitHub webhooks: factory-style registry, per-w
 
 ## Per-workspace config
 
-- **Source:** Project config JSON (e.g. `project.config` from `getProjectByWorkspace`). Key: `automations.actionFailureToIssue` (boolean).
-- **Missing or malformed:** Default to **disabled**. Safe parsing: invalid JSON, missing `automations`, or non-object → defaults (all automations off). Only `actionFailureToIssue === true` enables the automation; string `"true"`, number `1`, or any other value leaves it disabled.
+- **Source (file-first):** The app reads **`.opencode/project.json`** in the workspace root when present. That file can contain both `automations` and `verify`. If the file is missing or invalid, config falls back to the project’s `project.config` in the database.
+- **Automations:** Key `automations.actionFailureToIssue` (boolean), plus other automation flags (see table below). Missing or malformed config → defaults (all automations off). Only `actionFailureToIssue === true` enables that automation; string `"true"`, number `1`, or any other value leaves it disabled.
+- **Verify:** Optional `verify` object (see [Per-workspace verify](#per-workspace-verify-build-gate)) controls how the agent-coordination workflow runs the “verify” step (script, agent, or static build+lint).
 - **Resolution:** Workspace webhook uses `workspaceContext.workspacePath`; global webhook uses `getProjectByGithubRepo(repo)` then that project’s workspace path.
 
 ### Enabling action-failure automation
@@ -46,7 +47,7 @@ Additional keys under `automations` (all default off):
 | `containerScanOnBuild` | boolean | Run container scan when a build-like `workflow_run` completes successfully (image ref derived from repo + SHA). |
 | `autoRemediateSecurity` | string | `'issue'` \| `'pr_comment'` \| `'block'` — how to remediate security findings. |
 
-Example config enabling auto PR review and security scan:
+Example config enabling auto PR review and security scan (and optional per-workspace verify):
 
 ```json
 {
@@ -60,11 +61,34 @@ Example config enabling auto PR review and security scan:
     "securityScanOnPR": true,
     "dependencyAuditOnPR": true,
     "autoRemediateSecurity": "pr_comment"
+  },
+  "verify": {
+    "script": "./scripts/verify.sh",
+    "agentPrompt": null
   }
 }
 ```
 
+When using the file `.opencode/project.json`, the same shape applies; see [VERIFY_CONFIG.md](VERIFY_CONFIG.md) for verify options and the `workspace verify-init` CLI.
+
 See `docs/DEVSECOPS_TOOLCHAIN.md` for the security toolchain and worker image requirements.
+
+### Per-workspace verify (build gate)
+
+When the agent-coordination workflow runs the verify step (e.g. after the agent makes changes), it chooses how to verify in this order:
+
+1. **Verify script:** If `verify.script` is set in config (in `.opencode/project.json` or DB `project.config`), the workflow runs that script or command in the workspace (e.g. `./scripts/verify.sh` or `pnpm run ci`). On failure, the agent is asked to fix and the script is re-run up to a max number of attempts.
+2. **Agent verify:** Else if `verifyViaAgent` is true or `verify.agentPrompt` is set, the workflow runs an agent with a custom prompt (`verify.agentPrompt` if set, otherwise the default verify prompt).
+3. **Static build + lint:** Otherwise it runs the built-in build checks and lint (same as before).
+
+Config shape (under `.opencode/project.json` or `project.config`):
+
+| Key | Type | Description |
+|-----|------|-------------|
+| `verify.script` | string | Path relative to workspace (e.g. `./scripts/verify.sh`) or a command (e.g. `pnpm run ci`). When set, this is used as the verify step instead of static build/lint (and optionally instead of agent). |
+| `verify.agentPrompt` | string \| null | When no script is set and agent-based verify is used, this prompt is passed to the agent; if null/absent, the default verify prompt is used. |
+
+To initialize or update verify config in the workspace file, use the CLI: **`workspace verify-init`** (see [QUICK_REFERENCE.md](QUICK_REFERENCE.md) and [VERIFY_CONFIG.md](VERIFY_CONFIG.md)).
 
 ### Global webhook and workspace resolution
 

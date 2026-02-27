@@ -182,6 +182,8 @@ services:
       # Sandbox builds: run build/test/lint in ephemeral Docker containers
       - ENABLE_SANDBOX_BUILDS=${ENABLE_SANDBOX_BUILDS:-false}
       - SANDBOX_NETWORK=${SANDBOX_NETWORK:-none}
+      # Verify via agent: use agent to run build/lint/test in verify-fix loop (set true to enable)
+      - VERIFY_VIA_AGENT=${VERIFY_VIA_AGENT:-false}
     volumes:
       # Use named volumes to avoid permission issues
       - worker-workspace:/workspace:rw
@@ -256,6 +258,8 @@ services:
       - CURSOR_API_KEY=${CURSOR_API_KEY:-}
       - GITHUB_TOOLSETS="all"
       - SNAPSHOTS_DIR=/app/workspace-snapshots
+      # Verify via agent: use agent to run build/lint/test in verify-fix loop (set true to enable)
+      - VERIFY_VIA_AGENT=${VERIFY_VIA_AGENT:-false}
 
     volumes:
       # Use named volumes to avoid permission issues
@@ -351,6 +355,8 @@ services:
       # Can be overridden with WORKSPACES_DIR environment variable
       - WORKSPACES_DIR=/workspaces
       - SESSIONS_FILE=/app/data/sessions.json
+      # Verify via agent: use agent to run build/lint/test in verify-fix loop (set true to enable)
+      - VERIFY_VIA_AGENT=${VERIFY_VIA_AGENT:-false}
     volumes:
       # Use named volumes to avoid permission issues
       - webhook-workspace:/workspace:rw

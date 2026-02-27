@@ -344,6 +344,12 @@ services:
       - TEMPORAL_WORKFLOW_THREAD_POOL_SIZE=${TEMPORAL_WORKFLOW_THREAD_POOL_SIZE:-4}
       - TEMPORAL_MAX_CONCURRENT_ACTIVITIES=${TEMPORAL_MAX_CONCURRENT_ACTIVITIES:-10}
       - TEMPORAL_MAX_CONCURRENT_WORKFLOW_TASKS=${TEMPORAL_MAX_CONCURRENT_WORKFLOW_TASKS:-6}
+      # Agent/activity timeouts (ms). Defaults: 600000 = 10 min. Used by agent-coordination workflow.
+      - TEMPORAL_AGENT_ACTIVITY_TIMEOUT_MS=${TEMPORAL_AGENT_ACTIVITY_TIMEOUT_MS:-600000}
+      - TEMPORAL_AGENT_PROCESS_TIMEOUT_MS=${TEMPORAL_AGENT_PROCESS_TIMEOUT_MS:-600000}
+      # Verify-fix loop: build and lint step timeouts (ms). Defaults: 600000 (10 min), 300000 (5 min).
+      - VERIFY_BUILD_TIMEOUT_MS=${VERIFY_BUILD_TIMEOUT_MS:-600000}
+      - VERIFY_LINT_TIMEOUT_MS=${VERIFY_LINT_TIMEOUT_MS:-300000}
       # Workspace configuration
       - WORKSPACE_PATH=/workspaces
       - WORKSPACES_DIR=/workspaces
@@ -387,6 +393,8 @@ services:
       # Sandbox builds: run build/test/lint in ephemeral Docker containers (requires Docker socket mount below)
       - ENABLE_SANDBOX_BUILDS=${ENABLE_SANDBOX_BUILDS:-false}
       - SANDBOX_NETWORK=${SANDBOX_NETWORK:-none}
+      # Verify via agent: use agent to run build/lint/test in verify-fix loop (set true to enable)
+      - VERIFY_VIA_AGENT=${VERIFY_VIA_AGENT:-false}
       # Learning loop
       - EMBEDDING_MODEL=${EMBEDDING_MODEL:-BGESmallEN}
       - LEARNING_PATTERN_THRESHOLD=${LEARNING_PATTERN_THRESHOLD:-3}
@@ -450,6 +458,12 @@ services:
       - TEMPORAL_ADDRESS=temporal:7233
       - TEMPORAL_NAMESPACE=${TEMPORAL_NAMESPACE:-default}
       - TEMPORAL_TASK_QUEUE=${TEMPORAL_TASK_QUEUE:-opencode-tasks}
+      # Agent/activity timeouts (ms). Defaults: 600000 = 10 min. Passed when starting agent-coordination workflows.
+      - TEMPORAL_AGENT_ACTIVITY_TIMEOUT_MS=${TEMPORAL_AGENT_ACTIVITY_TIMEOUT_MS:-600000}
+      - TEMPORAL_AGENT_PROCESS_TIMEOUT_MS=${TEMPORAL_AGENT_PROCESS_TIMEOUT_MS:-600000}
+      # Verify-fix loop: build and lint step timeouts (ms). Defaults: 600000 (10 min), 300000 (5 min).
+      - VERIFY_BUILD_TIMEOUT_MS=${VERIFY_BUILD_TIMEOUT_MS:-600000}
+      - VERIFY_LINT_TIMEOUT_MS=${VERIFY_LINT_TIMEOUT_MS:-300000}
       # Workspace configuration
       - WORKSPACE_PATH=/workspace
       - WORKSPACES_DIR=/workspaces
@@ -457,6 +471,8 @@ services:
       # Snapshot cleanup
       - SNAPSHOT_RETENTION_DAYS=${SNAPSHOT_RETENTION_DAYS:-7}
       - SNAPSHOT_KEEP_LATEST=${SNAPSHOT_KEEP_LATEST:-3}
+      # Verify via agent: use agent to run build/lint/test in verify-fix loop (set true to enable)
+      - VERIFY_VIA_AGENT=${VERIFY_VIA_AGENT:-false}
       # Metrics
       - METRICS_ENABLED=${METRICS_ENABLED:-true}
     # Only accessible through nginx in production
@@ -523,6 +539,8 @@ services:
       - CURSOR_API_KEY=${CURSOR_API_KEY:-}
       - GITHUB_TOOLSETS=all
       - ENABLE_DISCUSSION_QA=${ENABLE_DISCUSSION_QA:-false}
+      # Verify via agent: use agent to run build/lint/test in verify-fix loop (set true to enable)
+      - VERIFY_VIA_AGENT=${VERIFY_VIA_AGENT:-false}
 
     volumes:
       - api-workspace:/workspace:rw

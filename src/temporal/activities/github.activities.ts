@@ -12,6 +12,7 @@ export {
 export {
   createIssueComment,
   createIssueCommentActivity,
+  createIssueActivity,
   getIssueDetails,
   getIssueDetailsForPromptActivity,
 } from './github-activities-comments.js';

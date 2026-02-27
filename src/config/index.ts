@@ -89,6 +89,8 @@ export const config = {
   // Sandbox builds: run build/test/lint inside Docker containers with the correct language runtime.
   // Opt-in — default false so existing deployments are unaffected.
   enableSandboxBuilds: process.env.ENABLE_SANDBOX_BUILDS === 'true',
+  // Verify-fix: when true, use agent to run build/lint/test and fix (general prompt). When false, use static runBuildChecksActivity + runLintActivity.
+  verifyViaAgent: process.env.VERIFY_VIA_AGENT === 'true',
   // Optional: Docker network for sandbox containers (default 'none' = no network access)
   sandboxNetwork: process.env.SANDBOX_NETWORK || 'none',
 

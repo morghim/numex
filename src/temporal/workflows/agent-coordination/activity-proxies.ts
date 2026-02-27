@@ -74,6 +74,8 @@ export const runBuildChecksActivity = buildProxies.runBuildChecksActivity;
 export const runLintActivity = buildProxies.runLintActivity;
 export const getBuildStrategyInfoActivity = buildProxies.getBuildStrategyInfoActivity;
 export const getEffectiveWorkspacePathActivity = buildProxies.getEffectiveWorkspacePathActivity;
+export const getWorkspaceVerifyConfigActivity = buildProxies.getWorkspaceVerifyConfigActivity;
+export const runVerifyScriptActivity = buildProxies.runVerifyScriptActivity;
 
 const kpiProxies = proxyActivities<typeof kpiActivities>({ ...workflowOptions.short1mNoRetry });
 export const recordTaskOutcomeKpiActivity = kpiProxies.recordTaskOutcomeKpiActivity;

@@ -253,16 +253,20 @@ export function registerTaskCommands(program: Command) {
         const { createTemporalClient } = await import('../../temporal/client.js');
         const { agentCoordinationWorkflow } = await import('../../temporal/workflows/agent-coordination.workflow.js');
         const { getTemporalConfig, getTemporalTimeoutConfig } = await import('../../config/temporal.config.js');
+        const { getWorkspaceAutomationConfig } = await import('../../webhook/automation/workspace-config.js');
+        const { config: appConfig } = await import('../../config/index.js');
 
         formatInfo('Connecting to Temporal...');
         const client = await createTemporalClient();
         const temporalCfg = getTemporalConfig();
         const temporalTimeouts = getTemporalTimeoutConfig();
-        
+        const workspaceAutomation = await getWorkspaceAutomationConfig(workspacePath);
+        const verifyViaAgent = workspaceAutomation.verifyViaAgent === true || appConfig.verifyViaAgent === true;
+
         // Sanitize workflow ID: remove special characters that might cause issues
         const sanitizedTaskId = taskId.replace(/[^a-zA-Z0-9_-]/g, '_');
         const workflowId = `task-${sanitizedTaskId}-${Date.now()}`;
-        
+
         formatInfo('Starting agent coordination workflow...');
         const handle = await client.workflow.start(agentCoordinationWorkflow, {
           taskQueue: temporalCfg.taskQueue,
@@ -274,8 +278,11 @@ export function registerTaskCommands(program: Command) {
               prompt,
               agentActivityTimeoutMs: temporalTimeouts.agentActivityTimeoutMs,
               agentProcessTimeoutMs: temporalTimeouts.agentProcessTimeoutMs,
+              buildTimeoutMs: temporalTimeouts.verifyBuildTimeoutMs,
+              lintTimeoutMs: temporalTimeouts.verifyLintTimeoutMs,
               subagentComplexityThreshold: parseInt(process.env.SUBAGENT_COMPLEXITY_THRESHOLD || '5', 10),
               enableSubagents: process.env.ENABLE_SUBAGENTS !== 'false',
+              verifyViaAgent,
             },
           ],
         });
@@ -724,11 +731,15 @@ export function registerTaskCommands(program: Command) {
         const { createTemporalClient } = await import('../../temporal/client.js');
         const { agentCoordinationWorkflow } = await import('../../temporal/workflows/agent-coordination.workflow.js');
         const { getTemporalConfig, getTemporalTimeoutConfig } = await import('../../config/temporal.config.js');
+        const { getWorkspaceAutomationConfig } = await import('../../webhook/automation/workspace-config.js');
+        const { config: appConfig } = await import('../../config/index.js');
 
         formatInfo('Connecting to Temporal...');
         const client = await createTemporalClient();
         const temporalCfg = getTemporalConfig();
         const temporalTimeouts = getTemporalTimeoutConfig();
+        const workspaceAutomation = await getWorkspaceAutomationConfig(workspacePath);
+        const verifyViaAgent = workspaceAutomation.verifyViaAgent === true || appConfig.verifyViaAgent === true;
 
         const startedWorkflows: Array<{ taskId: string; workflowId: string; title: string }> = [];
 
@@ -738,12 +749,12 @@ export function registerTaskCommands(program: Command) {
               ? (task.title || '').substring(0, 50) + '...' 
               : (task.title || '');
             formatInfo(`Starting workflow for: ${titlePreview}`);
-            
+
             const prompt = `Task: ${task.title || 'Untitled Task'}\n${task.description ? `Context: ${task.description}` : ''}`;
             // Sanitize workflow ID: remove special characters that might cause issues
             const sanitizedTaskId = task.id.replace(/[^a-zA-Z0-9_-]/g, '_');
             const workflowId = `task-${sanitizedTaskId}-${Date.now()}`;
-            
+
             const handle = await client.workflow.start(agentCoordinationWorkflow, {
               taskQueue: temporalCfg.taskQueue,
               workflowId,
@@ -754,8 +765,11 @@ export function registerTaskCommands(program: Command) {
                   prompt,
                   agentActivityTimeoutMs: temporalTimeouts.agentActivityTimeoutMs,
                   agentProcessTimeoutMs: temporalTimeouts.agentProcessTimeoutMs,
+                  buildTimeoutMs: temporalTimeouts.verifyBuildTimeoutMs,
+                  lintTimeoutMs: temporalTimeouts.verifyLintTimeoutMs,
                   subagentComplexityThreshold: parseInt(process.env.SUBAGENT_COMPLEXITY_THRESHOLD || '5', 10),
                   enableSubagents: process.env.ENABLE_SUBAGENTS !== 'false',
+                  verifyViaAgent,
                 },
               ],
             });

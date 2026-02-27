@@ -48,6 +48,8 @@ import {
   runLintActivity,
   getBuildStrategyInfoActivity,
   getEffectiveWorkspacePathActivity,
+  getWorkspaceVerifyConfigActivity,
+  runVerifyScriptActivity,
   recordTaskOutcomeKpiActivity,
   recordSuggestionKpiActivity,
   captureExperienceActivity,
@@ -92,6 +94,12 @@ export interface AgentCoordinationInput {
    */
   subagentComplexityThreshold?: number;
   enableSubagents?: boolean;
+  /** When true, use agent to run build/lint/test in verify-fix loop instead of static commands. Resolved from workspace config or global config when starting the workflow. */
+  verifyViaAgent?: boolean;
+  /** Verify-fix loop: build step timeout (ms). From VERIFY_BUILD_TIMEOUT_MS when starting the workflow. */
+  buildTimeoutMs?: number;
+  /** Verify-fix loop: lint step timeout (ms). From VERIFY_LINT_TIMEOUT_MS when starting the workflow. */
+  lintTimeoutMs?: number;
 }
 
 export interface AgentCoordinationOutput {
@@ -129,7 +137,7 @@ export async function agentCoordinationWorkflow(
     DEFAULT_AGENT_PROCESS_TIMEOUT_MS
   );
   // Long-lived agent execution — configurable timeout (match is at top level with workflowOptions)
-  const { getAgentResponseActivity } = proxyActivities<typeof agentActivities>({
+  const { getAgentResponseActivity, runVerifyViaAgentActivity } = proxyActivities<typeof agentActivities>({
     startToCloseTimeout: agentActivityTimeoutMs,
     retry: { maximumAttempts: 2 },
   });
@@ -728,6 +736,15 @@ export async function agentCoordinationWorkflow(
     } catch {
       // non-fatal; verify loop will use generic prompt
     }
+    let verifyScript: string | undefined;
+    let verifyAgentPrompt: string | null | undefined;
+    try {
+      const verifyConfig = await getWorkspaceVerifyConfigActivity(input.workspacePath);
+      verifyScript = verifyConfig.verifyScript;
+      verifyAgentPrompt = verifyConfig.verifyAgentPrompt;
+    } catch {
+      // non-fatal; verify loop will use static or verifyViaAgent
+    }
     const verifyResult = await verifyAndFixLoop(
       {
         agentWorkspacePath,
@@ -736,12 +753,19 @@ export async function agentCoordinationWorkflow(
         maxAttempts: 3,
         strategyInfo,
         effectiveWorkspacePath: effectivePath !== agentWorkspacePath ? effectivePath : undefined,
+        verifyViaAgent: input.verifyViaAgent,
+        verifyScript,
+        verifyAgentPrompt,
+        buildTimeoutMs: input.buildTimeoutMs,
+        lintTimeoutMs: input.lintTimeoutMs,
       },
       {
         runBuildChecksActivity,
         runLintActivity,
         getAgentResponseActivity: getAgentResponseActivity as VerifyFixLoopActivities['getAgentResponseActivity'],
         commitAndPushTodoChangesActivity,
+        runVerifyViaAgentActivity,
+        runVerifyScriptActivity,
       }
     );
     log.info('✅ Verify-fix loop completed', {

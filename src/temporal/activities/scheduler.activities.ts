@@ -6,6 +6,8 @@
 import { logger } from '../../utils/logger.js';
 import { createTemporalClient } from '../client.js';
 import { getTemporalConfig, getTemporalTimeoutConfig } from '../../config/temporal.config.js';
+import { config as appConfig } from '../../config/index.js';
+import { getWorkspaceAutomationConfig } from '../../webhook/automation/workspace-config.js';
 import { agentCoordinationWorkflow } from '../workflows/agent-coordination.workflow.js';
 
 export interface StartWorkflowInput {
@@ -32,6 +34,9 @@ export async function startAgentCoordinationWorkflowActivity(
     const sanitizedTaskId = input.taskId.replace(/[^a-zA-Z0-9_-]/g, '_');
     const workflowId = `task-${sanitizedTaskId}-${Date.now()}`;
 
+    const workspaceAutomation = await getWorkspaceAutomationConfig(input.workspacePath);
+    const verifyViaAgent = workspaceAutomation.verifyViaAgent === true || appConfig.verifyViaAgent === true;
+
     const handle = await client.workflow.start(agentCoordinationWorkflow, {
       taskQueue: config.taskQueue,
       workflowId,
@@ -43,8 +48,11 @@ export async function startAgentCoordinationWorkflowActivity(
           prompt: '',
           agentActivityTimeoutMs: timeouts.agentActivityTimeoutMs,
           agentProcessTimeoutMs: timeouts.agentProcessTimeoutMs,
+          buildTimeoutMs: timeouts.verifyBuildTimeoutMs,
+          lintTimeoutMs: timeouts.verifyLintTimeoutMs,
           subagentComplexityThreshold: parseInt(process.env.SUBAGENT_COMPLEXITY_THRESHOLD || '5', 10),
           enableSubagents: process.env.ENABLE_SUBAGENTS !== 'false',
+          verifyViaAgent,
         },
       ],
     });

@@ -66,6 +66,15 @@ describe('comment-builders', () => {
       expect(lines.some((l) => l.includes('draft PR'))).toBe(true);
     });
 
+    it('includes commit, push, and PR-from-workspace-template steps for long task before verification', () => {
+      const lines = buildWorkflowGuidanceLines(false, 42, null);
+      expect(lines.some((l) => l.includes('BEFORE running verification'))).toBe(true);
+      expect(lines.some((l) => l.includes('Commit your changes') && l.includes('push'))).toBe(true);
+      expect(lines.some((l) => l.includes('PR template') && l.includes('workspace'))).toBe(true);
+      expect(lines.some((l) => l.includes('change details'))).toBe(true);
+      expect(lines.some((l) => l.includes('BEFORE finishing your work'))).toBe(true);
+    });
+
     it('includes short-task guidance when isShortTask is true', () => {
       const lines = buildWorkflowGuidanceLines(true, null, null);
       expect(lines.some((l) => l.includes('short task'))).toBe(true);

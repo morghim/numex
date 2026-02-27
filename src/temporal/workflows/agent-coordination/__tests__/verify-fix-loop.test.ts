@@ -216,5 +216,172 @@ describe('verify-fix-loop', () => {
       expect(result.allPassed).toBe(true);
       expect(result.lintPassed).toBe(true);
     });
+
+    it('when verifyViaAgent is true, calls runVerifyViaAgentActivity and skips static build/lint', async () => {
+      const runVerifyViaAgentActivity = vi.fn().mockResolvedValue({
+        allPassed: true,
+        buildPassed: true,
+        lintPassed: true,
+        testsPassed: true,
+        fixAttempts: 1,
+        fixedOnAttempt: 1,
+        lastErrors: undefined,
+        responseSummary: 'VERIFY_SUCCESS',
+      });
+      const activitiesWithAgent: VerifyFixLoopActivities = {
+        ...mockActivities,
+        runVerifyViaAgentActivity,
+      };
+
+      const result = await verifyAndFixLoop(
+        {
+          agentWorkspacePath: '/ws',
+          taskId: 't1',
+          effectiveWorkspacePath: '/ws/sub',
+          verifyViaAgent: true,
+        },
+        activitiesWithAgent
+      );
+
+      expect(result.allPassed).toBe(true);
+      expect(result.buildPassed).toBe(true);
+      expect(result.lintPassed).toBe(true);
+      expect(result.testsPassed).toBe(true);
+      expect(runVerifyViaAgentActivity).toHaveBeenCalledTimes(1);
+      expect(runVerifyViaAgentActivity).toHaveBeenCalledWith({
+        workspacePath: '/ws/sub',
+        taskId: 't1',
+        timeoutMs: expect.any(Number),
+        maxAttempts: 3,
+        resumeSessionId: undefined,
+        customPrompt: undefined,
+      });
+      expect(mockActivities.runBuildChecksActivity).not.toHaveBeenCalled();
+      expect(mockActivities.runLintActivity).not.toHaveBeenCalled();
+    });
+
+    it('when verifyScript is set and script succeeds, returns allPassed without running build/lint', async () => {
+      const runVerifyScriptActivity = vi.fn().mockResolvedValue({
+        ok: true,
+        stdout: 'done',
+        stderr: '',
+      });
+      const activitiesWithScript: VerifyFixLoopActivities = {
+        ...mockActivities,
+        runVerifyScriptActivity,
+      };
+
+      const result = await verifyAndFixLoop(
+        {
+          agentWorkspacePath: '/ws',
+          taskId: 't1',
+          verifyScript: 'pnpm run ci',
+          maxAttempts: 3,
+        },
+        activitiesWithScript
+      );
+
+      expect(result.allPassed).toBe(true);
+      expect(result.buildPassed).toBe(true);
+      expect(result.lintPassed).toBe(true);
+      expect(runVerifyScriptActivity).toHaveBeenCalledTimes(1);
+      expect(runVerifyScriptActivity).toHaveBeenCalledWith({
+        workspacePath: '/ws',
+        script: 'pnpm run ci',
+        timeoutMs: expect.any(Number),
+      });
+      expect(mockActivities.runBuildChecksActivity).not.toHaveBeenCalled();
+      expect(mockActivities.runLintActivity).not.toHaveBeenCalled();
+    });
+
+    it('when verifyScript is set and script fails then passes on retry', async () => {
+      let scriptCalls = 0;
+      const runVerifyScriptActivity = vi.fn().mockImplementation(async () => {
+        scriptCalls++;
+        if (scriptCalls === 1) {
+          return { ok: false, stdout: '', stderr: 'error' };
+        }
+        return { ok: true, stdout: '', stderr: '' };
+      });
+      const activitiesWithScript: VerifyFixLoopActivities = {
+        ...mockActivities,
+        runVerifyScriptActivity,
+      };
+
+      const result = await verifyAndFixLoop(
+        {
+          agentWorkspacePath: '/ws',
+          taskId: 't1',
+          verifyScript: './scripts/verify.sh',
+          maxAttempts: 3,
+        },
+        activitiesWithScript
+      );
+
+      expect(result.allPassed).toBe(true);
+      expect(runVerifyScriptActivity).toHaveBeenCalledTimes(2);
+      expect(mockActivities.getAgentResponseActivity).toHaveBeenCalledTimes(1);
+    });
+
+    it('when verifyAgentPrompt is set and no script, calls runVerifyViaAgentActivity with customPrompt', async () => {
+      const runVerifyViaAgentActivity = vi.fn().mockResolvedValue({
+        allPassed: true,
+        buildPassed: true,
+        lintPassed: true,
+        testsPassed: true,
+        fixAttempts: 1,
+        fixedOnAttempt: 1,
+        lastErrors: undefined,
+        responseSummary: 'VERIFY_SUCCESS',
+      });
+      const activitiesWithAgent: VerifyFixLoopActivities = {
+        ...mockActivities,
+        runVerifyViaAgentActivity,
+      };
+
+      await verifyAndFixLoop(
+        {
+          agentWorkspacePath: '/ws',
+          taskId: 't1',
+          verifyAgentPrompt: 'Run tests and fix until green.',
+          maxAttempts: 3,
+        },
+        activitiesWithAgent
+      );
+
+      expect(runVerifyViaAgentActivity).toHaveBeenCalledTimes(1);
+      expect(runVerifyViaAgentActivity).toHaveBeenCalledWith(
+        expect.objectContaining({
+          workspacePath: '/ws',
+          taskId: 't1',
+          customPrompt: 'Run tests and fix until green.',
+        })
+      );
+      expect(mockActivities.runBuildChecksActivity).not.toHaveBeenCalled();
+    });
+
+    it('when verifyViaAgent is true but runVerifyViaAgentActivity not provided, runs normal static path', async () => {
+      vi.mocked(mockActivities.runBuildChecksActivity).mockResolvedValue({
+        ok: true,
+        steps: [
+          { label: 'npm run build', ok: true, stdout: '', stderr: '' },
+          { label: 'npm test', ok: true, stdout: '', stderr: '' },
+        ],
+      });
+      vi.mocked(mockActivities.runLintActivity).mockResolvedValue({
+        ok: true,
+        stdout: '',
+        stderr: '',
+      });
+
+      const result = await verifyAndFixLoop(
+        { agentWorkspacePath: '/ws', taskId: 't1', verifyViaAgent: true },
+        mockActivities
+      );
+
+      expect(result.allPassed).toBe(true);
+      expect(mockActivities.runBuildChecksActivity).toHaveBeenCalled();
+      expect(mockActivities.runLintActivity).toHaveBeenCalled();
+    });
   });
 });

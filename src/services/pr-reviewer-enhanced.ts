@@ -38,12 +38,14 @@ export interface EnhancedPRReviewResult extends PRReviewResult {
 
 export class EnhancedPRReviewerService {
   /**
-   * Perform comprehensive PR review using agent with GitHub MCP
+   * Perform comprehensive PR review using agent with GitHub MCP.
+   * Optional preReviewFindings (from ESLint/Semgrep) are injected into the prompt.
    */
   async reviewPullRequestWithAgent(
     repo: string,
     prNumber: number,
-    workspacePath: string
+    workspacePath: string,
+    preReviewFindings?: Array<{ tool: string; path: string; line: number; message: string; severity: string }>
   ): Promise<EnhancedPRReviewResult> {
     try {
       logger.info(`🔍 Starting comprehensive review of PR #${prNumber} using agent with GitHub MCP...`);
@@ -84,7 +86,7 @@ export class EnhancedPRReviewerService {
       }
 
       // Create comprehensive review prompt
-      const reviewPrompt = this.createReviewPrompt(repo, prNumber, todoCoverage);
+      const reviewPrompt = this.createReviewPrompt(repo, prNumber, todoCoverage, preReviewFindings);
       
       // Enhance prompt with GitHub MCP instructions
       const enhancedPrompt = enhancePromptWithGitHubMCP(reviewPrompt, repo, prNumber);
@@ -135,7 +137,8 @@ export class EnhancedPRReviewerService {
   private createReviewPrompt(
     repo: string,
     prNumber: number,
-    todoCoverage?: any
+    todoCoverage?: any,
+    preReviewFindings?: Array<{ tool: string; path: string; line: number; message: string; severity: string }>
   ): string {
     const [owner, repoName] = repo.split('/');
 
@@ -208,6 +211,20 @@ Each comment body must include:
   "inlineComments": [{ "path": "", "line": 0, "side": "RIGHT", "body": "" }]
 }
 \`\`\``);
+
+    // === PRE-REVIEW FINDINGS (conditional) ===
+    if (preReviewFindings && preReviewFindings.length > 0) {
+      const lines = [
+        `## Pre-review findings (${preReviewFindings.length} from static tools)`,
+        'Consider these when reviewing; you may cite or expand on them:',
+        '',
+        ...preReviewFindings.slice(0, 50).map((f) => `- **${f.tool}** \`${f.path}:${f.line}\` [${f.severity}] ${f.message}`),
+      ];
+      if (preReviewFindings.length > 50) {
+        lines.push(`\n... and ${preReviewFindings.length - 50} more.`);
+      }
+      sections.push(lines.join('\n'));
+    }
 
     // === TODO COVERAGE (conditional) ===
     if (todoCoverage && todoCoverage.totalTodos > 0) {

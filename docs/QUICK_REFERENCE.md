@@ -262,11 +262,12 @@ npm run cli status all
 npm run cli session new --workspace ./workspaces/my-project
 npm run cli session get <session-id> --workspace ./workspaces/my-project
 
-# Workspace: list, info, create, cleanup
+# Workspace: list, info, create, cleanup, verify-init
 npm run cli workspace list
 npm run cli workspace info --workspace ./workspaces/my-project
 npm run cli workspace create <path>
 npm run cli workspace cleanup --workspace ./workspaces/my-project
+npm run cli workspace verify-init [--workspace <path>] [--script <path-or-cmd>] [--agent-prompt "<text>"] [--detect]
 ```
 
 ### Backlog & Backlog Processor / قائمة المهام والمعالج
@@ -312,6 +313,7 @@ open http://localhost:8080
 - Temporal: `.env.temporal`
 - Package: `package.json`
 - TypeScript: `tsconfig.json`
+- Workspace automation & verify: `.opencode/project.json` (file-first; see [VERIFY_CONFIG.md](VERIFY_CONFIG.md))
 
 ---
 

@@ -202,6 +202,15 @@ export function buildWorkflowGuidanceLines(
     lines.push(`During-execution suggestion: ${s.duringExecution.join(' ')}`);
     lines.push(`Post-execution suggestion: ${s.postExecution.join(' ')}`);
   }
+  // For long tasks: commit, push, open PR from workspace template, then verify
+  if (!isShortTask) {
+    lines.push(
+      'BEFORE running verification, you MUST:',
+      '1. Commit your changes with a conventional commit message and push your branch.',
+      '2. If there is no pull request yet for this issue, open one. Find the PR template in your workspace (the project you are working in) — e.g. in .github/, repo root, or docs — and use it. Fill every section with your change details: summary, list of changed files, and how it addresses the issue. If the project has no template, write a clear PR description with those details.',
+      '3. Only after that, run the verification steps below.'
+    );
+  }
   lines.push(
     'BEFORE finishing your work, you MUST run these verification steps inside your workspace:',
     '1. Run `yarn build` (or the project build command) and fix any TypeScript/compilation errors.',
@@ -282,7 +291,7 @@ export function buildWorkflowGuidanceLinesResuming(
   const lines = [
     isShortTask
       ? 'Short task: commit directly (no PR).'
-      : 'Long task: continue pushing commits; PR already created or will be created.',
+      : 'Long task: commit, push, and open a PR from your workspace template with all change details if none exists; then run build + lint + test.',
   ];
   if (githubIssueNumber) {
     lines.push(`Reference issue #${githubIssueNumber} in commits.`);

@@ -39,6 +39,8 @@ RUN npm run build
 
 # Stage 2: Production
 # Base from cursur-cli:latest which contains all necessary tools
+# For full DevSecOps (security-scan, container-scan workflows), the base image
+# should also include: Semgrep, Trivy, Gitleaks. See docs/DEVSECOPS_TOOLCHAIN.md.
 FROM ghcr.io/morghim/numex-cursor-cli:latest AS production
 
 # Install Docker CLI (for sandbox builds — spawns sibling containers via mounted socket)

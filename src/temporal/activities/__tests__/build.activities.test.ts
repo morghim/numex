@@ -12,7 +12,7 @@ vi.mock('../../../utils/shell.js', () => ({
 }));
 
 // Import after mocks
-import { runBuildChecksActivity } from '../build.activities';
+import { runBuildChecksActivity, runVerifyScriptActivity } from '../build.activities';
 
 describe('Build Activities', () => {
   const workspacePath = process.cwd();
@@ -171,6 +171,44 @@ describe('Build Activities', () => {
 
       expect(result.ok).toBe(false);
       expect(result.steps[0].stderr).toContain('Command failed');
+    });
+  });
+
+  describe('runVerifyScriptActivity', () => {
+    it('should return ok true when script succeeds', async () => {
+      vi.mocked(shellUtil.execCommand).mockResolvedValue({
+        stdout: 'done',
+        stderr: '',
+      });
+
+      const result = await runVerifyScriptActivity({
+        workspacePath,
+        script: 'pnpm run ci',
+        timeoutMs: 60000,
+      });
+
+      expect(result.ok).toBe(true);
+      expect(result.stdout).toBe('done');
+      expect(result.stderr).toBe('');
+      expect(shellUtil.execCommand).toHaveBeenCalledWith(
+        'pnpm run ci',
+        expect.objectContaining({ cwd: workspacePath, timeoutMs: 60000 })
+      );
+    });
+
+    it('should return ok false when script fails', async () => {
+      vi.mocked(shellUtil.execCommand).mockRejectedValue(
+        Object.assign(new Error('exit 1'), { stdout: '', stderr: 'error' })
+      );
+
+      const result = await runVerifyScriptActivity({
+        workspacePath,
+        script: './scripts/verify.sh',
+        timeoutMs: 30000,
+      });
+
+      expect(result.ok).toBe(false);
+      expect(result.stderr).toContain('error');
     });
   });
 });

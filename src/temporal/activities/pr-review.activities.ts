@@ -3,6 +3,8 @@
  * Run enhanced PR review, verify submission, submit fallback review, mark command done.
  */
 
+import * as fs from 'fs';
+import * as path from 'path';
 import { logger } from '../../utils/logger.js';
 import { execCommand } from '../../utils/shell.js';
 import { githubService } from '../../services/github.js';
@@ -44,14 +46,107 @@ export interface PRReviewResultSerializable {
   };
 }
 
+/** Serializable pre-review finding (ESLint, Semgrep, etc.). */
+export interface PreReviewFinding {
+  tool: string;
+  path: string;
+  line: number;
+  message: string;
+  severity: string;
+}
+
+export interface PreReviewToolsResult {
+  findings: PreReviewFinding[];
+}
+
+/** Pre-review tools config (matches WorkspaceAutomationConfig.preReviewTools). */
+export interface PreReviewToolsOptions {
+  eslint?: boolean;
+  semgrep?: boolean;
+}
+
+/**
+ * Run pre-review tools (ESLint, Semgrep) in the snapshot and return serializable findings.
+ */
+export async function runPreReviewToolsActivity(
+  snapshotPath: string,
+  options: PreReviewToolsOptions
+): Promise<PreReviewToolsResult> {
+  const findings: PreReviewFinding[] = [];
+  if (!options.eslint && !options.semgrep) {
+    return { findings };
+  }
+
+  if (options.eslint) {
+    try {
+      const hasPackageJson = fs.existsSync(path.join(snapshotPath, 'package.json'));
+      const eslintCmd = hasPackageJson
+        ? 'npx eslint . --ext .ts,.tsx,.js,.jsx,.mjs,.cjs -f json --no-error-on-unmatched-pattern 2>/dev/null || true'
+        : 'npx eslint@8 . --ext .ts,.tsx,.js,.jsx -f json --no-error-on-unmatched-pattern 2>/dev/null || true';
+      const result = await execCommand(eslintCmd, { cwd: snapshotPath });
+      const stdout = result.stdout?.trim() || '';
+      if (stdout) {
+        let parsed: Array<{ filePath: string; messages: Array<{ line: number; message: string; severity: number }> }>;
+        try {
+          parsed = JSON.parse(stdout) as Array<{ filePath: string; messages: Array<{ line: number; message: string; severity: number }> }>;
+        } catch {
+          return { findings };
+        }
+        if (!Array.isArray(parsed)) parsed = [];
+        for (const file of parsed) {
+          const relPath = path.relative(snapshotPath, file.filePath) || file.filePath;
+          for (const m of file.messages || []) {
+            findings.push({
+              tool: 'eslint',
+              path: relPath,
+              line: m.line || 0,
+              message: m.message || '',
+              severity: m.severity === 2 ? 'error' : 'warning',
+            });
+          }
+        }
+      }
+    } catch (e) {
+      logger.warn('Pre-review ESLint failed (non-fatal)', { snapshotPath, error: e instanceof Error ? e.message : String(e) });
+    }
+  }
+
+  if (options.semgrep) {
+    try {
+      const result = await execCommand('semgrep scan --json --no-git-ignore . 2>/dev/null || true', { cwd: snapshotPath });
+      const stdout = result.stdout?.trim() || '';
+      if (stdout) {
+        const parsed = JSON.parse(stdout) as { results?: Array<{ path: string; start: { line: number }; extra: { message: string }; severity: string }> };
+        const results = parsed?.results || [];
+        for (const r of results) {
+          findings.push({
+            tool: 'semgrep',
+            path: path.relative(snapshotPath, r.path) || r.path,
+            line: r.start?.line ?? 0,
+            message: r.extra?.message ?? '',
+            severity: (r.severity || 'warning').toLowerCase(),
+          });
+        }
+      }
+    } catch (e) {
+      logger.warn('Pre-review Semgrep failed (non-fatal)', { snapshotPath, error: e instanceof Error ? e.message : String(e) });
+    }
+  }
+
+  logger.info(`Pre-review tools: ${findings.length} findings`, { snapshotPath, eslint: options.eslint, semgrep: options.semgrep });
+  return { findings };
+}
+
 /**
  * Run enhanced PR review with agent (GitHub MCP).
  * Returns serializable review result and agent start time for verification.
+ * Optional preReviewFindings are injected into the agent prompt.
  */
 export async function runPRReviewWithAgentActivity(
   repo: string,
   prNumber: number,
-  snapshotPath: string
+  snapshotPath: string,
+  preReviewFindings?: PreReviewFinding[]
 ): Promise<{ review: PRReviewResultSerializable; agentStartTime: number }> {
   logger.info(`🔨 [Activity] Running PR review with agent`);
   logger.info(`   Repo: ${repo}`);
@@ -60,7 +155,7 @@ export async function runPRReviewWithAgentActivity(
 
   const agentStartTime = Date.now();
   const { enhancedPRReviewer } = await import('../../services/pr-reviewer-enhanced.js');
-  const review = await enhancedPRReviewer.reviewPullRequestWithAgent(repo, prNumber, snapshotPath);
+  const review = await enhancedPRReviewer.reviewPullRequestWithAgent(repo, prNumber, snapshotPath, preReviewFindings);
 
   const serializable: PRReviewResultSerializable = {
     approved: review.approved,

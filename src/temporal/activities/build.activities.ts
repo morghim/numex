@@ -10,9 +10,11 @@
  *  - Monorepo-aware targeted build checks
  */
 
+import * as path from 'path';
 import { logger } from '../../utils/logger.js';
 import { execCommand } from '../../utils/shell.js';
 import { execMaybeInSandbox } from '../../utils/sandbox.js';
+import { getWorkspaceVerifyConfig } from '../../webhook/automation/workspace-config.js';
 import { detectBuildStrategy } from './build-strategies/index.js';
 import type { DetectedProject } from './build-strategies/index.js';
 
@@ -1110,4 +1112,64 @@ async function runWithTimeout<T>(p: Promise<T>, timeoutMs: number, label: string
   } finally {
     if (t) clearTimeout(t);
   }
+}
+
+// ─── runVerifyScriptActivity ──────────────────────────────────────────────────
+
+/**
+ * Run a workspace verify script or command. Used when .opencode/project.json sets verify.script.
+ * - If script looks like a path (./ or / or contains / without spaces), resolve relative to workspace and run with sh.
+ * - Otherwise run as a shell command in workspacePath.
+ */
+export async function runVerifyScriptActivity(input: {
+  workspacePath: string;
+  script: string;
+  timeoutMs: number;
+}): Promise<{ ok: boolean; stdout: string; stderr: string }> {
+  const { workspacePath, script, timeoutMs } = input;
+  logger.info('🔍 [Activity] Running verify script');
+  logger.info(`   Workspace: ${workspacePath}`);
+  logger.info(`   Script: ${script}`);
+
+  const isPathLike =
+    script.startsWith('./') ||
+    script.startsWith('/') ||
+    (!script.includes(' ') && script.includes('/'));
+  const cmd = isPathLike ? `sh "${path.resolve(workspacePath, script)}"` : script;
+
+  try {
+    const res = await runWithTimeout(
+      execCommand(cmd, { cwd: workspacePath, timeoutMs }),
+      timeoutMs,
+      'verify script'
+    );
+    const stdout = res.stdout ?? '';
+    const stderr = res.stderr ?? '';
+    logger.info('✅ [Activity] Verify script completed successfully');
+    return { ok: true, stdout, stderr };
+  } catch (e: unknown) {
+    const err = e as Error & { stdout?: string; stderr?: string };
+    const stdout = typeof err?.stdout === 'string' ? err.stdout : '';
+    const stderr = typeof err?.stderr === 'string' ? err.stderr : (e instanceof Error ? e.message : String(e));
+    logger.error('❌ [Activity] Verify script failed');
+    return { ok: false, stdout, stderr };
+  }
+}
+
+// ─── getWorkspaceVerifyConfigActivity ────────────────────────────────────────
+
+/**
+ * Load verify config for a workspace (file-first: .opencode/project.json then DB).
+ * Used by agent-coordination workflow before the verify-fix loop.
+ */
+export async function getWorkspaceVerifyConfigActivity(
+  workspacePath: string
+): Promise<{ verifyScript?: string; verifyAgentPrompt?: string | null }> {
+  logger.info('🔍 [Activity] Getting workspace verify config');
+  logger.info(`   Workspace: ${workspacePath}`);
+  const verify = await getWorkspaceVerifyConfig(workspacePath);
+  return {
+    verifyScript: verify?.script,
+    verifyAgentPrompt: verify?.agentPrompt ?? undefined,
+  };
 }

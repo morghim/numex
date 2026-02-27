@@ -166,6 +166,7 @@ async function run() {
       // Agent activities
       spawnAgent: agentActivities.spawnAgentActivity,
       getAgentResponseActivity: agentActivities.getAgentResponseActivity,
+      runVerifyViaAgentActivity: agentActivities.runVerifyViaAgentActivity,
       matchAgentToTaskActivity: agentActivities.matchAgentToTaskActivity,
       getAgentByTypeActivity: agentActivities.getAgentByTypeActivity,
       // Agent Workspace activities
@@ -222,6 +223,8 @@ async function run() {
       runLintActivity: buildActivities.runLintActivity,
       getBuildStrategyInfoActivity: buildActivities.getBuildStrategyInfoActivity,
       getEffectiveWorkspacePathActivity: buildActivities.getEffectiveWorkspacePathActivity,
+      getWorkspaceVerifyConfigActivity: buildActivities.getWorkspaceVerifyConfigActivity,
+      runVerifyScriptActivity: buildActivities.runVerifyScriptActivity,
       // Todo activities
       createTodosFromPlanActivity: todoActivities.createTodosFromPlanActivity,
       getPendingTodosActivity: todoActivities.getPendingTodosActivity,

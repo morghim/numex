@@ -17,6 +17,16 @@ export interface VerifyFixLoopParams {
   strategyInfo?: BuildStrategyInfo | null;
   /** When set, build and lint run in this path (e.g. subdir with package.json) instead of agentWorkspacePath. */
   effectiveWorkspacePath?: string;
+  /** When true, use agent to run build/lint/test (runVerifyViaAgentActivity) instead of static commands. */
+  verifyViaAgent?: boolean;
+  /** When set, run this script for verification instead of build+lint or agent. From .opencode/project.json verify.script. */
+  verifyScript?: string | null;
+  /** When no script and agent verify is used, this prompt is passed to the agent. From .opencode/project.json verify.agentPrompt. */
+  verifyAgentPrompt?: string | null;
+  /** Timeout for build step (ms). Overrides default when provided. */
+  buildTimeoutMs?: number;
+  /** Timeout for lint step (ms). Overrides default when provided. */
+  lintTimeoutMs?: number;
 }
 
 export interface VerifyFixResult {
@@ -29,8 +39,8 @@ export interface VerifyFixResult {
   lastErrors?: string;
 }
 
-const BUILD_TIMEOUT_MS = 10 * 60 * 1000;
-const LINT_TIMEOUT_MS = 5 * 60 * 1000;
+const DEFAULT_BUILD_TIMEOUT_MS = 10 * 60 * 1000;
+const DEFAULT_LINT_TIMEOUT_MS = 5 * 60 * 1000;
 const AGENT_FIX_TIMEOUT_MS = 10 * 60 * 1000;
 const ERROR_TRUNCATE = 3000;
 
@@ -58,11 +68,39 @@ export type CommitAndPushFn = (
   githubIssueNumber?: number
 ) => Promise<{ committed: boolean; pushed: boolean; commitMessage?: string; branch?: string }>;
 
+export type RunVerifyViaAgentFn = (input: {
+  workspacePath: string;
+  taskId?: string;
+  timeoutMs?: number;
+  maxAttempts?: number;
+  resumeSessionId?: string;
+  customPrompt?: string | null;
+}) => Promise<{
+  allPassed: boolean;
+  buildPassed: boolean;
+  lintPassed: boolean;
+  testsPassed: boolean;
+  fixAttempts: number;
+  fixedOnAttempt?: number;
+  lastErrors?: string;
+  responseSummary?: string;
+}>;
+
+export type RunVerifyScriptFn = (input: {
+  workspacePath: string;
+  script: string;
+  timeoutMs: number;
+}) => Promise<{ ok: boolean; stdout: string; stderr: string }>;
+
 export interface VerifyFixLoopActivities {
   runBuildChecksActivity: RunBuildChecksFn;
   runLintActivity: RunLintFn;
   getAgentResponseActivity: GetAgentResponseFn;
   commitAndPushTodoChangesActivity: CommitAndPushFn;
+  /** Required when verifyViaAgent is true. */
+  runVerifyViaAgentActivity?: RunVerifyViaAgentFn;
+  /** Required when verifyScript is set. */
+  runVerifyScriptActivity?: RunVerifyScriptFn;
 }
 
 export async function verifyAndFixLoop(
@@ -70,8 +108,133 @@ export async function verifyAndFixLoop(
   activities: VerifyFixLoopActivities
 ): Promise<VerifyFixResult> {
   const maxAttempts = params.maxAttempts ?? 3;
-  const { agentWorkspacePath, taskId, resumeSessionId, effectiveWorkspacePath } = params;
+  const {
+    agentWorkspacePath,
+    taskId,
+    resumeSessionId,
+    effectiveWorkspacePath,
+    verifyViaAgent,
+    verifyScript,
+    verifyAgentPrompt,
+  } = params;
   const buildLintPath = effectiveWorkspacePath ?? agentWorkspacePath;
+  const buildTimeoutMs = params.buildTimeoutMs ?? DEFAULT_BUILD_TIMEOUT_MS;
+  const lintTimeoutMs = params.lintTimeoutMs ?? DEFAULT_LINT_TIMEOUT_MS;
+  const verifyScriptTimeoutMs = buildTimeoutMs + lintTimeoutMs;
+
+  // 1. Script path: run verify script (with fix-and-retry on failure)
+  if (
+    typeof verifyScript === 'string' &&
+    verifyScript.trim().length > 0 &&
+    activities.runVerifyScriptActivity
+  ) {
+    log.info('Verify-fix loop: using verify script', { taskId, buildLintPath, script: verifyScript.trim() });
+    let fixAttempts = 0;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      const scriptResult = await activities.runVerifyScriptActivity({
+        workspacePath: buildLintPath,
+        script: verifyScript.trim(),
+        timeoutMs: verifyScriptTimeoutMs,
+      });
+      if (scriptResult.ok) {
+        log.info('Verify-fix loop: verify script passed', { taskId, attempt });
+        return {
+          allPassed: true,
+          buildPassed: true,
+          lintPassed: true,
+          testsPassed: true,
+          fixAttempts,
+          fixedOnAttempt: attempt > 1 ? attempt : undefined,
+        };
+      }
+      const lastErrors = [scriptResult.stdout, scriptResult.stderr].filter(Boolean).join('\n\n');
+      if (attempt >= maxAttempts) {
+        log.warn('Verify-fix loop: verify script failed, max attempts reached', { taskId, attempt });
+        return {
+          allPassed: false,
+          buildPassed: false,
+          lintPassed: false,
+          testsPassed: false,
+          fixAttempts: attempt,
+          lastErrors: truncateText(lastErrors, ERROR_TRUNCATE),
+        };
+      }
+      const fixPrompt = [
+        `Verification script failed (attempt ${attempt}/${maxAttempts}). Fix the issues below.`,
+        'Apply minimal code changes. The workflow will re-run the verify script after you finish.',
+        '',
+        '### Output',
+        '```',
+        truncateText(lastErrors, ERROR_TRUNCATE),
+        '```',
+        '',
+        'STRICT RULE: You MUST ONLY edit files inside your workspace. Never cd out of it.',
+      ].join('\n');
+      log.info('Verify-fix loop: sending fix prompt to agent after script failure', { taskId, attempt });
+      try {
+        await activities.getAgentResponseActivity(fixPrompt, agentWorkspacePath, {
+          resumeSessionId,
+          timeout: AGENT_FIX_TIMEOUT_MS,
+          modelStage: 'coding',
+          taskId,
+        });
+      } catch {
+        // non-fatal
+      }
+      try {
+        await activities.commitAndPushTodoChangesActivity(
+          agentWorkspacePath,
+          `chore: verify-fix attempt ${attempt} for task ${taskId}`,
+          taskId,
+          undefined
+        );
+      } catch {
+        // non-fatal
+      }
+      fixAttempts++;
+    }
+    return {
+      allPassed: false,
+      buildPassed: false,
+      lintPassed: false,
+      testsPassed: false,
+      fixAttempts: maxAttempts,
+      lastErrors: 'Max attempts reached',
+    };
+  }
+
+  // 2. Agent path: use runVerifyViaAgentActivity (with optional custom prompt)
+  const useAgentVerify =
+    verifyViaAgent === true || (typeof verifyAgentPrompt === 'string' && verifyAgentPrompt.trim().length > 0);
+  if (useAgentVerify && activities.runVerifyViaAgentActivity) {
+    log.info('Verify-fix loop: using agent verification', {
+      taskId,
+      buildLintPath,
+      customPrompt: typeof verifyAgentPrompt === 'string' && verifyAgentPrompt.trim().length > 0,
+    });
+    const result = await activities.runVerifyViaAgentActivity({
+      workspacePath: buildLintPath,
+      taskId,
+      timeoutMs: verifyScriptTimeoutMs,
+      maxAttempts,
+      resumeSessionId,
+      customPrompt:
+        typeof verifyAgentPrompt === 'string' && verifyAgentPrompt.trim().length > 0
+          ? verifyAgentPrompt.trim()
+          : undefined,
+    });
+    return {
+      allPassed: result.allPassed,
+      buildPassed: result.buildPassed,
+      lintPassed: result.lintPassed,
+      testsPassed: result.testsPassed,
+      fixAttempts: result.fixAttempts,
+      fixedOnAttempt: result.fixedOnAttempt,
+      lastErrors: result.lastErrors,
+    };
+  }
+
+  // 3. Static path: run build + lint, on failure send to agent and retry
   let fixAttempts = 0;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -86,11 +249,11 @@ export async function verifyAndFixLoop(
       activities.runBuildChecksActivity({
         workspacePath: buildLintPath,
         mode: 'tests-full',
-        timeoutMs: BUILD_TIMEOUT_MS,
+        timeoutMs: buildTimeoutMs,
       }),
       activities.runLintActivity({
         workspacePath: buildLintPath,
-        timeoutMs: LINT_TIMEOUT_MS,
+        timeoutMs: lintTimeoutMs,
       }),
     ]);
 

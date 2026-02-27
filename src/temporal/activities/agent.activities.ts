@@ -130,6 +130,113 @@ export async function getAgentResponseActivity(
   }
 }
 
+const VERIFY_VIA_AGENT_DEFAULT_TIMEOUT_MS = 10 * 60 * 1000;
+const VERIFY_VIA_AGENT_MAX_ATTEMPTS = 3;
+
+/** Result of runVerifyViaAgentActivity: same shape as verify-fix loop for drop-in use. */
+export interface RunVerifyViaAgentResult {
+  allPassed: boolean;
+  buildPassed: boolean;
+  lintPassed: boolean;
+  testsPassed: boolean;
+  fixAttempts: number;
+  fixedOnAttempt?: number;
+  lastErrors?: string;
+  responseSummary?: string;
+}
+
+/**
+ * Run verification via agent: agent runs build/lint/test (no static commands) and fixes until pass or max attempts.
+ * Use when verifyViaAgent feature flag is on. Returns result compatible with verify-fix loop.
+ */
+export async function runVerifyViaAgentActivity(input: {
+  workspacePath: string;
+  taskId?: string;
+  timeoutMs?: number;
+  maxAttempts?: number;
+  resumeSessionId?: string;
+  /** When set, use this prompt instead of the default verify prompt. */
+  customPrompt?: string | null;
+}): Promise<RunVerifyViaAgentResult> {
+  const {
+    workspacePath,
+    taskId,
+    timeoutMs = VERIFY_VIA_AGENT_DEFAULT_TIMEOUT_MS,
+    maxAttempts = VERIFY_VIA_AGENT_MAX_ATTEMPTS,
+    resumeSessionId,
+    customPrompt,
+  } = input;
+
+  logger.info('🔍 [Activity] runVerifyViaAgentActivity started', {
+    workspacePath,
+    taskId: taskId ?? 'none',
+    timeoutMs,
+    maxAttempts,
+  });
+
+  const defaultPrompt = [
+    'Your job: ensure this project is in a good state.',
+    '',
+    '1. Run whatever commands this project uses to build, lint, and test (e.g. npm run build, npm run lint, npm test, or the equivalent for this repo).',
+    `2. If any command fails, fix the code and re-run until everything passes, or you have tried up to ${maxAttempts} times.`,
+    '3. When done, reply with exactly one of:',
+    '   - VERIFY_SUCCESS',
+    '   - VERIFY_FAILED: <short reason>',
+    '',
+    'STRICT RULE: You MUST ONLY edit files and run commands inside this workspace. Never cd out of it.',
+  ].join('\n');
+
+  const prompt =
+    typeof customPrompt === 'string' && customPrompt.trim().length > 0 ? customPrompt.trim() : defaultPrompt;
+
+  try {
+    const response = await agentRuntimeRouter.spawnAgentAndCollectResponse(
+      prompt,
+      workspacePath,
+      {
+        resumeSessionId,
+        timeout: timeoutMs,
+        stage: 'coding' as ModelStage,
+        taskId,
+      }
+    );
+
+    const responseText = typeof response === 'string' ? response : response.text ?? '';
+    const upper = responseText.trim().toUpperCase();
+    const success = upper.includes('VERIFY_SUCCESS');
+    const failedMatch = /VERIFY_FAILED:\s*(.+)/i.exec(responseText);
+    const lastErrors = failedMatch ? failedMatch[1].trim() : (success ? undefined : responseText.slice(-2000));
+
+    logger.info('✅ [Activity] runVerifyViaAgentActivity completed', {
+      allPassed: success,
+      responseLength: responseText.length,
+    });
+
+    return {
+      allPassed: success,
+      buildPassed: success,
+      lintPassed: success,
+      testsPassed: success,
+      fixAttempts: 1,
+      fixedOnAttempt: success ? 1 : undefined,
+      lastErrors: success ? undefined : (lastErrors ?? 'Agent did not report VERIFY_SUCCESS or VERIFY_FAILED'),
+      responseSummary: responseText.slice(0, 500),
+    };
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : String(error);
+    logger.error('❌ [Activity] runVerifyViaAgentActivity failed', { error: msg });
+    return {
+      allPassed: false,
+      buildPassed: false,
+      lintPassed: false,
+      testsPassed: false,
+      fixAttempts: 1,
+      lastErrors: msg,
+      responseSummary: undefined,
+    };
+  }
+}
+
 /**
  * Match agent to task
  */
