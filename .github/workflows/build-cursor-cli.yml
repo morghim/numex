@@ -30,13 +30,21 @@ env:
 jobs:
   build-and-publish:
     name: Build and Publish Cursor CLI
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     permissions:
       contents: read
       packages: write
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+
+      - name: Cache node modules
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: cursor-cli-node-${{ runner.os }}-${{ hashFiles('**/package-lock.json') }}
+          restore-keys: |
+            cursor-cli-node-${{ runner.os }}-
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
