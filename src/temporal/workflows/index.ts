@@ -19,3 +19,6 @@ export { subagentOrchestrationWorkflow } from './subagent.workflow.js';
 export { planningWorkflow } from './planning.workflow.js';
 export { checkTestsWorkflow } from './check-tests.workflow.js';
 export { validateImplementationWorkflow } from './validate-implementation.workflow.js';
+export { securityScanWorkflow, secretsScanOnPushWorkflow } from './security-scan.workflow.js';
+export { dependencyAuditWorkflow } from './dependency-audit.workflow.js';
+export { containerScanWorkflow } from './container-scan.workflow.js';

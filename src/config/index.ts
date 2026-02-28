@@ -86,6 +86,14 @@ export const config = {
   learningPatternThreshold: parseInt(process.env.LEARNING_PATTERN_THRESHOLD || '3', 10),
   learningRuleThreshold: parseInt(process.env.LEARNING_RULE_THRESHOLD || '3', 10),
 
+  // Sandbox builds: run build/test/lint inside Docker containers with the correct language runtime.
+  // Opt-in — default false so existing deployments are unaffected.
+  enableSandboxBuilds: process.env.ENABLE_SANDBOX_BUILDS === 'true',
+  // Verify-fix: when true, use agent to run build/lint/test and fix (general prompt). When false, use static runBuildChecksActivity + runLintActivity.
+  verifyViaAgent: process.env.VERIFY_VIA_AGENT === 'true',
+  // Optional: Docker network for sandbox containers (default 'none' = no network access)
+  sandboxNetwork: process.env.SANDBOX_NETWORK || 'none',
+
   // Prompt token budgets (config-driven for tuning without deploy)
   promptTokenBudget: {
     default: parseInt(process.env.PROMPT_TOKEN_BUDGET_DEFAULT || '6000', 10),

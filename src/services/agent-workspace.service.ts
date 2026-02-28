@@ -8,7 +8,9 @@ import { promises as fs } from 'fs';
 import { logger } from '../utils/logger.js';
 import * as path from 'path';
 import { execCommand, escapeShell } from '../utils/shell.js';
+import { execMaybeInSandbox } from '../utils/sandbox.js';
 import { config } from '../config/index.js';
+import { detectBuildStrategy } from '../temporal/activities/build-strategies/index.js';
 import {
   createWorktree,
   removeWorktree,
@@ -45,9 +47,39 @@ async function enableCorepackIfNeeded(workspacePath: string): Promise<void> {
  * Detect the package manager and install dependencies in a workspace.
  * Tries yarn (frozen-lockfile), then pnpm, then npm based on lock files present.
  * Enables Corepack when the project declares a packageManager field.
+ * When sandbox builds are enabled, install runs inside the strategy's Docker image.
  */
 async function installDependencies(workspacePath: string): Promise<void> {
-  // Check if package.json exists — skip if not a Node project
+  // Detect strategy for sandbox image resolution
+  const detected = await detectBuildStrategy(workspacePath);
+  const dockerImage = detected?.strategy.dockerImage?.(detected.context) ?? null;
+
+  // Handle non-Node strategies (Flutter, PHP)
+  if (detected && detected.strategy.name === 'flutter') {
+    logger.info(`   📦 Installing Flutter dependencies`);
+    try {
+      await execMaybeInSandbox('flutter pub get', workspacePath, dockerImage, { allowNetwork: true });
+      logger.info(`   ✅ Flutter dependencies installed`);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      logger.warn(`   ⚠️ flutter pub get failed (non-fatal): ${msg}`);
+    }
+    return;
+  }
+
+  if (detected && detected.strategy.name === 'composer') {
+    logger.info(`   📦 Installing Composer dependencies`);
+    try {
+      await execMaybeInSandbox('composer install --no-interaction', workspacePath, dockerImage, { allowNetwork: true });
+      logger.info(`   ✅ Composer dependencies installed`);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      logger.warn(`   ⚠️ composer install failed (non-fatal): ${msg}`);
+    }
+    return;
+  }
+
+  // Node.js path: check for package.json
   try {
     await fs.access(path.join(workspacePath, 'package.json'));
   } catch {
@@ -74,22 +106,20 @@ async function installDependencies(workspacePath: string): Promise<void> {
 
   logger.info(`   📦 Installing dependencies: ${installCmd}`);
   try {
-    await execCommand(installCmd, { cwd: workspacePath });
+    await execMaybeInSandbox(installCmd, workspacePath, dockerImage, { allowNetwork: true });
     logger.info(`   ✅ Dependencies installed successfully`);
   } catch (error: unknown) {
     const msg = error instanceof Error ? error.message : String(error);
-    // Try without frozen-lockfile as fallback (lock file might be out of sync)
     logger.warn(`   ⚠️ Install failed with frozen lockfile, retrying without: ${msg}`);
     const fallbackCmd = installCmd
       .replace(' --frozen-lockfile', '')
       .replace(' ci', ' install');
     try {
-      await execCommand(fallbackCmd, { cwd: workspacePath });
+      await execMaybeInSandbox(fallbackCmd, workspacePath, dockerImage, { allowNetwork: true });
       logger.info(`   ✅ Dependencies installed (fallback)`);
     } catch (fallbackError: unknown) {
       const fallbackMsg = fallbackError instanceof Error ? fallbackError.message : String(fallbackError);
       logger.error(`   ❌ Dependency install failed: ${fallbackMsg}`);
-      // Don't throw — let the build step report the actual error
     }
   }
 }

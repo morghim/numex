@@ -15,6 +15,8 @@ export interface PRReviewWorkflowInput {
   workspacePath: string;
   /** Optional: for idempotency / command run tracking */
   commandKey?: string;
+  /** Optional: run ESLint/Semgrep before agent and inject findings into prompt */
+  preReviewTools?: { eslint?: boolean; semgrep?: boolean };
 }
 
 export interface PRReviewWorkflowOutput {
@@ -41,6 +43,7 @@ const { cleanupWorkspaceSnapshotActivity } = proxyActivities<typeof fileActiviti
 
 const {
   runPRReviewWithAgentActivity,
+  runPreReviewToolsActivity,
   verifyPRReviewSubmissionActivity,
   submitPRReviewActivity,
   markCommandRunDoneActivity,
@@ -272,11 +275,27 @@ export async function prReviewWorkflow(input: PRReviewWorkflowInput): Promise<PR
       log.warn('⚠️ [Workflow] Learned context injection failed (non-fatal)', { error: msg });
     }
 
+    let preReviewFindings: prReviewActivities.PreReviewFinding[] = [];
+    if (input.preReviewTools && (input.preReviewTools.eslint || input.preReviewTools.semgrep)) {
+      try {
+        log.info('🔍 [Workflow] Step 4d: Running pre-review tools', input.preReviewTools);
+        const preResult = await runPreReviewToolsActivity(snapshotPath, input.preReviewTools);
+        preReviewFindings = preResult.findings || [];
+        if (preReviewFindings.length > 0) {
+          log.info('📋 [Workflow] Pre-review findings', { count: preReviewFindings.length });
+        }
+      } catch (preErr: unknown) {
+        const msg = preErr instanceof Error ? preErr.message : String(preErr);
+        log.warn('⚠️ [Workflow] Pre-review tools failed (non-fatal)', { error: msg });
+      }
+    }
+
     log.info('🤖 [Workflow] Step 5: Running PR review with agent');
     const { review, agentStartTime } = await runPRReviewWithAgentActivity(
       input.repo,
       input.prNumber,
-      snapshotPath
+      snapshotPath,
+      preReviewFindings.length > 0 ? preReviewFindings : undefined
     );
 
     const reviewEvent = review.approved ? ('APPROVE' as const) : ('REQUEST_CHANGES' as const);

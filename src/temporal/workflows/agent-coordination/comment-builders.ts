@@ -68,6 +68,15 @@ export function buildCompletionComment(options: {
   responseSnippet?: string;
   /** Optional: build/lint/test checks summary for completion comment */
   checks?: { ran: boolean; buildPassed?: boolean; testsPassed?: boolean; lintPassed?: boolean };
+  /** Optional: verify-fix loop result (fix attempts, fixed on attempt) */
+  verifyFixResult?: {
+    allPassed: boolean;
+    buildPassed: boolean;
+    lintPassed: boolean;
+    testsPassed: boolean;
+    fixAttempts: number;
+    fixedOnAttempt?: number;
+  };
 }): string {
   const mode = options.isShortTask ? 'Short task (commit only)' : 'Long task (PR after first commit)';
   const prLine = options.prInfo
@@ -78,31 +87,38 @@ export function buildCompletionComment(options: {
 
   const details = options.responseSnippet ? `- Notes: ${options.responseSnippet}` : undefined;
 
+  const vf = options.verifyFixResult;
+  const checksSource = vf ?? options.checks;
   const checksLine =
-    options.checks?.ran &&
-    (options.checks.buildPassed !== undefined ||
-      options.checks.lintPassed !== undefined ||
-      options.checks.testsPassed !== undefined)
+    (vf != null || (options.checks?.ran &&
+      (options.checks.buildPassed !== undefined ||
+        options.checks.lintPassed !== undefined ||
+        options.checks.testsPassed !== undefined)))
       ? [
           '- Checks:',
-          options.checks.buildPassed !== undefined
-            ? options.checks.buildPassed
+          (checksSource?.buildPassed !== undefined || vf?.buildPassed !== undefined)
+            ? (vf ? vf.buildPassed : options.checks?.buildPassed)
               ? 'build ✅'
               : 'build ❌'
             : null,
-          options.checks.lintPassed !== undefined
-            ? options.checks.lintPassed
+          (checksSource?.lintPassed !== undefined || vf?.lintPassed !== undefined)
+            ? (vf ? vf.lintPassed : options.checks?.lintPassed)
               ? 'lint ✅'
               : 'lint ❌'
             : null,
-          options.checks.testsPassed !== undefined
-            ? options.checks.testsPassed
+          (checksSource?.testsPassed !== undefined || vf?.testsPassed !== undefined)
+            ? (vf ? vf.testsPassed : options.checks?.testsPassed)
               ? 'tests ✅'
               : 'tests ❌'
             : null,
         ]
           .filter(Boolean)
           .join(' ')
+      : undefined;
+
+  const fixAttemptsLine =
+    vf != null && vf.fixAttempts > 0
+      ? `- Verify-fix: ${vf.fixedOnAttempt != null ? `fixed on attempt ${vf.fixedOnAttempt}` : `${vf.fixAttempts} attempt(s)`}`
       : undefined;
 
   return [
@@ -113,6 +129,7 @@ export function buildCompletionComment(options: {
     `- Mode: ${mode}`,
     prLine,
     checksLine,
+    fixAttemptsLine,
     details,
   ]
     .filter(Boolean)
@@ -185,6 +202,23 @@ export function buildWorkflowGuidanceLines(
     lines.push(`During-execution suggestion: ${s.duringExecution.join(' ')}`);
     lines.push(`Post-execution suggestion: ${s.postExecution.join(' ')}`);
   }
+  // For long tasks: commit, push, open PR from workspace template, then verify
+  if (!isShortTask) {
+    lines.push(
+      'BEFORE running verification, you MUST:',
+      '1. Commit your changes with a conventional commit message and push your branch.',
+      '2. If there is no pull request yet for this issue, open one. Find the PR template in your workspace (the project you are working in) — e.g. in .github/, repo root, or docs — and use it. Fill every section with your change details: summary, list of changed files, and how it addresses the issue. If the project has no template, write a clear PR description with those details.',
+      '3. Only after that, run the verification steps below.'
+    );
+  }
+  lines.push(
+    'BEFORE finishing your work, you MUST run these verification steps inside your workspace:',
+    '1. Run `yarn build` (or the project build command) and fix any TypeScript/compilation errors.',
+    '2. Run `yarn lint` (or the project lint command) and fix any lint errors.',
+    '3. Run `yarn test` (or the project test command) and fix any failing tests.',
+    'Only consider your work complete when build, lint, and tests all pass.',
+    'Do NOT skip verification. Do NOT leave broken builds for later.'
+  );
   return lines;
 }
 
@@ -257,10 +291,11 @@ export function buildWorkflowGuidanceLinesResuming(
   const lines = [
     isShortTask
       ? 'Short task: commit directly (no PR).'
-      : 'Long task: continue pushing commits; PR already created or will be created.',
+      : 'Long task: commit, push, and open a PR from your workspace template with all change details if none exists; then run build + lint + test.',
   ];
   if (githubIssueNumber) {
     lines.push(`Reference issue #${githubIssueNumber} in commits.`);
   }
+  lines.push('Before finishing: run build + lint + test, fix any errors.');
   return lines;
 }

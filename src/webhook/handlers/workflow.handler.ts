@@ -78,6 +78,7 @@ export async function startAgentWorkflowForIssue(
   const { createTemporalClient } = await import('../../temporal/client.js');
   const { agentCoordinationWorkflow } = await import('../../temporal/workflows/index.js');
   const { getTemporalConfig, getTemporalTimeoutConfig } = await import('../../config/temporal.config.js');
+  const { getWorkspaceAutomationConfig } = await import('../automation/workspace-config.js');
 
   const temporalClient = await createTemporalClient();
   const temporalCfg = getTemporalConfig();
@@ -98,6 +99,9 @@ export async function startAgentWorkflowForIssue(
     issueNum,
   });
 
+  const workspaceAutomation = await getWorkspaceAutomationConfig(projectWorkspacePath);
+  const verifyViaAgent = workspaceAutomation.verifyViaAgent === true || config.verifyViaAgent === true;
+
   await temporalClient.workflow.start(agentCoordinationWorkflow, {
     taskQueue: temporalCfg.taskQueue,
     workflowId,
@@ -111,6 +115,9 @@ export async function startAgentWorkflowForIssue(
         triggerCommand,
         agentActivityTimeoutMs: temporalTimeouts.agentActivityTimeoutMs,
         agentProcessTimeoutMs: temporalTimeouts.agentProcessTimeoutMs,
+        buildTimeoutMs: temporalTimeouts.verifyBuildTimeoutMs,
+        lintTimeoutMs: temporalTimeouts.verifyLintTimeoutMs,
+        verifyViaAgent,
       },
     ],
   });

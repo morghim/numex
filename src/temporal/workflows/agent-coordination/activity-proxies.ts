@@ -72,6 +72,11 @@ export const buildLearnedContextActivity = learningProxies.buildLearnedContextAc
 const buildProxies = proxyActivities<typeof buildActivities>({ ...workflowOptions.long12mRetry1 });
 export const runBuildChecksActivity = buildProxies.runBuildChecksActivity;
 export const runLintActivity = buildProxies.runLintActivity;
+export const getBuildStrategyInfoActivity = buildProxies.getBuildStrategyInfoActivity;
+export const getEffectiveWorkspacePathActivity = buildProxies.getEffectiveWorkspacePathActivity;
+export const getWorkspaceVerifyConfigActivity = buildProxies.getWorkspaceVerifyConfigActivity;
+export const runVerifyScriptActivity = buildProxies.runVerifyScriptActivity;
+export const getChangedFilesActivity = buildProxies.getChangedFilesActivity;
 
 const kpiProxies = proxyActivities<typeof kpiActivities>({ ...workflowOptions.short1mNoRetry });
 export const recordTaskOutcomeKpiActivity = kpiProxies.recordTaskOutcomeKpiActivity;

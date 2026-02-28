@@ -38,7 +38,12 @@ vi.mock('../../../temporal/workflows/index.js', () => ({
 
 vi.mock('../../../config/temporal.config.js', () => ({
   getTemporalConfig: () => ({ taskQueue: 'test-queue' }),
-  getTemporalTimeoutConfig: () => ({ agentActivityTimeoutMs: 60000, agentProcessTimeoutMs: 300000 }),
+  getTemporalTimeoutConfig: () => ({
+    agentActivityTimeoutMs: 60000,
+    agentProcessTimeoutMs: 300000,
+    verifyBuildTimeoutMs: 600000,
+    verifyLintTimeoutMs: 300000,
+  }),
 }));
 
 vi.mock('../../../utils/logger.js', () => ({

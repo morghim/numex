@@ -74,6 +74,7 @@ async function testAgentWorkspaces() {
         let agentWorkspace = await agentWorkspaceService.getAgentWorkspace(
           workspacePath,
           agent.id,
+          agent.type,
           task.id
         );
         

@@ -15,6 +15,10 @@ export interface TemporalConfig {
 export interface TemporalTimeoutConfig {
   agentActivityTimeoutMs: number;
   agentProcessTimeoutMs: number;
+  /** Verify-fix loop: build step timeout (ms). Default 10 min. */
+  verifyBuildTimeoutMs: number;
+  /** Verify-fix loop: lint step timeout (ms). Default 5 min. */
+  verifyLintTimeoutMs: number;
 }
 
 /**
@@ -51,6 +55,8 @@ export interface TemporalWorkerScalingConfig {
 
 const DEFAULT_AGENT_ACTIVITY_TIMEOUT_MS = 10 * 60 * 1000;
 const DEFAULT_AGENT_PROCESS_TIMEOUT_MS = 10 * 60 * 1000;
+const DEFAULT_VERIFY_BUILD_TIMEOUT_MS = 10 * 60 * 1000;
+const DEFAULT_VERIFY_LINT_TIMEOUT_MS = 5 * 60 * 1000;
 
 function parseTimeoutMs(value: string | undefined, fallback: number): number {
   const parsed = Number(value);
@@ -85,6 +91,14 @@ export function getTemporalTimeoutConfig(): TemporalTimeoutConfig {
     agentProcessTimeoutMs: parseTimeoutMs(
       process.env.TEMPORAL_AGENT_PROCESS_TIMEOUT_MS,
       DEFAULT_AGENT_PROCESS_TIMEOUT_MS
+    ),
+    verifyBuildTimeoutMs: parseTimeoutMs(
+      process.env.VERIFY_BUILD_TIMEOUT_MS,
+      DEFAULT_VERIFY_BUILD_TIMEOUT_MS
+    ),
+    verifyLintTimeoutMs: parseTimeoutMs(
+      process.env.VERIFY_LINT_TIMEOUT_MS,
+      DEFAULT_VERIFY_LINT_TIMEOUT_MS
     ),
   };
 }

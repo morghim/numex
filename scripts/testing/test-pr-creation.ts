@@ -97,6 +97,7 @@ async function testPRCreation() {
       const agentWorkspace = await agentWorkspaceService.getAgentWorkspace(
         workspacePath,
         task.agent.id,
+        task.agent.type,
         task.id
       );
 

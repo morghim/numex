@@ -17,6 +17,8 @@ vi.mock('../../../config/temporal.config.js', () => ({
   getTemporalTimeoutConfig: vi.fn(() => ({
     agentActivityTimeoutMs: 300000,
     agentProcessTimeoutMs: 600000,
+    verifyBuildTimeoutMs: 600000,
+    verifyLintTimeoutMs: 300000,
   })),
   createTemporalConnection: vi.fn(),
 }));
@@ -127,6 +129,8 @@ describe('Scheduler Activities', () => {
               prompt: '',
               agentActivityTimeoutMs: 300000,
               agentProcessTimeoutMs: 600000,
+              buildTimeoutMs: 600000,
+              lintTimeoutMs: 300000,
             }),
           ],
         })

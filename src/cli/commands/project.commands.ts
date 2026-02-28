@@ -383,8 +383,11 @@ export function registerProjectCommands(program: Command) {
 
         formatSection('Automation (webhook)');
         console.log(`  action-failure-to-issue: ${parsed.actionFailureToIssue ? 'on' : 'off'}`);
+        console.log(`  auto-review-on-pr: ${parsed.autoReviewOnPR ? 'on' : 'off'}`);
+        console.log(`  security-scan-on-pr: ${parsed.securityScanOnPR ? 'on' : 'off'}`);
+        console.log(`  dependency-audit-on-pr: ${parsed.dependencyAuditOnPR ? 'on' : 'off'}`);
         console.log('');
-        formatInfo('To change: project automation action-failure-to-issue on|off [--workspace <path>]');
+        formatInfo('To change: project automation <name> on|off [--workspace <path>]');
       } catch (error: unknown) {
         formatError(error instanceof Error ? error.message : String(error));
         process.exit(1);
@@ -440,6 +443,150 @@ export function registerProjectCommands(program: Command) {
 
           formatSuccess(enable ? '✅ action-failure-to-issue automation enabled' : '✅ action-failure-to-issue automation disabled');
           console.log(`  Workspace: ${workspacePath}`);
+        } finally {
+          dbManager.close();
+        }
+      } catch (error: unknown) {
+        formatError(error instanceof Error ? error.message : String(error));
+        process.exit(1);
+      }
+    });
+
+  automationCmd
+    .command('auto-review-on-pr <state>')
+    .description('Turn auto-review-on-pr automation on or off (run PR review when PR is opened/synced)')
+    .option('--workspace <path>', 'Workspace path')
+    .action(async (state, options) => {
+      const enable = state === 'on' || state === 'enable' || state === 'true';
+      const disable = state === 'off' || state === 'disable' || state === 'false';
+      if (!enable && !disable) {
+        formatError('Use on|off. Example: project automation auto-review-on-pr on');
+        process.exit(1);
+      }
+      try {
+        const workspacePath = options.workspace || (await selectProject());
+        if (!workspacePath) {
+          formatError('No project selected');
+          process.exit(1);
+        }
+        const project = await projectService.getProjectByWorkspace(workspacePath);
+        if (!project) {
+          formatError('Project not found');
+          process.exit(1);
+        }
+        let currentConfig: Record<string, unknown>;
+        try {
+          currentConfig = project.project.config ? (JSON.parse(project.project.config) as Record<string, unknown>) : {};
+        } catch {
+          currentConfig = {};
+        }
+        const automations = (currentConfig.automations as Record<string, unknown>) || {};
+        automations.autoReviewOnPR = enable;
+        currentConfig.automations = automations;
+        const { createProjectDatabase } = await import('../../database/db.js');
+        const { ProjectRepository } = await import('../../database/repositories/project.repository.js');
+        const dbManager = createProjectDatabase(workspacePath);
+        await dbManager.initialize();
+        try {
+          const projectRepo = new ProjectRepository(dbManager);
+          projectRepo.update(project.project.id, { config: JSON.stringify(currentConfig) });
+          formatSuccess(enable ? '✅ auto-review-on-pr enabled' : '✅ auto-review-on-pr disabled');
+        } finally {
+          dbManager.close();
+        }
+      } catch (error: unknown) {
+        formatError(error instanceof Error ? error.message : String(error));
+        process.exit(1);
+      }
+    });
+
+  automationCmd
+    .command('security-scan <state>')
+    .description('Turn security-scan-on-pr automation on or off (SAST + SCA + secrets on PR open/sync)')
+    .option('--workspace <path>', 'Workspace path')
+    .action(async (state, options) => {
+      const enable = state === 'on' || state === 'enable' || state === 'true';
+      const disable = state === 'off' || state === 'disable' || state === 'false';
+      if (!enable && !disable) {
+        formatError('Use on|off. Example: project automation security-scan on');
+        process.exit(1);
+      }
+      try {
+        const workspacePath = options.workspace || (await selectProject());
+        if (!workspacePath) {
+          formatError('No project selected');
+          process.exit(1);
+        }
+        const project = await projectService.getProjectByWorkspace(workspacePath);
+        if (!project) {
+          formatError('Project not found');
+          process.exit(1);
+        }
+        let currentConfig: Record<string, unknown>;
+        try {
+          currentConfig = project.project.config ? (JSON.parse(project.project.config) as Record<string, unknown>) : {};
+        } catch {
+          currentConfig = {};
+        }
+        const automations = (currentConfig.automations as Record<string, unknown>) || {};
+        automations.securityScanOnPR = enable;
+        currentConfig.automations = automations;
+        const { createProjectDatabase } = await import('../../database/db.js');
+        const { ProjectRepository } = await import('../../database/repositories/project.repository.js');
+        const dbManager = createProjectDatabase(workspacePath);
+        await dbManager.initialize();
+        try {
+          const projectRepo = new ProjectRepository(dbManager);
+          projectRepo.update(project.project.id, { config: JSON.stringify(currentConfig) });
+          formatSuccess(enable ? '✅ security-scan-on-pr enabled' : '✅ security-scan-on-pr disabled');
+        } finally {
+          dbManager.close();
+        }
+      } catch (error: unknown) {
+        formatError(error instanceof Error ? error.message : String(error));
+        process.exit(1);
+      }
+    });
+
+  automationCmd
+    .command('dependency-audit <state>')
+    .description('Turn dependency-audit-on-pr automation on or off (npm/pnpm/yarn audit on PR open/sync)')
+    .option('--workspace <path>', 'Workspace path')
+    .action(async (state, options) => {
+      const enable = state === 'on' || state === 'enable' || state === 'true';
+      const disable = state === 'off' || state === 'disable' || state === 'false';
+      if (!enable && !disable) {
+        formatError('Use on|off. Example: project automation dependency-audit on');
+        process.exit(1);
+      }
+      try {
+        const workspacePath = options.workspace || (await selectProject());
+        if (!workspacePath) {
+          formatError('No project selected');
+          process.exit(1);
+        }
+        const project = await projectService.getProjectByWorkspace(workspacePath);
+        if (!project) {
+          formatError('Project not found');
+          process.exit(1);
+        }
+        let currentConfig: Record<string, unknown>;
+        try {
+          currentConfig = project.project.config ? (JSON.parse(project.project.config) as Record<string, unknown>) : {};
+        } catch {
+          currentConfig = {};
+        }
+        const automations = (currentConfig.automations as Record<string, unknown>) || {};
+        automations.dependencyAuditOnPR = enable;
+        currentConfig.automations = automations;
+        const { createProjectDatabase } = await import('../../database/db.js');
+        const { ProjectRepository } = await import('../../database/repositories/project.repository.js');
+        const dbManager = createProjectDatabase(workspacePath);
+        await dbManager.initialize();
+        try {
+          const projectRepo = new ProjectRepository(dbManager);
+          projectRepo.update(project.project.id, { config: JSON.stringify(currentConfig) });
+          formatSuccess(enable ? '✅ dependency-audit-on-pr enabled' : '✅ dependency-audit-on-pr disabled');
         } finally {
           dbManager.close();
         }

@@ -12,6 +12,8 @@ import {
   handleWorkflowRunCompleted,
   handleCheckSuiteCompleted,
 } from './handlers/action-failure-to-issue.handler.js';
+import { handleContainerScanOnBuild } from './handlers/container-scan-on-build.handler.js';
+import { handlePushForSecretsScan } from './handlers/push-secrets-scan.handler.js';
 
 /** Request that may have workspace context (workspace-webhook). */
 interface RequestWithWorkspace extends Request {
@@ -39,19 +41,29 @@ function createAsyncEventRouteHandler(
   };
 }
 
+async function handleWorkflowRun(payload: unknown, workspacePath?: string): Promise<void> {
+  await handleWorkflowRunCompleted(payload, workspacePath);
+  await handleContainerScanOnBuild(payload, workspacePath);
+}
+
 export function createWorkflowRunRouteHandler(): WebhookRouteHandler {
-  return createAsyncEventRouteHandler('workflow_run', handleWorkflowRunCompleted);
+  return createAsyncEventRouteHandler('workflow_run', handleWorkflowRun);
 }
 
 export function createCheckSuiteRouteHandler(): WebhookRouteHandler {
   return createAsyncEventRouteHandler('check_suite', handleCheckSuiteCompleted);
 }
 
+export function createPushRouteHandler(): WebhookRouteHandler {
+  return createAsyncEventRouteHandler('push', handlePushForSecretsScan);
+}
+
 /**
- * Registers workflow_run and check_suite automation handlers on the given registry.
+ * Registers workflow_run, check_suite, and push automation handlers on the given registry.
  * Use from webhook.routes and workspace-webhook.routes to avoid duplicating registration.
  */
 export function registerAutomationHandlers(registry: GitHubEventAutomationRegistry): void {
   registry.register('workflow_run', createWorkflowRunRouteHandler());
   registry.register('check_suite', createCheckSuiteRouteHandler());
+  registry.register('push', createPushRouteHandler());
 }

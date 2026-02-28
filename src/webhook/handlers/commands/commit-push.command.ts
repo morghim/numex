@@ -9,14 +9,12 @@ import { logger } from '../../../utils/logger.js';
 import { stripMentionAndCommand, commandRunComment } from '../../utils/webhook.helpers.js';
 import { getPRAndLinkedIssue } from '../../utils/pr-linked-issue.js';
 import { buildGitRemoteUrl } from '../../../services/github.js';
-import { resolveSnapshotWorkspaceForIssue, createPRCheckoutSnapshot } from '../../utils/activity-wrappers.js';
 import type { CmdContext } from './types.js';
 
 export async function handleCommitPushCommand(ctx: CmdContext): Promise<void> {
   const { repo, issueNum, workspacePath, isPR, comment, commandKey } = ctx;
   const githubService = container.github;
   const sessionManager = container.sessionManager;
-  const workspaceSnapshot = container.workspaceSnapshot;
   const commandRunService = container.commandRunService;
 
   logger.info('📝 [/commit-push] Command started', { repo, issueNum, isPR, workspacePath });
@@ -35,7 +33,6 @@ export async function handleCommitPushCommand(ctx: CmdContext): Promise<void> {
   logger.info('📝 [/commit-push] Commit message:', commitMessage);
 
   let runPath = workspacePath;
-  let cleanup = false;
 
   if (isPR) {
     logger.info(`📝 [/commit-push] PR mode — resolving workspace for PR #${issueNum}`);
@@ -49,11 +46,10 @@ export async function handleCommitPushCommand(ctx: CmdContext): Promise<void> {
         logger.info(`📝 [/commit-push] Using session snapshot workspace: ${runPath}`);
       }
     }
+    // No session: use workspacePath so we commit/push from the workspace that has the changes
+    // (creating a new PR snapshot would be a fresh worktree with no uncommitted changes)
     if (runPath === workspacePath) {
-      logger.info(`📝 [/commit-push] Creating PR checkout snapshot for PR #${issueNum}`);
-      runPath = await createPRCheckoutSnapshot(repo, issueNum, workspacePath);
-      cleanup = true;
-      logger.info(`📝 [/commit-push] PR snapshot created: ${runPath}`);
+      logger.info(`📝 [/commit-push] No session snapshot — using workspace path for PR: ${runPath}`);
     }
   } else {
     logger.info(`📝 [/commit-push] Issue mode — resolving workspace for issue #${issueNum}`);
@@ -62,11 +58,10 @@ export async function handleCommitPushCommand(ctx: CmdContext): Promise<void> {
       runPath = sessionInfo.snapshotWorkspacePath;
       logger.info(`📝 [/commit-push] Using session snapshot workspace: ${runPath}`);
     } else {
-      logger.info(`📝 [/commit-push] No session found, resolving snapshot workspace (workspacePath override: ${workspacePath})`);
-      const resolved = await resolveSnapshotWorkspaceForIssue(repo, issueNum, workspacePath);
-      runPath = resolved.workspacePath;
-      cleanup = resolved.cleanupWorkspace;
-      logger.info(`📝 [/commit-push] Resolved snapshot workspace: ${runPath} (cleanup: ${cleanup})`);
+      // No session: use workspacePath so we commit/push from the workspace that has the changes
+      // (resolveSnapshotWorkspaceForIssue would create a new temp snapshot with no uncommitted changes)
+      runPath = workspacePath;
+      logger.info(`📝 [/commit-push] No session found — using workspace path: ${runPath}`);
     }
   }
 
@@ -134,10 +129,5 @@ export async function handleCommitPushCommand(ctx: CmdContext): Promise<void> {
     logger.error(`❌ [/commit-push] Command failed: ${errorMsg}`, { runPath, repo, issueNum });
     await githubService.postComment(repo, issueNum, commandRunComment(`❌ **Commit-push failed**\n\nError: ${errorMsg}`));
     await commandRunService.markFailed(workspacePath, commandKey, { message: errorMsg, details: { runPath } });
-  } finally {
-    if (cleanup && runPath && runPath !== workspacePath) {
-      logger.info(`🧹 [/commit-push] Cleaning up snapshot: ${runPath}`);
-      await workspaceSnapshot.cleanup(runPath, workspacePath);
-    }
   }
 }

@@ -1,0 +1,217 @@
+/**
+ * Unit Tests for Sandbox Utilities
+ * Tests execInSandbox, execMaybeInSandbox, and readSandboxOverride
+ */
+
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+
+// Mock shell.ts before importing sandbox
+vi.mock('../shell.js', () => ({
+  execCommand: vi.fn(),
+  escapeShell: (s: string) => `'${String(s).replace(/'/g, `'"'"'`)}'`,
+}));
+
+// Mock config
+vi.mock('../../config/index.js', () => ({
+  config: {
+    enableSandboxBuilds: true,
+    sandboxNetwork: 'none',
+  },
+}));
+
+// Mock logger
+vi.mock('../logger.js', () => ({
+  logger: {
+    info: vi.fn(),
+    debug: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
+  },
+}));
+
+import { execInSandbox, execMaybeInSandbox, readSandboxOverride } from '../sandbox.js';
+import { execCommand } from '../shell.js';
+import { config } from '../../config/index.js';
+
+const mockedExecCommand = vi.mocked(execCommand);
+
+describe('Sandbox Utilities', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    // Default: id -u and id -g succeed
+    mockedExecCommand.mockImplementation(async (cmd: string) => {
+      if (cmd === 'id -u') return { stdout: '1000\n', stderr: '' };
+      if (cmd === 'id -g') return { stdout: '1000\n', stderr: '' };
+      return { stdout: '', stderr: '' };
+    });
+  });
+
+  describe('execInSandbox', () => {
+    it('should build a docker run command with workspace mounted', async () => {
+      mockedExecCommand.mockImplementation(async (cmd: string) => {
+        if (cmd === 'id -u') return { stdout: '1000\n', stderr: '' };
+        if (cmd === 'id -g') return { stdout: '1000\n', stderr: '' };
+        return { stdout: 'build ok', stderr: '' };
+      });
+
+      const result = await execInSandbox({
+        image: 'node:20-slim',
+        workspacePath: '/tmp/workspace',
+        command: 'npm run build',
+      });
+
+      expect(result.stdout).toBe('build ok');
+      // The last call should be the docker run command
+      const lastCall = mockedExecCommand.mock.calls[mockedExecCommand.mock.calls.length - 1];
+      const dockerCmd = lastCall[0] as string;
+      expect(dockerCmd).toContain('docker run --rm');
+      expect(dockerCmd).toContain('-v /tmp/workspace:/app');
+      expect(dockerCmd).toContain('-w /app');
+      expect(dockerCmd).toContain('--network none');
+      expect(dockerCmd).toContain('--user 1000:1000');
+      expect(dockerCmd).toContain('node:20-slim');
+      expect(dockerCmd).toContain('npm run build');
+    });
+
+    it('should use bridge network when allowNetwork is true', async () => {
+      mockedExecCommand.mockImplementation(async (cmd: string) => {
+        if (cmd === 'id -u') return { stdout: '1000\n', stderr: '' };
+        if (cmd === 'id -g') return { stdout: '1000\n', stderr: '' };
+        return { stdout: '', stderr: '' };
+      });
+
+      await execInSandbox({
+        image: 'node:20-slim',
+        workspacePath: '/tmp/workspace',
+        command: 'npm ci',
+        allowNetwork: true,
+      });
+
+      const lastCall = mockedExecCommand.mock.calls[mockedExecCommand.mock.calls.length - 1];
+      const dockerCmd = lastCall[0] as string;
+      expect(dockerCmd).toContain('--network bridge');
+    });
+
+    it('should pass environment variables with -e flags', async () => {
+      mockedExecCommand.mockImplementation(async (cmd: string) => {
+        if (cmd === 'id -u') return { stdout: '1000\n', stderr: '' };
+        if (cmd === 'id -g') return { stdout: '1000\n', stderr: '' };
+        return { stdout: '', stderr: '' };
+      });
+
+      await execInSandbox({
+        image: 'php:8.2-cli',
+        workspacePath: '/tmp/workspace',
+        command: 'composer install',
+        env: { APP_ENV: 'test', DEBUG: '1' },
+      });
+
+      const lastCall = mockedExecCommand.mock.calls[mockedExecCommand.mock.calls.length - 1];
+      const dockerCmd = lastCall[0] as string;
+      expect(dockerCmd).toContain('-e APP_ENV=test');
+      expect(dockerCmd).toContain('-e DEBUG=1');
+    });
+
+    it('should pass timeoutMs to execCommand', async () => {
+      mockedExecCommand.mockImplementation(async (cmd: string) => {
+        if (cmd === 'id -u') return { stdout: '1000\n', stderr: '' };
+        if (cmd === 'id -g') return { stdout: '1000\n', stderr: '' };
+        return { stdout: '', stderr: '' };
+      });
+
+      await execInSandbox({
+        image: 'node:20-slim',
+        workspacePath: '/tmp/workspace',
+        command: 'npm test',
+        timeoutMs: 60000,
+      });
+
+      const lastCall = mockedExecCommand.mock.calls[mockedExecCommand.mock.calls.length - 1];
+      const opts = lastCall[1] as { timeoutMs?: number };
+      expect(opts.timeoutMs).toBe(60000);
+    });
+
+    it('should skip --user flag if id command fails', async () => {
+      mockedExecCommand.mockImplementation(async (cmd: string) => {
+        if (cmd === 'id -u') throw new Error('not found');
+        return { stdout: '', stderr: '' };
+      });
+
+      await execInSandbox({
+        image: 'node:20-slim',
+        workspacePath: '/tmp/workspace',
+        command: 'echo hello',
+      });
+
+      const lastCall = mockedExecCommand.mock.calls[mockedExecCommand.mock.calls.length - 1];
+      const dockerCmd = lastCall[0] as string;
+      expect(dockerCmd).not.toContain('--user');
+    });
+  });
+
+  describe('execMaybeInSandbox', () => {
+    it('should run on host when enableSandboxBuilds is false', async () => {
+      (config as any).enableSandboxBuilds = false;
+      mockedExecCommand.mockResolvedValue({ stdout: 'host ok', stderr: '' });
+
+      const result = await execMaybeInSandbox('npm run build', '/tmp/ws', 'node:20-slim');
+
+      expect(result.stdout).toBe('host ok');
+      expect(mockedExecCommand).toHaveBeenCalledWith('npm run build', {
+        cwd: '/tmp/ws',
+        timeoutMs: undefined,
+      });
+
+      (config as any).enableSandboxBuilds = true;
+    });
+
+    it('should run on host when dockerImage is null', async () => {
+      mockedExecCommand.mockResolvedValue({ stdout: 'host ok', stderr: '' });
+
+      const result = await execMaybeInSandbox('make build', '/tmp/ws', null);
+
+      expect(result.stdout).toBe('host ok');
+      expect(mockedExecCommand).toHaveBeenCalledWith('make build', {
+        cwd: '/tmp/ws',
+        timeoutMs: undefined,
+      });
+    });
+
+    it('should run in sandbox when enabled and image provided', async () => {
+      mockedExecCommand.mockImplementation(async (cmd: string) => {
+        if (cmd === 'id -u') return { stdout: '1000\n', stderr: '' };
+        if (cmd === 'id -g') return { stdout: '1000\n', stderr: '' };
+        return { stdout: 'sandbox ok', stderr: '' };
+      });
+
+      const result = await execMaybeInSandbox('npm run build', '/tmp/ws', 'node:20-slim');
+
+      expect(result.stdout).toBe('sandbox ok');
+      const lastCall = mockedExecCommand.mock.calls[mockedExecCommand.mock.calls.length - 1];
+      const dockerCmd = lastCall[0] as string;
+      expect(dockerCmd).toContain('docker run');
+      expect(dockerCmd).toContain('node:20-slim');
+    });
+
+    it('should pass allowNetwork through to execInSandbox', async () => {
+      mockedExecCommand.mockImplementation(async (cmd: string) => {
+        if (cmd === 'id -u') return { stdout: '1000\n', stderr: '' };
+        if (cmd === 'id -g') return { stdout: '1000\n', stderr: '' };
+        return { stdout: '', stderr: '' };
+      });
+
+      await execMaybeInSandbox('npm ci', '/tmp/ws', 'node:20-slim', { allowNetwork: true });
+
+      const lastCall = mockedExecCommand.mock.calls[mockedExecCommand.mock.calls.length - 1];
+      const dockerCmd = lastCall[0] as string;
+      expect(dockerCmd).toContain('--network bridge');
+    });
+  });
+
+  describe('readSandboxOverride', () => {
+    it('should return null when file does not exist', async () => {
+      const result = await readSandboxOverride('/nonexistent/path');
+      expect(result).toBeNull();
+    });
+  });
+});

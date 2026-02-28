@@ -1,17 +1,35 @@
 #!/usr/bin/env bash
-# test-llm-server.sh — smoke-test the Dockerfile.llm container
+# test-llm-server.sh — smoke-test the Dockerfile.llm container or any OpenAI-compatible LLM server
 #
 # Usage:
-#   ./scripts/testing/test-llm-server.sh [BASE_URL]
+#   ./scripts/testing/test-llm-server.sh [BASE_URL] [MODEL_NAME]
+#   ./scripts/testing/test-llm-server.sh [--no-health] [BASE_URL] [MODEL_NAME]
 #
-# Default BASE_URL: http://localhost:8080
-# Example against Docker Compose service:
-#   LOCAL_MODEL_BASE_URL=http://llm:8080/v1 ./scripts/testing/test-llm-server.sh http://llm:8080
+# Env:
+#   LOCAL_MODEL_BASE_URL — default BASE_URL if not passed
+#   MODEL_NAME          — model id for chat/completions (default: Qwen3-Coder-Next)
+#   SKIP_HEALTH=1      — skip /health check (use for vLLM or servers without /health)
+#
+# Examples:
+#   ./scripts/testing/test-llm-server.sh
+#   ./scripts/testing/test-llm-server.sh http://localhost:8000
+#   SKIP_HEALTH=1 MODEL_NAME=deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B ./scripts/testing/test-llm-server.sh http://localhost:8000
 
 set -euo pipefail
 
-BASE_URL="${1:-${LOCAL_MODEL_BASE_URL:-http://localhost:8080}}"
+SKIP_HEALTH="${SKIP_HEALTH:-0}"
+ARG1="${1:-}"
+ARG2="${2:-}"
+if [ "$ARG1" = "--no-health" ]; then
+  SKIP_HEALTH=1
+  shift
+  ARG1="${1:-}"
+  ARG2="${2:-}"
+fi
+
+BASE_URL="${ARG1:-${LOCAL_MODEL_BASE_URL:-http://localhost:8080}}"
 BASE_URL="${BASE_URL%/v1}"   # strip trailing /v1 if present
+MODEL_NAME="${ARG2:-${MODEL_NAME:-Qwen3-Coder-Next}}"
 
 PASS=0
 FAIL=0
@@ -24,13 +42,18 @@ echo "=== LLM Server Smoke Test ==="
 echo "    Target: $BASE_URL"
 echo ""
 
-# ── 1. Health endpoint ────────────────────────────────────────────────────────
-echo "1. Health check ($BASE_URL/health)"
-HEALTH=$(curl -fsS --max-time 10 "$BASE_URL/health" 2>&1) || { fail "Health endpoint unreachable: $HEALTH"; FAIL=$((FAIL+1)); }
-if echo "$HEALTH" | grep -q '"status"'; then
-  ok "Health endpoint returned JSON with 'status' field"
+# ── 1. Health endpoint (optional if SKIP_HEALTH=1) ─────────────────────────────
+if [ "$SKIP_HEALTH" = "1" ]; then
+  echo "1. Health check (skipped, SKIP_HEALTH=1)"
+  ok "Health check skipped"
 else
-  fail "Health response missing 'status': $HEALTH"
+  echo "1. Health check ($BASE_URL/health)"
+  HEALTH=$(curl -fsS --max-time 10 "$BASE_URL/health" 2>&1) || { fail "Health endpoint unreachable: $HEALTH"; FAIL=$((FAIL+1)); }
+  if echo "$HEALTH" | grep -q '"status"'; then
+    ok "Health endpoint returned JSON with 'status' field"
+  else
+    fail "Health response missing 'status': $HEALTH"
+  fi
 fi
 
 # ── 2. Models list ────────────────────────────────────────────────────────────
@@ -46,12 +69,12 @@ fi
 echo "3. Chat completions ($BASE_URL/v1/chat/completions)"
 CHAT=$(curl -fsS --max-time 60 \
   -H "Content-Type: application/json" \
-  -d '{
-    "model": "Qwen3-Coder-Next",
-    "messages": [{"role": "user", "content": "Reply with the single word: READY"}],
-    "max_tokens": 10,
-    "temperature": 0
-  }' \
+  -d "{
+    \"model\": \"$MODEL_NAME\",
+    \"messages\": [{\"role\": \"user\", \"content\": \"Reply with the single word: READY\"}],
+    \"max_tokens\": 10,
+    \"temperature\": 0
+  }" \
   "$BASE_URL/v1/chat/completions" 2>&1) || { fail "Chat completions endpoint unreachable or timed out (model may still be loading)"; }
 
 if echo "$CHAT" | grep -q '"choices"'; then
@@ -70,12 +93,12 @@ fi
 echo "4. Streaming chat completions (stream=true)"
 STREAM_LINE=$(curl -fsS --max-time 60 \
   -H "Content-Type: application/json" \
-  -d '{
-    "model": "Qwen3-Coder-Next",
-    "messages": [{"role": "user", "content": "Say: OK"}],
-    "max_tokens": 5,
-    "stream": true
-  }' \
+  -d "{
+    \"model\": \"$MODEL_NAME\",
+    \"messages\": [{\"role\": \"user\", \"content\": \"Say: OK\"}],
+    \"max_tokens\": 5,
+    \"stream\": true
+  }" \
   "$BASE_URL/v1/chat/completions" 2>&1 | head -5) || { fail "Streaming endpoint unreachable or timed out"; }
 
 if echo "$STREAM_LINE" | grep -q "data:"; then

@@ -105,7 +105,7 @@ export async function setupAgents(
       prompt: {
         ...defaultConfig.prompt,
         // Enhance system prompt with project-specific info
-        systemPrompt: `${defaultConfig.prompt.systemPrompt}\n\nProject context: This is a ${analysis.framework || analysis.primaryLanguage} project using ${analysis.packageManager} package manager.`,
+        systemPrompt: `${defaultConfig.prompt.systemPrompt}\n\nProject context: This is a ${analysis.framework || analysis.primaryLanguage} project${analysis.backendPackageManager ? ` (${analysis.backendPackageManager})` : ''}${analysis.packageManager !== 'unknown' ? `; package manager: ${analysis.packageManager}` : ''}.`,
       },
       knowledge: defaultConfig.knowledge,
       validation: defaultConfig.validation,

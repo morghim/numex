@@ -40,6 +40,7 @@ import {
   spawnAgentActivity,
   getAgentResponseActivity,
   matchAgentToTaskActivity,
+  runVerifyViaAgentActivity,
 } from '../agent.activities';
 
 describe('Agent Activities', () => {
@@ -356,6 +357,41 @@ describe('Agent Activities', () => {
 
       expect(result.score).toBe(2);
       expect(result.agentId).toBe('agent-1');
+    });
+  });
+
+  describe('runVerifyViaAgentActivity', () => {
+    it('should use customPrompt when provided', async () => {
+      vi.mocked(agentRuntimeRouter.spawnAgentAndCollectResponse).mockResolvedValue({
+        text: 'VERIFY_SUCCESS',
+      });
+
+      await runVerifyViaAgentActivity({
+        workspacePath: '/ws',
+        customPrompt: 'Run build and test, then reply VERIFY_SUCCESS or VERIFY_FAILED.',
+      });
+
+      expect(agentRuntimeRouter.spawnAgentAndCollectResponse).toHaveBeenCalledTimes(1);
+      expect(agentRuntimeRouter.spawnAgentAndCollectResponse).toHaveBeenCalledWith(
+        'Run build and test, then reply VERIFY_SUCCESS or VERIFY_FAILED.',
+        '/ws',
+        expect.any(Object)
+      );
+    });
+
+    it('should use default prompt when customPrompt is not provided', async () => {
+      vi.mocked(agentRuntimeRouter.spawnAgentAndCollectResponse).mockResolvedValue({
+        text: 'VERIFY_SUCCESS',
+      });
+
+      await runVerifyViaAgentActivity({
+        workspacePath: '/ws',
+      });
+
+      expect(agentRuntimeRouter.spawnAgentAndCollectResponse).toHaveBeenCalledTimes(1);
+      const usedPrompt = vi.mocked(agentRuntimeRouter.spawnAgentAndCollectResponse).mock.calls[0][0];
+      expect(usedPrompt).toContain('Your job: ensure this project is in a good state');
+      expect(usedPrompt).toContain('VERIFY_SUCCESS');
     });
   });
 });

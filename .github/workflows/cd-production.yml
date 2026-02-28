@@ -25,7 +25,7 @@ jobs:
   # Build and Push Production Images
   build-and-push:
     name: Build and Push Production Images
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     permissions:
       contents: read
       packages: write
@@ -41,6 +41,9 @@ jobs:
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
+
+      - name: Prepare Docker cache directory
+        run: mkdir -p /tmp/docker-buildx-cache-${{ matrix.image }}
 
       - name: Log in to Container Registry
         uses: docker/login-action@v3
@@ -83,8 +86,10 @@ jobs:
           push: true
           tags: ${{ matrix.image == 'webhook' && steps.webhook-meta.outputs.tags || steps.worker-meta.outputs.tags }}
           labels: ${{ matrix.image == 'webhook' && steps.webhook-meta.outputs.labels || steps.worker-meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: |
+            type=local,src=/tmp/docker-buildx-cache-${{ matrix.image }}
+            type=gha,scope=${{ matrix.image }}
+          cache-to: type=local,dest=/tmp/docker-buildx-cache-${{ matrix.image }},mode=max
           build-args: |
             NODE_ENV=production
           platforms: linux/amd64,linux/arm64
@@ -92,7 +97,7 @@ jobs:
   # Deploy to Production Server
   deploy:
     name: Deploy to Production
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     needs: [build-and-push]
     environment:
       name: ${{ github.event.inputs.environment || 'production' }}
@@ -167,7 +172,7 @@ jobs:
   # Rollback (manual trigger)
   rollback:
     name: Rollback Deployment
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     if: github.event_name == 'workflow_dispatch'
     environment:
       name: production-rollback

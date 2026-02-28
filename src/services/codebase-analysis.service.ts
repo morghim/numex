@@ -13,6 +13,8 @@ export interface CodebaseAnalysis {
   languages: string[];
   framework?: string;
   packageManager: 'npm' | 'yarn' | 'pnpm' | 'bun' | 'unknown';
+  /** When backend is PHP or Flutter, set so init and agents know the primary stack. */
+  backendPackageManager?: 'composer' | 'flutter';
   totalFiles: number;
   structure: string[];
   filePatterns: {
@@ -55,7 +57,43 @@ export async function analyzeCodebase(workspacePath: string): Promise<CodebaseAn
   };
 
   try {
-    // Detect package manager
+    // ─── 1. Flutter/Dart (pubspec.yaml) ─────────────────────────────────────
+    try {
+      await fs.access(path.join(workspacePath, 'pubspec.yaml'));
+      analysis.primaryLanguage = 'dart';
+      analysis.framework = 'flutter';
+      analysis.backendPackageManager = 'flutter';
+      analysis.languages = ['dart'];
+    } catch {
+      // No pubspec.yaml
+    }
+
+    // ─── 2. PHP/Composer/Laravel (composer.json) ───────────────────────────
+    if (analysis.primaryLanguage === 'unknown') {
+      let composerJson: { name?: string; require?: Record<string, string> } | null = null;
+      try {
+        const raw = await fs.readFile(path.join(workspacePath, 'composer.json'), 'utf-8');
+        composerJson = JSON.parse(raw);
+      } catch {
+        // No composer.json or invalid
+      }
+      if (composerJson?.require) {
+        const req = composerJson.require as Record<string, string>;
+        if (req['laravel/framework']) {
+          analysis.primaryLanguage = 'php';
+          analysis.framework = 'laravel';
+          analysis.backendPackageManager = 'composer';
+          analysis.languages = ['php'];
+        } else {
+          analysis.primaryLanguage = 'php';
+          analysis.framework = 'php';
+          analysis.backendPackageManager = 'composer';
+          analysis.languages = ['php'];
+        }
+      }
+    }
+
+    // ─── 3. Node package manager (package.json, lockfiles) ───────────────────
     const packageManagers = [
       { file: 'package.json', type: 'npm' as const },
       { file: 'yarn.lock', type: 'yarn' as const },
@@ -73,26 +111,24 @@ export async function analyzeCodebase(workspacePath: string): Promise<CodebaseAn
       }
     }
 
-    // Read package.json
+    // Read package.json (for Node projects or frontend in mixed repos)
     let packageJson: any = {};
     try {
       const pkgContent = await fs.readFile(path.join(workspacePath, 'package.json'), 'utf-8');
       packageJson = JSON.parse(pkgContent);
-      
-      // Combine dependencies
+
       const allDeps = {
         ...(packageJson.dependencies || {}),
         ...(packageJson.devDependencies || {}),
       };
-      
       analysis.dependencies.backend = Object.keys(allDeps);
       analysis.dependencies.frontend = Object.keys(allDeps);
     } catch (error) {
       // No package.json or invalid JSON
     }
 
-    // Detect framework and language
-    if (packageJson.dependencies) {
+    // ─── 4. Node framework and language (only if not already PHP/Flutter) ────
+    if (analysis.primaryLanguage === 'unknown' && packageJson.dependencies) {
       if (packageJson.dependencies.react || packageJson.dependencies['react-dom']) {
         analysis.framework = 'react';
         analysis.primaryLanguage = 'typescript';
@@ -116,10 +152,10 @@ export async function analyzeCodebase(workspacePath: string): Promise<CodebaseAn
       }
     }
 
-    // If no framework detected, try to detect from files
+    // If no framework detected, try to detect from files (include php, dart)
     if (analysis.primaryLanguage === 'unknown') {
       try {
-        const files = await glob('**/*.{ts,js,tsx,jsx,py,java,go,rs}', {
+        const files = await glob('**/*.{ts,js,tsx,jsx,py,java,go,rs,php,dart}', {
           cwd: workspacePath,
           ignore: ['node_modules/**', '.git/**', 'dist/**', 'build/**'],
           maxDepth: 2,
@@ -132,6 +168,12 @@ export async function analyzeCodebase(workspacePath: string): Promise<CodebaseAn
         } else if (extensions.has('js') || extensions.has('jsx')) {
           analysis.primaryLanguage = 'javascript';
           analysis.languages.push('javascript');
+        } else if (extensions.has('php')) {
+          analysis.primaryLanguage = 'php';
+          analysis.languages.push('php');
+        } else if (extensions.has('dart')) {
+          analysis.primaryLanguage = 'dart';
+          analysis.languages.push('dart');
         } else if (extensions.has('py')) {
           analysis.primaryLanguage = 'python';
           analysis.languages.push('python');
@@ -174,6 +216,7 @@ export async function analyzeCodebase(workspacePath: string): Promise<CodebaseAn
       /\/utils\//i,
       /server\.(ts|js)$/i,
       /index\.(ts|js)$/i,
+      /\.php$/i,
     ];
 
     const frontendPatterns = [
@@ -185,6 +228,7 @@ export async function analyzeCodebase(workspacePath: string): Promise<CodebaseAn
       /\/src\//i,
       /\/app\//i,
       /\.(tsx|jsx|vue)$/i,
+      /\.dart$/i,
     ];
 
     const testPatterns = [

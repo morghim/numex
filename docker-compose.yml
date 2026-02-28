@@ -96,6 +96,40 @@ services:
       retries: 5
       start_period: 180s
 
+  # DeepSeek (R1-Distill) via llama.cpp (llama-server) — OpenAI-compatible API on port 8000
+  # CPU and GPU friendly. Start: docker compose --profile deepseek up -d deepseek
+  # Test: SKIP_HEALTH=1 MODEL_NAME=deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B ./scripts/testing/test-llm-server.sh http://localhost:8000
+  deepseek:
+    build:
+      context: .
+      dockerfile: Dockerfile.deepseek
+    image: numex-deepseek:latest
+    profiles:
+      - deepseek
+    ports:
+      - "${DEEPSEEK_HOST_PORT:-8000}:8000"
+    environment:
+      - N_GPU_LAYERS=${DEEPSEEK_GPU_LAYERS:-0}
+      - CTX_SIZE=${DEEPSEEK_CTX_SIZE:-32768}
+      - LLAMA_PORT=8000
+      - N_PARALLEL=${DEEPSEEK_PARALLEL:-1}
+    networks:
+      - temporal-network
+    # Optional: uncomment for NVIDIA GPU
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: 1
+    #           capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 15s
+      retries: 5
+      start_period: 120s
+
   temporal-worker:
     build:
       context: .
@@ -145,6 +179,11 @@ services:
       - ZEN_API_KEY=${ZEN_API_KEY:-}
       # Snapshots directory - MUST be outside project root to prevent agent path traversal
       - SNAPSHOTS_DIR=/app/workspace-snapshots
+      # Sandbox builds: run build/test/lint in ephemeral Docker containers
+      - ENABLE_SANDBOX_BUILDS=${ENABLE_SANDBOX_BUILDS:-false}
+      - SANDBOX_NETWORK=${SANDBOX_NETWORK:-none}
+      # Verify via agent: use agent to run build/lint/test in verify-fix loop (set true to enable)
+      - VERIFY_VIA_AGENT=${VERIFY_VIA_AGENT:-false}
     volumes:
       # Use named volumes to avoid permission issues
       - worker-workspace:/workspace:rw
@@ -155,6 +194,8 @@ services:
       # - ${WORKSPACES_HOST_DIR:-./workspaces}:/workspaces:rw
       - worker-snapshots:/app/workspace-snapshots:rw
       - worker-logs:/app/logs:rw
+      # Docker socket for sandbox builds (spawns sibling containers)
+      - /var/run/docker.sock:/var/run/docker.sock:ro
       # Mount agent command if available (optional)
 #      - ${AGENT_CMD:-/home/github/.local/bin/agent}:/usr/local/bin/agent:ro
       # Mount Cursor global config from host
@@ -217,6 +258,8 @@ services:
       - CURSOR_API_KEY=${CURSOR_API_KEY:-}
       - GITHUB_TOOLSETS="all"
       - SNAPSHOTS_DIR=/app/workspace-snapshots
+      # Verify via agent: use agent to run build/lint/test in verify-fix loop (set true to enable)
+      - VERIFY_VIA_AGENT=${VERIFY_VIA_AGENT:-false}
 
     volumes:
       # Use named volumes to avoid permission issues
@@ -312,6 +355,8 @@ services:
       # Can be overridden with WORKSPACES_DIR environment variable
       - WORKSPACES_DIR=/workspaces
       - SESSIONS_FILE=/app/data/sessions.json
+      # Verify via agent: use agent to run build/lint/test in verify-fix loop (set true to enable)
+      - VERIFY_VIA_AGENT=${VERIFY_VIA_AGENT:-false}
     volumes:
       # Use named volumes to avoid permission issues
       - webhook-workspace:/workspace:rw

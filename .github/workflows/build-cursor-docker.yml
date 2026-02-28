@@ -26,7 +26,7 @@ env:
 jobs:
   build-cursor-docker:
     name: Build Cursor CLI Docker Image
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     permissions:
       contents: read
       packages: write
@@ -43,6 +43,9 @@ jobs:
           driver-opts: |
             image=moby/buildkit:latest
             network=host
+
+      - name: Prepare Docker cache directory
+        run: mkdir -p /tmp/docker-buildx-cache-cursor-cli
 
       - name: Log in to Container Registry
         if: ${{ inputs.push == true }}
@@ -70,8 +73,10 @@ jobs:
           push: ${{ inputs.push == true }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha,scope=cursor-cli
-          cache-to: type=gha,mode=max,scope=cursor-cli
+          cache-from: |
+            type=local,src=/tmp/docker-buildx-cache-cursor-cli
+            type=gha,scope=cursor-cli
+          cache-to: type=local,dest=/tmp/docker-buildx-cache-cursor-cli,mode=max
           build-args: |
             CURSOR_API_KEY=${{ secrets.CURSOR_API_KEY }}
 

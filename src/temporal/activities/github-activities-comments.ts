@@ -37,6 +37,23 @@ export async function createIssueCommentActivity(
 }
 
 /**
+ * Create a GitHub issue (Temporal activity). Returns issue number or null.
+ */
+export async function createIssueActivity(
+  repo: string,
+  title: string,
+  body: string
+): Promise<number | null> {
+  try {
+    const num = await githubService.createIssue(repo, title, body);
+    return num ?? null;
+  } catch (error: unknown) {
+    logger.warn('createIssueActivity failed', { repo, error: (error as Error).message });
+    return null;
+  }
+}
+
+/**
  * Get issue details
  */
 export async function getIssueDetails(

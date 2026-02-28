@@ -19,11 +19,17 @@ import {
   handleIssueComment,
 } from '../../webhook/index.js';
 import type { GitHubIssue, GitHubComment, GitHubPullRequest, GitHubWebhookPayload } from '../../webhook/index.js';
-import { parseMentionCommand } from '../../webhook/utils/webhook.helpers.js';
+import { parseMentionCommand, isBotUser } from '../../webhook/utils/webhook.helpers.js';
 import { logger } from '../../utils/logger.js';
 import * as path from 'path';
 import { GitHubEventAutomationRegistry } from '../../webhook/automation/registry.js';
 import { registerAutomationHandlers } from '../../webhook/automation/route-handlers.js';
+import {
+  maybeStartAutoPRReview,
+  maybeStartAutoFixOnReviewChanges,
+  maybeStartSecurityScan,
+  maybeStartDependencyAudit,
+} from '../../webhook/automation/pr-automation.js';
 
 const router = Router({ mergeParams: true });
 
@@ -276,12 +282,25 @@ async function handlePullRequestEvent(
   });
 
   // Process asynchronously with workspace context
+  const prNumber = (pull_request as GitHubPullRequest).number;
   handlePullRequest(repo, pull_request as GitHubPullRequest, action || 'unknown', workspaceContext?.workspacePath).catch((err: Error) => {
     logger.error('❌ Unhandled error in handlePullRequest', {
       workspace: workspaceContext?.workspaceName,
       error: err.message,
       stack: err.stack,
     });
+  });
+  maybeStartAutoPRReview(repo, prNumber, action || 'unknown', workspaceContext?.workspacePath).catch((err: Error) => {
+    logger.error('❌ Unhandled error in maybeStartAutoPRReview', {
+      workspace: workspaceContext?.workspaceName,
+      error: err.message,
+    });
+  });
+  maybeStartSecurityScan(repo, prNumber, action || 'unknown', workspaceContext?.workspacePath).catch((err: Error) => {
+    logger.error('❌ Unhandled error in maybeStartSecurityScan', { workspace: workspaceContext?.workspaceName, error: err.message });
+  });
+  maybeStartDependencyAudit(repo, prNumber, action || 'unknown', workspaceContext?.workspacePath).catch((err: Error) => {
+    logger.error('❌ Unhandled error in maybeStartDependencyAudit', { workspace: workspaceContext?.workspaceName, error: err.message });
   });
 }
 
@@ -333,10 +352,12 @@ async function handlePRReviewEvent(
     hasWorkspacePath: !!workspaceContext?.workspacePath,
   });
 
+  const prNumber = (pull_request as GitHubPullRequest).number;
+  const reviewPayload = (req.body as { review?: { state?: string; user?: { login?: string; type?: string } } })?.review;
   Promise.all([
     Promise.resolve(handleMentionCommandFromIssueComment({
       repo,
-      issue: { number: (pull_request as GitHubPullRequest).number, pull_request: {} } as GitHubIssue,
+      issue: { number: prNumber, pull_request: {} } as GitHubIssue,
       comment: reviewComment as GitHubComment,
       workspacePath: workspaceContext?.workspacePath, // Pass workspace-specific path
     })).catch((err: Error) => {
@@ -353,6 +374,11 @@ async function handlePRReviewEvent(
         stack: err.stack,
       });
     }),
+    (req.body as { action?: string }).action === 'submitted' && reviewPayload
+      ? maybeStartAutoFixOnReviewChanges(repo, prNumber, reviewPayload, workspaceContext?.workspacePath, isBotUser).catch((err: Error) => {
+          logger.error('❌ Error in maybeStartAutoFixOnReviewChanges', { workspace: workspaceContext?.workspaceName, error: err.message });
+        })
+      : Promise.resolve(),
   ]).catch(() => {
     // Ignore errors - already logged above
   });

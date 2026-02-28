@@ -17,10 +17,18 @@ jobs:
   # ----------------------------------------------------------------
   lint:
     name: Lint & Type Check
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+
+      - name: Cache node modules
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: node-modules-${{ runner.os }}-${{ hashFiles('**/package-lock.json') }}
+          restore-keys: |
+            node-modules-${{ runner.os }}-
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -45,10 +53,18 @@ jobs:
   # ----------------------------------------------------------------
   test:
     name: Tests
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+
+      - name: Cache node modules
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: node-modules-${{ runner.os }}-${{ hashFiles('**/package-lock.json') }}
+          restore-keys: |
+            node-modules-${{ runner.os }}-
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -73,11 +89,19 @@ jobs:
   # ----------------------------------------------------------------
   build-backend:
     name: Build Backend
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     needs: [lint]
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+
+      - name: Cache node modules
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: node-modules-${{ runner.os }}-${{ hashFiles('**/package-lock.json') }}
+          restore-keys: |
+            node-modules-${{ runner.os }}-
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -103,11 +127,19 @@ jobs:
   # ----------------------------------------------------------------
   build-frontend:
     name: Build Frontend
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     needs: [lint]
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+
+      - name: Cache node modules
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: node-modules-${{ runner.os }}-${{ hashFiles('**/package-lock.json') }}
+          restore-keys: |
+            node-modules-${{ runner.os }}-
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -133,7 +165,7 @@ jobs:
   # ----------------------------------------------------------------
   build-docker:
     name: Build Docker Images
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     needs: [build-backend, build-frontend, test]
     permissions:
       contents: read
@@ -147,6 +179,9 @@ jobs:
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
+
+      - name: Prepare Docker cache directory
+        run: mkdir -p /tmp/docker-buildx-cache-${{ matrix.image }}
 
       - name: Log in to Container Registry
         uses: docker/login-action@v3
@@ -175,8 +210,10 @@ jobs:
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: |
+            type=local,src=/tmp/docker-buildx-cache-${{ matrix.image }}
+            type=gha,scope=${{ matrix.image }}
+          cache-to: type=local,dest=/tmp/docker-buildx-cache-${{ matrix.image }},mode=max
           build-args: |
             NODE_ENV=production
 
@@ -185,7 +222,7 @@ jobs:
   # ----------------------------------------------------------------
   security-scan:
     name: Security Scan
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     needs: [build-docker]
     if: github.event_name != 'pull_request'
     steps:
