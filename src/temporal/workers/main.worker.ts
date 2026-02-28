@@ -225,6 +225,7 @@ async function run() {
       getEffectiveWorkspacePathActivity: buildActivities.getEffectiveWorkspacePathActivity,
       getWorkspaceVerifyConfigActivity: buildActivities.getWorkspaceVerifyConfigActivity,
       runVerifyScriptActivity: buildActivities.runVerifyScriptActivity,
+      getChangedFilesActivity: buildActivities.getChangedFilesActivity,
       // Todo activities
       createTodosFromPlanActivity: todoActivities.createTodosFromPlanActivity,
       getPendingTodosActivity: todoActivities.getPendingTodosActivity,

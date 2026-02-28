@@ -1038,6 +1038,23 @@ async function discoverChangedFiles(workspacePath: string): Promise<string[]> {
   return Array.from(allFiles).sort();
 }
 
+/**
+ * Return list of changed files in the workspace (git-based).
+ * Used by verify-fix loop to restrict agent fixes to only changed files.
+ */
+export async function getChangedFilesActivity(input: {
+  workspacePath: string;
+}): Promise<{ changedFiles: string[] }> {
+  const changedFiles = await discoverChangedFiles(input.workspacePath);
+  logger.info(`   Changed files: ${changedFiles.length}`);
+  if (changedFiles.length > 0 && changedFiles.length <= 20) {
+    logger.info(`   Files: ${changedFiles.join(', ')}`);
+  } else if (changedFiles.length > 20) {
+    logger.info(`   Files: ${changedFiles.slice(0, 10).join(', ')} ... +${changedFiles.length - 10} more`);
+  }
+  return { changedFiles };
+}
+
 /** Fallback: run the project's full build script (strategy-aware). */
 async function runFullBuildFallback(
   workspacePath: string,

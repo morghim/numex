@@ -50,6 +50,7 @@ import {
   getEffectiveWorkspacePathActivity,
   getWorkspaceVerifyConfigActivity,
   runVerifyScriptActivity,
+  getChangedFilesActivity,
   recordTaskOutcomeKpiActivity,
   recordSuggestionKpiActivity,
   captureExperienceActivity,
@@ -745,6 +746,13 @@ export async function agentCoordinationWorkflow(
     } catch {
       // non-fatal; verify loop will use static or verifyViaAgent
     }
+    let changedFiles: string[] | undefined;
+    try {
+      const { changedFiles: files } = await getChangedFilesActivity({ workspacePath: agentWorkspacePath });
+      changedFiles = files.length > 0 ? files : undefined;
+    } catch {
+      // non-fatal; verify loop will not restrict to changed files
+    }
     const verifyResult = await verifyAndFixLoop(
       {
         agentWorkspacePath,
@@ -758,6 +766,7 @@ export async function agentCoordinationWorkflow(
         verifyAgentPrompt,
         buildTimeoutMs: input.buildTimeoutMs,
         lintTimeoutMs: input.lintTimeoutMs,
+        changedFiles: changedFiles ?? null,
       },
       {
         runBuildChecksActivity,

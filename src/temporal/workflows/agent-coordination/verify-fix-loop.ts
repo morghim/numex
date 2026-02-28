@@ -27,6 +27,8 @@ export interface VerifyFixLoopParams {
   buildTimeoutMs?: number;
   /** Timeout for lint step (ms). Overrides default when provided. */
   lintTimeoutMs?: number;
+  /** When set, fix prompt tells the agent to ONLY edit these files (and files referenced in errors). Do not modify other files. */
+  changedFiles?: string[] | null;
 }
 
 export interface VerifyFixResult {
@@ -159,6 +161,16 @@ export async function verifyAndFixLoop(
           lastErrors: truncateText(lastErrors, ERROR_TRUNCATE),
         };
       }
+      const onlyEditSection =
+        params.changedFiles && params.changedFiles.length > 0
+          ? [
+              '',
+              '### Only edit these files',
+              params.changedFiles.map((f) => `- \`${f}\``).join('\n'),
+              '',
+              'Do NOT modify any other files. If the error points to a file not in this list, you may edit that file too; otherwise restrict changes to the list above.',
+            ].join('\n')
+          : '';
       const fixPrompt = [
         `Verification script failed (attempt ${attempt}/${maxAttempts}). Fix the issues below.`,
         'Apply minimal code changes. The workflow will re-run the verify script after you finish.',
@@ -167,6 +179,7 @@ export async function verifyAndFixLoop(
         '```',
         truncateText(lastErrors, ERROR_TRUNCATE),
         '```',
+        onlyEditSection,
         '',
         'STRICT RULE: You MUST ONLY edit files inside your workspace. Never cd out of it.',
       ].join('\n');
@@ -316,11 +329,22 @@ export async function verifyAndFixLoop(
     const commandHint = params.strategyInfo
       ? `Do NOT run ${params.strategyInfo.buildCommand}${params.strategyInfo.testCommand ? `, ${params.strategyInfo.testCommand}` : ''}, or lint yourself — the workflow will re-run them.`
       : 'Do NOT run build/lint/test yourself — the workflow will re-run them.';
+    const onlyEditSection =
+      params.changedFiles && params.changedFiles.length > 0
+        ? [
+            '',
+            '### Only edit these files',
+            params.changedFiles.map((f) => `- \`${f}\``).join('\n'),
+            '',
+            'Do NOT modify any other files. If the error points to a file not in this list, you may edit that file too; otherwise restrict changes to the list above.',
+          ].join('\n')
+        : '';
     const fixPrompt = [
       `Verification failed (attempt ${attempt}/${maxAttempts}). Fix ALL errors below.`,
       `Apply minimal code changes. ${commandHint}`,
       '',
       ...errors,
+      onlyEditSection,
       '',
       'STRICT RULE: You MUST ONLY edit files inside your workspace. Never cd out of it.',
     ].join('\n');
