@@ -3,10 +3,10 @@
 # pinned versions, controlled migrations, monitoring, and security hardening.
 #
 # Usage:
-#   First run (initialize schema):
+#   First run (initialize schema then start all):
 #     docker compose -f docker-compose.prod.yml up temporal-migrate
-#   Start all services:
 #     docker compose -f docker-compose.prod.yml up -d
+#   (temporal-create-namespace runs once automatically after Temporal is healthy.)
 #
 # IMPORTANT: Set strong passwords in .env file before deploying!
 #   POSTGRES_USER, POSTGRES_PASSWORD, GRAFANA_PASSWORD
@@ -53,12 +53,17 @@ services:
   # ============================================================
   # Infrastructure: Temporal (Workflow Engine)
   # ============================================================
+  # We use temporalio/server (not auto-setup) so that:
+  #   - Schema and namespace are applied in controlled one-off steps (migrate + create-namespace).
+  #   - Server image is smaller and does not run setup logic on every start.
+  #   - Version alignment: server and admin-tools use the same release (e.g. 1.29.3).
+  # See: https://github.com/temporalio/samples-server/tree/main/compose
 
-  # Temporal Schema Migration - Runs once to initialize/update DB schema
-  # Run manually before starting Temporal server:
+  # Temporal Schema Migration - One-off: initialize/update PostgreSQL schema (temporal + visibility).
+  # Run once before starting Temporal server:
   #   docker compose -f docker-compose.prod.yml up temporal-migrate
   temporal-migrate:
-    image: temporalio/admin-tools:1.24.2-tctl-1.18.1-cli-1.0.0
+    image: temporalio/admin-tools:${TEMPORAL_ADMINTOOLS_VERSION:-}
     container_name: opencode-temporal-migrate
     environment:
       - DB=postgres12
@@ -82,13 +87,10 @@ services:
         echo '=== Schema migrations completed successfully ==='
     restart: "no"
 
-  # Temporal Server - Workflow orchestration engine (pinned version)
-  # Uses auto-setup with SKIP_SCHEMA_SETUP=true so it only handles:
-  #   - Resolving hostname to IP for ringpop broadcastAddress
-  #   - Registering the default namespace
-  # Schema migrations are handled separately by temporal-migrate service.
+  # Temporal Server - Workflow orchestration (temporalio/server; no schema or namespace creation).
+  # Expects DB schema from temporal-migrate and default namespace from temporal-create-namespace.
   temporal:
-    image: temporalio/auto-setup:1.24.2
+    image: temporalio/server:${TEMPORAL_VERSION:-1.29.1}
     container_name: opencode-temporal
     restart: unless-stopped
     environment:
@@ -97,12 +99,11 @@ services:
       - POSTGRES_USER=${POSTGRES_USER:-temporal}
       - POSTGRES_PWD=${POSTGRES_PASSWORD}
       - POSTGRES_SEEDS=postgresql
-      - SKIP_SCHEMA_SETUP=true
-      - SKIP_DEFAULT_NAMESPACE_CREATION=false
-    ports:
-      - "${TEMPORAL_PORT:-7233}:7233"
-      # Metrics port for Prometheus scraping
-      - "${TEMPORAL_METRICS_PORT:-8088}:8088"
+      - BIND_ON_IP=0.0.0.0
+    # Access via nginx only in production; uncomment for debugging:
+    # ports:
+    #   - "${TEMPORAL_PORT:-7233}:7233"
+    #   - "${TEMPORAL_METRICS_PORT:-8088}:8088"
     volumes:
       - temporal-data:/var/lib/temporal
     networks:
@@ -113,7 +114,8 @@ services:
       postgresql:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "tctl", "--address", "temporal:7233", "cluster", "health"]
+      # Server image does not include tctl/temporal CLI; use port check (samples-server pattern).
+      test: ["CMD", "nc", "-z", "localhost", "7233"]
       interval: 30s
       timeout: 10s
       retries: 10
@@ -127,9 +129,26 @@ services:
           cpus: '0.5'
           memory: 512M
 
+  # Create default namespace - One-off after Temporal is healthy (server does not create it).
+  temporal-create-namespace:
+    image: temporalio/admin-tools:${TEMPORAL_ADMINTOOLS_VERSION}
+    container_name: opencode-temporal-create-namespace
+    environment:
+      - TEMPORAL_ADDRESS=temporal:7233
+      - DEFAULT_NAMESPACE=${TEMPORAL_NAMESPACE:-default}
+    networks:
+      - opencode-network
+    volumes:
+      - ./scripts/setup/create-temporal-namespace.sh:/scripts/create-temporal-namespace.sh:ro
+    entrypoint: ["/bin/sh", "/scripts/create-temporal-namespace.sh"]
+    depends_on:
+      temporal:
+        condition: service_healthy
+    restart: "no"
+
   # Temporal UI - Web interface for monitoring workflows
   temporal-ui:
-    image: temporalio/ui:2.31.2
+    image: temporalio/ui:${TEMPORAL_UI_VERSION:-2.34.0}
     container_name: opencode-temporal-ui
     restart: unless-stopped
     environment:
@@ -157,18 +176,21 @@ services:
   # Infrastructure: Monitoring
   # ============================================================
 
-  # Prometheus - Metrics collection and alerting
+  # Prometheus - Metrics collection and alerting (start with: --profile monitor)
   prometheus:
     image: prom/prometheus:v2.50.0
     container_name: opencode-prometheus
     restart: unless-stopped
+    profiles:
+      - monitor
     volumes:
       - ./config/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus-data:/prometheus
     networks:
       - opencode-network
-    ports:
-      - "${PROMETHEUS_PORT:-9090}:9090"
+    # Access via nginx only in production; uncomment for debugging:
+    # ports:
+    #   - "${PROMETHEUS_PORT:-9090}:9090"
     healthcheck:
       test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:9090/-/healthy"]
       interval: 30s
@@ -184,11 +206,13 @@ services:
           cpus: '0.25'
           memory: 256M
 
-  # Grafana - Metrics visualization and dashboards
+  # Grafana - Metrics visualization and dashboards (start with: --profile monitor)
   grafana:
     image: grafana/grafana:10.3.1
     container_name: opencode-grafana
     restart: unless-stopped
+    profiles:
+      - monitor
     environment:
       - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_PASSWORD:-admin}
       - GF_USERS_ALLOW_SIGN_UP=false
@@ -198,8 +222,9 @@ services:
       - ./config/grafana/provisioning:/etc/grafana/provisioning:ro
     networks:
       - opencode-network
-    ports:
-      - "${GRAFANA_PORT:-3002}:3000"
+    # Access via nginx only in production; uncomment for debugging:
+    # ports:
+    #   - "${GRAFANA_PORT:-3002}:3000"
     depends_on:
       prometheus:
         condition: service_healthy
