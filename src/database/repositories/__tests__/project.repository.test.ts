@@ -3,6 +3,7 @@
  * Tests project CRUD operations
  */
 
+import * as path from 'path';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { TestDatabase, createTestWorkspace, cleanupTestWorkspace } from '../../../__tests__/helpers/test-db';
 import { ProjectRepository, CreateProjectInput } from '../project.repository';
@@ -194,6 +195,24 @@ describe('ProjectRepository', () => {
     it('should return null for non-existent path', () => {
       const found = projectRepo.getByWorkspacePath('/non/existent');
       expect(found).toBeNull();
+    });
+
+    it('should find project when lookup uses relative path that resolves to stored absolute', () => {
+      projectRepo.create({
+        id: 'proj-workspace-path-resolve',
+        name: 'PathResolve',
+        githubRepo: 'owner/repo',
+        workspacePath: testWorkspace,
+        databasePath: `${testWorkspace}/.opencode/database.db`,
+        snapshotsDir: `${testWorkspace}/.snapshots`,
+        sessionsFile: `${testWorkspace}/sessions.json`,
+      });
+
+      const relativePath = path.relative(process.cwd(), testWorkspace) || '.';
+      const found = projectRepo.getByWorkspacePath(relativePath);
+      expect(found).not.toBeNull();
+      expect(found?.id).toBe('proj-workspace-path-resolve');
+      expect(path.resolve(found!.workspacePath)).toBe(path.resolve(testWorkspace));
     });
   });
 

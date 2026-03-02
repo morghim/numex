@@ -75,9 +75,28 @@ export function registerKBCommands(program: Command) {
           process.exit(1);
         }
 
-        // Search for entry across all projects (simplified - would need global search)
-        formatInfo('Entry search');
-        formatInfo('Use --json flag to see full entry details');
+        const entry = await knowledgeBaseService.getEntry(workspacePath, entryId);
+        if (!entry) {
+          formatError(`Entry not found: ${entryId}`);
+          process.exit(1);
+        }
+
+        if (options.json) {
+          console.log(JSON.stringify(entry, null, 2));
+          return;
+        }
+
+        formatSection(`Knowledge Base Entry: ${entry.id}`);
+        console.log(`Type: ${entry.contentType}`);
+        console.log(`Task ID: ${entry.taskId ?? '-'}`);
+        console.log(`Agent ID: ${entry.agentId}`);
+        console.log(`Created: ${entry.createdAt.toISOString()}`);
+        console.log('\nContent:');
+        console.log(JSON.stringify(entry.content, null, 2));
+        if (entry.metadata) {
+          console.log('\nMetadata:');
+          console.log(JSON.stringify(entry.metadata, null, 2));
+        }
       } catch (error: unknown) {
         formatError(error instanceof Error ? error.message : String(error));
         process.exit(1);
@@ -174,6 +193,84 @@ export function registerKBCommands(program: Command) {
           console.log(`   Task: ${e.taskId || 'N/A'}`);
           console.log(`   Created: ${e.createdAt?.toISOString?.() ?? 'N/A'}`);
         });
+      } catch (error: unknown) {
+        formatError(error instanceof Error ? error.message : String(error));
+        process.exit(1);
+      }
+    });
+
+  // Validate KB (agent-driven: suggest deletes/updates/merge duplicates)
+  kbCmd
+    .command('validate')
+    .description('Run an agent to validate the knowledge base: suggest and apply deletes/updates/merge duplicates')
+    .option('--workspace <path>', 'Workspace path')
+    .option('--model-pool <list>', 'Comma-separated model IDs (default: use config MODEL or auto)')
+    .option('--models <n>', 'Number of models to run from pool (default: 1)', (v) => parseInt(v, 10))
+    .option('--dry-run', 'Only show what would be deleted/updated, do not apply')
+    .option('--json', 'Output result as JSON')
+    .action(async (options: { workspace?: string; modelPool?: string; models?: number; dryRun?: boolean; json?: boolean }) => {
+      try {
+        const workspacePath = options.workspace || (await selectProject());
+        if (!workspacePath) {
+          formatError('No project selected. Use --workspace <path> or run from a project directory.');
+          process.exit(1);
+        }
+
+        const modelPool = options.modelPool
+          ? options.modelPool.split(',').map((s) => s.trim()).filter(Boolean)
+          : [];
+        const maxModels = options.models ?? 1;
+
+        const { runKBValidation } = await import('../../services/knowledge-base-validation.service.js');
+        const result = await runKBValidation({
+          workspacePath,
+          modelPool,
+          maxModels,
+          dryRun: options.dryRun === true,
+          onProgress: (msg) => formatInfo(msg),
+        });
+
+        if (options.json) {
+          console.log(
+            JSON.stringify(
+              {
+                context: { entryCount: result.context.entryCount },
+                merged: result.merged,
+                applyResult: result.applyResult,
+              },
+              null,
+              2
+            )
+          );
+          return;
+        }
+
+        formatSection('Knowledge Base Validation');
+        formatInfo(`Entries in KB: ${result.context.entryCount}`);
+        formatInfo(`Planned deletes: ${result.merged.deletes.length}`);
+        formatInfo(`Planned updates: ${result.merged.updates.length}`);
+        if (result.merged.mergeDuplicates.length) {
+          formatInfo(`Merge duplicates (keep, remove): ${result.merged.mergeDuplicates.length} pair(s)`);
+        }
+
+        if (options.dryRun) {
+          formatInfo('\n[DRY RUN] No changes applied.');
+          if (result.merged.deletes.length) {
+            console.log('\nWould delete:', result.merged.deletes.join(', '));
+          }
+          if (result.merged.updates.length) {
+            console.log('Would update:', result.merged.updates.map((u) => u.id).join(', '));
+          }
+          return;
+        }
+
+        formatSection('Applied');
+        formatInfo(`Deleted: ${result.applyResult.deleted.length}`);
+        formatInfo(`Updated: ${result.applyResult.updated.length}`);
+        if (result.applyResult.errors.length) {
+          console.log('\nErrors:');
+          result.applyResult.errors.forEach((e) => console.log(`  ${e.action} ${e.id}: ${e.error}`));
+        }
       } catch (error: unknown) {
         formatError(error instanceof Error ? error.message : String(error));
         process.exit(1);

@@ -18,6 +18,17 @@ import {
 
 export { buildGitRemoteUrl, type PullRequestInfo, type PullRequestDetails } from './github/common.js';
 export { generatePRBody, shouldCreatePR } from './github/pr-body.js';
+export {
+  createDiscussion,
+  listDiscussionComments,
+  postDiscussionComment,
+  replyToDiscussionComment,
+  getDiscussionNodeId,
+  getRepositoryId,
+  getDiscussionCategoryId,
+  type DiscussionInfo,
+  type DiscussionCommentInfo,
+} from './github/discussions.js';
 
 import type { PullRequestInfo, PullRequestDetails } from './github/common.js';
 import * as gitHelpers from './github/git-helpers.js';

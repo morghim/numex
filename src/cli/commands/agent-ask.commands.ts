@@ -2,14 +2,18 @@
  * Agent CLI: ask
  */
 
+import * as path from 'path';
 import type { Command } from 'commander';
-import { formatError, formatInfo, formatSection } from '../utils/output.js';
+import { formatError, formatInfo, formatSection, formatSuccess } from '../utils/output.js';
 import { selectProject } from '../utils/prompts.js';
 import { cursorAgentService } from '../../services/cursor-agent.service.js';
 import { analyzeCodebase } from '../../services/codebase-analysis.service.js';
 import { projectService } from '../../services/project.service.js';
 import { buildPromptContext } from '../../utils/prompt-context-builder.js';
 import { config } from '../../config/index.js';
+import { showPreviewSummary, confirmApproval } from '../utils/approval.js';
+import { cursurService } from '../../services/cursur.service.js';
+import { knowledgeBaseService } from '../../services/knowledge-base.service.js';
 
 export function registerAgentAskCommands(agentCmd: Command): void {
   agentCmd
@@ -18,7 +22,23 @@ export function registerAgentAskCommands(agentCmd: Command): void {
     .argument('<question>', 'Question to ask the agent')
     .option('--workspace <path>', 'Workspace path')
     .option('--no-kb', 'Do not inject knowledge-base or learned context')
-    .action(async (question: string, options: { workspace?: string; kb?: boolean }) => {
+    .option('--save-skill <name>', 'Save the answer as a skill in .cursur/skills/<name> (confirm before writing)')
+    .option('--save-rule <name>', 'Save the answer as a rule in .cursur/rules/<name>.mdc (confirm before writing)')
+    .option('--save-to-kb', 'Save the answer to the knowledge base (confirm before writing)')
+    .option('--yes', 'Skip confirmation and add when using --save-skill, --save-rule, or --save-to-kb')
+    .option('--dry-run', 'Show preview only; do not write (when using save options)')
+    .action(async (
+      question: string,
+      options: {
+        workspace?: string;
+        kb?: boolean;
+        saveSkill?: string;
+        saveRule?: string;
+        saveToKb?: boolean;
+        yes?: boolean;
+        dryRun?: boolean;
+      }
+    ) => {
       try {
         const workspacePath = options.workspace || (await selectProject());
         if (!workspacePath) {
@@ -81,6 +101,21 @@ export function registerAgentAskCommands(agentCmd: Command): void {
           }
         }
 
+        const saveSkillName = options.saveSkill?.trim();
+        const saveRuleName = options.saveRule?.trim();
+        const saveToKb = options.saveToKb === true;
+        const saveRequested = Boolean(saveSkillName || saveRuleName || saveToKb);
+
+        let saveInstruction = '';
+        if (saveSkillName) {
+          saveInstruction = `\nYour answer will be saved as a skill named "${saveSkillName}". Put a one-line description on the first line, then a blank line, then the skill body (markdown).`;
+        } else if (saveRuleName) {
+          saveInstruction = `\nYour answer will be saved as a rule named "${saveRuleName}". Put a one-line description on the first line, then a blank line, then the rule body (markdown).`;
+        } else if (saveToKb) {
+          saveInstruction = '\nYour answer may be saved to the knowledge base. Give a concise, self-contained answer.';
+        }
+
+        const resolvedWorkspace = path.resolve(workspacePath);
         const prompt = `You are a helpful AI assistant in this workspace. Answer the user's question using the project context below.
 
 ${learnedContextBlock ? `${learnedContextBlock}\n` : ''}=== PROJECT CONTEXT ===
@@ -90,6 +125,9 @@ ${codebaseContext}
 === USER QUESTION ===
 ${q}
 === END QUESTION ===
+${saveInstruction}
+
+**Knowledge-base MCP:** For all kb_* tools (kb_list, kb_search, kb_semantic_search, kb_show, kb_delete, kb_update), use \`workspace_path\`: \`${resolvedWorkspace}\`.
 
 Answer concisely and accurately.`;
 
@@ -102,6 +140,60 @@ Answer concisely and accurately.`;
 
         const responseText = typeof aiResponse === 'string' ? aiResponse : aiResponse.text;
         console.log(responseText);
+
+        if (saveRequested && responseText) {
+          const firstLineEnd = responseText.indexOf('\n');
+          const description = firstLineEnd > 0 ? responseText.slice(0, firstLineEnd).trim() || 'From agent ask' : responseText.slice(0, 80).trim() || 'From agent ask';
+          const body = firstLineEnd > 0 ? responseText.slice(firstLineEnd + 1).trim() : responseText;
+
+          const previewLines: string[] = [];
+          if (saveSkillName) previewLines.push(`Skill: ${saveSkillName}`);
+          if (saveRuleName) previewLines.push(`Rule: ${saveRuleName}`);
+          if (saveToKb) previewLines.push('Knowledge base entry');
+          previewLines.push(`Description: ${description.slice(0, 120)}${description.length > 120 ? '...' : ''}`);
+          previewLines.push(`Body preview: ${body.slice(0, 200)}${body.length > 200 ? '...' : ''}`);
+          showPreviewSummary(previewLines.join('\n'), 'Save to workspace?');
+
+          const message =
+            saveSkillName ? 'Add this as a skill?' : saveRuleName ? 'Add this as a rule?' : 'Add this to the knowledge base?';
+          const approved = await confirmApproval({
+            yes: options.yes,
+            dryRun: options.dryRun,
+            message,
+          });
+
+          if (approved && !options.dryRun) {
+            try {
+              if (saveSkillName) {
+                const created = await cursurService.createSkill(workspacePath, saveSkillName, { description, body });
+                formatSuccess(`Created skill: ${created}`);
+              } else if (saveRuleName) {
+                const created = await cursurService.createRule(workspacePath, saveRuleName, { description, body });
+                formatSuccess(`Created rule: ${created}`);
+              } else if (saveToKb) {
+                const project = await projectService.getProjectByWorkspace(workspacePath);
+                if (!project) {
+                  formatError('Project not found. Register the workspace first.');
+                } else {
+                  await knowledgeBaseService.addEntry(workspacePath, {
+                    projectId: project.project.id,
+                    agentId: 'cli',
+                    contentType: 'documentation',
+                    content: { title: q.slice(0, 200), summary: q, text: responseText },
+                  });
+                  formatSuccess('Added entry to knowledge base.');
+                }
+              }
+            } catch (writeErr: unknown) {
+              formatError(writeErr instanceof Error ? writeErr.message : String(writeErr));
+              process.exit(1);
+            }
+          } else if (options.dryRun) {
+            formatInfo('Dry run: no files written.');
+          } else {
+            formatInfo('Skipped.');
+          }
+        }
       } catch (error: unknown) {
         formatError(error instanceof Error ? error.message : String(error));
         process.exit(1);

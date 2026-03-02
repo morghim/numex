@@ -267,8 +267,8 @@ describe('Agent Coordination Workflow', () => {
         taskId: 'task-1',
       };
 
-      const defaultTimeout = input.timeout || 600000;
-      expect(defaultTimeout).toBe(600000);
+      const defaultTimeout = input.timeout || 90 * 60 * 1000; // 90 minutes
+      expect(defaultTimeout).toBe(90 * 60 * 1000);
     });
   });
 

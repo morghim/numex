@@ -10,18 +10,19 @@
 5. [Agent Management](#agent-management)
 6. [GitHub Integration](#github-integration)
 7. [Webhook Commands](#webhook-commands)
-8. [Skills System](#skills-system)
-9. [Blueprint v2: Unified Learning Decision Loop](#blueprint-v2-unified-learning-decision-loop)
-10. [Shared Memory & Retrieval](#shared-memory--retrieval)
-11. [Decision Policy & Model Routing](#decision-policy--model-routing)
-12. [Learning Loop](#learning-loop)
-13. [Metrics & Monitoring](#metrics--monitoring)
-14. [Temporal Workflows](#temporal-workflows)
-15. [Knowledge Base](#knowledge-base)
-16. [Configuration](#configuration)
-17. [Common Workflows](#common-workflows)
-18. [Troubleshooting](#troubleshooting)
-19. [Best Practices](#best-practices)
+8. [Discuss Command](#discuss-command)
+9. [Skills System](#skills-system)
+10. [Blueprint v2: Unified Learning Decision Loop](#blueprint-v2-unified-learning-decision-loop)
+11. [Shared Memory & Retrieval](#shared-memory--retrieval)
+12. [Decision Policy & Model Routing](#decision-policy--model-routing)
+13. [Learning Loop](#learning-loop)
+14. [Metrics & Monitoring](#metrics--monitoring)
+15. [Temporal Workflows](#temporal-workflows)
+16. [Knowledge Base](#knowledge-base)
+17. [Configuration](#configuration)
+18. [Common Workflows](#common-workflows)
+19. [Troubleshooting](#troubleshooting)
+20. [Best Practices](#best-practices)
 
 ---
 
@@ -234,8 +235,8 @@ MODEL_CODING=anthropic/claude-3-5-sonnet-20241022
 MODEL_REVIEW=openai/gpt-4o
 
 # Temporal Configuration
-TEMPORAL_AGENT_ACTIVITY_TIMEOUT_MS=600000
-TEMPORAL_AGENT_PROCESS_TIMEOUT_MS=600000
+TEMPORAL_AGENT_ACTIVITY_TIMEOUT_MS=5400000
+TEMPORAL_AGENT_PROCESS_TIMEOUT_MS=5400000
 
 # Features
 ENABLE_SUBAGENTS=true
@@ -654,6 +655,19 @@ Trigger bot commands by mentioning it in any **Issue or PR comment**:
 
 ---
 
+## Discuss Command / أمر المناقشة
+
+The **discuss** CLI command lets you ask an expert agent about your workspace (e.g. how to implement features or fix bugs) or run a **multi-model debate** where several AI models discuss a topic, reply to each other on a GitHub Discussion, and vote on the best answer.
+
+- **Expert mode (default):** `discuss "<topic>"` — one agent answers using workspace context; it can ask follow-up questions; then a GitHub Discussion is created with the result.
+- **Agent debate mode:** `discuss "<topic>" --agent` — N models from a pool debate in rounds, post comments (and reply-to-reply) on a GitHub Discussion, then vote; the vote tally is posted as a final comment.
+
+**Configuration** is via environment variables: `DISCUSS_MODEL_POOL`, `DISCUSS_MAX_MODELS`, `DISCUSS_MAX_REPLIES`, `DISCUSS_GITHUB_CATEGORY`. Use `--no-post` to skip creating a GitHub Discussion and only print the result.
+
+> Full documentation: **[DISCUSS_COMMAND.md](DISCUSS_COMMAND.md)** — configuration, usage, feature details, and examples.
+
+---
+
 ## Skills System / نظام المهارات
 
 ### What are Skills?
@@ -990,8 +1004,8 @@ MODEL_REVIEW=openai/gpt-4o                  # Review stage
 
 **Temporal Configuration**:
 ```bash
-TEMPORAL_AGENT_ACTIVITY_TIMEOUT_MS=600000   # Activity timeout (10 minutes)
-TEMPORAL_AGENT_PROCESS_TIMEOUT_MS=600000    # Process timeout (10 minutes)
+TEMPORAL_AGENT_ACTIVITY_TIMEOUT_MS=5400000   # Activity timeout (90 minutes)
+TEMPORAL_AGENT_PROCESS_TIMEOUT_MS=5400000    # Process timeout (90 minutes)
 ```
 
 **Feature Flags**:

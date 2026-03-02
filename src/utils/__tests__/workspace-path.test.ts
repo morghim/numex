@@ -3,8 +3,9 @@
  * Tests workspace path mapping for Docker environments
  */
 
+import * as path from 'path';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { mapWorkspacePath, isDockerEnvironment } from '../workspace-path';
+import { mapWorkspacePath, isDockerEnvironment, resolveWorkspacePath } from '../workspace-path';
 import { existsSync, accessSync, constants } from 'fs';
 
 // Mock fs functions
@@ -216,6 +217,35 @@ describe('Workspace Path Utilities', () => {
         const result = mapWorkspacePath('/home/github/numrh-platform');
         expect(result).toBe('/workspace');
       });
+    });
+  });
+
+  describe('resolveWorkspacePath', () => {
+    it('should resolve relative path to absolute', () => {
+      const result = resolveWorkspacePath('./workspaces/my-project');
+      expect(path.isAbsolute(result)).toBe(true);
+      expect(result).toMatch(/workspaces[/\\]my-project$/);
+    });
+
+    it('should normalize path', () => {
+      const result = resolveWorkspacePath(process.cwd() + '/foo/../bar');
+      expect(result).toBe(path.normalize(path.resolve(process.cwd(), 'bar')));
+    });
+
+    it('should throw on empty string', () => {
+      expect(() => resolveWorkspacePath('')).toThrow('Invalid workspace path');
+    });
+
+    it('should throw on invalid input', () => {
+      expect(() => resolveWorkspacePath((null as any))).toThrow('Invalid workspace path');
+      expect(() => resolveWorkspacePath((undefined as any))).toThrow('Invalid workspace path');
+    });
+
+    it('should produce same result for equivalent paths', () => {
+      const base = process.cwd();
+      const a = resolveWorkspacePath(base + '/workspaces/a');
+      const b = resolveWorkspacePath('./workspaces/a');
+      expect(a).toBe(b);
     });
   });
 });

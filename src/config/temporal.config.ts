@@ -53,8 +53,8 @@ export interface TemporalWorkerScalingConfig {
   maxConcurrentWorkflowTaskExecutions: number;
 }
 
-const DEFAULT_AGENT_ACTIVITY_TIMEOUT_MS = 10 * 60 * 1000;
-const DEFAULT_AGENT_PROCESS_TIMEOUT_MS = 10 * 60 * 1000;
+const DEFAULT_AGENT_ACTIVITY_TIMEOUT_MS = 90 * 60 * 1000; // 90 minutes
+const DEFAULT_AGENT_PROCESS_TIMEOUT_MS = 90 * 60 * 1000;  // 90 minutes
 const DEFAULT_VERIFY_BUILD_TIMEOUT_MS = 10 * 60 * 1000;
 const DEFAULT_VERIFY_LINT_TIMEOUT_MS = 5 * 60 * 1000;
 

@@ -3,6 +3,7 @@
  * Database operations for projects
  */
 
+import * as path from 'path';
 import { DatabaseManager, type DbInstance } from '../db.js';
 
 interface DatabaseRow {
@@ -154,15 +155,21 @@ export class ProjectRepository {
 
   /**
    * Backward-compatible alias used by legacy tests/callers.
+   * Path-resilient: resolves input and compares with resolved stored paths so relative/absolute forms match.
    */
   getByWorkspacePath(workspacePath: string): Project | null {
     if (!workspacePath || typeof workspacePath !== 'string') {
       throw new Error('Invalid workspace path');
     }
 
+    const resolved = path.normalize(path.resolve(workspacePath));
     const stmt = this.db.prepare('SELECT * FROM projects WHERE workspace_path = ?');
-    const row = stmt.get(workspacePath) as DatabaseRow | undefined;
-    return row ? this.mapRowToProject(row) : null;
+    let row = stmt.get(workspacePath) as DatabaseRow | undefined;
+    if (row) return this.mapRowToProject(row);
+
+    const all = this.getAll();
+    const project = all.find((p) => path.resolve(p.workspacePath) === resolved);
+    return project ?? null;
   }
 
   /**

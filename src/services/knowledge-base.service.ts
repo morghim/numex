@@ -3,23 +3,39 @@
  * Business logic for knowledge base management
  */
 
+import * as path from 'path';
 import { createProjectDatabase } from '../database/db.js';
 import { logger } from '../utils/logger.js';
+import { resolveWorkspacePath } from '../utils/workspace-path.js';
 import { embeddingService } from './embedding.service.js';
 import {
   KnowledgeBaseRepository,
   KnowledgeBaseEntry,
   CreateKnowledgeBaseInput,
 } from '../database/repositories/knowledge-base.repository.js';
+import type { Project } from '../database/repositories/project.repository.js';
 import { retrievalRankingService, RetrievalFilters } from './retrieval-ranking.service.js';
 import { experienceService } from './experience.service.js';
 
 export class KnowledgeBaseService {
   /**
-   * Get database manager for a project
+   * Get database manager for a project (expects already-resolved workspace path).
    */
   private getDbManager(workspacePath: string) {
     return createProjectDatabase(workspacePath);
+  }
+
+  /**
+   * Find project by resolved path; compares using path resolution so stored path form doesn't matter.
+   */
+  private findProjectByResolvedPath(projects: Project[], resolvedPath: string): Project | undefined {
+    return projects.find((p) => {
+      try {
+        return path.resolve(p.workspacePath) === resolvedPath;
+      } catch {
+        return false;
+      }
+    });
   }
 
   /**
@@ -29,6 +45,7 @@ export class KnowledgeBaseService {
     workspacePath: string,
     input: CreateKnowledgeBaseInput
   ): Promise<KnowledgeBaseEntry> {
+    workspacePath = resolveWorkspacePath(workspacePath);
     const dbManager = this.getDbManager(workspacePath);
     await dbManager.initialize();
 
@@ -36,9 +53,9 @@ export class KnowledgeBaseService {
       const kbRepo = new KnowledgeBaseRepository(dbManager);
       const projectRepo = new (await import('../database/repositories/project.repository.js')).ProjectRepository(dbManager);
 
-      // Get project to find project ID
+      // Get project to find project ID (path-resilient lookup)
       const projects = projectRepo.getAll();
-      const project = projects.find((p) => p.workspacePath === workspacePath);
+      const project = this.findProjectByResolvedPath(projects, workspacePath);
       if (!project) {
         throw new Error('Project not found');
       }
@@ -71,6 +88,7 @@ export class KnowledgeBaseService {
    * Get entry by ID
    */
   async getEntry(workspacePath: string, entryId: string): Promise<KnowledgeBaseEntry | null> {
+    workspacePath = resolveWorkspacePath(workspacePath);
     const dbManager = this.getDbManager(workspacePath);
     await dbManager.initialize();
 
@@ -89,6 +107,7 @@ export class KnowledgeBaseService {
     workspacePath: string,
     contentType?: string
   ): Promise<KnowledgeBaseEntry[]> {
+    workspacePath = resolveWorkspacePath(workspacePath);
     const dbManager = this.getDbManager(workspacePath);
     await dbManager.initialize();
 
@@ -96,9 +115,9 @@ export class KnowledgeBaseService {
       const kbRepo = new KnowledgeBaseRepository(dbManager);
       const projectRepo = new (await import('../database/repositories/project.repository.js')).ProjectRepository(dbManager);
 
-      // Get project to find project ID
+      // Get project to find project ID (path-resilient lookup)
       const projects = projectRepo.getAll();
-      const project = projects.find((p) => p.workspacePath === workspacePath);
+      const project = this.findProjectByResolvedPath(projects, workspacePath);
       if (!project) {
         return [];
       }
@@ -113,6 +132,7 @@ export class KnowledgeBaseService {
    * Get entries by task
    */
   async getEntriesByTask(workspacePath: string, taskId: string): Promise<KnowledgeBaseEntry[]> {
+    workspacePath = resolveWorkspacePath(workspacePath);
     const dbManager = this.getDbManager(workspacePath);
     await dbManager.initialize();
 
@@ -128,6 +148,7 @@ export class KnowledgeBaseService {
    * Get entries by agent
    */
   async getEntriesByAgent(workspacePath: string, agentId: string): Promise<KnowledgeBaseEntry[]> {
+    workspacePath = resolveWorkspacePath(workspacePath);
     const dbManager = this.getDbManager(workspacePath);
     await dbManager.initialize();
 
@@ -162,6 +183,7 @@ export class KnowledgeBaseService {
     query: string,
     filters: RetrievalFilters = {}
   ): Promise<{ entries: KnowledgeBaseEntry[]; retrievalEventId?: string }> {
+    workspacePath = resolveWorkspacePath(workspacePath);
     const dbManager = this.getDbManager(workspacePath);
     await dbManager.initialize();
 
@@ -169,9 +191,9 @@ export class KnowledgeBaseService {
       const kbRepo = new KnowledgeBaseRepository(dbManager);
       const projectRepo = new (await import('../database/repositories/project.repository.js')).ProjectRepository(dbManager);
 
-      // Get project to find project ID
+      // Get project to find project ID (path-resilient lookup)
       const projects = projectRepo.getAll();
-      const project = projects.find((p) => p.workspacePath === workspacePath);
+      const project = this.findProjectByResolvedPath(projects, workspacePath);
       if (!project) {
         return { entries: [] };
       }
@@ -250,6 +272,7 @@ export class KnowledgeBaseService {
       return [];
     }
 
+    workspacePath = resolveWorkspacePath(workspacePath);
     const dbManager = this.getDbManager(workspacePath);
     await dbManager.initialize();
 
@@ -258,7 +281,7 @@ export class KnowledgeBaseService {
       const projectRepo = new (await import('../database/repositories/project.repository.js')).ProjectRepository(dbManager);
 
       const projects = projectRepo.getAll();
-      const project = projects.find((p) => p.workspacePath === workspacePath);
+      const project = this.findProjectByResolvedPath(projects, workspacePath);
       if (!project) {
         return [];
       }
@@ -294,12 +317,53 @@ export class KnowledgeBaseService {
    * Delete entry
    */
   async deleteEntry(workspacePath: string, entryId: string): Promise<void> {
+    workspacePath = resolveWorkspacePath(workspacePath);
     const dbManager = this.getDbManager(workspacePath);
     await dbManager.initialize();
 
     try {
       const kbRepo = new KnowledgeBaseRepository(dbManager);
       kbRepo.delete(entryId);
+    } finally {
+      dbManager.close();
+    }
+  }
+
+  /**
+   * Update an existing entry (partial update).
+   * If content is updated, embedding is regenerated (non-blocking).
+   */
+  async updateEntry(
+    workspacePath: string,
+    entryId: string,
+    patch: {
+      content?: Record<string, unknown>;
+      metadata?: Record<string, unknown> | null;
+      contentType?: KnowledgeBaseEntry['contentType'];
+      successScore?: number;
+    }
+  ): Promise<KnowledgeBaseEntry | null> {
+    workspacePath = resolveWorkspacePath(workspacePath);
+    const dbManager = this.getDbManager(workspacePath);
+    await dbManager.initialize();
+
+    try {
+      const kbRepo = new KnowledgeBaseRepository(dbManager);
+      const updated = kbRepo.update(entryId, patch);
+      if (!updated) return null;
+
+      if (patch.content !== undefined) {
+        try {
+          const textToEmbed = typeof patch.content === 'string'
+            ? patch.content
+            : JSON.stringify(patch.content);
+          const vector = await embeddingService.embed(textToEmbed);
+          if (vector) kbRepo.upsertEmbedding(entryId, vector);
+        } catch (embedError: unknown) {
+          logger.warn(`⚠️ Could not regenerate embedding for KB entry ${entryId}: ${(embedError as Error).message}`);
+        }
+      }
+      return updated;
     } finally {
       dbManager.close();
     }
@@ -336,6 +400,7 @@ export class KnowledgeBaseService {
     workspacePath: string,
     agentId: string
   ): Promise<KnowledgeBaseEntry[]> {
+    workspacePath = resolveWorkspacePath(workspacePath);
     const dbManager = this.getDbManager(workspacePath);
     await dbManager.initialize();
 
@@ -343,9 +408,9 @@ export class KnowledgeBaseService {
       const kbRepo = new KnowledgeBaseRepository(dbManager);
       const projectRepo = new (await import('../database/repositories/project.repository.js')).ProjectRepository(dbManager);
 
-      // Get project to find project ID
+      // Get project to find project ID (path-resilient lookup)
       const projects = projectRepo.getAll();
-      const project = projects.find((p) => p.workspacePath === workspacePath);
+      const project = this.findProjectByResolvedPath(projects, workspacePath);
       if (!project) {
         return [];
       }
@@ -375,6 +440,7 @@ export class KnowledgeBaseService {
     entryId2: string,
     resolution: 'keep-newer' | 'merge' | 'keep-both'
   ): Promise<KnowledgeBaseEntry[]> {
+    workspacePath = resolveWorkspacePath(workspacePath);
     const dbManager = this.getDbManager(workspacePath);
     await dbManager.initialize();
 

@@ -179,6 +179,7 @@ RUN npm install -g \
     prettier \
     typescript \
     ts-node \
+    tsx \
     @typescript-eslint/parser \
     @typescript-eslint/eslint-plugin \
     jest \

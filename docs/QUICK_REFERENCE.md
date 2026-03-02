@@ -141,6 +141,22 @@ npm run cli agent add-default --workspace ./workspaces/my-project
 npm run cli agent create --workspace ./workspaces/my-project
 ```
 
+### Discuss (expert Q&A and multi-model debate) / المناقشة
+
+```bash
+# Expert mode: ask about workspace (creates GitHub Discussion)
+npm run cli discuss "How should we implement feature X?" --workspace ./workspaces/my-project --repo owner/repo
+
+# Print only (no GitHub Discussion)
+npm run cli discuss "Best way to fix bug Y?" --no-post
+
+# Agent debate: multiple models discuss and vote (requires DISCUSS_MODEL_POOL or --model-pool)
+npm run cli discuss "Best architecture for Z?" --agent --models 3 --max-replies 5
+npm run cli discuss "Topic?" --agent --model-pool "model1,model2" --repo owner/repo
+```
+
+> Full config and usage: [DISCUSS_COMMAND.md](DISCUSS_COMMAND.md)
+
 ### Skills / المهارات
 
 ```bash
@@ -201,7 +217,18 @@ npm run cli kb search "query" --workspace ./workspaces/my-project
 
 # Semantic search (vector similarity)
 npm run cli kb semantic-search "natural language query" --workspace ./workspaces/my-project
+
+# Validate KB (agent suggests deletes/updates/merge duplicates); apply with optional multi-model
+npm run cli kb validate --workspace ./workspaces/my-project
+npm run cli kb validate --workspace ./workspaces/my-project --dry-run
+npm run cli kb validate --workspace ./workspaces/my-project --model-pool "model-a,model-b" --models 2
 ```
+
+**Knowledge Base MCP server** (for agents that read/update KB via tools):
+
+- Run: `npm run mcp:kb` (stdio transport). Configure in Cursor/agent MCP with command `npx tsx scripts/mcp-servers/kb-server.ts` and args `[]`.
+- Tools: `kb_list`, `kb_search`, `kb_semantic_search`, `kb_show`, `kb_delete`, `kb_update` (all take `workspace_path`).
+- **Full setup (Cursor IDE, opencode, worker container):** [KB_MCP_USAGE.md](KB_MCP_USAGE.md).
 
 ### Metrics / المقاييس
 
@@ -337,8 +364,8 @@ MODEL_CODING=anthropic/claude-3-5-sonnet-20241022
 MODEL_REVIEW=openai/gpt-4o
 
 # Temporal
-TEMPORAL_AGENT_ACTIVITY_TIMEOUT_MS=600000
-TEMPORAL_AGENT_PROCESS_TIMEOUT_MS=600000
+TEMPORAL_AGENT_ACTIVITY_TIMEOUT_MS=5400000
+TEMPORAL_AGENT_PROCESS_TIMEOUT_MS=5400000
 
 # Features
 ENABLE_SUBAGENTS=true

@@ -123,6 +123,8 @@ export class OpencodeAgentService {
       customEnv?: Record<string, string>;
       /** Subagent configurations — injected as structured instructions into the prompt */
       subagentConfigs?: SubagentConfig[];
+      /** Project workspace path for todo DB; when set, todos are loaded from this path instead of workspacePath. */
+      projectWorkspacePath?: string;
     }
   ): Promise<string | AgentResponse> {
     await this.verifyAgent();
@@ -157,9 +159,10 @@ export class OpencodeAgentService {
       enhancedPrompt.includes('MUST Submit review using GitHub MCP');
 
     const isResuming = !!(options?.resumeSessionId && options.resumeSessionId.startsWith('ses'));
+    const todoDbPath = options?.projectWorkspacePath ? path.resolve(options.projectWorkspacePath) : workspacePath;
     if (options?.taskId) {
       try {
-        const todos = await todoService.getTodosByTask(workspacePath, options.taskId);
+        const todos = await todoService.getTodosByTask(todoDbPath, options.taskId);
         if (hasGitHubMCP) {
           const todoInstructions = enhancePromptWithMCPTodo('', todos, { resumingSession: isResuming });
           const todoMCPPart = todoInstructions.replace(

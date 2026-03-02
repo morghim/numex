@@ -54,6 +54,8 @@ export class AgentRuntimeRouter {
       customEnv?: Record<string, string>;
       /** Subagent configurations — forwarded to both Cursor and opencode services */
       subagentConfigs?: SubagentConfig[];
+      /** Project workspace path for todo DB; when set, todos are loaded from this path instead of workspacePath. */
+      projectWorkspacePath?: string;
     }
   ): Promise<string | AgentResponse> {
     const runtime = this.resolveRuntime(options?.stage);

@@ -72,6 +72,9 @@ RUN npm ci --only=production && \
     npm cache clean --force && \
     rm -rf /tmp/*
 
+# KB MCP server: tsx so agent or API can run scripts/mcp-servers/kb-server.ts (stdio)
+RUN npm install tsx --save
+
 # Copy built backend from builder
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/src ./src

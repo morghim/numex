@@ -286,6 +286,8 @@ export class CursorAgentService {
       returnToolCallInfo?: boolean; // If true, return AgentResponse instead of string
       subagentConfigs?: SubagentConfig[]; // Subagent configurations for parallel execution
       customEnv?: Record<string, string>; // Custom environment variables to merge
+      /** Project workspace path for todo DB; when set, todos are loaded from this path instead of workspacePath. */
+      projectWorkspacePath?: string;
     }
   ): Promise<string | AgentResponse> {
     await this.verifyAgent();
@@ -313,12 +315,13 @@ export class CursorAgentService {
     }
 
     const isResuming = !!options?.resumeSessionId;
+    // Load todos from project DB when projectWorkspacePath is set (agent may run in a different workspace)
+    const todoDbPath = options?.projectWorkspacePath ? path.resolve(options.projectWorkspacePath) : workspacePath;
     // Load todos if taskId provided and enhance prompt with MCP todo instructions
     if (options?.taskId) {
       try {
-        // Use agent workspace path for database operations
-        logger.info(`📊 [Database] Using workspace path for database operations: ${workspacePath}`);
-        const todos = await todoService.getTodosByTask(workspacePath, options.taskId);
+        logger.info(`📊 [Database] Loading todos from: ${todoDbPath}${todoDbPath !== workspacePath ? ` (agent workspace: ${workspacePath})` : ''}`);
+        const todos = await todoService.getTodosByTask(todoDbPath, options.taskId);
         if (hasGitHubMCP) {
           // Prompt already has GitHub MCP, append TODO MCP instead of replacing
           const todoInstructions = enhancePromptWithMCPTodo('', todos, { resumingSession: isResuming });
@@ -346,6 +349,9 @@ export class CursorAgentService {
         logger.info(`ℹ️  Prompt already has GitHub MCP instructions, preserving them`);
       }
     }
+
+    // Tell agent which workspace_path to use for knowledge-base MCP tools (kb_list, kb_search, etc.)
+    enhancedPrompt += `\n\n**Knowledge-base MCP:** For all kb_* tools (kb_list, kb_search, kb_semantic_search, kb_show, kb_delete, kb_update), use \`workspace_path\`: \`${workspacePath}\`.`;
 
     // Verify workspace path exists
     try {

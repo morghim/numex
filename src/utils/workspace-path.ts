@@ -3,7 +3,20 @@
  * Maps workspace paths between host and Docker container environments
  */
 
+import * as path from 'path';
 import { existsSync, accessSync, constants } from 'fs';
+
+/**
+ * Resolve workspace path to a canonical absolute form.
+ * Use before DB path construction and project lookup so relative vs absolute
+ * and different path forms match consistently.
+ */
+export function resolveWorkspacePath(workspacePath: string): string {
+  if (!workspacePath || typeof workspacePath !== 'string') {
+    throw new Error('Invalid workspace path');
+  }
+  return path.normalize(path.resolve(workspacePath));
+}
 
 /**
  * Map workspace path for Docker container
