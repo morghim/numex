@@ -67,7 +67,7 @@ export async function buildValidationContext(workspacePath: string): Promise<KBV
   });
   const kbDump = lines.length ? lines.join('\n') : '(no entries)';
 
-  let codebaseSummary = '';
+  let codebaseSummary: string;
   try {
     const analysis = await analyzeCodebase(workspacePath);
     const parts: string[] = [];

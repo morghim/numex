@@ -151,7 +151,7 @@ async function runExpertMode(
   let result: ExpertDiscussionResult;
 
   // Interactive follow-up loop
-  // eslint-disable-next-line no-constant-condition
+   
   while (true) {
     result = await runExpertDiscussion({
       topic: currentTopic,

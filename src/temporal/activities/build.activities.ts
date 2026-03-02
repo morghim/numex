@@ -162,7 +162,7 @@ async function ensureDependencies(workspacePath: string): Promise<void> {
   await enableCorepackIfNeeded(workspacePath);
 
   const pm = context.pm ?? 'yarn';
-  let installCmd = pm === 'pnpm' ? 'pnpm install --frozen-lockfile' : pm === 'npm' ? 'npm ci' : 'yarn install --frozen-lockfile';
+  const installCmd = pm === 'pnpm' ? 'pnpm install --frozen-lockfile' : pm === 'npm' ? 'npm ci' : 'yarn install --frozen-lockfile';
 
   try {
     await execMaybeInSandbox(installCmd, workspacePath, dockerImage, { allowNetwork: true });

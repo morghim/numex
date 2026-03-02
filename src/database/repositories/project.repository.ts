@@ -164,7 +164,7 @@ export class ProjectRepository {
 
     const resolved = path.normalize(path.resolve(workspacePath));
     const stmt = this.db.prepare('SELECT * FROM projects WHERE workspace_path = ?');
-    let row = stmt.get(workspacePath) as DatabaseRow | undefined;
+    const row = stmt.get(workspacePath) as DatabaseRow | undefined;
     if (row) return this.mapRowToProject(row);
 
     const all = this.getAll();
