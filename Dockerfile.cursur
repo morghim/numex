@@ -3,7 +3,10 @@ FROM ubuntu:22.04
 
 # Prevent interactive prompts during installation
 ENV DEBIAN_FRONTEND=noninteractive
-ENV CURSOR_API_KEY=""
+# CURSOR_API_KEY: pass at runtime only (e.g. docker run -e CURSOR_API_KEY=...)
+# GH_TOKEN at build: passed as secret (id=gh_token). Use in RUN with:
+#   RUN --mount=type=secret,id=gh_token \
+#     export GH_TOKEN=$(cat /run/secrets/gh_token) && ...
 ENV TZ=UTC
 
 # Set up locale
@@ -172,6 +175,8 @@ RUN curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg | d
     && apt-get update \
     && apt-get install -y gh \
     && rm -rf /var/lib/apt/lists/*
+
+#RUN gh extension install antgrutta/gh-discussions
 
 # Install popular code formatters and linters
 RUN npm install -g \
@@ -380,6 +385,10 @@ RUN chmod +x /usr/local/bin/cursor-review \
     /usr/local/bin/cursor-batch-process \
     /usr/local/bin/cursor-stream \
     /usr/local/bin/cursor-info
+#RUN source ~/.bashrc
+# Install gh extension when GH_TOKEN is passed at build (npm: GH_TOKEN=xxx npm run docker:cursor)
+RUN --mount=type=secret,id=gh_token \
+    sh -c 'v=$(cat /run/secrets/gh_token 2>/dev/null); [ -n "$v" ] && export GH_TOKEN="$v" && gh extension install antgrutta/gh-discussions || true'
 
 # Health check
 HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
