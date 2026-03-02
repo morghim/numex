@@ -68,6 +68,8 @@ export async function getAgentResponseActivity(
     model?: string;
     modelStage?: ModelStage;
     taskId?: string;
+    /** Project workspace path for todo DB; when set, todos are loaded from this path instead of workspacePath. */
+    projectWorkspacePath?: string;
   }
 ): Promise<GetAgentResponseResult> {
   const startTime = Date.now();
@@ -79,6 +81,9 @@ export async function getAgentResponseActivity(
   logger.info(`   Resume session: ${options?.resumeSessionId || 'none'}`);
     logger.info(`   Model stage: ${options?.modelStage || 'n/a'}`);
   logger.info(`   Task ID: ${options?.taskId || 'none'}`);
+  if (options?.projectWorkspacePath) {
+    logger.info(`   Project workspace path (for todos): ${options.projectWorkspacePath}`);
+  }
   logger.info(`   Status: AGENT_STARTING`);
   
   try {
@@ -98,6 +103,7 @@ export async function getAgentResponseActivity(
         stage: options?.modelStage,
         model: resolvedModel,
         taskId: options?.taskId,
+        projectWorkspacePath: options?.projectWorkspacePath,
       }
     );
     

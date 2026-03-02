@@ -79,6 +79,9 @@ jobs:
           cache-to: type=local,dest=/tmp/docker-buildx-cache-cursor-cli,mode=max
           build-args: |
             CURSOR_API_KEY=${{ secrets.CURSOR_API_KEY }}
+          # GH_TOKEN: use in Dockerfile with RUN --mount=type=secret,id=gh_token (e.g. private npm)
+          secrets: |
+            gh_token=${{ secrets.GH_TOKEN }}
 
       - name: Save image info
         if: steps.build.outputs.digest

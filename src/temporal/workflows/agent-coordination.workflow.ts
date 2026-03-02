@@ -659,6 +659,7 @@ export async function agentCoordinationWorkflow(
           model: codingModel,
           modelStage: 'coding',
           taskId: input.taskId,
+          projectWorkspacePath: input.workspacePath,
         });
         response = typeof fallbackResult === 'string' ? fallbackResult : fallbackResult.text;
       }
@@ -670,6 +671,7 @@ export async function agentCoordinationWorkflow(
         model: codingModel,
         modelStage: 'coding',
         taskId: input.taskId,
+        projectWorkspacePath: input.workspacePath,
       });
       response = typeof agentResult === 'string' ? agentResult : agentResult.text;
     }

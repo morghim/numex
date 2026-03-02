@@ -20,8 +20,8 @@ import type * as experienceActivities from '../../activities/experience.activiti
 import type * as agentActivities from '../../activities/agent.activities.js';
 import { workflowOptions } from '../workflow-options.js';
 
-export const DEFAULT_AGENT_ACTIVITY_TIMEOUT_MS = 10 * 60 * 1000;
-export const DEFAULT_AGENT_PROCESS_TIMEOUT_MS = 10 * 60 * 1000;
+export const DEFAULT_AGENT_ACTIVITY_TIMEOUT_MS = 90 * 60 * 1000; // 90 minutes
+export const DEFAULT_AGENT_PROCESS_TIMEOUT_MS = 90 * 60 * 1000;  // 90 minutes
 
 const taskProxies = proxyActivities<typeof taskActivities>({ ...workflowOptions.short1mNoRetry });
 export const getTaskActivity = taskProxies.getTaskActivity;

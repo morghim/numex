@@ -241,7 +241,9 @@ All your work happens here:
 
 Your current working directory is already set to this path. Do not \`cd\` out of it.
 
-**Database/MCP operations:** The MCP todo server is pre-configured to use the correct database automatically. You do NOT need a separate path for database operations — just use the MCP tools normally.`;
+**Database/MCP operations:** The MCP todo server is pre-configured to use the correct database automatically. You do NOT need a separate path for database operations — just use the MCP tools normally.
+
+**Knowledge-base MCP:** For kb_list, kb_search, kb_semantic_search, kb_show, kb_delete, and kb_update, always pass \`workspace_path\`: \`${agentWorkspacePath}\`.`;
 }
 
 /** Short reference when resuming a session (workspace and MCP rules unchanged from previous turn). Saves tokens. */

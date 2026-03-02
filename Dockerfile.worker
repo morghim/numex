@@ -69,9 +69,15 @@ RUN npm ci --omit=dev && \
     npm cache clean --force && \
     rm -rf /tmp/*
 
+# KB MCP server: need tsx to run scripts/mcp-servers/kb-server.ts (agent can spawn it via MCP config)
+RUN npm install tsx --save
+
 # Copy built files from builder
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/src ./src
+
+# Copy KB MCP server script so agent in container can use it (opencode.json / MCP: command npx tsx /app/scripts/mcp-servers/kb-server.ts)
+COPY scripts/mcp-servers/ ./scripts/mcp-servers/
 
 # Create required directories with proper permissions
 # Create as root first, then change ownership

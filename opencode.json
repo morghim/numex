@@ -10,7 +10,19 @@
     },
     "todo": {
       "type": "local",
-      "command": ["npx", "-y", "task-list-mcp@latest"]
+      "command": [
+        "npx",
+        "-y",
+        "task-list-mcp@latest"
+      ]
+    },
+    "knowledge-base": {
+      "type": "local",
+      "command": [
+        "npx",
+        "tsx",
+        "/app/scripts/mcp-servers/kb-server.ts"
+      ]
     }
   },
   "provider": {

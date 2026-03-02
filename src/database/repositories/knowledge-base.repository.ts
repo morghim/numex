@@ -315,6 +315,51 @@ export class KnowledgeBaseRepository {
   }
 
   /**
+   * Update an existing entry (partial update).
+   * Only provided fields are updated; content/metadata are merged with existing.
+   */
+  update(
+    id: string,
+    patch: {
+      content?: Record<string, unknown>;
+      metadata?: Record<string, unknown> | null;
+      contentType?: KnowledgeBaseEntry['contentType'];
+      successScore?: number;
+    }
+  ): KnowledgeBaseEntry | null {
+    const existing = this.getById(id);
+    if (!existing) return null;
+
+    // Merge content and metadata with existing (partial updates)
+    const existingContent = (existing.content || {}) as Record<string, unknown>;
+    const content =
+      patch.content !== undefined ? { ...existingContent, ...patch.content } : existingContent;
+    const existingMeta = existing.metadata && typeof existing.metadata === 'object' ? (existing.metadata as Record<string, unknown>) : {};
+    const metadata =
+      patch.metadata === undefined
+        ? existing.metadata
+        : patch.metadata === null
+          ? null
+          : { ...existingMeta, ...patch.metadata };
+    const contentType = patch.contentType ?? existing.contentType;
+    const successScore = patch.successScore !== undefined ? patch.successScore : (existing.successScore ?? 0.5);
+
+    const stmt = this.db.prepare(`
+      UPDATE knowledge_base
+      SET content = ?, metadata = ?, content_type = ?, success_score = ?
+      WHERE id = ?
+    `);
+    stmt.run(
+      JSON.stringify(content),
+      metadata ? JSON.stringify(metadata) : null,
+      contentType,
+      successScore,
+      id
+    );
+    return this.getById(id);
+  }
+
+  /**
    * Delete entry
    */
   delete(id: string): boolean {

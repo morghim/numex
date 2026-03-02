@@ -369,9 +369,9 @@ services:
       - TEMPORAL_WORKFLOW_THREAD_POOL_SIZE=${TEMPORAL_WORKFLOW_THREAD_POOL_SIZE:-4}
       - TEMPORAL_MAX_CONCURRENT_ACTIVITIES=${TEMPORAL_MAX_CONCURRENT_ACTIVITIES:-10}
       - TEMPORAL_MAX_CONCURRENT_WORKFLOW_TASKS=${TEMPORAL_MAX_CONCURRENT_WORKFLOW_TASKS:-6}
-      # Agent/activity timeouts (ms). Defaults: 600000 = 10 min. Used by agent-coordination workflow.
-      - TEMPORAL_AGENT_ACTIVITY_TIMEOUT_MS=${TEMPORAL_AGENT_ACTIVITY_TIMEOUT_MS:-600000}
-      - TEMPORAL_AGENT_PROCESS_TIMEOUT_MS=${TEMPORAL_AGENT_PROCESS_TIMEOUT_MS:-600000}
+      # Agent/activity timeouts (ms). Defaults: 5400000 = 90 min. Used by agent-coordination workflow.
+      - TEMPORAL_AGENT_ACTIVITY_TIMEOUT_MS=${TEMPORAL_AGENT_ACTIVITY_TIMEOUT_MS:-5400000}
+      - TEMPORAL_AGENT_PROCESS_TIMEOUT_MS=${TEMPORAL_AGENT_PROCESS_TIMEOUT_MS:-5400000}
       # Verify-fix loop: build and lint step timeouts (ms). Defaults: 600000 (10 min), 300000 (5 min).
       - VERIFY_BUILD_TIMEOUT_MS=${VERIFY_BUILD_TIMEOUT_MS:-600000}
       - VERIFY_LINT_TIMEOUT_MS=${VERIFY_LINT_TIMEOUT_MS:-300000}
@@ -427,6 +427,7 @@ services:
       - NODE_OPTIONS=--max-old-space-size=1024
       - ENABLE_DISCUSSION_QA=${ENABLE_DISCUSSION_QA:-false}
       - NODE_AUTH_TOKEN=${NODE_AUTH_TOKEN:-}
+      - DISCUSS_MODEL_POOL=${DISCUSS_MODEL_POOL:-}
     volumes:
       - worker-workspace:/workspace:rw
       - worker-workspaces:/workspaces:rw
@@ -483,9 +484,9 @@ services:
       - TEMPORAL_ADDRESS=temporal:7233
       - TEMPORAL_NAMESPACE=${TEMPORAL_NAMESPACE:-default}
       - TEMPORAL_TASK_QUEUE=${TEMPORAL_TASK_QUEUE:-opencode-tasks}
-      # Agent/activity timeouts (ms). Defaults: 600000 = 10 min. Passed when starting agent-coordination workflows.
-      - TEMPORAL_AGENT_ACTIVITY_TIMEOUT_MS=${TEMPORAL_AGENT_ACTIVITY_TIMEOUT_MS:-600000}
-      - TEMPORAL_AGENT_PROCESS_TIMEOUT_MS=${TEMPORAL_AGENT_PROCESS_TIMEOUT_MS:-600000}
+      # Agent/activity timeouts (ms). Defaults: 5400000 = 90 min. Passed when starting agent-coordination workflows.
+      - TEMPORAL_AGENT_ACTIVITY_TIMEOUT_MS=${TEMPORAL_AGENT_ACTIVITY_TIMEOUT_MS:-5400000}
+      - TEMPORAL_AGENT_PROCESS_TIMEOUT_MS=${TEMPORAL_AGENT_PROCESS_TIMEOUT_MS:-5400000}
       # Verify-fix loop: build and lint step timeouts (ms). Defaults: 600000 (10 min), 300000 (5 min).
       - VERIFY_BUILD_TIMEOUT_MS=${VERIFY_BUILD_TIMEOUT_MS:-600000}
       - VERIFY_LINT_TIMEOUT_MS=${VERIFY_LINT_TIMEOUT_MS:-300000}
@@ -566,6 +567,7 @@ services:
       - ENABLE_DISCUSSION_QA=${ENABLE_DISCUSSION_QA:-false}
       # Verify via agent: use agent to run build/lint/test in verify-fix loop (set true to enable)
       - VERIFY_VIA_AGENT=${VERIFY_VIA_AGENT:-false}
+      - DISCUSS_MODEL_POOL=${DISCUSS_MODEL_POOL:-}
 
     volumes:
       - api-workspace:/workspace:rw

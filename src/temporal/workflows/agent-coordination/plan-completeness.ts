@@ -30,7 +30,14 @@ export type CheckTodosCompletionFn = (workspacePath: string, taskId: string) => 
 export type GetAgentResponseFn = (
   prompt: string,
   workspacePath: string,
-  options: { resumeSessionId?: string; timeout?: number; modelStage?: string; taskId?: string }
+  options: {
+    resumeSessionId?: string;
+    timeout?: number;
+    modelStage?: string;
+    taskId?: string;
+    /** Project workspace path for todo DB; when set, todos are loaded from this path. */
+    projectWorkspacePath?: string;
+  }
 ) => Promise<{ text: string } | string>;
 
 export interface PlanCompletenessActivities {
@@ -123,6 +130,7 @@ export async function ensurePlanCompleteness(
         timeout: COMPLETENESS_AGENT_TIMEOUT_MS,
         modelStage: 'coding',
         taskId,
+        projectWorkspacePath: workspacePath,
       });
     } catch (agentErr: unknown) {
       log.warn('Plan completeness: agent call failed (non-fatal)', {

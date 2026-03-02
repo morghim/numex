@@ -6,6 +6,7 @@
 
 import { join } from 'path';
 import { config } from '../config/index.js';
+import { assertConfigValid } from '../config/validate.js';
 import { createServer, applyErrorHandling, applyHealthCheck } from '../server/server.factory.js';
 import { apiRateLimit } from '../middleware/security.middleware.js';
 import { errorHandler } from './middleware/error-handler.middleware.js';
@@ -50,6 +51,8 @@ applyErrorHandling(app);
  * Start API server
  */
 export function startAPIServer(): void {
+  assertConfigValid();
+
   const port = config.apiPort || 3001;
   const logDir = process.env.LOG_DIR || (process.env.DOCKER_CONTAINER ? '/app/logs' : join(process.cwd(), 'logs'));
 

@@ -10,20 +10,22 @@
     "vimMode": false
   },
   "model": {
-    "modelId": "default",
-    "displayModelId": "auto",
-    "displayName": "Auto",
-    "displayNameShort": "Auto",
+    "modelId": "claude-4.6-opus-high-thinking",
+    "displayModelId": "opus-4.6-thinking",
+    "displayName": "Claude 4.6 Opus (Thinking)",
+    "displayNameShort": "Opus 4.6 (Thinking)",
     "aliases": [
-      "auto"
+      "opus-4.6-thinking",
+      "claude-4.6-opus-thinking"
     ],
     "maxMode": false
   },
   "hasChangedDefaultModel": true,
+  "maxMode": false,
   "privacyCache": {
     "ghostMode": true,
     "privacyMode": 2,
-    "updatedAt": 1772220705848
+    "updatedAt": 1772479972756
   },
   "authInfo": {
     "email": "morghim@outlook.sa",

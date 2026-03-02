@@ -101,6 +101,14 @@ export const config = {
     coding: parseInt(process.env.PROMPT_TOKEN_BUDGET_CODING || '6000', 10),
     review: parseInt(process.env.PROMPT_TOKEN_BUDGET_REVIEW || '4000', 10),
   },
+
+  // Discuss command: multi-model debate on GitHub Discussions
+  discuss: {
+    modelPool: (process.env.DISCUSS_MODEL_POOL || '').split(',').map(s => s.trim()).filter(Boolean),
+    maxModels: parseInt(process.env.DISCUSS_MAX_MODELS || '3', 10),
+    maxReplies: parseInt(process.env.DISCUSS_MAX_REPLIES || '5', 10),
+    githubCategory: process.env.DISCUSS_GITHUB_CATEGORY || 'General',
+  },
 } as const;
 
 /**
