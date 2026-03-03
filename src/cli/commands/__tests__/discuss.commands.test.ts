@@ -18,15 +18,15 @@ vi.mock('../../../services/discuss.service.js', () => ({
   }),
 }));
 
-const mockSpawnAgentAndCollectResponse = vi.fn().mockResolvedValue('');
+const mockCreateIssue = vi.fn().mockResolvedValue(42);
 
 vi.mock('../../../container.js', () => ({
   container: {
     projectService: {
       getProjectByWorkspace: vi.fn().mockResolvedValue({ project: { githubRepo: 'owner/repo' } }),
     },
-    agentProcess: {
-      spawnAgentAndCollectResponse: mockSpawnAgentAndCollectResponse,
+    github: {
+      createIssue: mockCreateIssue,
     },
   },
 }));
@@ -58,7 +58,7 @@ describe('Discuss CLI Commands', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    mockSpawnAgentAndCollectResponse.mockResolvedValue('');
+    mockCreateIssue.mockResolvedValue(42);
     vi.mocked(inquirer.prompt).mockImplementation((questions: Array<{ name?: string }>) =>
       Promise.resolve(
         questions?.[0]?.name === 'addToIssue' ? { addToIssue: false } : { answer: 'skip' },
@@ -134,7 +134,7 @@ describe('Discuss CLI Commands', () => {
   });
 
   describe('Add to issue prompt', () => {
-    it('when user declines add-to-issue, does not call agent', async () => {
+    it('when user declines add-to-issue, does not call createIssue', async () => {
       vi.mocked(inquirer.prompt).mockImplementation((questions: Array<{ name?: string }>) =>
         Promise.resolve(
           questions?.[0]?.name === 'addToIssue' ? { addToIssue: false } : { answer: 'skip' },
@@ -144,10 +144,11 @@ describe('Discuss CLI Commands', () => {
         ['discuss', 'My topic', '--repo', 'owner/repo', '--workspace', '/tmp/ws'],
         { from: 'user' },
       );
-      expect(mockSpawnAgentAndCollectResponse).not.toHaveBeenCalled();
+      expect(mockCreateIssue).not.toHaveBeenCalled();
     });
 
-    it('when user confirms add-to-issue in expert mode, calls agent with repo and details', async () => {
+    it('when user confirms add-to-issue in expert mode, creates issue and prints link', async () => {
+      const { formatSuccess } = await import('../../utils/output.js');
       vi.mocked(inquirer.prompt).mockImplementation((questions: Array<{ name?: string }>) =>
         Promise.resolve(
           questions?.[0]?.name === 'addToIssue' ? { addToIssue: true } : { answer: 'skip' },
@@ -157,15 +158,17 @@ describe('Discuss CLI Commands', () => {
         ['discuss', 'My topic', '--repo', 'owner/repo', '--workspace', '/tmp/ws'],
         { from: 'user' },
       );
-      expect(mockSpawnAgentAndCollectResponse).toHaveBeenCalledTimes(1);
-      const [prompt] = mockSpawnAgentAndCollectResponse.mock.calls[0];
-      expect(prompt).toContain('owner/repo');
-      expect(prompt).toContain('My topic');
-      expect(prompt).toContain('Expert answer');
-      expect(prompt).toContain('Expert summary');
+      expect(mockCreateIssue).toHaveBeenCalledTimes(1);
+      const [repo, title, body] = mockCreateIssue.mock.calls[0];
+      expect(repo).toBe('owner/repo');
+      expect(title).toContain('My topic');
+      expect(body).toContain('Expert summary');
+      expect(body).toContain('Expert answer');
+      expect(formatSuccess).toHaveBeenCalledWith('GitHub issue #42: https://github.com/owner/repo/issues/42');
     });
 
-    it('when user confirms add-to-issue in agent debate mode, calls agent with repo and vote results', async () => {
+    it('when user confirms add-to-issue in agent debate mode, creates issue and prints link', async () => {
+      const { formatSuccess } = await import('../../utils/output.js');
       vi.mocked(inquirer.prompt).mockImplementation((questions: Array<{ name?: string }>) =>
         Promise.resolve(
           questions?.[0]?.name === 'addToIssue' ? { addToIssue: true } : { answer: 'skip' },
@@ -183,12 +186,13 @@ describe('Discuss CLI Commands', () => {
         ],
         { from: 'user' },
       );
-      expect(mockSpawnAgentAndCollectResponse).toHaveBeenCalledTimes(1);
-      const [prompt] = mockSpawnAgentAndCollectResponse.mock.calls[0];
-      expect(prompt).toContain('owner/repo');
-      expect(prompt).toContain('Debate topic');
-      expect(prompt).toContain('## Vote Results');
-      expect(prompt).toContain('Vote results');
+      expect(mockCreateIssue).toHaveBeenCalledTimes(1);
+      const [repo, title, body] = mockCreateIssue.mock.calls[0];
+      expect(repo).toBe('owner/repo');
+      expect(title).toContain('Debate topic');
+      expect(body).toContain('## Vote Results');
+      expect(body).toContain('Vote results');
+      expect(formatSuccess).toHaveBeenCalledWith('GitHub issue #42: https://github.com/owner/repo/issues/42');
     });
   });
 });

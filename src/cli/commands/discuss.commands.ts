@@ -15,10 +15,10 @@ import {
   type ExpertDiscussionResult,
 } from '../../services/discuss.service.js';
 
-/** Ask user if they want to add the result to a GitHub issue; if yes, instruct the agent to create it (no utils). */
+/** Ask user if they want to add the result to a GitHub issue; if yes, create it via GitHub service and print the issue number/link. */
 async function promptAddToIssueAndRunAgent(
   repo: string,
-  workspacePath: string,
+  _workspacePath: string,
   details: { title: string; body: string },
 ): Promise<void> {
   const { logger } = await import('../../utils/logger.js');
@@ -46,23 +46,15 @@ async function promptAddToIssueAndRunAgent(
   }
   if (!addToIssue) return;
 
-  const prompt = `You are asked to create a new GitHub issue in the repository **${repo}** with the following content.
-Use only your own tools (e.g. GitHub integration, MCP, or gh CLI) to create the issue. Do not use any application code or utils — you must perform the action yourself.
-
-**Issue title:**
-${details.title}
-
-**Issue body (use as the full body of the new issue):**
-${details.body}`;
-
-  formatInfo('Asking agent to create GitHub issue...\n');
+  formatInfo('Creating GitHub issue...\n');
   const { container } = await import('../../container.js');
-  await container.agentProcess.spawnAgentAndCollectResponse(prompt, workspacePath, {
-    mode: 'ask',
-    timeout: 120_000,
-    model: config.model,
-  });
-  formatSuccess('Agent finished. Check the repo for the new issue if it was created.');
+  const issueNumber = await container.github.createIssue(repo, details.title, details.body);
+  if (issueNumber != null) {
+    const issueUrl = `https://github.com/${repo}/issues/${issueNumber}`;
+    formatSuccess(`GitHub issue #${issueNumber}: ${issueUrl}`);
+  } else {
+    formatError('Failed to create GitHub issue. Check gh auth and repo access.');
+  }
 }
 
 export function registerDiscussCommands(program: Command): void {

@@ -16,7 +16,7 @@
     "init": "tsx scripts/setup/init.ts",
     "cleanup:snapshots": "tsx scripts/dev/cleanup-old-snapshots.ts",
     "mcp:kb": "tsx scripts/mcp-servers/kb-server.ts",
-    "docker:cursor": "docker build -f Dockerfile.cursur -t ghcr.io/morghim/numex-cursor-cli:latest .",
+    "docker:cursor": "DOCKER_BUILDKIT=1 docker build -f Dockerfile.cursur -t ghcr.io/morghim/numex-cursor-cli:latest --secret id=gh_token,env=GH_TOKEN .",
     "worker": "tsx src/temporal/workers/main.worker.ts",
     "temporal:setup": "bash scripts/deploy/temporal-setup.sh",
     "lint": "eslint .",
