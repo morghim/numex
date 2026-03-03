@@ -1,0 +1,22 @@
+{
+  "id": "design-mmb7duri-39skvs",
+  "type": "logo",
+  "format": "svg",
+  "artifactPaths": [
+    "logo.svg"
+  ],
+  "createdAt": "2026-03-03T22:52:33.151Z",
+  "updatedAt": "2026-03-03T22:52:33.151Z",
+  "params": {
+    "style": "corporate",
+    "mood": "simple, flat, uniqe, createve",
+    "text": "numex",
+    "shape": "hexagon",
+    "primary_color": "#2563eb",
+    "secondary_color": "#ffffff",
+    "width": 200,
+    "height": 200,
+    "use_ai": true
+  },
+  "generatedBy": "template"
+}

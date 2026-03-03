@@ -1,0 +1,21 @@
+{
+  "id": "design-mmb7chio-i7tc2m",
+  "type": "logo",
+  "format": "svg",
+  "artifactPaths": [
+    "logo.svg"
+  ],
+  "createdAt": "2026-03-03T22:51:29.331Z",
+  "updatedAt": "2026-03-03T22:51:29.331Z",
+  "params": {
+    "style": "tech",
+    "text": "numex",
+    "shape": "diamond",
+    "primary_color": "#2563eb",
+    "secondary_color": "#ffffff",
+    "width": 200,
+    "height": 200,
+    "use_ai": true
+  },
+  "generatedBy": "template"
+}

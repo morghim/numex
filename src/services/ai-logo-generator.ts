@@ -66,7 +66,7 @@ export async function generateAILogo(
     const response = await agentRuntimeRouter.spawnAgentAndCollectResponse(prompt, workspacePath, {
       stage: 'coding',
       timeout: AI_TIMEOUT,
-      mode: 'plan',
+      mode: 'ask',
     });
 
     const responseText = typeof response === 'string' ? response : response.text;
@@ -112,7 +112,7 @@ export async function refineAILogo(
     const response = await agentRuntimeRouter.spawnAgentAndCollectResponse(prompt, workspacePath, {
       stage: 'coding',
       timeout: AI_TIMEOUT,
-      mode: 'plan',
+      mode: 'ask',
     });
 
     const responseText = typeof response === 'string' ? response : response.text;

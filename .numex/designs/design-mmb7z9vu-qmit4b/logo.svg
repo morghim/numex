@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200">
+  <defs>
+    <linearGradient id="numex-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#2563eb"/>
+      <stop offset="100%" style="stop-color:#1d4ed8"/>
+    </linearGradient>
+  </defs>
+  <rect width="200" height="200" fill="#ffffff"/>
+  <g transform="translate(24, 42)">
+    <path d="M28 0 L28 56 L0 56 L0 46 L18 46 L18 10 L0 10 L0 0 Z" fill="url(#numex-grad)"/>
+    <path d="M38 0 L38 56 L48 56 L48 0 Z M38 28 L68 28 L68 38 L38 38 Z" fill="url(#numex-grad)"/>
+    <path d="M78 0 L88 0 L88 28 L118 28 L118 0 L128 0 L128 56 L118 56 L118 38 L88 38 L88 56 L78 56 Z" fill="url(#numex-grad)"/>
+    <path d="M138 0 L148 0 L148 46 L176 46 L176 56 L138 56 Z M148 10 L148 36 L168 36 L168 10 Z" fill="url(#numex-grad)"/>
+    <path d="M186 0 L216 0 L216 10 L196 10 L196 23 L214 23 L214 33 L196 33 L196 56 L186 56 Z" fill="url(#numex-grad)"/>
+  </g>
+  <g transform="translate(32, 118)">
+    <circle cx="8" cy="8" r="6" fill="#2563eb" opacity="0.9"/>
+    <circle cx="38" cy="8" r="6" fill="#2563eb" opacity="0.7"/>
+    <circle cx="68" cy="8" r="6" fill="#2563eb"/>
+    <circle cx="98" cy="8" r="6" fill="#2563eb" opacity="0.7"/>
+    <circle cx="128" cy="8" r="6" fill="#2563eb" opacity="0.9"/>
+    <path d="M8 8 L38 8 M68 8 L98 8 M98 8 L128 8" stroke="#2563eb" stroke-width="2" fill="none" opacity="0.5"/>
+  </g>
+  <text x="100" y="178" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="22" font-weight="700" fill="#2563eb" letter-spacing="0.05em">numex</text>
+</svg>

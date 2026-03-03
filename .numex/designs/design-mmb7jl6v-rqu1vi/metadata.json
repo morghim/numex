@@ -1,0 +1,21 @@
+{
+  "id": "design-mmb7jl6v-rqu1vi",
+  "type": "logo",
+  "format": "svg",
+  "artifactPaths": [
+    "logo.svg"
+  ],
+  "createdAt": "2026-03-03T22:57:00.680Z",
+  "updatedAt": "2026-03-03T22:57:00.680Z",
+  "params": {
+    "style": "minimal",
+    "text": "n",
+    "shape": "circle",
+    "primary_color": "#2563eb",
+    "secondary_color": "#ffffff",
+    "width": 200,
+    "height": 200,
+    "use_ai": true
+  },
+  "generatedBy": "template"
+}

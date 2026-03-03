@@ -358,7 +358,7 @@ export class DesignService {
     const response = await agentRuntimeRouter.spawnAgentAndCollectResponse(prompt, workspacePath, {
       stage: 'review',
       timeout: 2 * 60 * 1000,
-      mode: 'plan',
+      mode: 'ask',
     });
 
     const responseText = typeof response === 'string' ? response : response.text;

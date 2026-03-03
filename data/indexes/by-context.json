@@ -1,6 +1,8 @@
 {
   "default": [
-    "f1ba6579-74c8-4430-aaa1-a778bfe288c2"
+    "f1ba6579-74c8-4430-aaa1-a778bfe288c2",
+    "9373363e-1f4c-4f02-840f-5f9cc10866e9",
+    "4578093b-7c6b-41d7-8463-82d60166be32"
   ],
   "numex-plan-validation": [
     "52d4178b-ecdc-4f80-8503-4a7cabbb579b"
@@ -56,5 +58,8 @@
   ],
   "user-prompt": [
     "42507cd9-01d8-403a-897c-2c9f1797b3cd"
+  ],
+  "numex-logo": [
+    "d9b139de-2c2a-4ed3-a463-d4ce1302fbf4"
   ]
 }

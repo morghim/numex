@@ -40,6 +40,12 @@ export interface RefinementPromptParams {
 }
 
 const SVG_FORMAT_INSTRUCTIONS = `
+## CRITICAL INSTRUCTIONS
+- Do NOT use any tools. Do NOT read, write, or edit any files.
+- Do NOT use editToolCall, readToolCall, or any other tool calls.
+- Return ONLY the SVG code directly in your response text.
+- Your entire response should be a single \`\`\`svg code fence containing the SVG.
+
 ## SVG Output Requirements
 - Output ONLY valid SVG code inside a \`\`\`svg code fence
 - The SVG must be self-contained: no external fonts, images, or stylesheets
@@ -49,6 +55,7 @@ const SVG_FORMAT_INSTRUCTIONS = `
 - Do NOT include <script> tags or event handlers
 - Use system-ui, sans-serif as fallback font-family
 - Keep file size reasonable (under 50KB)
+- No explanation text before or after the SVG fence — ONLY the code fence
 `.trim();
 
 /**
@@ -148,6 +155,8 @@ export function buildBrandKitPrompt(context: WorkspaceContext, params: BrandKitP
 
   const sections: string[] = [];
 
+  sections.push('CRITICAL: Do NOT use any tools. Do NOT read, write, or edit any files. Return ONLY text in your response.');
+  sections.push('');
   sections.push('# Brand Kit Generation Brief');
   sections.push('');
   sections.push('## Project Context');
@@ -215,6 +224,8 @@ export function buildUIComponentPrompt(
 
   const sections: string[] = [];
 
+  sections.push('CRITICAL: Do NOT use any tools. Do NOT read, write, or edit any files. Return ONLY text in your response.');
+  sections.push('');
   sections.push('# UI Component Generation Brief');
   sections.push('');
   sections.push('## Project Context');
@@ -266,6 +277,8 @@ export function buildDesignCritiquePrompt(
 ): string {
   const sections: string[] = [];
 
+  sections.push('CRITICAL: Do NOT use any tools. Do NOT read, write, or edit any files. Return ONLY text in your response.');
+  sections.push('');
   sections.push('# Design Review Request');
   sections.push('');
   sections.push('## Project Context');
