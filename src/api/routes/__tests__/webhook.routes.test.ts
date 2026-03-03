@@ -22,6 +22,28 @@ vi.mock('../../../middleware/security.middleware', () => ({
   webhookRateLimit: (req: any, res: any, next: any) => next(),
 }));
 
+<<<<<<< Updated upstream
+=======
+// Mock projectService so async handler runs and getProjectByGithubRepo resolves immediately
+vi.mock('../../../services/project.service.js', () => ({
+  projectService: {
+    getProjectByGithubRepo: vi.fn().mockResolvedValue(null),
+  },
+}));
+
+// Ensure webhook route uses the same secret as tests (config is read at module load time)
+vi.mock('../../../config/index.js', async (importOriginal) => {
+  const mod = await importOriginal<typeof import('../../../config/index.js')>();
+  return {
+    ...mod,
+    config: {
+      ...mod.config,
+      githubWebhookSecret: 'test-webhook-secret',
+    },
+  };
+});
+
+>>>>>>> Stashed changes
 describe('Webhook Routes', () => {
   let app: express.Application;
   const secret = 'test-webhook-secret';
@@ -39,7 +61,6 @@ describe('Webhook Routes', () => {
     app.use(express.raw({ type: 'application/json' }));
     app.use('/', webhookRoutes);
     vi.clearAllMocks();
-    process.env.GITHUB_WEBHOOK_SECRET = secret;
   });
 
   describe('POST / (ping event)', () => {
