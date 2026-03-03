@@ -22,8 +22,6 @@ vi.mock('../../../middleware/security.middleware', () => ({
   webhookRateLimit: (req: any, res: any, next: any) => next(),
 }));
 
-<<<<<<< Updated upstream
-=======
 // Mock projectService so async handler runs and getProjectByGithubRepo resolves immediately
 vi.mock('../../../services/project.service.js', () => ({
   projectService: {
@@ -43,7 +41,7 @@ vi.mock('../../../config/index.js', async (importOriginal) => {
   };
 });
 
->>>>>>> Stashed changes
+
 describe('Webhook Routes', () => {
   let app: express.Application;
   const secret = 'test-webhook-secret';
