@@ -30,9 +30,19 @@
       "command": "npm",
       "args": [
         "--prefix",
-	"/app",
+        "/app",
         "run",
         "mcp:kb"
+      ]
+    },
+    "designer": {
+      "type": "stdio",
+      "command": "npm",
+      "args": [
+        "--prefix",
+        "/app",
+        "run",
+        "mcp:designer"
       ]
     }
   }

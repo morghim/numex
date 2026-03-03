@@ -230,6 +230,12 @@ npm run cli kb validate --workspace ./workspaces/my-project --model-pool "model-
 - Tools: `kb_list`, `kb_search`, `kb_semantic_search`, `kb_show`, `kb_delete`, `kb_update` (all take `workspace_path`).
 - **Full setup (Cursor IDE, opencode, worker container):** [KB_MCP_USAGE.md](KB_MCP_USAGE.md).
 
+### Designer MCP
+
+- Run: `npm run mcp:designer` (stdio transport). Configure in Cursor/agent MCP with command `npx tsx scripts/mcp-servers/designer-server.ts` and args `[]`; or in opencode.json / .cursur/mcp.json same pattern as knowledge-base.
+- Tools: `design_list`, `design_create`, `design_show`, `design_update`, `design_delete` (all take `workspace_path`; designs keyed by `design_id`). Optional: `design_export` (Phase 2).
+- **Full contracts and config:** [DESIGNER_MCP_USAGE.md](DESIGNER_MCP_USAGE.md).
+
 ### Metrics / المقاييس
 
 ```bash
