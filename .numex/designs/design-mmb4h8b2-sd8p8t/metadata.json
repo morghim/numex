@@ -1,0 +1,16 @@
+{
+  "id": "design-mmb4h8b2-sd8p8t",
+  "type": "logo",
+  "format": "svg",
+  "artifactPaths": [
+    "logo.svg"
+  ],
+  "createdAt": "2026-03-03T21:31:11.829Z",
+  "updatedAt": "2026-03-03T21:31:11.829Z",
+  "params": {
+    "width": 200,
+    "height": 200,
+    "use_ai": true
+  },
+  "generatedBy": "template"
+}

@@ -47,7 +47,7 @@ export interface CreateDesignInput {
   type: DesignType;
   /** Logo: text, shape, primary_color, secondary_color, width, height */
   text?: string;
-  shape?: 'circle' | 'square' | 'rounded';
+  shape?: 'circle' | 'square' | 'rounded' | 'hexagon' | 'shield' | 'diamond';
   primary_color?: string;
   secondary_color?: string;
   width?: number;
@@ -72,7 +72,7 @@ export interface CreateDesignInput {
 export interface UpdateDesignInput {
   type?: DesignType;
   text?: string;
-  shape?: 'circle' | 'square' | 'rounded';
+  shape?: 'circle' | 'square' | 'rounded' | 'hexagon' | 'shield' | 'diamond';
   primary_color?: string;
   secondary_color?: string;
   width?: number;

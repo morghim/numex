@@ -153,15 +153,22 @@ export class DesignService {
     if (input.type === 'logo') {
       const useAI = shouldUseAI(input);
 
+      const context = await collectWorkspaceContext(workspacePath, {
+        industry: input.industry,
+      });
+      const resolvedText = input.text || context.projectName || 'Logo';
+      const resolvedColor = input.primary_color || context.existingColors[0] || '#2563eb';
+      const resolvedSecondary = input.secondary_color || '#ffffff';
+
       if (useAI) {
         const result = await generateAILogo(workspacePath, {
-          text: input.text,
+          text: resolvedText,
           style: input.style,
           industry: input.industry,
           mood: input.mood,
           complexity: input.complexity,
-          primary_color: input.primary_color,
-          secondary_color: input.secondary_color,
+          primary_color: resolvedColor,
+          secondary_color: resolvedSecondary,
           width: input.width,
           height: input.height,
         });
@@ -174,24 +181,25 @@ export class DesignService {
         params.complexity = input.complexity;
       } else {
         const svg = generateLogoSvg({
-          text: input.text,
+          text: resolvedText,
           shape: input.shape,
-          primary_color: input.primary_color,
-          secondary_color: input.secondary_color,
+          primary_color: resolvedColor,
+          secondary_color: resolvedSecondary,
           width: input.width,
           height: input.height,
+          style: 'gradient',
         });
         await fs.writeFile(path.join(designDir, 'logo.svg'), svg, 'utf-8');
         artifactPaths.push('logo.svg');
       }
 
-      params.text = input.text;
-      params.shape = input.shape;
-      params.primary_color = input.primary_color;
-      params.secondary_color = input.secondary_color;
-      params.width = input.width;
-      params.height = input.height;
-      params.use_ai = shouldUseAI(input);
+      params.text = resolvedText;
+      params.shape = input.shape ?? 'circle';
+      params.primary_color = resolvedColor;
+      params.secondary_color = resolvedSecondary;
+      params.width = input.width ?? 200;
+      params.height = input.height ?? 200;
+      params.use_ai = useAI;
     } else if (input.type === 'branding') {
       const brandKit = await generateBrandKit(workspacePath, {
         industry: input.industry,

@@ -39,25 +39,29 @@ export async function generateAILogo(
   workspacePath: string,
   params: AILogoParams
 ): Promise<AILogoResult> {
-  try {
-    const context = await collectWorkspaceContext(workspacePath, {
-      industry: params.industry,
-    });
+  const context = await collectWorkspaceContext(workspacePath, {
+    industry: params.industry,
+  });
 
+  const resolvedText = params.text || context.projectName || 'Logo';
+  const resolvedColor = params.primary_color || context.existingColors[0] || '#2563eb';
+  const resolvedSecondary = params.secondary_color || '#ffffff';
+
+  try {
     const promptParams: LogoPromptParams = {
-      text: params.text,
+      text: resolvedText,
       style: params.style,
-      industry: params.industry,
+      industry: params.industry || context.industry,
       mood: params.mood,
       complexity: params.complexity,
-      primary_color: params.primary_color,
-      secondary_color: params.secondary_color,
+      primary_color: resolvedColor,
+      secondary_color: resolvedSecondary,
       width: params.width,
       height: params.height,
     };
 
     const prompt = buildLogoPrompt(context, promptParams);
-    logger.info(`[AI Logo] Generating logo for "${params.text ?? context.projectName}" (style: ${params.style ?? 'modern minimalist'})`);
+    logger.info(`[AI Logo] Generating logo for "${resolvedText}" (style: ${params.style ?? 'modern minimalist'})`);
 
     const response = await agentRuntimeRouter.spawnAgentAndCollectResponse(prompt, workspacePath, {
       stage: 'coding',
@@ -73,12 +77,13 @@ export async function generateAILogo(
   } catch (error: any) {
     logger.warn(`[AI Logo] AI generation failed, falling back to template: ${error.message}`);
     const svg = generateLogoSvg({
-      text: params.text,
+      text: resolvedText,
       shape: 'rounded',
-      primary_color: params.primary_color,
-      secondary_color: params.secondary_color,
+      primary_color: resolvedColor,
+      secondary_color: resolvedSecondary,
       width: params.width,
       height: params.height,
+      style: 'gradient',
     });
     return { svg, generatedBy: 'template' };
   }
