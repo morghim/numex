@@ -22,6 +22,7 @@ import { registerCursurCommands } from './commands/cursur.commands.js';
 import { registerMetricsCommands } from './commands/metrics.commands.js';
 import { registerLearningCommands } from './commands/learning.commands.js';
 import { registerDiscussCommands } from './commands/discuss.commands.js';
+import { registerDesignCommands } from './commands/design.commands.js';
 import { formatError } from './utils/output.js';
 
 const program = new Command();
@@ -49,6 +50,7 @@ registerCursurCommands(program);
 registerMetricsCommands(program);
 registerLearningCommands(program);
 registerDiscussCommands(program);
+registerDesignCommands(program);
 
 // Global error handler
 program.configureOutput({

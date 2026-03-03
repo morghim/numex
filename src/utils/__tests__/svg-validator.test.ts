@@ -1,0 +1,128 @@
+/**
+ * SVG Validator tests: extraction, validation, sanitization.
+ */
+
+import { describe, it, expect } from 'vitest';
+import {
+  extractSvgFromResponse,
+  validateSvg,
+  sanitizeSvg,
+  ensureXmlns,
+  processAgentSvgResponse,
+} from '../svg-validator.js';
+
+const VALID_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200" viewBox="0 0 200 200">
+  <circle cx="100" cy="100" r="80" fill="#2563eb" />
+  <text x="100" y="100" text-anchor="middle" fill="#fff">Logo</text>
+</svg>`;
+
+describe('extractSvgFromResponse', () => {
+  it('extracts from ```svg code fence', () => {
+    const response = `Here is the logo:\n\`\`\`svg\n${VALID_SVG}\n\`\`\`\n\nLooks great!`;
+    const result = extractSvgFromResponse(response);
+    expect(result).toContain('<svg');
+    expect(result).toContain('</svg>');
+  });
+
+  it('extracts from ```xml code fence', () => {
+    const response = `\`\`\`xml\n${VALID_SVG}\n\`\`\``;
+    const result = extractSvgFromResponse(response);
+    expect(result).toContain('<svg');
+  });
+
+  it('extracts raw SVG without code fence', () => {
+    const result = extractSvgFromResponse(VALID_SVG);
+    expect(result).toContain('<svg');
+  });
+
+  it('extracts SVG with <?xml?> preamble', () => {
+    const withPreamble = `<?xml version="1.0" encoding="UTF-8"?>\n${VALID_SVG}`;
+    const result = extractSvgFromResponse(withPreamble);
+    expect(result).toContain('<?xml');
+    expect(result).toContain('<svg');
+  });
+
+  it('returns null when no SVG present', () => {
+    const result = extractSvgFromResponse('This is just plain text with no SVG');
+    expect(result).toBeNull();
+  });
+});
+
+describe('validateSvg', () => {
+  it('validates well-formed SVG', () => {
+    const result = validateSvg(VALID_SVG);
+    expect(result.valid).toBe(true);
+    expect(result.errors).toHaveLength(0);
+  });
+
+  it('rejects empty input', () => {
+    const result = validateSvg('');
+    expect(result.valid).toBe(false);
+    expect(result.errors).toContain('Empty SVG content');
+  });
+
+  it('rejects missing <svg> tag', () => {
+    const result = validateSvg('<div>not svg</div>');
+    expect(result.valid).toBe(false);
+  });
+
+  it('warns about missing xmlns', () => {
+    const noXmlns = '<svg width="100" height="100" viewBox="0 0 100 100"><rect /></svg>';
+    const result = validateSvg(noXmlns);
+    expect(result.valid).toBe(true);
+    expect(result.errors.some((e) => e.includes('xmlns'))).toBe(true);
+  });
+});
+
+describe('sanitizeSvg', () => {
+  it('removes script tags', () => {
+    const dirty = `<svg xmlns="http://www.w3.org/2000/svg"><script>alert("xss")</script><circle r="10"/></svg>`;
+    const result = sanitizeSvg(dirty);
+    expect(result).not.toContain('<script');
+    expect(result).toContain('<circle');
+  });
+
+  it('removes event handler attributes', () => {
+    const dirty = `<svg xmlns="http://www.w3.org/2000/svg"><circle onload="alert(1)" r="10"/></svg>`;
+    const result = sanitizeSvg(dirty);
+    expect(result).not.toContain('onload');
+  });
+
+  it('removes external href links', () => {
+    const dirty = `<svg xmlns="http://www.w3.org/2000/svg"><image href="https://evil.com/img.png"/></svg>`;
+    const result = sanitizeSvg(dirty);
+    expect(result).not.toContain('https://evil.com');
+  });
+});
+
+describe('ensureXmlns', () => {
+  it('adds xmlns when missing', () => {
+    const noXmlns = '<svg width="100">';
+    const result = ensureXmlns(noXmlns);
+    expect(result).toContain('xmlns="http://www.w3.org/2000/svg"');
+  });
+
+  it('does not duplicate xmlns', () => {
+    const result = ensureXmlns(VALID_SVG);
+    const count = (result.match(/xmlns=/g) || []).length;
+    expect(count).toBe(1);
+  });
+});
+
+describe('processAgentSvgResponse', () => {
+  it('full pipeline: extracts, validates, sanitizes', () => {
+    const response = `Here is your logo:\n\`\`\`svg\n${VALID_SVG}\n\`\`\``;
+    const result = processAgentSvgResponse(response);
+    expect(result).toContain('<svg');
+    expect(result).toContain('xmlns=');
+  });
+
+  it('throws when no SVG found', () => {
+    expect(() => processAgentSvgResponse('no svg here')).toThrow('No SVG content found');
+  });
+
+  it('throws on invalid SVG', () => {
+    const badSvg = '```svg\n<div>not svg</div>\n```';
+    expect(() => processAgentSvgResponse(badSvg)).toThrow();
+  });
+});

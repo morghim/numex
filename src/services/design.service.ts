@@ -1,6 +1,7 @@
 /**
  * Design Service: file-based storage under workspace/.numex/designs/
  * No project DB; design_id-scoped CRUD with workspace validation.
+ * v2: routes between template (fast/offline) and AI generation.
  */
 
 import * as fs from 'fs/promises';
@@ -9,10 +10,21 @@ import { constants } from 'fs';
 import type {
   DesignMetadata,
   DesignType,
+  DesignFormat,
   CreateDesignInput,
   UpdateDesignInput,
+  BrandKitOutput,
+  DesignReviewOutput,
+  UIComponentOutput,
 } from './design.service.types.js';
 import { generateLogoSvg } from './logo-generator.js';
+import { generateAILogo, refineAILogo } from './ai-logo-generator.js';
+import { generateBrandKit, brandKitToCSS, brandKitToTailwindTheme } from './brand-generator.js';
+import { generateUIComponent } from './ui-generator.js';
+import { collectWorkspaceContext } from './design-context.service.js';
+import { buildDesignCritiquePrompt } from './design-prompts.js';
+import { agentRuntimeRouter } from './agent-runtime-router.service.js';
+import { logger } from '../utils/logger.js';
 
 const DESIGNS_DIR = '.numex/designs';
 const METADATA_FILE = 'metadata.json';
@@ -58,6 +70,14 @@ function isLogoParamKey(key: string): boolean {
 
 function hasLogoParams(params: Record<string, unknown>): boolean {
   return Object.keys(params).some(isLogoParamKey);
+}
+
+/**
+ * Determine whether AI generation should be used based on input params.
+ */
+function shouldUseAI(input: CreateDesignInput | UpdateDesignInput): boolean {
+  if ('use_ai' in input && input.use_ai !== undefined) return input.use_ai as boolean;
+  return !!(input.style || input.industry || input.mood || input.complexity);
 }
 
 export class DesignService {
@@ -110,7 +130,7 @@ export class DesignService {
 
   /**
    * Create a design. If id is provided and already exists, throws.
-   * For type=logo, generates SVG artifact.
+   * Routes between template and AI generation based on params.
    */
   async create(workspacePath: string, input: CreateDesignInput): Promise<DesignMetadata> {
     await ensureWorkspaceValid(workspacePath);
@@ -121,44 +141,113 @@ export class DesignService {
         throw new Error(`Design id already exists: ${input.id}. Do not overwrite.`);
       }
     }
-    const base = getDesignsDir(workspacePath);
     const designDir = getDesignDir(workspacePath, designId);
     await fs.mkdir(designDir, { recursive: true });
 
     const now = new Date().toISOString();
     const artifactPaths: string[] = [];
     const params: Record<string, unknown> = {};
+    let format: DesignFormat = 'svg';
+    let generatedBy: 'ai' | 'template' = 'template';
 
     if (input.type === 'logo') {
-      const svg = generateLogoSvg({
-        text: input.text,
-        shape: input.shape,
-        primary_color: input.primary_color,
-        secondary_color: input.secondary_color,
-        width: input.width,
-        height: input.height,
-      });
-      const logoPath = path.join(designDir, 'logo.svg');
-      await fs.writeFile(logoPath, svg, 'utf-8');
-      artifactPaths.push('logo.svg');
+      const useAI = shouldUseAI(input);
+
+      if (useAI) {
+        const result = await generateAILogo(workspacePath, {
+          text: input.text,
+          style: input.style,
+          industry: input.industry,
+          mood: input.mood,
+          complexity: input.complexity,
+          primary_color: input.primary_color,
+          secondary_color: input.secondary_color,
+          width: input.width,
+          height: input.height,
+        });
+        await fs.writeFile(path.join(designDir, 'logo.svg'), result.svg, 'utf-8');
+        artifactPaths.push('logo.svg');
+        generatedBy = result.generatedBy;
+        params.style = input.style;
+        params.industry = input.industry;
+        params.mood = input.mood;
+        params.complexity = input.complexity;
+      } else {
+        const svg = generateLogoSvg({
+          text: input.text,
+          shape: input.shape,
+          primary_color: input.primary_color,
+          secondary_color: input.secondary_color,
+          width: input.width,
+          height: input.height,
+        });
+        await fs.writeFile(path.join(designDir, 'logo.svg'), svg, 'utf-8');
+        artifactPaths.push('logo.svg');
+      }
+
       params.text = input.text;
       params.shape = input.shape;
       params.primary_color = input.primary_color;
       params.secondary_color = input.secondary_color;
       params.width = input.width;
       params.height = input.height;
+      params.use_ai = shouldUseAI(input);
+    } else if (input.type === 'branding') {
+      const brandKit = await generateBrandKit(workspacePath, {
+        industry: input.industry,
+        tone: input.tone,
+        audience: input.audience,
+      });
+
+      await fs.writeFile(
+        path.join(designDir, 'brand-kit.json'),
+        JSON.stringify(brandKit, null, 2),
+        'utf-8'
+      );
+      artifactPaths.push('brand-kit.json');
+
+      const css = brandKitToCSS(brandKit);
+      await fs.writeFile(path.join(designDir, 'design-tokens.css'), css, 'utf-8');
+      artifactPaths.push('design-tokens.css');
+
+      const tw = brandKitToTailwindTheme(brandKit);
+      await fs.writeFile(path.join(designDir, 'tailwind.theme.js'), tw, 'utf-8');
+      artifactPaths.push('tailwind.theme.js');
+
+      format = 'json';
+      generatedBy = 'ai';
+      params.industry = input.industry;
+      params.tone = input.tone;
+      params.audience = input.audience;
+    } else if (input.type === 'ui') {
+      if (input.component_type) {
+        const comp = await generateUIComponent(workspacePath, {
+          componentType: input.component_type,
+          framework: input.framework,
+          cssFramework: input.css_framework,
+          description: input.component_description,
+        });
+
+        const compDir = path.join(designDir, 'components');
+        await fs.mkdir(compDir, { recursive: true });
+        await fs.writeFile(path.join(compDir, comp.filename), comp.code, 'utf-8');
+        artifactPaths.push(`components/${comp.filename}`);
+        generatedBy = 'ai';
+        params.component_type = input.component_type;
+        params.framework = comp.framework;
+      }
+      // metadata-only is still valid for ui type without component_type
     }
-    // type branding: Phase 2 (palette.json + favicon.ico)
-    // type ui: metadata-only in v1
 
     const metadata: DesignMetadata = {
       id: designId,
       type: input.type,
-      format: 'svg',
+      format,
       artifactPaths,
       createdAt: now,
       updatedAt: now,
       params: Object.keys(params).length ? params : undefined,
+      generatedBy,
     };
     const metaPath = path.join(designDir, METADATA_FILE);
     await fs.writeFile(metaPath, JSON.stringify(metadata, null, 2), 'utf-8');
@@ -167,6 +256,7 @@ export class DesignService {
 
   /**
    * Update design. If logo/branding params are provided, merge with existing and re-run generation.
+   * Supports AI refinement via the `feedback` field.
    */
   async update(
     workspacePath: string,
@@ -179,30 +269,95 @@ export class DesignService {
 
     const designDir = getDesignDir(workspacePath, designId);
     const mergedParams = { ...(existing.params ?? {}), ...patch };
-    const shouldRegenerate =
-      existing.type === 'logo' && hasLogoParams(patch as Record<string, unknown>);
+    let generatedBy = existing.generatedBy ?? 'template';
 
-    if (shouldRegenerate && existing.type === 'logo') {
-      const svg = generateLogoSvg({
-        text: mergedParams.text as string | undefined,
-        shape: mergedParams.shape as 'circle' | 'square' | 'rounded' | undefined,
-        primary_color: mergedParams.primary_color as string | undefined,
-        secondary_color: mergedParams.secondary_color as string | undefined,
-        width: mergedParams.width as number | undefined,
-        height: mergedParams.height as number | undefined,
-      });
+    // AI refinement via feedback
+    if (patch.feedback && existing.type === 'logo') {
       const logoPath = path.join(designDir, 'logo.svg');
-      await fs.writeFile(logoPath, svg, 'utf-8');
+      let existingSvg = '';
+      try {
+        existingSvg = await fs.readFile(logoPath, 'utf-8');
+      } catch {
+        // no existing SVG to refine
+      }
+
+      if (existingSvg) {
+        const result = await refineAILogo(workspacePath, existingSvg, patch.feedback);
+        await fs.writeFile(logoPath, result.svg, 'utf-8');
+        generatedBy = result.generatedBy;
+      }
+    } else if (existing.type === 'logo' && hasLogoParams(patch as Record<string, unknown>)) {
+      const useAI = shouldUseAI(patch) || existing.generatedBy === 'ai';
+
+      if (useAI) {
+        const result = await generateAILogo(workspacePath, {
+          text: mergedParams.text as string | undefined,
+          style: mergedParams.style as string | undefined,
+          industry: mergedParams.industry as string | undefined,
+          mood: mergedParams.mood as string | undefined,
+          complexity: mergedParams.complexity as string | undefined,
+          primary_color: mergedParams.primary_color as string | undefined,
+          secondary_color: mergedParams.secondary_color as string | undefined,
+          width: mergedParams.width as number | undefined,
+          height: mergedParams.height as number | undefined,
+        });
+        await fs.writeFile(path.join(designDir, 'logo.svg'), result.svg, 'utf-8');
+        generatedBy = result.generatedBy;
+      } else {
+        const svg = generateLogoSvg({
+          text: mergedParams.text as string | undefined,
+          shape: mergedParams.shape as 'circle' | 'square' | 'rounded' | undefined,
+          primary_color: mergedParams.primary_color as string | undefined,
+          secondary_color: mergedParams.secondary_color as string | undefined,
+          width: mergedParams.width as number | undefined,
+          height: mergedParams.height as number | undefined,
+        });
+        await fs.writeFile(path.join(designDir, 'logo.svg'), svg, 'utf-8');
+      }
     }
 
     const updated: DesignMetadata = {
       ...existing,
       updatedAt: new Date().toISOString(),
       params: Object.keys(mergedParams).length ? mergedParams : existing.params,
+      generatedBy,
     };
     const metaPath = path.join(designDir, METADATA_FILE);
     await fs.writeFile(metaPath, JSON.stringify(updated, null, 2), 'utf-8');
     return updated;
+  }
+
+  /**
+   * AI-powered design critique: reads the design's SVG and returns structured feedback.
+   */
+  async review(workspacePath: string, designId: string): Promise<DesignReviewOutput> {
+    await ensureWorkspaceValid(workspacePath);
+    const existing = await this.get(workspacePath, designId);
+    if (!existing) throw new Error(`Design not found: ${designId}`);
+
+    const designDir = getDesignDir(workspacePath, designId);
+
+    // Find the SVG artifact
+    const svgFile = existing.artifactPaths.find((p) => p.endsWith('.svg'));
+    if (!svgFile) throw new Error(`Design ${designId} has no SVG artifact to review`);
+
+    const svgContent = await fs.readFile(path.join(designDir, svgFile), 'utf-8');
+    const context = await collectWorkspaceContext(workspacePath);
+    const prompt = buildDesignCritiquePrompt(context, svgContent);
+
+    logger.info(`[Design Review] Reviewing design ${designId}`);
+
+    const response = await agentRuntimeRouter.spawnAgentAndCollectResponse(prompt, workspacePath, {
+      stage: 'review',
+      timeout: 2 * 60 * 1000,
+      mode: 'plan',
+    });
+
+    const responseText = typeof response === 'string' ? response : response.text;
+    const jsonMatch = responseText.match(/```(?:json)?\s*\n([\s\S]*?)```/i);
+    const jsonStr = jsonMatch?.[1]?.trim() ?? responseText.trim();
+
+    return JSON.parse(jsonStr) as DesignReviewOutput;
   }
 
   /**
