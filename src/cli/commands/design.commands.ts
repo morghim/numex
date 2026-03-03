@@ -34,7 +34,10 @@ import {
 } from '../../services/brand-guide-generator.js';
 import { generateDesignSystem, DEFAULT_COMPONENTS } from '../../services/design-system-generator.js';
 import { hexToFigmaColor, brandKitToFigmaStyles, exportToFigma } from '../../services/figma-export.service.js';
-import { detectProjectSizes, autoExportDesign } from '../../services/auto-export.service.js';
+import { detectProjectSizes, autoExportDesign, detectConflicts } from '../../services/auto-export.service.js';
+import { scanBrandAssets } from '../../services/brand-scanner.service.js';
+import { extractTheme } from '../../services/theme-extractor.service.js';
+import { collectWorkspaceContext } from '../../services/design-context.service.js';
 import type { AnimationType } from '../../services/animation-generator.js';
 import { resolveWorkspace } from '../utils/workspace.js';
 import {
@@ -795,6 +798,8 @@ export function registerDesignCommands(program: Command): void {
     .option('--social', 'Also include social media sizes (OG, Twitter, LinkedIn, GitHub)')
     .option('--output <dir>', 'Custom output directory (relative to workspace)')
     .option('--detect-only', 'Only detect sizes, do not generate images')
+    .option('--force', 'Overwrite existing files without prompting')
+    .option('--no-overwrite', 'Skip existing files instead of overwriting')
     .option('--json', 'Output as JSON')
     .option('-w, --workspace <path>', 'Workspace path')
     .action(async (id, opts) => {
@@ -823,9 +828,12 @@ export function registerDesignCommands(program: Command): void {
           return;
         }
 
+        const overwrite = opts.force ? true : (opts.overwrite !== false);
+
         const result = await autoExportDesign(workspace, id, {
           includeSocial: opts.social,
           outputDir: opts.output,
+          overwrite,
         });
 
         if (opts.json) {
@@ -836,12 +844,25 @@ export function registerDesignCommands(program: Command): void {
         formatSuccess(`Auto-exported ${result.totalFiles} files for design ${result.designId}`);
         formatInfo(`Detected from: ${result.sources.join(', ')}`);
         formatInfo(`Output: ${result.outputDir}`);
+
+        if (result.conflicts.length > 0 && !overwrite) {
+          console.log(`\n  Conflicts (${result.conflicts.length} files already existed):`);
+          for (const c of result.conflicts) {
+            const modified = c.modifiedAt ? ` (modified ${c.modifiedAt.toLocaleDateString()})` : '';
+            console.log(`    SKIPPED  ${c.relativePath}${modified}`);
+          }
+          formatInfo('Use --force to overwrite existing files');
+        } else if (result.conflicts.length > 0) {
+          console.log(`\n  Overwrote ${result.conflicts.length} existing file(s)`);
+        }
+
         formatSection('Generated files');
         for (const f of result.files) {
+          const skipped = result.skipped.includes(f.name) ? ' [skipped]' : '';
           if (f.width === 0) {
-            console.log(`  ${f.name}  (original SVG)`);
+            console.log(`  ${f.name}  (original SVG)${skipped}`);
           } else {
-            console.log(`  ${f.name}  ${f.width}x${f.height}`);
+            console.log(`  ${f.name}  ${f.width}x${f.height}${skipped}`);
           }
         }
       } catch (error: unknown) {
@@ -875,6 +896,416 @@ export function registerDesignCommands(program: Command): void {
           })),
           ['Size', 'Name', 'Source']
         );
+      } catch (error: unknown) {
+        formatError(error instanceof Error ? error.message : String(error));
+        process.exit(1);
+      }
+    });
+
+  // ─── design scan ───
+  designCmd
+    .command('scan')
+    .description('Scan workspace for existing brand assets (logos, favicons, brand images) and extract colors')
+    .option('--json', 'Output as JSON')
+    .option('-w, --workspace <path>', 'Workspace path')
+    .action(async (opts) => {
+      try {
+        const workspace = resolveWorkspace(opts);
+        const result = await scanBrandAssets(workspace);
+
+        if (opts.json) {
+          formatJSON(result);
+          return;
+        }
+
+        if (result.assets.length === 0) {
+          formatInfo('No brand assets found in workspace.');
+          formatInfo('Common locations scanned: public/, src/assets/, assets/, static/, root');
+          return;
+        }
+
+        formatSection(`Brand Assets Found (${result.assets.length})`);
+        for (const asset of result.assets) {
+          const colors = asset.colors.length ? `  colors: ${asset.colors.join(', ')}` : '';
+          const size = asset.sizeBytes > 1024 ? `${(asset.sizeBytes / 1024).toFixed(1)}KB` : `${asset.sizeBytes}B`;
+          console.log(`  ${asset.relativePath}  (${asset.format}, ${size})${colors}`);
+        }
+
+        if (result.dominantColors.length) {
+          formatSection('Dominant Colors');
+          console.log(`  ${result.dominantColors.join('  ')}`);
+        }
+
+        formatInfo(`Logo: ${result.hasLogo ? 'YES' : 'NO'}  |  Favicon: ${result.hasFavicon ? 'YES' : 'NO'}`);
+      } catch (error: unknown) {
+        formatError(error instanceof Error ? error.message : String(error));
+        process.exit(1);
+      }
+    });
+
+  // ─── design theme ───
+  designCmd
+    .command('theme')
+    .description('Extract theme colors from CSS, SCSS, JS theme files, and manifest branding')
+    .option('--json', 'Output as JSON')
+    .option('-w, --workspace <path>', 'Workspace path')
+    .action(async (opts) => {
+      try {
+        const workspace = resolveWorkspace(opts);
+        const result = await extractTheme(workspace);
+
+        if (opts.json) {
+          formatJSON(result);
+          return;
+        }
+
+        if (result.colors.length === 0 && !result.manifest.themeColor) {
+          formatInfo('No theme colors or manifest branding found in workspace.');
+          return;
+        }
+
+        if (result.colors.length) {
+          formatSection(`Theme Colors (${result.colors.length})`);
+          const grouped = new Map<string, typeof result.colors>();
+          for (const c of result.colors) {
+            const list = grouped.get(c.source) ?? [];
+            list.push(c);
+            grouped.set(c.source, list);
+          }
+          for (const [source, colors] of grouped) {
+            console.log(`  [${source}]`);
+            for (const c of colors) {
+              console.log(`    ${c.name}: ${c.value}`);
+            }
+          }
+        }
+
+        if (result.manifest.themeColor || result.manifest.appName) {
+          formatSection('Manifest Branding');
+          if (result.manifest.appName) console.log(`  App name:    ${result.manifest.appName}`);
+          if (result.manifest.themeColor) console.log(`  Theme color: ${result.manifest.themeColor}`);
+          if (result.manifest.backgroundColor) console.log(`  Background:  ${result.manifest.backgroundColor}`);
+          if (result.manifest.existingFavicons.length) {
+            console.log(`  Icons:       ${result.manifest.existingFavicons.length} defined`);
+          }
+        }
+      } catch (error: unknown) {
+        formatError(error instanceof Error ? error.message : String(error));
+        process.exit(1);
+      }
+    });
+
+  // ─── design analyze ───
+  designCmd
+    .command('analyze')
+    .description('Full workspace analysis: brand assets, theme colors, manifest, tech stack, and existing designs')
+    .option('--json', 'Output as JSON')
+    .option('-w, --workspace <path>', 'Workspace path')
+    .action(async (opts) => {
+      try {
+        const workspace = resolveWorkspace(opts);
+        const ctx = await collectWorkspaceContext(workspace);
+
+        if (opts.json) {
+          formatJSON(ctx);
+          return;
+        }
+
+        formatSection('Workspace Analysis');
+
+        console.log(`  Project:      ${ctx.projectName}`);
+        if (ctx.description) console.log(`  Description:  ${ctx.description.slice(0, 80)}`);
+        console.log(`  Industry:     ${ctx.industry}`);
+        console.log(`  Framework:    ${ctx.framework}`);
+        console.log(`  CSS:          ${ctx.cssFramework}`);
+        if (ctx.techStack.length) console.log(`  Tech stack:   ${ctx.techStack.join(', ')}`);
+
+        if (ctx.brandAssets.length) {
+          formatSection(`Brand Assets (${ctx.brandAssets.length})`);
+          for (const a of ctx.brandAssets) {
+            const colors = a.colors.length ? `  ${a.colors.slice(0, 4).join(', ')}` : '';
+            console.log(`  ${a.relativePath}  (${a.format})${colors}`);
+          }
+        } else {
+          formatSection('Brand Assets');
+          console.log('  No existing brand assets found');
+        }
+
+        if (ctx.themeColors.length) {
+          formatSection(`Theme Colors (${ctx.themeColors.length})`);
+          for (const c of ctx.themeColors.slice(0, 10)) {
+            console.log(`  ${c.name}: ${c.value}  (${c.source})`);
+          }
+        }
+
+        if (ctx.manifestBranding.themeColor || ctx.manifestBranding.appName) {
+          formatSection('Manifest');
+          if (ctx.manifestBranding.appName) console.log(`  App name:    ${ctx.manifestBranding.appName}`);
+          if (ctx.manifestBranding.themeColor) console.log(`  Theme color: ${ctx.manifestBranding.themeColor}`);
+          if (ctx.manifestBranding.backgroundColor) console.log(`  Background:  ${ctx.manifestBranding.backgroundColor}`);
+          if (ctx.manifestBranding.existingFavicons.length) {
+            console.log(`  Icons:       ${ctx.manifestBranding.existingFavicons.length} defined`);
+          }
+        }
+
+        if (ctx.existingColors.length) {
+          formatSection('All Brand Colors');
+          console.log(`  ${ctx.existingColors.join('  ')}`);
+        }
+
+        if (ctx.existingDesigns.length) {
+          formatSection(`Existing Designs (${ctx.existingDesigns.length})`);
+          for (const d of ctx.existingDesigns) {
+            console.log(`  ${d}`);
+          }
+        }
+      } catch (error: unknown) {
+        formatError(error instanceof Error ? error.message : String(error));
+        process.exit(1);
+      }
+    });
+
+  // ─── design wizard ───
+  designCmd
+    .command('wizard')
+    .description('Interactive wizard: analyzes your workspace and guides you through creating the perfect design')
+    .option('-w, --workspace <path>', 'Workspace path')
+    .action(async (opts) => {
+      try {
+        const inquirer = (await import('inquirer')).default;
+        const workspace = resolveWorkspace(opts);
+
+        console.log('\n  Scanning workspace...\n');
+
+        const ctx = await collectWorkspaceContext(workspace);
+        const sizes = await detectProjectSizes(workspace);
+
+        formatSection('Workspace Analysis');
+        console.log(`  Project:     ${ctx.projectName}`);
+        if (ctx.description) console.log(`  Description: ${ctx.description.slice(0, 60)}`);
+        console.log(`  Framework:   ${ctx.framework}`);
+        console.log(`  Industry:    ${ctx.industry}`);
+
+        if (ctx.brandAssets.length) {
+          console.log(`\n  Existing brand assets:`);
+          for (const a of ctx.brandAssets.slice(0, 5)) {
+            const colors = a.colors.length ? `  (${a.colors.slice(0, 3).join(', ')})` : '';
+            console.log(`    ${a.relativePath}${colors}`);
+          }
+        }
+
+        if (ctx.themeColors.length) {
+          console.log(`\n  Theme colors detected:`);
+          for (const c of ctx.themeColors.slice(0, 6)) {
+            console.log(`    ${c.name}: ${c.value}`);
+          }
+        }
+
+        console.log(`\n  Image sizes needed: ${sizes.length}`);
+        console.log('');
+
+        const { action } = await inquirer.prompt([{
+          type: 'list',
+          name: 'action',
+          message: 'What would you like to do?',
+          choices: [
+            { name: 'Create a new logo (AI-powered)', value: 'create-ai' },
+            { name: 'Create a new logo (template)', value: 'create-template' },
+            ...(ctx.brandAssets.length ? [{ name: 'Redesign existing logo (keep brand colors)', value: 'redesign' }] : []),
+            { name: 'Generate brand kit', value: 'brand-kit' },
+            { name: 'Export logo to all needed sizes', value: 'auto-export' },
+            { name: 'Full brand audit (consistency + accessibility)', value: 'audit' },
+            { name: 'Exit', value: 'exit' },
+          ],
+        }]);
+
+        if (action === 'exit') return;
+
+        const useBrandColors = ctx.existingColors.length > 0;
+        let primaryColor = ctx.existingColors[0] ?? '#2563eb';
+        let useExistingColors = false;
+
+        if (useBrandColors && ['create-ai', 'create-template', 'brand-kit'].includes(action)) {
+          const { useExisting } = await inquirer.prompt([{
+            type: 'confirm',
+            name: 'useExisting',
+            message: `Use detected brand colors (${ctx.existingColors.slice(0, 3).join(', ')})? `,
+            default: true,
+          }]);
+          useExistingColors = useExisting;
+          if (!useExisting) {
+            const { color } = await inquirer.prompt([{
+              type: 'input',
+              name: 'color',
+              message: 'Enter primary color (hex):',
+              default: '#2563eb',
+              validate: (v: string) => /^#[0-9a-fA-F]{6}$/.test(v) || 'Enter a valid 6-digit hex color',
+            }]);
+            primaryColor = color;
+          }
+        }
+
+        if (action === 'create-ai' || action === 'create-template') {
+          const { style } = await inquirer.prompt([{
+            type: 'list',
+            name: 'style',
+            message: 'Design style:',
+            choices: [
+              { name: 'Minimal', value: 'minimal' },
+              { name: 'Corporate', value: 'corporate' },
+              { name: 'Creative', value: 'creative' },
+              { name: 'Tech', value: 'tech' },
+              { name: 'Playful', value: 'playful' },
+              { name: 'Luxury', value: 'luxury' },
+            ],
+          }]);
+
+          const { shape } = await inquirer.prompt([{
+            type: 'list',
+            name: 'shape',
+            message: 'Logo shape:',
+            choices: ['circle', 'rounded-square', 'hexagon', 'shield', 'diamond'],
+          }]);
+
+          const { text } = await inquirer.prompt([{
+            type: 'input',
+            name: 'text',
+            message: 'Brand name / text for the logo:',
+            default: ctx.projectName,
+          }]);
+
+          const chosenColor = useExistingColors ? ctx.existingColors[0] : primaryColor;
+
+          const createInput = {
+            type: 'logo' as const,
+            text,
+            shape: shape as 'circle' | 'square' | 'rounded',
+            style,
+            primary_color: chosenColor,
+            use_ai: action === 'create-ai',
+          };
+
+          if (action === 'create-ai') {
+            const { instructions } = await inquirer.prompt([{
+              type: 'input',
+              name: 'instructions',
+              message: 'Any specific instructions for the AI? (optional):',
+              default: '',
+            }]);
+            if (instructions) Object.assign(createInput, { mood: instructions });
+          }
+
+          console.log('\n  Generating...\n');
+          const meta = await designService.create(workspace, createInput);
+          formatSuccess(`Design created: ${meta.id}`);
+          formatInfo(`Path: .numex/designs/${meta.id}/`);
+
+          const { next } = await inquirer.prompt([{
+            type: 'list',
+            name: 'next',
+            message: 'What next?',
+            choices: [
+              { name: 'Export to all project sizes', value: 'export' },
+              { name: 'Generate variations', value: 'variations' },
+              { name: 'Generate brand kit', value: 'brand-kit' },
+              { name: 'Done', value: 'done' },
+            ],
+          }]);
+
+          if (next === 'export') {
+            console.log('\n  Exporting...\n');
+            const exportResult = await autoExportDesign(workspace, meta.id, { includeSocial: true });
+            formatSuccess(`Exported ${exportResult.totalFiles} files to ${exportResult.outputDir}`);
+          } else if (next === 'variations') {
+            console.log('\n  Generating variations...\n');
+            const variations = await generateLogoVariations(workspace, {
+              text,
+              style,
+              primary_color: chosenColor,
+              count: 3,
+            });
+            formatSuccess(`Generated ${variations.variations.length} variation(s)`);
+          } else if (next === 'brand-kit') {
+            console.log('\n  Generating brand kit...\n');
+            const kit = await designService.create(workspace, {
+              type: 'branding',
+              text,
+              primary_color: chosenColor,
+            });
+            formatSuccess(`Brand kit created: ${kit.id}`);
+          }
+
+        } else if (action === 'redesign') {
+          const logoAssets = ctx.brandAssets.filter((a) => /logo/i.test(a.relativePath));
+          const { instructions } = await inquirer.prompt([{
+            type: 'input',
+            name: 'instructions',
+            message: 'How should the logo be redesigned?',
+            default: 'Modernize the logo while keeping the brand colors',
+          }]);
+
+          console.log('\n  Creating redesigned logo...\n');
+          const meta = await designService.create(workspace, {
+            type: 'logo',
+            text: ctx.projectName,
+            primary_color: logoAssets[0]?.colors[0] ?? primaryColor,
+            ai: true,
+            instructions,
+          });
+          formatSuccess(`Redesigned logo created: ${meta.id}`);
+
+        } else if (action === 'brand-kit') {
+          console.log('\n  Generating brand kit...\n');
+          const kit = await designService.create(workspace, {
+            type: 'branding',
+            text: ctx.projectName,
+            primary_color: useExistingColors ? ctx.existingColors[0] : primaryColor,
+          });
+          formatSuccess(`Brand kit created: ${kit.id}`);
+
+        } else if (action === 'auto-export') {
+          const designs = ctx.existingDesigns;
+          if (designs.length === 0) {
+            formatError('No designs found. Create a design first.');
+            return;
+          }
+          const { designId } = await inquirer.prompt([{
+            type: 'list',
+            name: 'designId',
+            message: 'Select design to export:',
+            choices: designs,
+          }]);
+
+          const { social } = await inquirer.prompt([{
+            type: 'confirm',
+            name: 'social',
+            message: 'Include social media sizes?',
+            default: true,
+          }]);
+
+          console.log('\n  Exporting...\n');
+          const result = await autoExportDesign(workspace, designId, { includeSocial: social });
+          formatSuccess(`Exported ${result.totalFiles} files`);
+          if (result.conflicts.length) {
+            formatInfo(`Overwrote ${result.conflicts.length} existing file(s)`);
+          }
+
+        } else if (action === 'audit') {
+          const designs = ctx.existingDesigns;
+          if (designs.length === 0) {
+            formatError('No designs found. Create a design first.');
+            return;
+          }
+          console.log('\n  Running audit...\n');
+          const consistencyReport = await checkConsistency(workspace);
+          formatSection('Consistency');
+          console.log(`  Score: ${consistencyReport.score}/100  |  Issues: ${consistencyReport.issues.length}`);
+          if (consistencyReport.issues.length) {
+            for (const issue of consistencyReport.issues) {
+              console.log(`  [${issue.severity}] ${issue.designId}: ${issue.message}`);
+            }
+          }
+        }
       } catch (error: unknown) {
         formatError(error instanceof Error ? error.message : String(error));
         process.exit(1);

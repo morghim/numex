@@ -1,11 +1,14 @@
 /**
  * Design Context Service: reads the workspace to gather project context
  * before generating designs. Provides industry, tech stack, existing colors,
- * and project description to the AI design generators.
+ * brand assets, theme colors, manifest branding, and project description
+ * to the AI design generators.
  */
 
 import * as fs from 'fs/promises';
 import * as path from 'path';
+import { scanBrandAssets, type BrandAsset, type BrandScanResult } from './brand-scanner.service.js';
+import { extractTheme, type ThemeColor, type ManifestBranding, type ThemeExtractionResult } from './theme-extractor.service.js';
 
 export interface WorkspaceContext {
   projectName: string;
@@ -16,6 +19,9 @@ export interface WorkspaceContext {
   existingColors: string[];
   existingDesigns: string[];
   industry: string;
+  brandAssets: BrandAsset[];
+  themeColors: ThemeColor[];
+  manifestBranding: ManifestBranding;
 }
 
 const DEFAULT_CONTEXT: WorkspaceContext = {
@@ -27,6 +33,9 @@ const DEFAULT_CONTEXT: WorkspaceContext = {
   existingColors: [],
   existingDesigns: [],
   industry: 'technology',
+  brandAssets: [],
+  themeColors: [],
+  manifestBranding: { existingFavicons: [] },
 };
 
 async function readJsonFile(filePath: string): Promise<any | null> {
@@ -150,6 +159,31 @@ export async function collectWorkspaceContext(
   // List existing designs
   ctx.existingDesigns = await listExistingDesigns(workspacePath);
 
+  // Scan for existing brand assets (logos, favicons, brand images)
+  const brandScan = await scanBrandAssets(workspacePath);
+  ctx.brandAssets = brandScan.assets;
+  if (brandScan.dominantColors.length && ctx.existingColors.length === 0) {
+    ctx.existingColors = brandScan.dominantColors;
+  } else if (brandScan.dominantColors.length) {
+    const merged = new Set([...ctx.existingColors, ...brandScan.dominantColors]);
+    ctx.existingColors = Array.from(merged).slice(0, 20);
+  }
+
+  // Extract theme colors from CSS/SCSS/JS and manifest branding
+  const themeResult = await extractTheme(workspacePath);
+  ctx.themeColors = themeResult.colors;
+  ctx.manifestBranding = themeResult.manifest;
+
+  if (themeResult.colors.length) {
+    const themeHexes = themeResult.colors.map((c) => c.value);
+    const merged = new Set([...ctx.existingColors, ...themeHexes]);
+    ctx.existingColors = Array.from(merged).slice(0, 20);
+  }
+
+  if (themeResult.manifest.appName && ctx.projectName === 'Project') {
+    ctx.projectName = themeResult.manifest.appName;
+  }
+
   // Apply overrides (user-provided industry, etc.)
   if (overrides) {
     if (overrides.industry) ctx.industry = overrides.industry;
@@ -176,5 +210,22 @@ export function formatContextForPrompt(ctx: WorkspaceContext): string {
   if (ctx.cssFramework !== 'unknown') lines.push(`CSS framework: ${ctx.cssFramework}`);
   if (ctx.existingColors.length) lines.push(`Existing brand colors: ${ctx.existingColors.join(', ')}`);
   if (ctx.existingDesigns.length) lines.push(`Existing designs: ${ctx.existingDesigns.join(', ')}`);
+  if (ctx.brandAssets?.length) {
+    const assetList = ctx.brandAssets
+      .slice(0, 5)
+      .map((a) => `${a.relativePath} (${a.format}${a.colors.length ? ', colors: ' + a.colors.slice(0, 3).join(', ') : ''})`)
+      .join('; ');
+    lines.push(`Existing brand assets: ${assetList}`);
+  }
+  if (ctx.themeColors?.length) {
+    const themeList = ctx.themeColors
+      .slice(0, 8)
+      .map((c) => `${c.name}: ${c.value}`)
+      .join(', ');
+    lines.push(`Theme colors: ${themeList}`);
+  }
+  if (ctx.manifestBranding?.themeColor) {
+    lines.push(`Manifest theme-color: ${ctx.manifestBranding.themeColor}`);
+  }
   return lines.join('\n');
 }

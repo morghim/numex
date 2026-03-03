@@ -540,7 +540,7 @@ describe('Design CLI Commands', () => {
     it('has 21 subcommands registered', () => {
       const program = createProgram();
       const designCmd = program.commands.find((c) => c.name() === 'design')!;
-      expect(designCmd.commands.length).toBe(23);
+      expect(designCmd.commands.length).toBe(27);
     });
   });
 });

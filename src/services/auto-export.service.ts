@@ -20,6 +20,14 @@ export interface AutoExportOptions {
   includeSocial?: boolean;
   includeDefaults?: boolean;
   outputDir?: string;
+  overwrite?: boolean;
+}
+
+export interface ConflictInfo {
+  filePath: string;
+  relativePath: string;
+  existsAlready: boolean;
+  modifiedAt?: Date;
 }
 
 export interface AutoExportResult {
@@ -28,6 +36,8 @@ export interface AutoExportResult {
   files: Array<{ name: string; width: number; height: number; path: string }>;
   outputDir: string;
   sources: string[];
+  conflicts: ConflictInfo[];
+  skipped: string[];
 }
 
 const WEB_DEFAULTS: DetectedSize[] = [
@@ -237,7 +247,33 @@ async function svgToPngTransparent(svgBuffer: Buffer, width: number, height: num
 }
 
 /**
+ * Check which output files already exist and would be overwritten.
+ */
+export async function detectConflicts(
+  outputDir: string,
+  filenames: string[]
+): Promise<ConflictInfo[]> {
+  const conflicts: ConflictInfo[] = [];
+  for (const name of filenames) {
+    const fullPath = path.join(outputDir, name);
+    try {
+      const stat = await fs.stat(fullPath);
+      conflicts.push({
+        filePath: fullPath,
+        relativePath: name,
+        existsAlready: true,
+        modifiedAt: stat.mtime,
+      });
+    } catch {
+      // file doesn't exist — no conflict
+    }
+  }
+  return conflicts;
+}
+
+/**
  * Auto-export a design's SVG logo to every detected size with transparent background.
+ * When overwrite is false (default), existing files are skipped.
  */
 export async function autoExportDesign(
   workspacePath: string,
@@ -272,8 +308,18 @@ export async function autoExportDesign(
     sizes = deduplicateSizes(sizes);
   }
 
+  const allFilenames = ['logo.svg', ...sizes.map((s) => `${s.name}.png`)];
+  const conflicts = await detectConflicts(outputDir, allFilenames);
+  const overwrite = options.overwrite ?? true;
+  const conflictPaths = new Set(conflicts.map((c) => c.relativePath));
+  const skipped: string[] = [];
+
   // Copy the original SVG
-  await fs.copyFile(path.join(designDir, svgFile), path.join(outputDir, 'logo.svg'));
+  if (!conflictPaths.has('logo.svg') || overwrite) {
+    await fs.copyFile(path.join(designDir, svgFile), path.join(outputDir, 'logo.svg'));
+  } else {
+    skipped.push('logo.svg');
+  }
 
   const files: AutoExportResult['files'] = [
     { name: 'logo.svg', width: 0, height: 0, path: 'logo.svg' },
@@ -285,15 +331,25 @@ export async function autoExportDesign(
   }
 
   logger.info(`[Auto-Export] Exporting ${sizes.length} sizes for design ${designId}`);
+  if (conflicts.length > 0) {
+    logger.info(`[Auto-Export] ${conflicts.length} file(s) already exist, overwrite=${overwrite}`);
+  }
 
   for (const size of sizes) {
     const filename = `${size.name}.png`;
+
+    if (conflictPaths.has(filename) && !overwrite) {
+      skipped.push(filename);
+      files.push({ name: filename, width: size.width, height: size.height, path: filename });
+      continue;
+    }
+
     const pngBuffer = await svgToPngTransparent(svgBuffer, size.width, size.height);
     await fs.writeFile(path.join(outputDir, filename), pngBuffer);
     files.push({ name: filename, width: size.width, height: size.height, path: filename });
   }
 
-  logger.info(`[Auto-Export] Complete — ${files.length} files generated`);
+  logger.info(`[Auto-Export] Complete — ${files.length} files, ${skipped.length} skipped`);
 
   return {
     designId,
@@ -301,5 +357,7 @@ export async function autoExportDesign(
     files,
     outputDir: path.relative(path.join(workspacePath, '.numex', 'designs'), outputDir),
     sources: Array.from(sources),
+    conflicts,
+    skipped,
   };
 }
