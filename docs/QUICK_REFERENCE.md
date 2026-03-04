@@ -157,6 +157,46 @@ npm run cli discuss "Topic?" --agent --model-pool "model1,model2" --repo owner/r
 
 > Full config and usage: [DISCUSS_COMMAND.md](DISCUSS_COMMAND.md)
 
+### Designer / المصمم
+
+```bash
+# List designs
+npm run cli design list --workspace ./workspaces/my-project
+
+# Create logo (template or AI)
+npm run cli design create --type logo --text "MyApp" --workspace .
+npm run cli design create --type logo --text "MyApp" --ai --style minimalist --industry SaaS
+
+# Create from preset
+npm run cli design create --type logo --preset saas-modern --text "MyApp"
+
+# Create brand kit or UI component
+npm run cli design create --type branding --industry fintech
+npm run cli design create --type ui --component button --framework react --css tailwind
+
+# Refine, review, export
+npm run cli design refine <id> --feedback "make it bolder"
+npm run cli design review <id>
+npm run cli design export <id> --format png --width 512
+npm run cli design export <id> --format favicon-set
+
+# Variations, versioning, animation, audit
+npm run cli design variations --text "App" --count 3
+npm run cli design history <id>
+npm run cli design revert <id> --version 1
+npm run cli design animate <id> --animation fade-in --preview
+npm run cli design audit <id>
+
+# Palette, contrast, presets, brand guide, design system
+npm run cli design palette --base "#2563eb" --harmony triadic
+npm run cli design contrast "#000" "#fff"
+npm run cli design presets
+npm run cli design brand-guide <id>
+npm run cli design system <id>
+```
+
+> Full reference: [DESIGNER_CLI.md](DESIGNER_CLI.md). Overview: [DESIGNER.md](DESIGNER.md). MCP tools: [DESIGNER_MCP_USAGE.md](DESIGNER_MCP_USAGE.md).
+
 ### Skills / المهارات
 
 ```bash

@@ -1,0 +1,150 @@
+/**
+ * Brand Kit Generator: uses the agent runtime to generate complete
+ * visual identity systems (color palette, typography, design tokens).
+ */
+
+import { agentRuntimeRouter } from './agent-runtime-router.service.js';
+import { collectWorkspaceContext } from './design-context.service.js';
+import { buildBrandKitPrompt } from './design-prompts.js';
+import type { BrandKitOutput } from './design.service.types.js';
+import { logger } from '../utils/logger.js';
+
+export interface BrandKitParams {
+  industry?: string;
+  tone?: string;
+  audience?: string;
+  existingLogoDesignId?: string;
+}
+
+const AI_TIMEOUT = 3 * 60 * 1000;
+
+/**
+ * Extract JSON from an LLM response that may contain markdown or explanations.
+ */
+function extractJsonFromResponse(response: string): string | null {
+  const fencedPattern = /```(?:json)\s*\n([\s\S]*?)```/i;
+  const fencedMatch = response.match(fencedPattern);
+  if (fencedMatch?.[1]) return fencedMatch[1].trim();
+
+  // Try any fenced block containing { at start
+  const anyFencedPattern = /```[a-z]*\s*\n(\{[\s\S]*?\})\s*```/gi;
+  const m = anyFencedPattern.exec(response);
+  if (m?.[1]) return m[1].trim();
+
+  // Fall back to raw JSON object
+  const rawPattern = /(\{[\s\S]*\})/;
+  const rawMatch = response.match(rawPattern);
+  if (rawMatch?.[1]) return rawMatch[1].trim();
+
+  return null;
+}
+
+/**
+ * Generate a complete brand kit using the AI agent.
+ */
+export async function generateBrandKit(
+  workspacePath: string,
+  params: BrandKitParams
+): Promise<BrandKitOutput> {
+  const context = await collectWorkspaceContext(workspacePath, {
+    industry: params.industry,
+  });
+
+  const prompt = buildBrandKitPrompt(context, {
+    industry: params.industry,
+    tone: params.tone,
+    audience: params.audience,
+    existingLogoDesignId: params.existingLogoDesignId,
+  });
+
+  logger.info(`[Brand Kit] Generating brand kit for "${context.projectName}" (industry: ${params.industry ?? context.industry})`);
+
+  const response = await agentRuntimeRouter.spawnAgentAndCollectResponse(prompt, workspacePath, {
+    stage: 'coding',
+    timeout: AI_TIMEOUT,
+    mode: 'ask',
+  });
+
+  const responseText = typeof response === 'string' ? response : response.text;
+  const jsonStr = extractJsonFromResponse(responseText);
+
+  if (!jsonStr) {
+    throw new Error('No JSON content found in agent response for brand kit');
+  }
+
+  const brandKit = JSON.parse(jsonStr) as BrandKitOutput;
+
+  // Basic validation
+  if (!brandKit.palette?.primary?.hex) {
+    throw new Error('Brand kit missing required palette.primary.hex');
+  }
+  if (!brandKit.typography?.heading?.fontFamily) {
+    throw new Error('Brand kit missing required typography.heading.fontFamily');
+  }
+
+  logger.info('[Brand Kit] Successfully generated brand kit');
+  return brandKit;
+}
+
+/**
+ * Convert a BrandKitOutput to CSS custom properties (design tokens).
+ */
+export function brandKitToCSS(kit: BrandKitOutput): string {
+  const lines: string[] = [':root {'];
+
+  lines.push(`  --color-primary: ${kit.palette.primary.hex};`);
+  lines.push(`  --color-secondary: ${kit.palette.secondary.hex};`);
+  lines.push(`  --color-accent: ${kit.palette.accent.hex};`);
+
+  for (const [shade, hex] of Object.entries(kit.palette.neutral)) {
+    lines.push(`  --color-neutral-${shade}: ${hex};`);
+  }
+
+  lines.push(`  --color-success: ${kit.palette.success};`);
+  lines.push(`  --color-warning: ${kit.palette.warning};`);
+  lines.push(`  --color-error: ${kit.palette.error};`);
+  lines.push(`  --color-info: ${kit.palette.info};`);
+
+  lines.push(`  --font-heading: ${kit.typography.heading.fontFamily};`);
+  lines.push(`  --font-body: ${kit.typography.body.fontFamily};`);
+  lines.push(`  --font-caption: ${kit.typography.caption.fontFamily};`);
+
+  for (const [name, value] of Object.entries(kit.typography.scale)) {
+    lines.push(`  --text-${name}: ${value};`);
+  }
+
+  for (const [name, value] of Object.entries(kit.borderRadius)) {
+    lines.push(`  --radius-${name}: ${value};`);
+  }
+
+  lines.push(`  --spacing-unit: ${kit.spacing.unit};`);
+  lines.push('}');
+
+  return lines.join('\n');
+}
+
+/**
+ * Convert a BrandKitOutput to a Tailwind theme extension JS object.
+ */
+export function brandKitToTailwindTheme(kit: BrandKitOutput): string {
+  const theme: Record<string, any> = {
+    colors: {
+      primary: kit.palette.primary.hex,
+      secondary: kit.palette.secondary.hex,
+      accent: kit.palette.accent.hex,
+      neutral: kit.palette.neutral,
+      success: kit.palette.success,
+      warning: kit.palette.warning,
+      error: kit.palette.error,
+      info: kit.palette.info,
+    },
+    fontFamily: {
+      heading: [kit.typography.heading.fontFamily, 'system-ui', 'sans-serif'],
+      body: [kit.typography.body.fontFamily, 'system-ui', 'sans-serif'],
+      caption: [kit.typography.caption.fontFamily, 'system-ui', 'sans-serif'],
+    },
+    borderRadius: kit.borderRadius,
+  };
+
+  return `/** Auto-generated by Numex Designer — do not edit manually */\nmodule.exports = ${JSON.stringify(theme, null, 2)};\n`;
+}

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 240" width="200" height="240">
+<title>Numex – stacked lockup</title>
+
+<g transform="translate(30, 10) scale(0.7)">
+<title>Numex logo</title>
+  <g aria-hidden="true">
+    <path fill="none" stroke="#2563eb" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" d="M 42 72 L 42 128 M 78 72 L 78 128 M 42 72 C 52 92 68 108 78 128"/>
+    <path fill="none" stroke="#8a72c0" stroke-width="3" stroke-linecap="round" d="M 60 95 L 60 105" opacity="0.9"/>
+    
+  </g>
+</g>
+<text x="100" y="210" text-anchor="middle" dominant-baseline="central" font-family="Space Grotesk" font-size="24" font-weight="700" fill="#2563eb">Numex</text>
+</svg>

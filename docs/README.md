@@ -20,6 +20,9 @@
 - **[USER_GUIDE.md](USER_GUIDE.md#shared-memory--retrieval)** - Shared Memory v2 scopes and hybrid retrieval
 - **[USER_GUIDE.md](USER_GUIDE.md#decision-policy--model-routing)** - Decision policy, confidence gates, and stage model routing
 - **[USER_GUIDE.md](USER_GUIDE.md#metrics--monitoring)** - KPI dashboard commands and API endpoints
+- **[DESIGNER.md](DESIGNER.md)** - Numex Designer: AI-powered logos, branding, UI, accessibility. Overview and index.
+- **[DESIGNER_CLI.md](DESIGNER_CLI.md)** - Designer CLI reference: all `design` commands (create, list, export, audit, palette, etc.)
+- **[DESIGNER_MCP_USAGE.md](DESIGNER_MCP_USAGE.md)** - Designer MCP tools for agents (design_create, design_refine, design_export, etc.)
 
 ### Implementation / التنفيذ
 
@@ -76,6 +79,11 @@ The following files document the original webhook-based system:
 5. **Cursur CLI – skills & rules**
    - [CURSUR_USAGE.md](CURSUR_USAGE.md) – Cursur CLI, `.cursur/` layout, **skill add** and **cursur rule add** (add from URL or GitHub with `--yes` / `--dry-run`), create skill/rule/subagent, migrate.
 
+6. **Numex Designer**
+   - [DESIGNER.md](DESIGNER.md) – Overview: logos, branding, UI, presets, versioning, accessibility, palette, export.
+   - [DESIGNER_CLI.md](DESIGNER_CLI.md) – Full CLI: `design create`, `design list`, `design export`, `design audit`, `design palette`, etc.
+   - [DESIGNER_MCP_USAGE.md](DESIGNER_MCP_USAGE.md) – MCP tools for agents.
+
 ### For Developers / للمطورين
 
 1. **Architecture**
@@ -110,6 +118,7 @@ The following files document the original webhook-based system:
 - [KPI Dashboard](USER_GUIDE.md#metrics--monitoring)
 - [PR Review](PR_REVIEW_GUIDE.md)
 - [Build-and-Fix](BUILD_AND_FIX_GUIDE.md)
+- [Designer](DESIGNER.md) — [CLI](DESIGNER_CLI.md) · [MCP](DESIGNER_MCP_USAGE.md)
 
 ### Development
 - [Architecture](ARCHITECTURE.md)

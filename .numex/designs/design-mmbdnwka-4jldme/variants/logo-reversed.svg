@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200">
+  <title>Numex logo</title>
+  <g aria-hidden="true">
+    <path fill="none" stroke="#da9c14" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" d="M 42 72 L 42 128 M 78 72 L 78 128 M 42 72 C 52 92 68 108 78 128"/>
+    <path fill="none" stroke="#758d3f" stroke-width="3" stroke-linecap="round" d="M 60 95 L 60 105" opacity="0.9"/>
+    <text x="100" y="165" font-family="'Space Grotesk', system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="24" font-weight="700" letter-spacing="0.5" fill="#da9c14" text-anchor="middle">Numex</text>
+  </g>
+</svg>
