@@ -1,0 +1,26 @@
+{
+  "id": "design-mmbdnwka-4jldme",
+  "type": "logo",
+  "format": "svg",
+  "artifactPaths": [
+    "logo.svg"
+  ],
+  "createdAt": "2026-03-04T01:48:19.738Z",
+  "updatedAt": "2026-03-04T01:48:19.738Z",
+  "params": {
+    "style": "corporate",
+    "text": "Numex",
+    "shape": "square",
+    "primary_color": "#2563eb",
+    "secondary_color": "#8a72c0",
+    "width": 200,
+    "height": 200,
+    "use_ai": true,
+    "archetype": "lover",
+    "fontPairing": {
+      "heading": "Space Grotesk",
+      "body": "DM Mono"
+    }
+  },
+  "generatedBy": "ai"
+}
