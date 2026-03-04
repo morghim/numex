@@ -53,6 +53,12 @@ describe('Design CLI Commands', () => {
       expect(subNames).toContain('pipeline');
       expect(subNames).toContain('colors');
       expect(subNames).toContain('figma');
+      expect(subNames).toContain('import');
+      expect(subNames).toContain('lockups');
+      expect(subNames).toContain('mockups');
+      expect(subNames).toContain('fonts');
+      expect(subNames).toContain('concepts');
+      expect(subNames).toContain('rationale');
     });
 
     it('list has alias ls', () => {
@@ -429,6 +435,139 @@ describe('Design CLI Commands', () => {
     });
   });
 
+  describe('Integration: consistency cleanup', () => {
+    let workspace: string;
+
+    beforeEach(() => {
+      workspace = mkdtempSync(join(tmpdir(), 'design-cli-cleanup-'));
+    });
+
+    afterEach(() => {
+      rmSync(workspace, { recursive: true, force: true });
+    });
+
+    it('detects inconsistent colors across multiple designs', async () => {
+      const { checkConsistency } = await import('../../../services/consistency-engine.js');
+
+      mkdirSync(join(workspace, '.numex', 'designs', 'd1'), { recursive: true });
+      writeFileSync(join(workspace, '.numex', 'designs', 'd1', 'metadata.json'), JSON.stringify({
+        id: 'd1', type: 'logo', format: 'svg', artifactPaths: ['logo.svg'],
+        createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+        params: { primary_color: '#2563eb', text: 'App' },
+      }));
+
+      mkdirSync(join(workspace, '.numex', 'designs', 'd2'), { recursive: true });
+      writeFileSync(join(workspace, '.numex', 'designs', 'd2', 'metadata.json'), JSON.stringify({
+        id: 'd2', type: 'logo', format: 'svg', artifactPaths: ['logo.svg'],
+        createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+        params: { primary_color: '#ff0000', text: 'App' },
+      }));
+
+      const report = await checkConsistency(workspace);
+      expect(report.totalDesigns).toBe(2);
+      expect(report.score).toBeLessThan(100);
+      expect(report.issues.some((i) => i.message.includes('Multiple primary colors'))).toBe(true);
+    });
+
+    it('score improves after removing divergent design', async () => {
+      const { checkConsistency } = await import('../../../services/consistency-engine.js');
+
+      mkdirSync(join(workspace, '.numex', 'designs', 'd1'), { recursive: true });
+      writeFileSync(join(workspace, '.numex', 'designs', 'd1', 'metadata.json'), JSON.stringify({
+        id: 'd1', type: 'logo', format: 'svg', artifactPaths: ['logo.svg'],
+        createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+        params: { primary_color: '#2563eb', text: 'App' },
+      }));
+
+      mkdirSync(join(workspace, '.numex', 'designs', 'd2'), { recursive: true });
+      writeFileSync(join(workspace, '.numex', 'designs', 'd2', 'metadata.json'), JSON.stringify({
+        id: 'd2', type: 'logo', format: 'svg', artifactPaths: ['logo.svg'],
+        createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+        params: { primary_color: '#ff0000', text: 'OtherApp' },
+      }));
+
+      const before = await checkConsistency(workspace);
+      expect(before.score).toBeLessThan(100);
+
+      rmSync(join(workspace, '.numex', 'designs', 'd2'), { recursive: true, force: true });
+
+      const after = await checkConsistency(workspace);
+      expect(after.score).toBeGreaterThan(before.score);
+      expect(after.score).toBe(100);
+    });
+
+    it('consistency issues include actionable suggestions', async () => {
+      const { checkConsistency } = await import('../../../services/consistency-engine.js');
+
+      mkdirSync(join(workspace, '.numex', 'designs', 'd1'), { recursive: true });
+      writeFileSync(join(workspace, '.numex', 'designs', 'd1', 'metadata.json'), JSON.stringify({
+        id: 'd1', type: 'logo', format: 'svg', artifactPaths: ['logo.svg'],
+        createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+        params: { primary_color: '#2563eb', text: 'App' },
+      }));
+
+      mkdirSync(join(workspace, '.numex', 'designs', 'd2'), { recursive: true });
+      writeFileSync(join(workspace, '.numex', 'designs', 'd2', 'metadata.json'), JSON.stringify({
+        id: 'd2', type: 'logo', format: 'svg', artifactPaths: ['logo.svg'],
+        createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+        params: { primary_color: '#ff0000', text: 'Other' },
+      }));
+
+      const report = await checkConsistency(workspace);
+      for (const issue of report.issues) {
+        expect(issue.suggestion).toBeDefined();
+        expect(typeof issue.suggestion).toBe('string');
+        expect(issue.suggestion!.length).toBeGreaterThan(0);
+      }
+    });
+  });
+
+  describe('Integration: accessibility fix flow', () => {
+    it('suggestFixes returns actionable fix strings for each issue', async () => {
+      const { auditSvgAccessibility, suggestFixes } =
+        await import('../../../services/accessibility-auditor.js');
+
+      const badSvg = '<svg xmlns="http://www.w3.org/2000/svg"><rect width="100" height="100" fill="#999"/></svg>';
+      const report = auditSvgAccessibility(badSvg);
+      expect(report.issues.length).toBeGreaterThan(0);
+      expect(report.score).toBeLessThan(90);
+
+      const fixes = suggestFixes(report.issues);
+      expect(fixes.length).toBe(report.issues.length);
+      for (const fix of fixes) {
+        expect(fix).toMatch(/^\[(MUST FIX|SHOULD FIX|CONSIDER)\]/);
+      }
+    });
+
+    it('well-formed SVG has higher accessibility score than bare SVG', async () => {
+      const { auditSvgAccessibility } = await import('../../../services/accessibility-auditor.js');
+
+      const goodSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" role="img"><title>Logo</title><circle cx="100" cy="100" r="80" fill="#2563eb"/><text x="100" y="110" fill="#ffffff" font-size="24">App</text></svg>';
+      const badSvg = '<svg xmlns="http://www.w3.org/2000/svg"><rect width="100" height="100" fill="#999"/></svg>';
+
+      const goodReport = auditSvgAccessibility(goodSvg);
+      const badReport = auditSvgAccessibility(badSvg);
+
+      expect(goodReport.score).toBeGreaterThan(badReport.score);
+    });
+
+    it('fix strings strip prefix cleanly for AI feedback', async () => {
+      const { suggestFixes } = await import('../../../services/accessibility-auditor.js');
+
+      const issues = [
+        { severity: 'error' as const, rule: 'contrast', message: 'Low contrast', suggestion: 'Increase contrast' },
+        { severity: 'warning' as const, rule: 'viewbox', message: 'No viewbox', suggestion: 'Add viewBox' },
+      ];
+
+      const fixes = suggestFixes(issues);
+      const feedback = fixes.map((f) => f.replace(/^\[(MUST FIX|SHOULD FIX|CONSIDER)\]\s*/, '')).join('. ');
+      expect(feedback).not.toContain('[MUST FIX]');
+      expect(feedback).not.toContain('[SHOULD FIX]');
+      expect(feedback).toContain('contrast');
+      expect(feedback).toContain('viewbox');
+    });
+  });
+
   describe('Integration: presets', () => {
     it('lists and applies presets', async () => {
       const { listPresets, getPreset, findPresetsByIndustry, presetToCreateInput } =
@@ -536,11 +675,52 @@ describe('Design CLI Commands', () => {
     });
   });
 
+  describe('Integration: validation recommendations', () => {
+    it('validateLogo returns issues with suggestions that can be used for auto-fix', async () => {
+      const { validateLogo } = await import('../../../services/brand-validation.service.js');
+
+      const svgNoTitle = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"><rect width="200" height="200" fill="#2563eb"/><text x="100" y="110" fill="#ffffff" font-size="24">App</text></svg>';
+      const report = validateLogo(svgNoTitle);
+
+      expect(report.issues.length).toBeGreaterThan(0);
+
+      const fixableIssues = report.issues.filter((i) => i.suggestion);
+      expect(fixableIssues.length).toBeGreaterThan(0);
+
+      const combinedFeedback = fixableIssues.map((i) => i.suggestion).join('. ');
+      expect(combinedFeedback.length).toBeGreaterThan(10);
+      expect(typeof combinedFeedback).toBe('string');
+    });
+
+    it('validateLogo with brand palette reports off-palette colors with suggestion', async () => {
+      const { validateLogo } = await import('../../../services/brand-validation.service.js');
+
+      const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"><title>Test</title><rect width="200" height="200" fill="#ff0000"/><text x="100" y="110" fill="#ffffff" font-size="24">App</text></svg>';
+      const report = validateLogo(svg, ['#2563eb', '#ffffff']);
+
+      const paletteIssue = report.issues.find((i) => i.standard === 'Brand Palette');
+      expect(paletteIssue).toBeDefined();
+      expect(paletteIssue!.suggestion).toBeDefined();
+      expect(paletteIssue!.suggestion).toContain('palette');
+    });
+
+    it('perfect SVG has no fixable issues', async () => {
+      const { validateLogo } = await import('../../../services/brand-validation.service.js');
+
+      const perfectSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"><title>Brand Logo</title><circle cx="100" cy="100" r="70" fill="#2563eb"/><text x="100" y="115" fill="#ffffff" font-size="24" text-anchor="middle">App</text></svg>';
+      const report = validateLogo(perfectSvg, ['#2563eb', '#ffffff']);
+
+      expect(report.score).toBeGreaterThanOrEqual(80);
+      const errorIssues = report.issues.filter((i) => i.severity === 'error');
+      expect(errorIssues.length).toBe(0);
+    });
+  });
+
   describe('Total subcommand count', () => {
     it('has 21 subcommands registered', () => {
       const program = createProgram();
       const designCmd = program.commands.find((c) => c.name() === 'design')!;
-      expect(designCmd.commands.length).toBe(27);
+      expect(designCmd.commands.length).toBe(33);
     });
   });
 });

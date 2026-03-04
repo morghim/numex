@@ -6,7 +6,7 @@
 
 import { agentRuntimeRouter } from './agent-runtime-router.service.js';
 import { collectWorkspaceContext } from './design-context.service.js';
-import { buildLogoPrompt, buildRefinementPrompt } from './design-prompts.js';
+import { buildLogoPrompt, buildRefinementPrompt, buildRationalePrompt } from './design-prompts.js';
 import type { LogoPromptParams, RefinementPromptParams } from './design-prompts.js';
 import { processAgentSvgResponse } from '../utils/svg-validator.js';
 import { generateLogoSvg } from './logo-generator.js';
@@ -22,6 +22,9 @@ export interface AILogoParams {
   secondary_color?: string;
   width?: number;
   height?: number;
+  archetype?: string;
+  competitors?: string[];
+  fontPairing?: { heading: string; body: string };
 }
 
 export interface AILogoResult {
@@ -37,9 +40,10 @@ const AI_TIMEOUT = 3 * 60 * 1000; // 3 minutes
  */
 export async function generateAILogo(
   workspacePath: string,
-  params: AILogoParams
+  params: AILogoParams,
+  cachedContext?: import('./design-context.service.js').WorkspaceContext
 ): Promise<AILogoResult> {
-  const context = await collectWorkspaceContext(workspacePath, {
+  const context = cachedContext ?? await collectWorkspaceContext(workspacePath, {
     industry: params.industry,
   });
 
@@ -58,6 +62,9 @@ export async function generateAILogo(
       secondary_color: resolvedSecondary,
       width: params.width,
       height: params.height,
+      archetype: params.archetype,
+      competitors: params.competitors,
+      fontPairing: params.fontPairing,
     };
 
     const prompt = buildLogoPrompt(context, promptParams);
@@ -96,10 +103,11 @@ export async function generateAILogo(
 export async function refineAILogo(
   workspacePath: string,
   existingSvg: string,
-  feedback: string
+  feedback: string,
+  cachedContext?: import('./design-context.service.js').WorkspaceContext
 ): Promise<AILogoResult> {
   try {
-    const context = await collectWorkspaceContext(workspacePath);
+    const context = cachedContext ?? await collectWorkspaceContext(workspacePath);
 
     const refinementParams: RefinementPromptParams = {
       feedback,
@@ -124,4 +132,85 @@ export async function refineAILogo(
     logger.warn(`[AI Logo] Refinement failed, returning original: ${error.message}`);
     return { svg: existingSvg, generatedBy: 'template' };
   }
+}
+
+export interface LogoConcept {
+  svg: string;
+  conceptName: string;
+  description: string;
+  generatedBy: 'ai' | 'template';
+}
+
+/**
+ * Generate 3 distinct logo concepts sequentially.
+ * Each concept uses a different complexity approach: icon+text, monogram, wordmark.
+ */
+export async function generateMultiConcept(
+  workspacePath: string,
+  params: AILogoParams,
+  cachedContext?: import('./design-context.service.js').WorkspaceContext
+): Promise<LogoConcept[]> {
+  const concepts: LogoConcept[] = [];
+
+  const variations: { complexity: string; name: string; desc: string }[] = [
+    { complexity: 'icon+text', name: 'Symbol + Wordmark', desc: 'Iconic mark paired with the brand name' },
+    { complexity: 'monogram', name: 'Monogram / Lettermark', desc: 'Initials or single letter as the primary mark' },
+    { complexity: 'wordmark', name: 'Wordmark', desc: 'The brand name as the logo with distinctive typography' },
+  ];
+
+  for (const v of variations) {
+    try {
+      const result = await generateAILogo(workspacePath, {
+        ...params,
+        complexity: v.complexity,
+      }, cachedContext);
+      concepts.push({
+        svg: result.svg,
+        conceptName: v.name,
+        description: v.desc,
+        generatedBy: result.generatedBy,
+      });
+    } catch (err) {
+      logger.warn(`[AI Logo] Concept "${v.name}" failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  return concepts;
+}
+
+export interface DesignRationale {
+  concept: string;
+  symbolMeaning: string;
+  colorRationale: string;
+  typographyRationale: string;
+  constructionNotes: string;
+  applications: string;
+  brandFit: string;
+}
+
+/**
+ * Generate a professional design rationale/narrative for a logo.
+ */
+export async function generateDesignRationale(
+  workspacePath: string,
+  svgContent: string,
+  params: { archetype?: string; style?: string; industry?: string },
+  cachedContext?: import('./design-context.service.js').WorkspaceContext
+): Promise<DesignRationale> {
+  const context = cachedContext ?? await collectWorkspaceContext(workspacePath);
+  const prompt = buildRationalePrompt(context, svgContent, params);
+
+  logger.info('[AI Logo] Generating design rationale');
+
+  const response = await agentRuntimeRouter.spawnAgentAndCollectResponse(prompt, workspacePath, {
+    stage: 'coding',
+    timeout: AI_TIMEOUT,
+    mode: 'ask',
+  });
+
+  const responseText = typeof response === 'string' ? response : response.text;
+  const jsonMatch = responseText.match(/```json\s*([\s\S]*?)```/);
+  if (!jsonMatch) throw new Error('No JSON rationale found in agent response');
+
+  return JSON.parse(jsonMatch[1].trim()) as DesignRationale;
 }

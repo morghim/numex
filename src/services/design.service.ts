@@ -171,7 +171,10 @@ export class DesignService {
           secondary_color: resolvedSecondary,
           width: input.width,
           height: input.height,
-        });
+          archetype: input.archetype as string | undefined,
+          competitors: input.competitors as string[] | undefined,
+          fontPairing: input.fontPairing as { heading: string; body: string } | undefined,
+        }, context);
         await fs.writeFile(path.join(designDir, 'logo.svg'), result.svg, 'utf-8');
         artifactPaths.push('logo.svg');
         generatedBy = result.generatedBy;
@@ -200,6 +203,9 @@ export class DesignService {
       params.width = input.width ?? 200;
       params.height = input.height ?? 200;
       params.use_ai = useAI;
+      if (input.archetype) params.archetype = input.archetype;
+      if (input.competitors) params.competitors = input.competitors;
+      if (input.fontPairing) params.fontPairing = input.fontPairing;
     } else if (input.type === 'branding') {
       const brandKit = await generateBrandKit(workspacePath, {
         industry: input.industry,
@@ -308,6 +314,9 @@ export class DesignService {
           secondary_color: mergedParams.secondary_color as string | undefined,
           width: mergedParams.width as number | undefined,
           height: mergedParams.height as number | undefined,
+          archetype: mergedParams.archetype as string | undefined,
+          competitors: mergedParams.competitors as string[] | undefined,
+          fontPairing: mergedParams.fontPairing as { heading: string; body: string } | undefined,
         });
         await fs.writeFile(path.join(designDir, 'logo.svg'), result.svg, 'utf-8');
         generatedBy = result.generatedBy;

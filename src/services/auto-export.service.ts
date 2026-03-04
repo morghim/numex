@@ -16,11 +16,24 @@ export interface DetectedSize {
   source: string;
 }
 
+export interface PlatformRule {
+  platform: string;
+  requiresOpaque: boolean;
+  requiredAspectRatio?: { w: number; h: number };
+  maxFileSize?: number;
+  cornerRadius?: number;
+  backgroundColor?: string;
+}
+
 export interface AutoExportOptions {
   includeSocial?: boolean;
   includeDefaults?: boolean;
   outputDir?: string;
   overwrite?: boolean;
+  /** Apply platform-specific rules (iOS opaque, Android adaptive, etc.) */
+  platformRules?: boolean;
+  /** Fallback background color for opaque exports (default: #ffffff) */
+  opaqueBackground?: string;
 }
 
 export interface ConflictInfo {
@@ -88,6 +101,24 @@ const MOBILE_SIZES: DetectedSize[] = [
   { width: 48, height: 48, name: 'android-icon-48', source: 'mobile' },
   { width: 96, height: 96, name: 'android-icon-96', source: 'mobile' },
 ];
+
+/**
+ * Platform-specific export rules:
+ * - iOS App Store: NO alpha channel allowed, must be opaque, 1024x1024, no rounded corners
+ * - Android Play Store: 512x512, alpha allowed
+ * - Social media: specific aspect ratios, opaque backgrounds
+ */
+const PLATFORM_RULES: Record<string, PlatformRule> = {
+  'ios-icon-1024': { platform: 'ios', requiresOpaque: true, backgroundColor: '#ffffff' },
+  'ios-icon-180': { platform: 'ios', requiresOpaque: true, backgroundColor: '#ffffff' },
+  'ios-icon-120': { platform: 'ios', requiresOpaque: true, backgroundColor: '#ffffff' },
+  'ipad-icon-167': { platform: 'ios', requiresOpaque: true, backgroundColor: '#ffffff' },
+  'ipad-icon-152': { platform: 'ios', requiresOpaque: true, backgroundColor: '#ffffff' },
+  'og-image': { platform: 'social', requiresOpaque: true, requiredAspectRatio: { w: 1200, h: 630 } },
+  'twitter-header': { platform: 'social', requiresOpaque: true, requiredAspectRatio: { w: 1500, h: 500 } },
+  'linkedin-banner': { platform: 'social', requiresOpaque: true, requiredAspectRatio: { w: 1584, h: 396 } },
+  'github-social': { platform: 'social', requiresOpaque: true, requiredAspectRatio: { w: 1280, h: 640 } },
+};
 
 async function readJsonSafe(filePath: string): Promise<any | null> {
   try {
@@ -247,6 +278,34 @@ async function svgToPngTransparent(svgBuffer: Buffer, width: number, height: num
 }
 
 /**
+ * Export SVG to PNG with an opaque (non-transparent) background.
+ * Required for iOS App Store icons and social media images.
+ */
+async function svgToPngOpaque(
+  svgBuffer: Buffer,
+  width: number,
+  height: number,
+  bgColor: string = '#ffffff'
+): Promise<Buffer> {
+  const { Resvg } = await loadResvg();
+  const renderWidth = Math.max(width, 64);
+  const resvg = new Resvg(svgBuffer, { fitTo: { mode: 'width', value: renderWidth } });
+  const rendered = resvg.render();
+  const pngData = rendered.asPng();
+
+  const r = parseInt(bgColor.slice(1, 3), 16);
+  const g = parseInt(bgColor.slice(3, 5), 16);
+  const b = parseInt(bgColor.slice(5, 7), 16);
+
+  const sharp = await loadSharp();
+  return sharp(pngData)
+    .resize(width, height, { fit: 'contain', background: { r, g, b, alpha: 1 } })
+    .flatten({ background: { r, g, b } })
+    .png()
+    .toBuffer();
+}
+
+/**
  * Check which output files already exist and would be overwritten.
  */
 export async function detectConflicts(
@@ -335,6 +394,9 @@ export async function autoExportDesign(
     logger.info(`[Auto-Export] ${conflicts.length} file(s) already exist, overwrite=${overwrite}`);
   }
 
+  const applyPlatformRules = options.platformRules !== false;
+  const opaqueBg = options.opaqueBackground ?? '#ffffff';
+
   for (const size of sizes) {
     const filename = `${size.name}.png`;
 
@@ -344,9 +406,59 @@ export async function autoExportDesign(
       continue;
     }
 
-    const pngBuffer = await svgToPngTransparent(svgBuffer, size.width, size.height);
+    const rule = applyPlatformRules ? PLATFORM_RULES[size.name] : undefined;
+    let pngBuffer: Buffer;
+
+    if (rule?.requiresOpaque) {
+      const bg = rule.backgroundColor ?? opaqueBg;
+      pngBuffer = await svgToPngOpaque(svgBuffer, size.width, size.height, bg);
+      logger.info(`[Auto-Export] ${filename}: opaque export (${rule.platform} requires no alpha)`);
+    } else {
+      pngBuffer = await svgToPngTransparent(svgBuffer, size.width, size.height);
+    }
+
     await fs.writeFile(path.join(outputDir, filename), pngBuffer);
     files.push({ name: filename, width: size.width, height: size.height, path: filename });
+  }
+
+  // Export lockups and variants SVGs as additional PNGs
+  const subDirs = ['lockups', 'variants'];
+  for (const sub of subDirs) {
+    const subDir = path.join(designDir, sub);
+    let subEntries: string[];
+    try {
+      subEntries = await fs.readdir(subDir);
+    } catch {
+      continue;
+    }
+
+    const svgFiles = subEntries.filter((f) => f.endsWith('.svg'));
+    if (svgFiles.length === 0) continue;
+
+    const subOutDir = path.join(outputDir, sub);
+    await fs.mkdir(subOutDir, { recursive: true });
+
+    for (const svgName of svgFiles) {
+      const subSvgBuffer = await fs.readFile(path.join(subDir, svgName));
+      const baseName = svgName.replace('.svg', '');
+
+      // Copy original SVG
+      const svgOutPath = path.join(sub, svgName);
+      await fs.copyFile(path.join(subDir, svgName), path.join(subOutDir, svgName));
+      files.push({ name: svgOutPath, width: 0, height: 0, path: svgOutPath });
+
+      // Export at key sizes (512, 256, 128)
+      const subSizes = [512, 256, 128];
+      for (const sz of subSizes) {
+        const pngName = `${baseName}-${sz}x${sz}.png`;
+        const pngOutPath = path.join(sub, pngName);
+        const pngBuffer = await svgToPngTransparent(subSvgBuffer, sz, sz);
+        await fs.writeFile(path.join(subOutDir, pngName), pngBuffer);
+        files.push({ name: pngOutPath, width: sz, height: sz, path: pngOutPath });
+      }
+    }
+
+    logger.info(`[Auto-Export] Exported ${svgFiles.length} ${sub} SVGs with PNG renderings`);
   }
 
   logger.info(`[Auto-Export] Complete — ${files.length} files, ${skipped.length} skipped`);

@@ -226,6 +226,42 @@ describe('DesignService', () => {
     expect(brandKitData.palette.primary.hex).toBe('#2563eb');
   });
 
+  // --- strategy fields persistence ---
+
+  it('persists archetype, competitors, and fontPairing in metadata', async () => {
+    vi.mocked(agentRuntimeRouter.spawnAgentAndCollectResponse).mockResolvedValue(MOCK_SVG);
+
+    const created = await designService.create(workspacePath, {
+      type: 'logo',
+      text: 'StratTest',
+      use_ai: true,
+      archetype: 'innovator',
+      competitors: ['acme', 'globex'],
+      fontPairing: { heading: 'Montserrat', body: 'Open Sans' },
+    });
+
+    const meta = await designService.get(workspacePath, created.id);
+    expect(meta).toBeDefined();
+    expect((meta!.params as any).archetype).toBe('innovator');
+    expect((meta!.params as any).competitors).toEqual(['acme', 'globex']);
+    expect((meta!.params as any).fontPairing).toEqual({ heading: 'Montserrat', body: 'Open Sans' });
+  });
+
+  it('omits strategy fields from metadata when not provided', async () => {
+    vi.mocked(agentRuntimeRouter.spawnAgentAndCollectResponse).mockResolvedValue(MOCK_SVG);
+
+    const created = await designService.create(workspacePath, {
+      type: 'logo',
+      text: 'Plain',
+      use_ai: true,
+    });
+
+    const meta = await designService.get(workspacePath, created.id);
+    expect((meta!.params as any).archetype).toBeUndefined();
+    expect((meta!.params as any).competitors).toBeUndefined();
+    expect((meta!.params as any).fontPairing).toBeUndefined();
+  });
+
   // --- UI component ---
 
   it('creates UI component design', async () => {

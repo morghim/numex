@@ -210,6 +210,35 @@ describe('autoExportDesign', () => {
     await expect(autoExportDesign(ws, 'nope')).rejects.toThrow('Design not found');
   });
 
+  it('exports lockup and variant SVGs as PNGs', async () => {
+    const designId = 'auto-subs';
+    const designDir = join(ws, '.numex', 'designs', designId);
+    mkdirSync(designDir, { recursive: true });
+
+    const svgContent = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="40" fill="#00f"/></svg>';
+    writeFileSync(join(designDir, 'logo.svg'), svgContent);
+    writeFileSync(join(designDir, 'metadata.json'), JSON.stringify({
+      id: designId, type: 'logo', format: 'svg', artifactPaths: ['logo.svg'],
+      createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+    }));
+
+    const lockupDir = join(designDir, 'lockups');
+    mkdirSync(lockupDir, { recursive: true });
+    writeFileSync(join(lockupDir, 'logo-horizontal.svg'), svgContent);
+
+    const variantDir = join(designDir, 'variants');
+    mkdirSync(variantDir, { recursive: true });
+    writeFileSync(join(variantDir, 'logo-grayscale.svg'), svgContent);
+
+    const result = await autoExportDesign(ws, designId);
+
+    expect(result.files.some((f) => f.name === 'lockups/logo-horizontal.svg')).toBe(true);
+    expect(result.files.some((f) => f.name === 'lockups/logo-horizontal-512x512.png')).toBe(true);
+    expect(result.files.some((f) => f.name === 'lockups/logo-horizontal-256x256.png')).toBe(true);
+    expect(result.files.some((f) => f.name === 'variants/logo-grayscale.svg')).toBe(true);
+    expect(result.files.some((f) => f.name === 'variants/logo-grayscale-512x512.png')).toBe(true);
+  });
+
   it('detects more sizes when project has manifest.json', async () => {
     const designId = 'auto-manifest';
     const designDir = join(ws, '.numex', 'designs', designId);
