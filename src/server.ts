@@ -1,11 +1,9 @@
 /**
  * Unified Server
- * Routes API, Webhooks, and UI through a single Express app.
+ * Routes API and Webhooks through a single Express app.
  * Uses the shared server factory for consistent middleware configuration.
  */
 
-import { join } from 'path';
-import { existsSync, readFileSync } from 'fs';
 import { Request, Response } from 'express';
 import { config } from './config/index.js';
 import { assertConfigValid } from './config/validate.js';
@@ -60,59 +58,23 @@ app.use('/api', apiRoutes);
 app.post('/github/event', webhookRoutes);
 app.post('/event/github', webhookRoutes);
 
-// ============================================================================
-// UI Static File Serving
-// ============================================================================
-const frontendBuildPath = join(process.cwd(), 'frontend', 'dist');
-
-if (existsSync(frontendBuildPath)) {
-  const express = await import('express');
-  app.use('/assets', express.default.static(join(frontendBuildPath, 'assets')));
-
-  // SPA catch-all — must be last GET route
-  app.get('*', (req: Request, res: Response) => {
-    const path = req.path ?? '';
-    if (path.startsWith('/api') || isWebhookPath(path) || path === '/health') {
-      return; // Let 404 handler deal with it
-    }
-    const indexPath = join(frontendBuildPath, 'index.html');
-    if (!existsSync(indexPath)) {
-      if (!res.headersSent) res.status(500).send('Frontend index.html not found');
-      return;
-    }
-    try {
-      const fileContent = readFileSync(indexPath, 'utf8');
-      res.setHeader('Content-Type', 'text/html; charset=utf-8');
-      res.send(fileContent);
-    } catch (error: any) {
-      logger.error('Error reading index.html', { error: error.message });
-      if (!res.headersSent && !res.writableEnded) {
-        res.status(500).send('Error loading application');
-      }
-    }
-  });
-} else {
-  logger.warn(`Frontend build not found at ${frontendBuildPath}. Run 'npm run build:ui' to build the UI.`);
-
-  app.get('*', (req: Request, res: Response) => {
-    const path = req.path ?? '';
-    if (path.startsWith('/api') || isWebhookPath(path) || path === '/health') {
-      if (!res.headersSent) res.status(404).json({ error: 'Not found', path });
-      return;
-    }
-    res.status(404).send(`
-      <html>
-        <head><title>OpenCode Bridge</title></head>
-        <body>
-          <h1>OpenCode Bridge API Server</h1>
-          <p>Frontend UI not built. Please run:</p>
-          <pre>npm run build:ui</pre>
-          <p>API is available at <a href="/api">/api</a></p>
-        </body>
-      </html>
-    `);
-  });
-}
+// Catch-all for non-API paths (no UI — API only)
+app.get('*', (req: Request, res: Response) => {
+  const path = req.path ?? '';
+  if (path.startsWith('/api') || isWebhookPath(path) || path === '/health') {
+    if (!res.headersSent) res.status(404).json({ error: 'Not found', path });
+    return;
+  }
+  res.status(404).send(`
+    <html>
+      <head><title>Numex API</title></head>
+      <body>
+        <h1>Numex API Server</h1>
+        <p>API is available at <a href="/api">/api</a>. Health: <a href="/health">/health</a></p>
+      </body>
+    </html>
+  `);
+});
 
 // ============================================================================
 // Error Handling
@@ -136,7 +98,6 @@ export async function startServer(): Promise<void> {
         snapshots: config.snapshotsDir,
         sessions: config.sessionsFile,
       });
-      logger.info(`  UI: http://localhost:${config.port}/`);
       logger.info(`  API: http://localhost:${config.port}/api`);
       logger.info(`  Webhook: http://localhost:${config.port}/github/event`);
       logger.info(`  Health: http://localhost:${config.port}/health`);

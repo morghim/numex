@@ -240,21 +240,16 @@ opencode-github-bridge/
 │   ├── api/
 │   │   └── routes/            # API routes
 │   └── middleware/            # Security & auth middleware
-├── frontend/
-│   ├── dist/                  # Built frontend (served by webhook server)
-│   └── src/                   # Frontend source
 └── scripts/
-    └── build-ui.sh            # Build script
 ```
 
 ## Next Steps / الخطوات التالية
 
 1. **Complete API Routes**: Add project, task, agent endpoints
-2. **Build Frontend Pages**: Create dashboard, projects, tasks pages
-3. **Add Real-time**: WebSocket for live updates
-4. **Testing**: Add integration tests
-5. **Monitoring**: Add logging and metrics
+2. **Add Real-time**: WebSocket for live updates (optional)
+3. **Testing**: Add integration tests
+4. **Monitoring**: Add logging and metrics
 
 ---
 
-**Status**: ✅ Server integration complete - UI, API, and webhooks on same port
+**Status**: ✅ Server integration complete - API and webhooks on same port (no bundled UI)

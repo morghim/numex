@@ -458,79 +458,6 @@ services:
 #          memory: 512M
       replicas: ${WORKER_REPLICAS:-1}
 
-  # Webhook Server - GitHub webhook handler (built from source)
-  webhook:
-    build:
-      context: .
-      dockerfile: Dockerfile
-      args:
-        NODE_ENV: production
-    container_name: opencode-webhook
-    restart: unless-stopped
-    environment:
-      # Server configuration
-      - PORT=${PORT:-8081}
-      - NODE_ENV=production
-      - DOCKER_CONTAINER=true
-      # OpenCode configuration
-      - OPENCODE_SERVER_URL=${OPENCODE_SERVER_URL:-http://localhost:8080}
-      - MODEL=${MODEL:-anthropic/claude-3-5-sonnet-20241022}
-      # GitHub configuration
-      - GITHUB_TOKEN=${GITHUB_TOKEN}
-      - GH_TOKEN=${GITHUB_TOKEN}
-      - GITHUB_REVIEW_TOKEN=${GITHUB_REVIEW_TOKEN:-${GITHUB_TOKEN}}
-      - GITHUB_WEBHOOK_SECRET=${GITHUB_WEBHOOK_SECRET}
-      # Temporal configuration
-      - TEMPORAL_ADDRESS=temporal:7233
-      - TEMPORAL_NAMESPACE=${TEMPORAL_NAMESPACE:-default}
-      - TEMPORAL_TASK_QUEUE=${TEMPORAL_TASK_QUEUE:-opencode-tasks}
-      # Agent/activity timeouts (ms). Defaults: 5400000 = 90 min. Passed when starting agent-coordination workflows.
-      - TEMPORAL_AGENT_ACTIVITY_TIMEOUT_MS=${TEMPORAL_AGENT_ACTIVITY_TIMEOUT_MS:-5400000}
-      - TEMPORAL_AGENT_PROCESS_TIMEOUT_MS=${TEMPORAL_AGENT_PROCESS_TIMEOUT_MS:-5400000}
-      # Verify-fix loop: build and lint step timeouts (ms). Defaults: 600000 (10 min), 300000 (5 min).
-      - VERIFY_BUILD_TIMEOUT_MS=${VERIFY_BUILD_TIMEOUT_MS:-600000}
-      - VERIFY_LINT_TIMEOUT_MS=${VERIFY_LINT_TIMEOUT_MS:-300000}
-      # Workspace configuration
-      - WORKSPACE_PATH=/workspace
-      - WORKSPACES_DIR=/workspaces
-      - SESSIONS_FILE=/app/data/sessions.json
-      # Snapshot cleanup
-      - SNAPSHOT_RETENTION_DAYS=${SNAPSHOT_RETENTION_DAYS:-7}
-      - SNAPSHOT_KEEP_LATEST=${SNAPSHOT_KEEP_LATEST:-3}
-      # Verify via agent: use agent to run build/lint/test in verify-fix loop (set true to enable)
-      - VERIFY_VIA_AGENT=${VERIFY_VIA_AGENT:-false}
-      # Metrics
-      - METRICS_ENABLED=${METRICS_ENABLED:-true}
-    # Only accessible through nginx in production
-    # Uncomment for direct access during debugging:
-    # ports:
-    #   - "${PORT:-8081}:8081"
-    volumes:
-      - webhook-workspace:/workspace:rw
-      - worker-workspaces:/workspaces:rw
-      - webhook-data:/app/data:rw
-      - webhook-logs:/app/logs:rw
-      - webhook-snapshots:/app/workspace-snapshots:rw
-    networks:
-      - opencode-network
-    depends_on:
-      temporal:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8081/health"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 40s
-    deploy:
-      resources:
-        limits:
-          cpus: '2'
-          memory: 2G
-        reservations:
-          cpus: '0.5'
-          memory: 512M
-
   # Scheduler starter - Starts task scheduler workflows for all workspaces (--all).
   # Runs once at startup then exits. Scheduler workflows keep running on temporal-worker.
   # To re-run: docker compose -f docker-compose.prod.yml run --rm scheduler
@@ -558,7 +485,7 @@ services:
     entrypoint: ["node", "--enable-source-maps", "dist/src/cli/index.js"]
     command: ["workflow", "scheduler:start", "--all"]
 
-  # API Service - Dedicated API server for management operations
+  # API Service - Unified server (API + GitHub webhooks) on port 3001
   api:
     build:
       context: .
@@ -566,12 +493,16 @@ services:
       args:
         NODE_ENV: production
     restart: unless-stopped
+    command: ["node", "--enable-source-maps", "dist/src/webhook.js"]
     environment:
       # Server configuration
       - NODE_ENV=production
       - DOCKER_CONTAINER=true
       - API_PORT=3001
       - PORT=3001
+      # OpenCode configuration (for webhook-triggered workflows)
+      - OPENCODE_SERVER_URL=${OPENCODE_SERVER_URL:-http://localhost:8080}
+      - MODEL=${MODEL:-anthropic/claude-3-5-sonnet-20241022}
       # GitHub configuration
       - GITHUB_TOKEN=${GITHUB_TOKEN}
       - GH_TOKEN=${GITHUB_TOKEN}
@@ -581,20 +512,26 @@ services:
       - TEMPORAL_ADDRESS=temporal:7233
       - TEMPORAL_NAMESPACE=${TEMPORAL_NAMESPACE:-default}
       - TEMPORAL_TASK_QUEUE=${TEMPORAL_TASK_QUEUE:-opencode-tasks}
+      - TEMPORAL_AGENT_ACTIVITY_TIMEOUT_MS=${TEMPORAL_AGENT_ACTIVITY_TIMEOUT_MS:-5400000}
+      - TEMPORAL_AGENT_PROCESS_TIMEOUT_MS=${TEMPORAL_AGENT_PROCESS_TIMEOUT_MS:-5400000}
+      - VERIFY_BUILD_TIMEOUT_MS=${VERIFY_BUILD_TIMEOUT_MS:-600000}
+      - VERIFY_LINT_TIMEOUT_MS=${VERIFY_LINT_TIMEOUT_MS:-300000}
       # Workspace configuration
       - WORKSPACE_PATH=/workspaces
       - WORKSPACES_DIR=/workspaces
       - SESSIONS_FILE=/app/data/sessions.json
       - SNAPSHOTS_DIR=/app/workspace-snapshots
+      - SNAPSHOT_RETENTION_DAYS=${SNAPSHOT_RETENTION_DAYS:-7}
+      - SNAPSHOT_KEEP_LATEST=${SNAPSHOT_KEEP_LATEST:-3}
       # Database configuration
       - DATABASE_PATH=/app/data/database.db
       # Cursor configuration
       - CURSOR_API_KEY=${CURSOR_API_KEY:-}
       - GITHUB_TOOLSETS=all
       - ENABLE_DISCUSSION_QA=${ENABLE_DISCUSSION_QA:-false}
-      # Verify via agent: use agent to run build/lint/test in verify-fix loop (set true to enable)
       - VERIFY_VIA_AGENT=${VERIFY_VIA_AGENT:-false}
       - DISCUSS_MODEL_POOL=${DISCUSS_MODEL_POOL:-}
+      - METRICS_ENABLED=${METRICS_ENABLED:-true}
 
     volumes:
       - api-workspace:/workspace:rw
@@ -672,8 +609,6 @@ services:
         condition: service_healthy
       frontend:
         condition: service_healthy
-      webhook:
-        condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost/health"]
       interval: 30s
@@ -724,16 +659,6 @@ volumes:
     driver: local
   worker-logs:
     driver: local
-  # Webhook service volumes
-  webhook-workspace:
-    driver: local
-  webhook-data:
-    driver: local
-  webhook-logs:
-    driver: local
-  webhook-snapshots:
-    driver: local
-
 # ============================================================
 # Networks
 # ============================================================

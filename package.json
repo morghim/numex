@@ -57,7 +57,6 @@
     "test:coverage:api-temporal": "vitest run --coverage --config vitest.coverage-api-temporal.config.ts",
     "test:webhook": "vitest run --testPathPattern=webhook",
     "migrate": "tsx scripts/setup/migrate.ts",
-    "build:ui": "bash scripts/deploy/build-ui.sh",
     "start:all": "npm run build && npm run webhook",
     "start:prod": "bash START_PRODUCTION.sh",
     "build:main:prod": "docker compose -f docker-compose.prod.yml build api temporal-worker"
