@@ -1,5 +1,5 @@
 /**
- * Shared PR automation: auto-review, security scan, dependency audit on PR events.
+ * Shared PR automation: auto-review, security scan, dependency audit, auto-fix, auto-merge on PR events.
  * Used by both workspace webhook and global webhook (when workspace is resolved from repo).
  */
 
@@ -10,6 +10,7 @@ import { prReviewWorkflow } from '../../temporal/workflows/pr-review.workflow.js
 import { securityScanWorkflow } from '../../temporal/workflows/security-scan.workflow.js';
 import { dependencyAuditWorkflow } from '../../temporal/workflows/dependency-audit.workflow.js';
 import { prFixWorkflow } from '../../temporal/workflows/pr-fix.workflow.js';
+import { container } from '../../container.js';
 
 const MAX_COOLDOWN_ENTRIES = 500;
 const lastReviewStartByKey = new Map<string, number>();
@@ -28,7 +29,9 @@ export async function maybeStartAutoPRReview(
   const config = await getWorkspaceAutomationConfig(workspacePath);
   const runOnOpen = action === 'opened' && config.autoReviewOnPR === true;
   const runOnPush = action === 'synchronize' && config.autoReReviewOnPush === true;
-  if (!runOnOpen && !runOnPush) return;
+  const runOnReadyForReview = action === 'ready_for_review' && config.autoReviewOnReadyForReview === true;
+  const runOnReopened = action === 'reopened' && (config.autoReviewOnPR === true || config.autoReReviewOnPush === true);
+  if (!runOnOpen && !runOnPush && !runOnReadyForReview && !runOnReopened) return;
 
   const key = getReviewCooldownKey(repo, prNumber);
   const now = Date.now();
@@ -141,5 +144,54 @@ export async function maybeStartDependencyAudit(
     logger.info('Dependency audit started', { repo, prNumber });
   } catch (err) {
     logger.error('Dependency audit start failed', { repo, prNumber, error: err instanceof Error ? err.message : String(err) });
+  }
+}
+
+/**
+ * When a human (or bot) submits an "approved" review and autoMergeOnApproval is enabled, merge the PR.
+ * Skips when review is "changes_requested" or "commented". Posts comment on merge or failure.
+ */
+export async function maybeStartAutoMergeOnApproval(
+  repo: string,
+  prNumber: number,
+  reviewPayload: { state?: string },
+  workspacePath: string | undefined
+): Promise<void> {
+  if (!workspacePath || reviewPayload?.state !== 'approved') return;
+  const config = await getWorkspaceAutomationConfig(workspacePath);
+  if (!config.autoMergeOnApproval) return;
+
+  const githubService = container.github;
+  try {
+    const result = await githubService.mergePullRequest(repo, prNumber, 'merge');
+    if (result.merged) {
+      await githubService.postComment(
+        repo,
+        prNumber,
+        `✅ **Auto-merge:** PR #${prNumber} was merged (autoMergeOnApproval).\n\n<!-- numrh-saas:command-run -->`
+      );
+      logger.info('Auto-merge completed', { repo, prNumber });
+    } else {
+      await githubService.postComment(
+        repo,
+        prNumber,
+        `⚠️ **Auto-merge skipped:** ${result.message ?? 'PR is not mergeable (e.g. checks failing or merge conflict).'}\n\n<!-- numrh-saas:command-run -->`
+      );
+    }
+  } catch (err) {
+    logger.error('Auto-merge failed', {
+      repo,
+      prNumber,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    try {
+      await githubService.postComment(
+        repo,
+        prNumber,
+        `❌ **Auto-merge failed:** ${err instanceof Error ? err.message : String(err)}\n\n<!-- numrh-saas:command-run -->`
+      );
+    } catch {
+      // ignore
+    }
   }
 }

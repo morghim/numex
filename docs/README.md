@@ -12,6 +12,7 @@
 ### User Guides / أدلة المستخدم
 
 - **[WEBHOOK_COMMANDS.md](WEBHOOK_COMMANDS.md)** - Complete reference for all 18 GitHub webhook commands (`/fix`, `/review`, `/plan`, etc.)
+- **[WEBHOOK_AUTOMATION.md](WEBHOOK_AUTOMATION.md)** - Event-driven automation: auto-plan on issue open/label, PR review/merge, CI failure auto-fix, discussion auto-discover, scheduled (stub); per-workspace config
 - **[LEARNING_LOOP_GUIDE.md](LEARNING_LOOP_GUIDE.md)** - Auto-generated skills, rules, and pattern detection system
 - **[PR_REVIEW_GUIDE.md](PR_REVIEW_GUIDE.md)** - AI-powered PR review workflow with inline comments
 - **[BUILD_AND_FIX_GUIDE.md](BUILD_AND_FIX_GUIDE.md)** - Automated build → fail → fix → rebuild workflow
@@ -60,6 +61,7 @@ The following files document the original webhook-based system:
 
 2. **Webhook Commands (GitHub)**
    - Full command list: [WEBHOOK_COMMANDS.md](WEBHOOK_COMMANDS.md)
+   - Event-driven automation (auto-plan, PR review/merge, CI auto-fix, discussion): [WEBHOOK_AUTOMATION.md](WEBHOOK_AUTOMATION.md)
    - PR reviews: [PR_REVIEW_GUIDE.md](PR_REVIEW_GUIDE.md)
    - Build-and-fix: [BUILD_AND_FIX_GUIDE.md](BUILD_AND_FIX_GUIDE.md)
 

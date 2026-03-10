@@ -16,7 +16,7 @@ import {
   handleIssueComment,
 } from '../../webhook/index.js';
 import type { GitHubIssue, GitHubComment, GitHubPullRequest, GitHubWebhookPayload } from '../../webhook/index.js';
-import { parseMentionCommand } from '../../webhook/utils/webhook.helpers.js';
+import { parseMentionCommand, isBotUser } from '../../webhook/utils/webhook.helpers.js';
 import { GitHubEventAutomationRegistry } from '../../webhook/automation/registry.js';
 import { registerAutomationHandlers } from '../../webhook/automation/route-handlers.js';
 import { projectService } from '../../services/project.service.js';
@@ -24,7 +24,11 @@ import {
   maybeStartAutoPRReview,
   maybeStartSecurityScan,
   maybeStartDependencyAudit,
+  maybeStartAutoFixOnReviewChanges,
+  maybeStartAutoMergeOnApproval,
 } from '../../webhook/automation/pr-automation.js';
+import { maybeStartAutoPlanning, isAutoPlanLabel } from '../../webhook/automation/issue-automation.js';
+import { getWorkspaceAutomationConfig } from '../../webhook/automation/workspace-config.js';
 
 const router = Router();
 
@@ -188,21 +192,34 @@ async function handlePRReviewEvent(
 
   // Process asynchronously
   const reviewComment = comment || review || req.body;
-  
-  Promise.all([
-    Promise.resolve(handleMentionCommandFromIssueComment({
-      repo,
-      issue: { number: (pull_request as GitHubPullRequest).number, pull_request: {} } as GitHubIssue,
-      comment: reviewComment as GitHubComment,
-    })).catch((err: Error) => {
-      logger.error('❌ Unhandled error in mention-command handler (PR review event):', err);
-    }),
-    Promise.resolve(handlePRReview(repo, pull_request as GitHubPullRequest, req.body as Record<string, unknown>)).catch((err: Error) => {
-      logger.error('❌ Unhandled error in handlePRReview:', err);
-    }),
-  ]).catch(() => {
-    // Ignore errors - already logged above
-  });
+  const prNumber = (pull_request as GitHubPullRequest).number;
+  const reviewPayload = (req.body as { review?: { state?: string; user?: { login?: string; type?: string } } })?.review;
+
+  (async () => {
+    const workspacePath = (await projectService.getProjectByGithubRepo(repo))?.project.workspacePath ?? undefined;
+    await Promise.all([
+      Promise.resolve(handleMentionCommandFromIssueComment({
+        repo,
+        issue: { number: prNumber, pull_request: {} } as GitHubIssue,
+        comment: reviewComment as GitHubComment,
+      })).catch((err: Error) => {
+        logger.error('❌ Unhandled error in mention-command handler (PR review event):', err);
+      }),
+      Promise.resolve(handlePRReview(repo, pull_request as GitHubPullRequest, req.body as Record<string, unknown>)).catch((err: Error) => {
+        logger.error('❌ Unhandled error in handlePRReview:', err);
+      }),
+      (req.body as { action?: string }).action === 'submitted' && reviewPayload && workspacePath
+        ? Promise.all([
+            maybeStartAutoFixOnReviewChanges(repo, prNumber, reviewPayload, workspacePath, isBotUser).catch((err: Error) => {
+              logger.error('❌ Unhandled error in maybeStartAutoFixOnReviewChanges', { error: err.message });
+            }),
+            maybeStartAutoMergeOnApproval(repo, prNumber, reviewPayload, workspacePath).catch((err: Error) => {
+              logger.error('❌ Unhandled error in maybeStartAutoMergeOnApproval', { error: err.message });
+            }),
+          ])
+        : Promise.resolve(),
+    ]);
+  })().catch(() => {});
 }
 
 /**
@@ -229,11 +246,24 @@ async function handleIssueEvent(
 
   // Handle issue opened
   if (action === 'opened') {
-    logger.info(`ℹ️ Issue opened ${repo}#${issueNum} - waiting for readiness label (ready/agent:ready/ready:agent).`);
-    res.status(200).json({
-      status: 'ok',
-      message: 'Issue opened; waiting for readiness label.',
-    });
+    const workspacePath = (await projectService.getProjectByGithubRepo(repo!))?.project.workspacePath ?? undefined;
+    const automationConfig = workspacePath ? await getWorkspaceAutomationConfig(workspacePath) : null;
+    const willAutoPlan = automationConfig?.autoPlanOnIssueOpen === true && !!workspacePath;
+
+    if (willAutoPlan) {
+      res.status(202).json({
+        status: 'accepted',
+        message: 'Issue opened; auto-planning started.',
+      });
+      maybeStartAutoPlanning(repo!, issueNum, issue as { title?: string; body?: string; number?: number }, workspacePath).catch((err: Error) => {
+        logger.error('❌ Unhandled error in maybeStartAutoPlanning', { error: err.message });
+      });
+    } else {
+      res.status(200).json({
+        status: 'ok',
+        message: 'Issue opened; waiting for readiness label.',
+      });
+    }
     return;
   }
 
@@ -245,45 +275,53 @@ async function handleIssueEvent(
     const triggerLabels = ['ready', 'agent:ready', 'ready:agent'];
     const isTrigger = triggerLabels.some((lbl) => labelName === lbl);
 
-    if (!isTrigger) {
-      logger.info(`ℹ️ Label ${labelName} is not a trigger label; skipping.`);
-      res.status(200).json({
-        status: 'ignored',
-        message: 'Label not a trigger.',
+    if (isTrigger) {
+      res.status(202).json({
+        status: 'accepted',
+        message: 'Starting agent workflow from label...',
+      });
+      startAgentWorkflowForIssue(repo!, issueNum, issue)
+        .then(async (workflowId) => {
+          try {
+            const { githubService } = await import('../../services/github.js');
+            await githubService.postComment(
+              repo!,
+              issueNum,
+              `🤖 **Agent Workflow Started**\n\nWorkflow ID: \`${workflowId}\`\nLabel: \`${labelName}\``
+            );
+          } catch (commentError: unknown) {
+            logger.warn('⚠️ Could not post start comment:', commentError);
+          }
+        })
+        .catch(async (err: Error) => {
+          logger.error('❌ Unhandled error starting workflow (labeled):', err);
+          try {
+            const { githubService } = await import('../../services/github.js');
+            await githubService.postErrorComment(repo!, issueNum, err);
+          } catch (commentError: unknown) {
+            logger.error('❌ Failed to post error comment:', commentError);
+          }
+        });
+      return;
+    }
+
+    const workspacePath = (await projectService.getProjectByGithubRepo(repo!))?.project.workspacePath ?? undefined;
+    const automationConfig = workspacePath ? await getWorkspaceAutomationConfig(workspacePath) : null;
+    if (automationConfig && isAutoPlanLabel(labelName, automationConfig)) {
+      res.status(202).json({
+        status: 'accepted',
+        message: 'Starting auto-planning from label...',
+      });
+      maybeStartAutoPlanning(repo!, issueNum, issue as { title?: string; body?: string; number?: number }, workspacePath).catch((err: Error) => {
+        logger.error('❌ Unhandled error in maybeStartAutoPlanning (labeled)', { error: err.message });
       });
       return;
     }
 
-    // Respond immediately
-    res.status(202).json({
-      status: 'accepted',
-      message: 'Starting agent workflow from label...',
+    res.status(200).json({
+      status: 'ignored',
+      message: 'Label not a trigger.',
     });
-
-    // Process asynchronously
-    startAgentWorkflowForIssue(repo!, issueNum, issue)
-      .then(async (workflowId) => {
-        try {
-          const { githubService } = await import('../../services/github.js');
-          await githubService.postComment(
-            repo!,
-            issueNum,
-            `🤖 **Agent Workflow Started**\n\nWorkflow ID: \`${workflowId}\`\nLabel: \`${labelName}\``
-          );
-        } catch (commentError: unknown) {
-          logger.warn('⚠️ Could not post start comment:', commentError);
-        }
-      })
-      .catch(async (err: Error) => {
-        logger.error('❌ Unhandled error starting workflow (labeled):', err);
-        try {
-          const { githubService } = await import('../../services/github.js');
-          await githubService.postErrorComment(repo!, issueNum, err);
-        } catch (commentError: unknown) {
-          logger.error('❌ Failed to post error comment:', commentError);
-        }
-      });
-
     return;
   }
 

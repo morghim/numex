@@ -12,6 +12,7 @@ import * as crypto from 'crypto';
 const express = ((expressNs as unknown as { default?: () => expressNs.Application }).default ?? expressNs) as () => expressNs.Application;
 import { config } from '../../../config/index.js';
 import * as webhookHandlers from '../../../webhook/index.js';
+import { projectService } from '../../../services/project.service.js';
 
 vi.mock('../../../webhook/index.js', async () => {
   const actual = await vi.importActual<Record<string, unknown>>('../../../webhook/index.js');
@@ -23,6 +24,12 @@ vi.mock('../../../webhook/index.js', async () => {
     handleMentionCommandFromIssueComment: vi.fn(),
   };
 });
+
+vi.mock('../../../services/project.service.js', () => ({
+  projectService: {
+    getProjectByGithubRepo: vi.fn(),
+  },
+}));
 
 describe('Webhook Integration Tests', () => {
   let app: expressNs.Application;
@@ -174,6 +181,7 @@ describe('Webhook Integration Tests', () => {
 
   describe('Pull Request Events', () => {
     it('should handle pull_request_review and call handlePRReview', async () => {
+      vi.mocked(projectService.getProjectByGithubRepo).mockResolvedValue(null);
       vi.mocked(webhookHandlers.handlePRReview).mockResolvedValue(undefined);
       vi.mocked(webhookHandlers.handleMentionCommandFromIssueComment).mockResolvedValue(undefined);
 
@@ -194,6 +202,7 @@ describe('Webhook Integration Tests', () => {
         .expect(202);
 
       expect(response.body.status).toBe('accepted');
+      await new Promise((r) => setImmediate(r));
       expect(webhookHandlers.handlePRReview).toHaveBeenCalled();
     });
 

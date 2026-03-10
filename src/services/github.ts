@@ -94,6 +94,14 @@ export class GitHubService {
     return prLookup.getExistingPRDetailsByIssue(repo, issueNum, (r, n) => prLookup.getPullRequestDetails(r, n));
   }
 
+  async mergePullRequest(
+    repo: string,
+    prNumber: number,
+    method: 'merge' | 'squash' | 'rebase' = 'merge'
+  ): Promise<{ merged: boolean; message?: string }> {
+    return prLookup.mergePullRequest(repo, prNumber, method);
+  }
+
   async updatePullRequestFromWorkspace(
     repo: string,
     prNumber: number,

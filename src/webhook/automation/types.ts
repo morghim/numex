@@ -40,6 +40,16 @@ export interface WorkspaceAutomationConfig {
   autoRemediateSecurity?: AutoRemediateSecurity;
   /** When true, use agent to run build/lint/test and fix instead of static commands (verify-fix loop). */
   verifyViaAgent?: boolean;
+  /** When true, start planning workflow when an issue is opened (no label required). */
+  autoPlanOnIssueOpen?: boolean;
+  /** Label names that trigger auto-planning when added to an issue (e.g. ["plan:ready"]). Empty/absent = use default ["ready","agent:ready","ready:agent"] for agent workflow only. */
+  autoPlanOnLabel?: string[];
+  /** When true, run PR review when PR transitions to ready_for_review (not draft). */
+  autoReviewOnReadyForReview?: boolean;
+  /** When true, on CI failure (workflow_run/check_suite) for a PR branch, start build-and-fix workflow. */
+  autoFixOnCIFailure?: boolean;
+  /** When true, on discussion/discussion_comment with linked issue, optionally trigger proceed-to-plan. Phase 3. */
+  autoDiscoverFromDiscussion?: boolean;
 }
 
 /** Per-workspace verify config: script path/command and optional custom agent prompt for fallback. */
@@ -62,6 +72,11 @@ export const DEFAULT_WORKSPACE_AUTOMATION_CONFIG: WorkspaceAutomationConfig = {
   dependencyAuditOnPR: false,
   secretsScanOnPush: false,
   containerScanOnBuild: false,
+  autoPlanOnIssueOpen: false,
+  autoPlanOnLabel: undefined,
+  autoReviewOnReadyForReview: false,
+  autoFixOnCIFailure: false,
+  autoDiscoverFromDiscussion: false,
 };
 
 /** Context passed to automation handlers (logical view). */

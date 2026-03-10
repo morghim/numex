@@ -184,6 +184,41 @@ describe('parseAutomationConfigFromObject', () => {
     });
     expect(config.reviewCooldownMs).toBe(300_000);
   });
+
+  it('should parse Phase 1–3 automation keys', () => {
+    const config = parseAutomationConfigFromObject({
+      automations: {
+        autoPlanOnIssueOpen: true,
+        autoPlanOnLabel: ['plan:ready', 'ready-to-plan'],
+        autoReviewOnReadyForReview: true,
+        autoFixOnCIFailure: true,
+        autoDiscoverFromDiscussion: true,
+      },
+    });
+    expect(config.autoPlanOnIssueOpen).toBe(true);
+    expect(config.autoPlanOnLabel).toEqual(['plan:ready', 'ready-to-plan']);
+    expect(config.autoReviewOnReadyForReview).toBe(true);
+    expect(config.autoFixOnCIFailure).toBe(true);
+    expect(config.autoDiscoverFromDiscussion).toBe(true);
+  });
+
+  it('should normalize and filter autoPlanOnLabel array', () => {
+    const config = parseAutomationConfigFromObject({
+      automations: {
+        autoPlanOnLabel: ['  Plan:Ready  ', 'x', '', 1, null],
+      },
+    });
+    expect(config.autoPlanOnLabel).toEqual(['plan:ready', 'x']);
+  });
+
+  it('should default new keys to false or undefined', () => {
+    const config = parseAutomationConfigFromObject({});
+    expect(config.autoPlanOnIssueOpen).toBe(false);
+    expect(config.autoPlanOnLabel).toBeUndefined();
+    expect(config.autoReviewOnReadyForReview).toBe(false);
+    expect(config.autoFixOnCIFailure).toBe(false);
+    expect(config.autoDiscoverFromDiscussion).toBe(false);
+  });
 });
 
 describe('getWorkspaceVerifyConfig', () => {

@@ -104,6 +104,7 @@ npm run cli project automation auto-review-on-pr on|off [--workspace <path>]
 npm run cli project automation security-scan on|off [--workspace <path>]
 npm run cli project automation dependency-audit on|off [--workspace <path>]
 npm run cli project automation action-failure-to-issue on|off [--workspace <path>]
+# Phase 1–3 automations (auto-plan on issue open/label, ready_for_review, auto-merge, CI failure auto-fix, discussion): configure in .opencode/project.json or project config; see WEBHOOK_AUTOMATION.md
 ```
 
 ### Agent Management / إدارة الوكلاء

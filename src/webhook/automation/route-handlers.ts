@@ -14,6 +14,11 @@ import {
 } from './handlers/action-failure-to-issue.handler.js';
 import { handleContainerScanOnBuild } from './handlers/container-scan-on-build.handler.js';
 import { handlePushForSecretsScan } from './handlers/push-secrets-scan.handler.js';
+import {
+  handleWorkflowRunCIFailureAutoFix,
+  handleCheckSuiteCIFailureAutoFix,
+} from './handlers/ci-failure-auto-fix.handler.js';
+import { handleDiscussionAutoDiscover } from './handlers/discussion-automation.handler.js';
 
 /** Request that may have workspace context (workspace-webhook). */
 interface RequestWithWorkspace extends Request {
@@ -44,26 +49,42 @@ function createAsyncEventRouteHandler(
 async function handleWorkflowRun(payload: unknown, workspacePath?: string): Promise<void> {
   await handleWorkflowRunCompleted(payload, workspacePath);
   await handleContainerScanOnBuild(payload, workspacePath);
+  await handleWorkflowRunCIFailureAutoFix(payload, workspacePath);
 }
 
 export function createWorkflowRunRouteHandler(): WebhookRouteHandler {
   return createAsyncEventRouteHandler('workflow_run', handleWorkflowRun);
 }
 
+async function handleCheckSuite(payload: unknown, workspacePath?: string): Promise<void> {
+  await handleCheckSuiteCompleted(payload, workspacePath);
+  await handleCheckSuiteCIFailureAutoFix(payload, workspacePath);
+}
+
 export function createCheckSuiteRouteHandler(): WebhookRouteHandler {
-  return createAsyncEventRouteHandler('check_suite', handleCheckSuiteCompleted);
+  return createAsyncEventRouteHandler('check_suite', handleCheckSuite);
 }
 
 export function createPushRouteHandler(): WebhookRouteHandler {
   return createAsyncEventRouteHandler('push', handlePushForSecretsScan);
 }
 
+export function createDiscussionRouteHandler(): WebhookRouteHandler {
+  return createAsyncEventRouteHandler('discussion', handleDiscussionAutoDiscover);
+}
+
+export function createDiscussionCommentRouteHandler(): WebhookRouteHandler {
+  return createAsyncEventRouteHandler('discussion_comment', handleDiscussionAutoDiscover);
+}
+
 /**
- * Registers workflow_run, check_suite, and push automation handlers on the given registry.
+ * Registers workflow_run, check_suite, push, discussion, and discussion_comment automation handlers on the given registry.
  * Use from webhook.routes and workspace-webhook.routes to avoid duplicating registration.
  */
 export function registerAutomationHandlers(registry: GitHubEventAutomationRegistry): void {
   registry.register('workflow_run', createWorkflowRunRouteHandler());
   registry.register('check_suite', createCheckSuiteRouteHandler());
   registry.register('push', createPushRouteHandler());
+  registry.register('discussion', createDiscussionRouteHandler());
+  registry.register('discussion_comment', createDiscussionCommentRouteHandler());
 }

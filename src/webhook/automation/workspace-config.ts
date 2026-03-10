@@ -25,6 +25,11 @@ const AUTOMATION_KEY_SECRETS_SCAN_ON_PUSH = 'secretsScanOnPush' as const;
 const AUTOMATION_KEY_CONTAINER_SCAN_ON_BUILD = 'containerScanOnBuild' as const;
 const AUTOMATION_KEY_AUTO_REMEDIATE_SECURITY = 'autoRemediateSecurity' as const;
 const AUTOMATION_KEY_VERIFY_VIA_AGENT = 'verifyViaAgent' as const;
+const AUTOMATION_KEY_AUTO_PLAN_ON_ISSUE_OPEN = 'autoPlanOnIssueOpen' as const;
+const AUTOMATION_KEY_AUTO_PLAN_ON_LABEL = 'autoPlanOnLabel' as const;
+const AUTOMATION_KEY_AUTO_REVIEW_ON_READY_FOR_REVIEW = 'autoReviewOnReadyForReview' as const;
+const AUTOMATION_KEY_AUTO_FIX_ON_CI_FAILURE = 'autoFixOnCIFailure' as const;
+const AUTOMATION_KEY_AUTO_DISCOVER_FROM_DISCUSSION = 'autoDiscoverFromDiscussion' as const;
 const CONFIG_KEY_VERIFY = 'verify' as const;
 
 const DEFAULT_REVIEW_COOLDOWN_MS = 300_000;
@@ -67,6 +72,11 @@ export function parseAutomationConfigFromObject(parsed: unknown): WorkspaceAutom
       ? (remediateRaw as WorkspaceAutomationConfig['autoRemediateSecurity'])
       : undefined;
 
+  const autoPlanOnLabelRaw = a[AUTOMATION_KEY_AUTO_PLAN_ON_LABEL];
+  const autoPlanOnLabel = Array.isArray(autoPlanOnLabelRaw)
+    ? (autoPlanOnLabelRaw as unknown[]).filter((x): x is string => typeof x === 'string').map((s) => s.trim().toLowerCase()).filter(Boolean)
+    : undefined;
+
   return {
     ...DEFAULT_WORKSPACE_AUTOMATION_CONFIG,
     actionFailureToIssue: a[AUTOMATION_KEY_ACTION_FAILURE_TO_ISSUE] === true,
@@ -82,6 +92,11 @@ export function parseAutomationConfigFromObject(parsed: unknown): WorkspaceAutom
     containerScanOnBuild: a[AUTOMATION_KEY_CONTAINER_SCAN_ON_BUILD] === true,
     autoRemediateSecurity,
     verifyViaAgent: a[AUTOMATION_KEY_VERIFY_VIA_AGENT] === true,
+    autoPlanOnIssueOpen: a[AUTOMATION_KEY_AUTO_PLAN_ON_ISSUE_OPEN] === true,
+    autoPlanOnLabel: autoPlanOnLabel?.length ? autoPlanOnLabel : undefined,
+    autoReviewOnReadyForReview: a[AUTOMATION_KEY_AUTO_REVIEW_ON_READY_FOR_REVIEW] === true,
+    autoFixOnCIFailure: a[AUTOMATION_KEY_AUTO_FIX_ON_CI_FAILURE] === true,
+    autoDiscoverFromDiscussion: a[AUTOMATION_KEY_AUTO_DISCOVER_FROM_DISCUSSION] === true,
   };
 }
 

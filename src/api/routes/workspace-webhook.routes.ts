@@ -30,7 +30,10 @@ import {
   maybeStartAutoFixOnReviewChanges,
   maybeStartSecurityScan,
   maybeStartDependencyAudit,
+  maybeStartAutoMergeOnApproval,
 } from '../../webhook/automation/pr-automation.js';
+import { maybeStartAutoPlanning, isAutoPlanLabel } from '../../webhook/automation/issue-automation.js';
+import { getWorkspaceAutomationConfig } from '../../webhook/automation/workspace-config.js';
 
 const router = Router({ mergeParams: true });
 
@@ -376,9 +379,14 @@ async function handlePRReviewEvent(
       });
     }),
     (req.body as { action?: string }).action === 'submitted' && reviewPayload
-      ? maybeStartAutoFixOnReviewChanges(repo, prNumber, reviewPayload, workspaceContext?.workspacePath, isBotUser).catch((err: Error) => {
-          logger.error('❌ Error in maybeStartAutoFixOnReviewChanges', { workspace: workspaceContext?.workspaceName, error: err.message });
-        })
+      ? Promise.all([
+          maybeStartAutoFixOnReviewChanges(repo, prNumber, reviewPayload, workspaceContext?.workspacePath, isBotUser).catch((err: Error) => {
+            logger.error('❌ Error in maybeStartAutoFixOnReviewChanges', { workspace: workspaceContext?.workspaceName, error: err.message });
+          }),
+          maybeStartAutoMergeOnApproval(repo, prNumber, reviewPayload, workspaceContext?.workspacePath).catch((err: Error) => {
+            logger.error('❌ Error in maybeStartAutoMergeOnApproval', { workspace: workspaceContext?.workspaceName, error: err.message });
+          }),
+        ])
       : Promise.resolve(),
   ]).catch(() => {
     // Ignore errors - already logged above
@@ -418,16 +426,30 @@ async function handleIssueEvent(
 
   // Handle issue opened
   if (action === 'opened') {
-    logger.info('ℹ️ Issue opened', {
-      workspace: workspaceContext?.workspaceName,
-      repo,
-      issueNum,
-    });
-    res.status(200).json({
-      status: 'ok',
-      message: 'Issue opened; waiting for readiness label.',
-      workspace: workspaceContext?.workspaceName,
-    });
+    const automationConfig = workspaceContext?.workspacePath
+      ? await getWorkspaceAutomationConfig(workspaceContext.workspacePath)
+      : null;
+    const willAutoPlan = automationConfig?.autoPlanOnIssueOpen === true && !!workspaceContext?.workspacePath;
+
+    if (willAutoPlan) {
+      res.status(202).json({
+        status: 'accepted',
+        message: 'Issue opened; auto-planning started.',
+        workspace: workspaceContext?.workspaceName,
+      });
+      maybeStartAutoPlanning(repo!, issueNum, issue as { title?: string; body?: string; number?: number }, workspaceContext?.workspacePath).catch((err: Error) => {
+        logger.error('❌ Unhandled error in maybeStartAutoPlanning', {
+          workspace: workspaceContext?.workspaceName,
+          error: err.message,
+        });
+      });
+    } else {
+      res.status(200).json({
+        status: 'ok',
+        message: 'Issue opened; waiting for readiness label.',
+        workspace: workspaceContext?.workspaceName,
+      });
+    }
     return;
   }
 
@@ -444,63 +466,73 @@ async function handleIssueEvent(
     const triggerLabels = ['ready', 'agent:ready', 'ready:agent'];
     const isTrigger = triggerLabels.some((lbl) => labelName === lbl);
 
-    if (!isTrigger) {
-      logger.info('ℹ️ Label is not a trigger', {
+    if (isTrigger) {
+      res.status(202).json({
+        status: 'accepted',
+        message: 'Starting agent workflow from label...',
         workspace: workspaceContext?.workspaceName,
-        labelName,
       });
-      res.status(200).json({
-        status: 'ignored',
-        message: 'Label not a trigger.',
+      startAgentWorkflowForIssue(repo!, issueNum, issue, undefined, undefined, workspaceContext?.workspacePath)
+        .then(async (workflowId) => {
+          try {
+            const { githubService } = await import('../../services/github.js');
+            await githubService.postComment(
+              repo!,
+              issueNum,
+              `🤖 **Agent Workflow Started**\n\nWorkflow ID: \`${workflowId}\`\nWorkspace: \`${workspaceContext?.workspaceName}\`\nLabel: \`${labelName}\``
+            );
+          } catch (commentError: unknown) {
+            logger.warn('⚠️ Could not post start comment', {
+              workspace: workspaceContext?.workspaceName,
+              error: (commentError as Error).message,
+            });
+          }
+        })
+        .catch(async (err: Error) => {
+          logger.error('❌ Error starting workflow', {
+            workspace: workspaceContext?.workspaceName,
+            repo,
+            issueNum,
+            error: err.message,
+            stack: err.stack,
+          });
+          try {
+            const { githubService } = await import('../../services/github.js');
+            await githubService.postErrorComment(repo!, issueNum, err);
+          } catch (commentError: unknown) {
+            logger.error('❌ Failed to post error comment', {
+              workspace: workspaceContext?.workspaceName,
+              error: (commentError as Error).message,
+              stack: (commentError as Error).stack,
+            });
+          }
+        });
+      return;
+    }
+
+    const automationConfig = workspaceContext?.workspacePath
+      ? await getWorkspaceAutomationConfig(workspaceContext.workspacePath)
+      : null;
+    if (automationConfig && isAutoPlanLabel(labelName, automationConfig)) {
+      res.status(202).json({
+        status: 'accepted',
+        message: 'Starting auto-planning from label...',
         workspace: workspaceContext?.workspaceName,
+      });
+      maybeStartAutoPlanning(repo!, issueNum, issue as { title?: string; body?: string; number?: number }, workspaceContext?.workspacePath).catch((err: Error) => {
+        logger.error('❌ Unhandled error in maybeStartAutoPlanning (labeled)', {
+          workspace: workspaceContext?.workspaceName,
+          error: err.message,
+        });
       });
       return;
     }
 
-    // Respond immediately
-    res.status(202).json({
-      status: 'accepted',
-      message: 'Starting agent workflow from label...',
+    res.status(200).json({
+      status: 'ignored',
+      message: 'Label not a trigger.',
       workspace: workspaceContext?.workspaceName,
     });
-
-    // Process asynchronously
-    startAgentWorkflowForIssue(repo!, issueNum, issue, undefined, undefined, workspaceContext?.workspacePath)
-      .then(async (workflowId) => {
-        try {
-          const { githubService } = await import('../../services/github.js');
-          await githubService.postComment(
-            repo!,
-            issueNum,
-            `🤖 **Agent Workflow Started**\n\nWorkflow ID: \`${workflowId}\`\nWorkspace: \`${workspaceContext?.workspaceName}\`\nLabel: \`${labelName}\``
-          );
-        } catch (commentError: unknown) {
-          logger.warn('⚠️ Could not post start comment', {
-            workspace: workspaceContext?.workspaceName,
-            error: (commentError as Error).message,
-          });
-        }
-      })
-      .catch(async (err: Error) => {
-        logger.error('❌ Error starting workflow', {
-          workspace: workspaceContext?.workspaceName,
-          repo,
-          issueNum,
-          error: err.message,
-          stack: err.stack,
-        });
-        try {
-          const { githubService } = await import('../../services/github.js');
-          await githubService.postErrorComment(repo!, issueNum, err);
-        } catch (commentError: unknown) {
-          logger.error('❌ Failed to post error comment', {
-            workspace: workspaceContext?.workspaceName,
-            error: (commentError as Error).message,
-            stack: (commentError as Error).stack,
-          });
-        }
-      });
-
     return;
   }
 

@@ -1,12 +1,12 @@
 # Event-driven automation (Issue #88)
 
-Event-driven automation layer for GitHub webhooks: factory-style registry, per-workspace enable/disable, and the first handler (action failure → create issue).
+Event-driven automation layer for GitHub webhooks: factory-style registry, per-workspace enable/disable, and handlers for issues, PRs, CI failures, discussions, and scheduled runs.
 
 ## Factory / registry
 
 - **Registry:** `GitHubEventAutomationRegistry` in `src/webhook/automation/registry.ts` maps event types to route handlers.
 - **Routes:** `webhook.routes.ts` and `workspace-webhook.routes.ts` dispatch by event type via the registry (no long if/else).
-- **Handlers:** Registered for `workflow_run`, `check_suite`, and `push`; new event types can be added by registering handlers without changing the router.
+- **Handlers:** Registered for `workflow_run`, `check_suite`, `push`, `issues`, `issue_comment`, `pull_request`, `pull_request_review`, `discussion`, and `discussion_comment`; new event types can be added by registering handlers without changing the router.
 
 ## Per-workspace config
 
@@ -29,6 +29,15 @@ Store the following in your project’s config (e.g. in the database as `project
 
 If `automations` is missing or `actionFailureToIssue` is not exactly `true`, the automation stays disabled for that workspace.
 
+### Issue and planning automations (Phase 1)
+
+| Key | Type | Description |
+|-----|------|-------------|
+| `autoPlanOnIssueOpen` | boolean | When an issue is **opened**, start the planning workflow for that issue (same as `/plan`). Requires a project for the workspace; cooldown per repo+issue applies. |
+| `autoPlanOnLabel` | string[] | When an issue is **labeled** with one of these labels (case-insensitive), start the planning workflow. Example: `["plan:ready", "ready-to-plan"]`. If set, only these labels trigger auto-planning; other labels may still trigger the agent workflow per existing logic. |
+
+Configure via `.opencode/project.json` or project config in the database. No dedicated CLI toggles for these; use the JSON config.
+
 ### PR review and DevSecOps automations
 
 Additional keys under `automations` (all default off):
@@ -36,10 +45,11 @@ Additional keys under `automations` (all default off):
 | Key | Type | Description |
 |-----|------|-------------|
 | `autoReviewOnPR` | boolean | Start PR review workflow when a PR is opened. |
+| `autoReviewOnReadyForReview` | boolean | Start PR review when a draft PR is marked **ready for review** (`ready_for_review`). Also runs on `reopened` when `autoReviewOnPR` or `autoReReviewOnPush` is true. |
 | `autoReReviewOnPush` | boolean | Re-run PR review when new commits are pushed (synchronize). |
 | `reviewCooldownMs` | number | Min ms between starting a review for the same PR (default 300000). |
 | `autoFixOnReviewChanges` | boolean | When a **human** submits "changes requested", start the PR fix workflow. |
-| `autoMergeOnApproval` | boolean | (Optional) Merge PR when agent approved and CI green. |
+| `autoMergeOnApproval` | boolean | When a review is submitted with state **approved**, merge the PR (via `gh pr merge`). Posts a comment on success or if merge is skipped (e.g. checks failing). |
 | `preReviewTools` | object | `{ eslint?: boolean, semgrep?: boolean }` — run before agent review. |
 | `securityScanOnPR` | boolean | Run security scan workflow (SAST + SCA + secrets) on PR open/sync. |
 | `dependencyAuditOnPR` | boolean | Run dependency audit workflow on PR open/sync. |
@@ -47,16 +57,38 @@ Additional keys under `automations` (all default off):
 | `containerScanOnBuild` | boolean | Run container scan when a build-like `workflow_run` completes successfully (image ref derived from repo + SHA). |
 | `autoRemediateSecurity` | string | `'issue'` \| `'pr_comment'` \| `'block'` — how to remediate security findings. |
 
-Example config enabling auto PR review and security scan (and optional per-workspace verify):
+### CI failure auto-fix (Phase 2)
+
+| Key | Type | Description |
+|-----|------|-------------|
+| `autoFixOnCIFailure` | boolean | When a **workflow_run** or **check_suite** completes with `conclusion === 'failure'` and the run looks like a code problem (same heuristic as action-failure-to-issue), and the branch is the head of an open PR, start the **build-and-fix** workflow for that PR. Deterministic workflow ID per repo+PR to avoid duplicate runs. |
+
+Workspace is resolved from the repo (global webhook) or from the workspace path (workspace webhook). If no open PR exists for the head branch, the handler does nothing.
+
+### Discussion and scheduled (Phase 3)
+
+| Key | Type | Description |
+|-----|------|-------------|
+| `autoDiscoverFromDiscussion` | boolean | When a **discussion** or **discussion_comment** is created and the body contains an issue reference (e.g. `#123`), start the planning workflow for that issue (if workspace is resolved and config enabled). |
+
+**Scheduled automation** (stub): `runScheduledAutomation({ workspacePath?, kind? })` can be invoked by cron, Temporal schedule, or API. It currently logs and returns a placeholder message; future use: nightly planning refresh, stale PR re-review, etc. No config key required; pass `workspacePath` when invoking.
+
+Example config enabling auto-plan on issue open, auto PR review, auto-merge on approval, CI failure auto-fix, and security scan (and optional per-workspace verify):
 
 ```json
 {
   "automations": {
     "actionFailureToIssue": true,
+    "autoPlanOnIssueOpen": true,
+    "autoPlanOnLabel": ["plan:ready"],
     "autoReviewOnPR": true,
+    "autoReviewOnReadyForReview": true,
     "autoReReviewOnPush": true,
     "reviewCooldownMs": 300000,
     "autoFixOnReviewChanges": true,
+    "autoMergeOnApproval": true,
+    "autoFixOnCIFailure": true,
+    "autoDiscoverFromDiscussion": false,
     "preReviewTools": { "eslint": true, "semgrep": true },
     "securityScanOnPR": true,
     "dependencyAuditOnPR": true,
@@ -90,10 +122,23 @@ Config shape (under `.opencode/project.json` or `project.config`):
 
 To initialize or update verify config in the workspace file, use the CLI: **`workspace verify-init`** (see [QUICK_REFERENCE.md](QUICK_REFERENCE.md) and [VERIFY_CONFIG.md](VERIFY_CONFIG.md)).
 
+### When each automation runs (summary)
+
+| Event | Config key | Action |
+|-------|------------|--------|
+| `issues.opened` | `autoPlanOnIssueOpen` | Start planning workflow for the issue. |
+| `issues.labeled` | `autoPlanOnLabel` (label in list) | Start planning workflow for the issue. |
+| `pull_request` opened/synchronize | `autoReviewOnPR` / `autoReReviewOnPush` | Start PR review workflow. |
+| `pull_request` ready_for_review / reopened | `autoReviewOnReadyForReview` / `autoReviewOnPR` | Start PR review workflow. |
+| `pull_request_review` submitted (approved) | `autoMergeOnApproval` | Merge the PR; post comment. |
+| `pull_request_review` submitted (changes_requested) | `autoFixOnReviewChanges` | Start PR fix workflow (human reviewer only). |
+| `workflow_run` / `check_suite` completed failure | `autoFixOnCIFailure` | If branch is PR head, start build-and-fix workflow. |
+| `discussion` / `discussion_comment` created | `autoDiscoverFromDiscussion` | If body contains `#<number>`, start planning for that issue. |
+
 ### Global webhook and workspace resolution
 
-- **Workspace webhook** (`/api/:workspace_name/github/event`): The URL path identifies the workspace, so PR automation (auto-review, security scan, dependency audit) runs when the corresponding config flags are enabled.
-- **Global webhook** (`/api/github/event`): The app resolves the workspace from the repository via `getProjectByGithubRepo(repo)`. If a project exists with that `githubRepo`, the same PR automation (auto-review, security scan, dependency audit) runs as for the workspace webhook. If no project matches, only the core `handlePullRequest` logic runs (no automation workflows).
+- **Workspace webhook** (`/api/:workspace_name/github/event`): The URL path identifies the workspace, so all automations (issue, PR, CI failure, discussion) run when the corresponding config flags are enabled.
+- **Global webhook** (`/api/github/event`): The app resolves the workspace from the repository via `getProjectByGithubRepo(repo)`. If a project exists with that `githubRepo`, the same automations run as for the workspace webhook. If no project matches, only the core handlers (e.g. `handlePullRequest`, `handlePRReview`) run without automation workflows.
 
 ### Push and workflow_run (success) handlers
 
@@ -153,3 +198,14 @@ To avoid creating multiple issues for the same failed run/suite, the handler sup
 - **Cache:** In-memory, bounded (max 500 entries); when full, the cache is cleared. Follow-up work could add persistence or TTL/size tuning.
 
 Implemented in `src/webhook/automation/handlers/action-failure-to-issue.handler.ts` (`dedupKey`, `shouldSkipDedup`, `markCreated`, `recentCreatedKeys`, `MAX_DEDUP_ENTRIES`).
+
+## Implementation reference
+
+- **Issue auto-planning:** `src/webhook/automation/issue-automation.ts` (`maybeStartAutoPlanning`, `isAutoPlanLabel`). Cooldown: 1 min per repo+issue; max 500 entries in-memory.
+- **PR automation (review, fix, merge):** `src/webhook/automation/pr-automation.ts` (`maybeStartAutoPRReview`, `maybeStartAutoFixOnReviewChanges`, `maybeStartAutoMergeOnApproval`). Merge uses `container.github.mergePullRequest` (delegates to `pr-lookup.mergePullRequest`).
+- **CI failure auto-fix:** `src/webhook/automation/handlers/ci-failure-auto-fix.handler.ts` (`handleWorkflowRunCIFailureAutoFix`, `handleCheckSuiteCIFailureAutoFix`). Same code-problem heuristic as action-failure; PR lookup by head branch via `getPRNumberByHeadBranch`.
+- **Discussion auto-discover:** `src/webhook/automation/handlers/discussion-automation.handler.ts` (`handleDiscussionAutoDiscover`). Extracts first `#<number>` from discussion/comment body.
+- **Scheduled (stub):** `src/webhook/automation/scheduled-automation.ts` (`runScheduledAutomation`). Returns `{ ran, message }`; extend for nightly/hourly runs.
+- **Config parsing:** `src/webhook/automation/workspace-config.ts` (`parseAutomationConfigFromObject`, `getWorkspaceAutomationConfig`). New keys: `autoPlanOnIssueOpen`, `autoPlanOnLabel`, `autoReviewOnReadyForReview`, `autoFixOnCIFailure`, `autoDiscoverFromDiscussion`.
+
+**Tests:** `src/webhook/automation/__tests__/` (workspace-config, issue-automation, pr-automation, scheduled-automation), `src/webhook/automation/handlers/__tests__/` (ci-failure-auto-fix, discussion-automation), `src/services/github/__tests__/pr-lookup.test.ts` (getPRNumberByHeadBranch, mergePullRequest).
