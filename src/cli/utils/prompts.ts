@@ -9,33 +9,33 @@ import * as path from 'path';
 import { config } from '../../config/index.js';
 
 /**
- * Prompt for project selection
+ * Discover all workspace paths (same logic as selectProject, no prompt).
+ * Returns paths that have .opencode/database.db.
  */
-export async function selectProject(workspacePath?: string): Promise<string | null> {
-  if (workspacePath) {
-    return workspacePath;
-  }
-
-  // Try to find projects in common locations
-  // Use WORKSPACES_DIR from config if available
+export async function listAllWorkspacePaths(): Promise<string[]> {
   const workspacesDir = config.workspacesDir;
   const commonPaths = [
-    workspacesDir, // Use configured workspaces directory first
+    workspacesDir,
     './workspaces',
     '../workspaces',
     process.cwd(),
-  ].filter(Boolean); // Remove undefined values
+  ].filter(Boolean) as string[];
 
+  const seen = new Set<string>();
   const projects: string[] = [];
 
   for (const basePath of commonPaths) {
     try {
-      const workspacesDir = path.resolve(basePath);
-      const entries = await fs.readdir(workspacesDir, { withFileTypes: true });
-      
+      const resolved = path.resolve(basePath);
+      const entries = await fs.readdir(resolved, { withFileTypes: true });
+
       for (const entry of entries) {
         if (entry.isDirectory()) {
-          const projectPath = path.join(workspacesDir, entry.name);
+          const projectPath = path.join(resolved, entry.name);
+          const normalized = path.normalize(projectPath);
+          if (seen.has(normalized)) continue;
+          seen.add(normalized);
+
           const opencodeDir = path.join(projectPath, '.opencode');
           try {
             await fs.access(path.join(opencodeDir, 'database.db'));
@@ -49,6 +49,19 @@ export async function selectProject(workspacePath?: string): Promise<string | nu
       // Directory doesn't exist, continue
     }
   }
+
+  return projects;
+}
+
+/**
+ * Prompt for project selection
+ */
+export async function selectProject(workspacePath?: string): Promise<string | null> {
+  if (workspacePath) {
+    return workspacePath;
+  }
+
+  const projects = await listAllWorkspacePaths();
 
   if (projects.length === 0) {
     console.log('No projects found. Please run: npm run init');

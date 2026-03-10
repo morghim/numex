@@ -531,6 +531,33 @@ services:
           cpus: '0.5'
           memory: 512M
 
+  # Scheduler starter - Starts task scheduler workflows for all workspaces (--all).
+  # Runs once at startup then exits. Scheduler workflows keep running on temporal-worker.
+  # To re-run: docker compose -f docker-compose.prod.yml run --rm scheduler
+  scheduler:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+      args:
+        NODE_ENV: production
+    restart: "no"
+    environment:
+      - NODE_ENV=production
+      - DOCKER_CONTAINER=true
+      - TEMPORAL_ADDRESS=temporal:7233
+      - TEMPORAL_NAMESPACE=${TEMPORAL_NAMESPACE:-default}
+      - TEMPORAL_TASK_QUEUE=${TEMPORAL_TASK_QUEUE:-opencode-tasks}
+      - WORKSPACES_DIR=/workspaces
+    volumes:
+      - worker-workspaces:/workspaces:ro
+    networks:
+      - opencode-network
+    depends_on:
+      temporal:
+        condition: service_healthy
+    entrypoint: ["node", "--enable-source-maps", "dist/src/cli/index.js"]
+    command: ["workflow", "scheduler:start", "--all"]
+
   # API Service - Dedicated API server for management operations
   api:
     build:

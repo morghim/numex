@@ -220,6 +220,31 @@ services:
       start_period: 40s
     deploy:
       replicas: ${WORKER_REPLICA:-2}
+  # Scheduler starter - Starts task scheduler workflows for all workspaces (--all).
+  # Runs once at startup then exits. Scheduler workflows keep running on temporal-worker.
+  # To re-run: docker compose run --rm scheduler
+  scheduler:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    environment:
+      - NODE_ENV=production
+      - DOCKER_CONTAINER=true
+      - TEMPORAL_ADDRESS=temporal:7233
+      - TEMPORAL_NAMESPACE=default
+      - TEMPORAL_TASK_QUEUE=opencode-tasks
+      - WORKSPACES_DIR=/workspaces
+    volumes:
+      - worker-workspaces:/workspaces:ro
+    networks:
+      - temporal-network
+    depends_on:
+      temporal:
+        condition: service_healthy
+    entrypoint: ["node", "--enable-source-maps", "dist/src/cli/index.js"]
+    command: ["workflow", "scheduler:start", "--all"]
+    restart: "no"
+
   # API Service - Dedicated API server for management operations
   api:
     build:

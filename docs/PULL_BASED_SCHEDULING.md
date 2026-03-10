@@ -58,8 +58,16 @@ npm run cli workflow scheduler:start \
   --max-concurrent 10
 ```
 
+**Run scheduling for all workspaces:**
+```bash
+npm run cli workflow scheduler:start -- --all
+```
+
+**Docker (dev/prod):** The `scheduler` service in `docker-compose.yml` and `docker-compose.prod.yml` runs `workflow scheduler:start --all` once at startup (then exits). To run it again: `docker compose run --rm scheduler` (or `docker compose -f docker-compose.prod.yml run --rm scheduler`).
+
 **Options:**
-- `--workspace <path>` - Workspace path (required)
+- `--workspace <path>` - Workspace path (required unless `--all` is set)
+- `--all` - Start a scheduler for every discovered workspace (under `WORKSPACES_DIR` / `workspaces/`)
 - `--poll-interval <seconds>` - How often to check for ready tasks (default: 30s)
 - `--max-concurrent <number>` - Maximum concurrent tasks (default: 5)
 

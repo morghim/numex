@@ -4,13 +4,14 @@
  */
 
 import { Command } from 'commander';
+import * as path from 'path';
 import { formatSuccess, formatError, formatInfo, formatSection } from '../utils/output.js';
 import { createTemporalClient } from '../../temporal/client.js';
 import { taskSchedulerWorkflow } from '../../temporal/workflows/task-scheduler.workflow.js';
 import { planningWorkflow } from '../../temporal/workflows/planning.workflow.js';
 import { getTemporalConfig } from '../../config/temporal.config.js';
 import { config } from '../../config/index.js';
-import { selectProject } from '../utils/prompts.js';
+import { selectProject, listAllWorkspacePaths } from '../utils/prompts.js';
 import { container } from '../../container.js';
 import { getIssueDetailsForPrompt } from '../../webhook/utils/activity-wrappers.js';
 import { createIssuesFromPlanActivity } from '../../temporal/activities/create-issues-from-plan.activities.js';
@@ -351,48 +352,69 @@ export function registerWorkflowCommands(program: Command) {
     .command('scheduler:start')
     .description('Start pull-based task scheduler workflow')
     .alias('schedule:start')
-    .option('--workspace <path>', 'Workspace path')
+    .option('--workspace <path>', 'Workspace path (ignored when --all is set)')
+    .option('--all', 'Start a scheduler for every discovered workspace')
     .option('--poll-interval <seconds>', 'Poll interval in seconds', '30')
     .option('--max-concurrent <number>', 'Max concurrent tasks', '5')
     .action(async (options) => {
       try {
-        const workspacePath = options.workspace || (await selectProject());
-        if (!workspacePath) {
-          formatError('No project selected');
-          process.exit(1);
-        }
-
         const pollInterval = parseInt(options.pollInterval || '30', 10);
         const maxConcurrent = parseInt(options.maxConcurrent || '5', 10);
 
+        let workspacePaths: string[];
+
+        if (options.all) {
+          workspacePaths = await listAllWorkspacePaths();
+          if (workspacePaths.length === 0) {
+            formatError('No workspaces found. Please run: npm run init');
+            process.exit(1);
+          }
+        } else {
+          const workspacePath = options.workspace || (await selectProject());
+          if (!workspacePath) {
+            formatError('No project selected');
+            process.exit(1);
+          }
+          workspacePaths = [workspacePath];
+        }
+
         formatSection('Starting Task Scheduler');
-        formatInfo(`Workspace: ${workspacePath}`);
+        formatInfo(`Workspaces: ${workspacePaths.length}`);
         formatInfo(`Poll Interval: ${pollInterval}s`);
         formatInfo(`Max Concurrent: ${maxConcurrent}`);
 
         const client = await createTemporalClient();
-        const config = getTemporalConfig();
+        const temporalConfig = getTemporalConfig();
+        const started: { workflowId: string; workspacePath: string }[] = [];
+        const baseId = `task-scheduler-${Date.now()}`;
 
-        const workflowId = `task-scheduler-${Date.now()}`;
-        const handle = await client.workflow.start(taskSchedulerWorkflow, {
-          taskQueue: config.taskQueue,
-          workflowId,
-          args: [
-            {
-              workspacePath,
-              pollIntervalSeconds: pollInterval,
-              maxConcurrentTasks: maxConcurrent,
-              enabled: true,
-            },
-          ],
-        });
+        for (let i = 0; i < workspacePaths.length; i++) {
+          const workspacePath = workspacePaths[i];
+          const workflowId = workspacePaths.length > 1 ? `${baseId}-${i}-${path.basename(workspacePath)}` : baseId;
+          const sanitized = workflowId.replace(/[^a-zA-Z0-9_.-]/g, '_');
 
-        formatSuccess('✅ Task Scheduler started!');
-        console.log(`   Workflow ID: ${handle.workflowId}`);
-        console.log(`   Workspace: ${workspacePath}`);
+          const handle = await client.workflow.start(taskSchedulerWorkflow, {
+            taskQueue: temporalConfig.taskQueue,
+            workflowId: sanitized,
+            args: [
+              {
+                workspacePath,
+                pollIntervalSeconds: pollInterval,
+                maxConcurrentTasks: maxConcurrent,
+                enabled: true,
+              },
+            ],
+          });
+          started.push({ workflowId: handle.workflowId, workspacePath });
+        }
+
+        formatSuccess(`✅ Task Scheduler started for ${started.length} workspace(s)!`);
+        for (const { workflowId, workspacePath } of started) {
+          console.log(`   ${workflowId}  →  ${workspacePath}`);
+        }
         console.log(`\n📊 Monitor:`);
         console.log(`   Temporal UI: http://localhost:8080`);
-        console.log(`   CLI: npm run cli workflow status ${handle.workflowId}`);
+        console.log(`   CLI: npm run cli workflow status <workflow-id>`);
       } catch (error: unknown) {
         formatError(error instanceof Error ? error.message : String(error));
         process.exit(1);
