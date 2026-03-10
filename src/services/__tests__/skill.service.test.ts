@@ -359,4 +359,118 @@ description: Used to verify skill list shows added skills.
       }
     });
   });
+
+  describe('validateSkillDefinition', () => {
+    it('returns invalid when parsed is null', () => {
+      const result = skillService.validateSkillDefinition(null);
+      expect(result.valid).toBe(false);
+      expect(result.errors).toContain('Failed to parse skill content.');
+    });
+
+    it('returns invalid when name is empty', () => {
+      const result = skillService.validateSkillDefinition({
+        name: '',
+        description: 'Has description',
+        instructions: ['Step 1'],
+      });
+      expect(result.valid).toBe(false);
+      expect(result.errors.some((e) => e.includes('name'))).toBe(true);
+    });
+
+    it('returns invalid when name is whitespace', () => {
+      const result = skillService.validateSkillDefinition({
+        name: '   ',
+        description: 'Desc',
+        instructions: [],
+      });
+      expect(result.valid).toBe(false);
+    });
+
+    it('returns invalid when description is empty', () => {
+      const result = skillService.validateSkillDefinition({
+        name: 'ValidName',
+        description: '',
+        instructions: ['Do something'],
+      });
+      expect(result.valid).toBe(false);
+      expect(result.errors.some((e) => e.includes('description'))).toBe(true);
+    });
+
+    it('returns valid when name and description are non-empty', () => {
+      const result = skillService.validateSkillDefinition({
+        name: 'TypeScript Testing',
+        description: 'Run TypeScript tests',
+        instructions: ['npm test'],
+      });
+      expect(result.valid).toBe(true);
+      expect(result.errors).toHaveLength(0);
+    });
+  });
+
+  describe('matchSkillsToTask', () => {
+    it('returns empty when no skills match', () => {
+      const skills: SkillDefinition[] = [
+        { name: 'Docker', description: 'Docker stuff', instructions: ['docker build'] },
+      ];
+      const matches = skillService.matchSkillsToTask(skills, 'Add unit tests for auth');
+      expect(matches).toHaveLength(0);
+    });
+
+    it('scores and returns matches when task title contains skill name', () => {
+      const skills: SkillDefinition[] = [
+        { name: 'Testing', description: 'Unit tests', instructions: ['Run tests'] },
+      ];
+      const matches = skillService.matchSkillsToTask(skills, 'Add Testing for module X');
+      expect(matches.length).toBeGreaterThanOrEqual(1);
+      expect(matches[0].skill.name).toBe('Testing');
+      expect(matches[0].score).toBeGreaterThan(0);
+      expect(matches[0].reasons.length).toBeGreaterThan(0);
+    });
+
+    it('scores trigger matches', () => {
+      const skills: SkillDefinition[] = [
+        {
+          name: 'Test Runner',
+          description: 'Runs tests',
+          instructions: [],
+          triggers: ['vitest', 'jest', 'unit test'],
+        },
+      ];
+      const matches = skillService.matchSkillsToTask(skills, 'Fix vitest flaky test');
+      expect(matches.length).toBe(1);
+      expect(matches[0].reasons.some((r) => r.includes('vitest'))).toBe(true);
+    });
+
+    it('sorts matches by score descending', () => {
+      const skills: SkillDefinition[] = [
+        { name: 'Low', description: 'low relevance', instructions: [] },
+        { name: 'High', description: 'high relevance', instructions: [] },
+      ];
+      const matches = skillService.matchSkillsToTask(
+        skills,
+        'High priority task with High in title'
+      );
+      if (matches.length >= 2) {
+        expect(matches[0].score).toBeGreaterThanOrEqual(matches[1].score);
+      }
+    });
+
+    it('applies taskType and framework options', () => {
+      const skills: SkillDefinition[] = [
+        {
+          name: 'API Skill',
+          description: 'API work',
+          instructions: [],
+          taskTypes: ['api'],
+          frameworks: ['express'],
+        },
+      ];
+      const matches = skillService.matchSkillsToTask(skills, 'Implement endpoint', undefined, {
+        taskType: 'api',
+        framework: 'express',
+      });
+      expect(matches.length).toBe(1);
+      expect(matches[0].score).toBeGreaterThanOrEqual(8);
+    });
+  });
 });

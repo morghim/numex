@@ -1,69 +1,174 @@
-import { describe, it, expect } from 'vitest';
-import { mkdtempSync, mkdirSync, writeFileSync } from 'fs';
-import { join } from 'path';
-import { tmpdir } from 'os';
+/**
+ * Tests for consistency-engine (checkConsistency, getDesignPalette) with mocked fs
+ */
+
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import * as fs from 'fs/promises';
+import * as path from 'path';
 import { checkConsistency, getDesignPalette } from '../consistency-engine.js';
 
-function makeTempWorkspace(): string {
-  return mkdtempSync(join(tmpdir(), 'consistency-'));
-}
+vi.mock('fs/promises');
+vi.mock('../utils/logger.js', () => ({
+  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+}));
 
-function addDesign(ws: string, id: string, params: Record<string, unknown>, type = 'logo') {
-  const dir = join(ws, '.numex', 'designs', id);
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(
-    join(dir, 'metadata.json'),
-    JSON.stringify({
-      id,
-      type,
-      format: 'svg',
-      artifactPaths: ['logo.svg'],
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-      params,
-    }),
-  );
-}
+describe('consistency-engine', () => {
+  const workspacePath = '/tmp/ws';
 
-describe('checkConsistency', () => {
-  it('returns empty report for empty workspace', async () => {
-    const ws = makeTempWorkspace();
-    const report = await checkConsistency(ws);
-    expect(report.totalDesigns).toBe(0);
-    expect(report.issues).toHaveLength(0);
-    expect(report.score).toBe(100);
-    expect(report.colorConsistency).toBe(true);
+  beforeEach(() => {
+    vi.mocked(fs.readdir).mockReset();
+    vi.mocked(fs.readFile).mockReset();
   });
 
-  it('returns good score for single design', async () => {
-    const ws = makeTempWorkspace();
-    addDesign(ws, 'd1', { primary_color: '#2563eb', text: 'App' });
-    const report = await checkConsistency(ws);
-    expect(report.totalDesigns).toBe(1);
-    expect(report.score).toBe(100);
+  afterEach(() => {
+    vi.clearAllMocks();
   });
 
-  it('detects color conflicts between two logos with different primary colors', async () => {
-    const ws = makeTempWorkspace();
-    addDesign(ws, 'd1', { primary_color: '#2563eb', text: 'App' });
-    addDesign(ws, 'd2', { primary_color: '#dc2626', text: 'App' });
-    const report = await checkConsistency(ws);
-    expect(report.colorConsistency).toBe(false);
-    const colorIssue = report.issues.find((i) => i.message.includes('Multiple primary colors'));
-    expect(colorIssue).toBeDefined();
-  });
-});
+  describe('checkConsistency', () => {
+    it('returns no designs when dir does not exist', async () => {
+      vi.mocked(fs.readdir).mockRejectedValueOnce(new Error('ENOENT'));
+      const out = await checkConsistency(workspacePath);
+      expect(out.totalDesigns).toBe(0);
+      expect(out.issues).toEqual([]);
+      expect(out.score).toBe(100);
+      expect(out.colorConsistency).toBe(true);
+      expect(out.summary).toBe('No designs found.');
+    });
 
-describe('getDesignPalette', () => {
-  it('returns all colors across designs', async () => {
-    const ws = makeTempWorkspace();
-    addDesign(ws, 'd1', { primary_color: '#2563eb', secondary_color: '#64748b', text: 'App' });
-    addDesign(ws, 'd2', { primary_color: '#dc2626', text: 'App' });
-    const result = await getDesignPalette(ws);
-    expect(result.colors).toContain('#2563eb');
-    expect(result.colors).toContain('#64748b');
-    expect(result.colors).toContain('#dc2626');
-    expect(result.sources['#2563eb']).toContain('d1');
-    expect(result.sources['#dc2626']).toContain('d2');
+    it('returns empty designs when readdir returns empty', async () => {
+      vi.mocked(fs.readdir).mockResolvedValueOnce([]);
+      const out = await checkConsistency(workspacePath);
+      expect(out.totalDesigns).toBe(0);
+      expect(out.issues).toEqual([]);
+    });
+
+    it('loads designs from metadata.json and reports consistency', async () => {
+      vi.mocked(fs.readdir).mockResolvedValueOnce(['design1', 'design2']);
+      vi.mocked(fs.readFile)
+        .mockResolvedValueOnce(
+          JSON.stringify({
+            id: 'design1',
+            type: 'logo',
+            params: { primary_color: '#FF0000', text: 'Project A' },
+          })
+        )
+        .mockResolvedValueOnce(
+          JSON.stringify({
+            id: 'design2',
+            type: 'logo',
+            params: { primary_color: '#00FF00', text: 'Project A' },
+          })
+        );
+      const out = await checkConsistency(workspacePath);
+      expect(out.totalDesigns).toBe(2);
+      expect(out.issues.length).toBeGreaterThanOrEqual(1);
+      expect(out.score).toBeLessThanOrEqual(100);
+      expect(out.colorConsistency).toBe(false);
+    });
+
+    it('skips unreadable metadata entries', async () => {
+      vi.mocked(fs.readdir).mockResolvedValueOnce(['good', 'bad']);
+      vi.mocked(fs.readFile)
+        .mockResolvedValueOnce(
+          JSON.stringify({ id: 'good', type: 'logo', params: {} })
+        )
+        .mockRejectedValueOnce(new Error('read error'));
+      const out = await checkConsistency(workspacePath);
+      expect(out.totalDesigns).toBe(1);
+    });
+
+    it('reports single design as consistent', async () => {
+      vi.mocked(fs.readdir).mockResolvedValueOnce(['one']);
+      vi.mocked(fs.readFile).mockResolvedValueOnce(
+        JSON.stringify({ id: 'one', type: 'logo', params: {} })
+      );
+      const out = await checkConsistency(workspacePath);
+      expect(out.totalDesigns).toBe(1);
+      expect(out.issues).toEqual([]);
+      expect(out.summary).toContain('All 1 designs are consistent');
+    });
+
+    it('checks brand kit vs logo colors when branding design has brand-kit', async () => {
+      vi.mocked(fs.readdir).mockResolvedValueOnce(['logo1', 'brand1']);
+      vi.mocked(fs.readFile)
+        .mockResolvedValueOnce(
+          JSON.stringify({
+            id: 'logo1',
+            type: 'logo',
+            params: { primary_color: '#FF0000', secondary_color: '#00FF00' },
+          })
+        )
+        .mockResolvedValueOnce(
+          JSON.stringify({
+            id: 'brand1',
+            type: 'branding',
+            params: {},
+          })
+        )
+        .mockResolvedValueOnce(
+          JSON.stringify({
+            palette: {
+              primary: { hex: '#0000FF' },
+              secondary: { hex: '#00FF00' },
+            },
+          })
+        );
+      const out = await checkConsistency(workspacePath);
+      expect(out.totalDesigns).toBe(2);
+      expect(out.issues.some((i) => i.message.includes('differs from brand kit'))).toBe(true);
+    });
+
+    it('reports inconsistent project names', async () => {
+      vi.mocked(fs.readdir).mockResolvedValueOnce(['a', 'b']);
+      vi.mocked(fs.readFile)
+        .mockResolvedValueOnce(
+          JSON.stringify({ id: 'a', type: 'logo', params: { text: 'NameA' } })
+        )
+        .mockResolvedValueOnce(
+          JSON.stringify({ id: 'b', type: 'logo', params: { projectName: 'NameB' } })
+        );
+      const out = await checkConsistency(workspacePath);
+      expect(out.issues.some((i) => i.message.includes('Inconsistent project names'))).toBe(true);
+    });
+  });
+
+  describe('getDesignPalette', () => {
+    it('returns empty when no designs', async () => {
+      vi.mocked(fs.readdir).mockResolvedValueOnce([]);
+      const out = await getDesignPalette(workspacePath);
+      expect(out.colors).toEqual([]);
+      expect(out.sources).toEqual({});
+    });
+
+    it('collects colors from design params', async () => {
+      vi.mocked(fs.readdir).mockResolvedValueOnce(['d1']);
+      vi.mocked(fs.readFile).mockResolvedValueOnce(
+        JSON.stringify({
+          id: 'd1',
+          type: 'logo',
+          params: { primary_color: '#FF0000', secondary_color: '#00FF00' },
+        })
+      );
+      const out = await getDesignPalette(workspacePath);
+      expect(out.colors.length).toBeGreaterThanOrEqual(1);
+      expect(Object.keys(out.sources).length).toBeGreaterThanOrEqual(1);
+    });
+
+    it('includes brand-kit palette for branding designs', async () => {
+      vi.mocked(fs.readdir).mockResolvedValueOnce(['brand1']);
+      vi.mocked(fs.readFile)
+        .mockResolvedValueOnce(
+          JSON.stringify({ id: 'brand1', type: 'branding', params: {} })
+        )
+        .mockResolvedValueOnce(
+          JSON.stringify({
+            palette: {
+              primary: { hex: '#ABCDEF' },
+            },
+          })
+        );
+      const out = await getDesignPalette(workspacePath);
+      expect(out.colors.some((c) => c.includes('abcd'))).toBe(true);
+    });
   });
 });

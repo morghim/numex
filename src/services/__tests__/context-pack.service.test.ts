@@ -3,13 +3,42 @@
  * Tests context bundle creation for agent runs
  */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+vi.mock('../task.service.js', () => ({ taskService: { getTask: vi.fn() } }));
+vi.mock('../knowledge-base.service.js', () => ({
+  knowledgeBaseService: {
+    searchEntriesWithTrace: vi.fn(),
+    addEntry: vi.fn(),
+  },
+}));
+vi.mock('../error-tracking.service.js', () => ({
+  errorTrackingService: { getPreventionContext: vi.fn() },
+}));
+vi.mock('../../utils/token-budget.js', () => ({
+  countTokens: vi.fn((t: string) => (t ? Math.ceil(t.length / 4) : 0)),
+  truncateToTokens: vi.fn((t: string, _max: number) => t || ''),
+  TOKEN_BUDGETS: {
+    task: 400,
+    projectContext: 200,
+    files: 150,
+    knowledge: 800,
+    errorPrevention: 400,
+    testPlan: 100,
+    outputFormat: 100,
+  },
+}));
+
+import { taskService } from '../task.service.js';
+import { knowledgeBaseService } from '../knowledge-base.service.js';
+import { errorTrackingService } from '../error-tracking.service.js';
 import {
+  contextPackService,
   ContextPackBudgets,
   ContextPackInput,
   ContextPack,
   BuildContextPackResult,
-} from '../context-pack.service';
+} from '../context-pack.service.js';
 
 describe('Context Pack Service', () => {
   describe('ContextPackBudgets', () => {
@@ -306,6 +335,130 @@ describe('Context Pack Service', () => {
       };
 
       expect(pack.version).toBe(1);
+    });
+  });
+
+  describe('buildContextPack', () => {
+    const mockTask = {
+      id: 'task-1',
+      projectId: 'proj-1',
+      title: 'Add tests',
+      description: 'Add unit tests for X',
+      state: 'open',
+      filesToModify: ['src/foo.ts'],
+      filesToRead: ['src/bar.ts'],
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      githubItemId: null,
+      githubIssueNumber: null,
+    };
+
+    const mockKbEntry = {
+      id: 'kb-1',
+      projectId: 'proj-1',
+      taskId: 'task-1',
+      agentId: 'agent-1',
+      contentType: 'documentation' as const,
+      content: { note: 'Use pattern X' },
+      metadata: {},
+      createdAt: new Date(Date.now() - 86400000),
+    };
+
+    beforeEach(() => {
+      vi.mocked(taskService.getTask).mockResolvedValue(mockTask as any);
+      vi.mocked(knowledgeBaseService.searchEntriesWithTrace).mockResolvedValue({
+        entries: [mockKbEntry as any],
+        retrievalEventId: 'retrieval-1',
+      });
+      vi.mocked(errorTrackingService.getPreventionContext).mockResolvedValue('Avoid null checks.');
+      vi.mocked(knowledgeBaseService.addEntry).mockResolvedValue(undefined);
+    });
+
+    it('should throw when task not found', async () => {
+      vi.mocked(taskService.getTask).mockResolvedValue(null);
+      await expect(
+        contextPackService.buildContextPack({
+          workspacePath: '/ws',
+          taskId: 'task-1',
+          agentId: 'agent-1',
+        })
+      ).rejects.toThrow('Task not found: task-1');
+    });
+
+    it('should return pack and prompt with sections', async () => {
+      const result = await contextPackService.buildContextPack({
+        workspacePath: '/ws',
+        taskId: 'task-1',
+        agentId: 'agent-1',
+        agentType: 'backend',
+        agentName: 'Backend Agent',
+      });
+
+      expect(result.pack.version).toBe(1);
+      expect(result.pack.taskId).toBe('task-1');
+      expect(result.pack.agentId).toBe('agent-1');
+      expect(result.pack.sections.task).toBeDefined();
+      expect(result.pack.sections.projectContext).toContain('Backend Agent');
+      expect(result.pack.sections.files).toBeDefined();
+      expect(result.pack.sections.knowledge).toBeDefined();
+      expect(result.pack.sections.errorPrevention).toBeDefined();
+      expect(result.pack.sections.testPlan).toBeDefined();
+      expect(result.pack.sections.outputFormat).toBeDefined();
+      expect(result.pack.selectedKnowledgeEntryIds).toEqual(['kb-1']);
+      expect(result.prompt).toContain('=== TASK ===');
+      expect(result.prompt).toContain('=== PROJECT CONTEXT ===');
+      expect(result.promptTokens).toBeGreaterThanOrEqual(0);
+    });
+
+    it('should use basePrompt when provided', async () => {
+      const result = await contextPackService.buildContextPack({
+        workspacePath: '/ws',
+        taskId: 'task-1',
+        agentId: 'agent-1',
+        basePrompt: 'Custom prompt text',
+      });
+
+      expect(result.pack.sections.task).toContain('Custom prompt text');
+    });
+
+    it('should call knowledgeBaseService.searchEntriesWithTrace with task context', async () => {
+      await contextPackService.buildContextPack({
+        workspacePath: '/ws',
+        taskId: 'task-1',
+        agentId: 'agent-1',
+      });
+
+      expect(knowledgeBaseService.searchEntriesWithTrace).toHaveBeenCalledWith(
+        '/ws',
+        expect.stringContaining('Add tests'),
+        expect.objectContaining({
+          taskId: 'task-1',
+          agentId: 'agent-1',
+          scopeType: 'project',
+          timeWindowDays: 90,
+        })
+      );
+    });
+
+    it('should continue when addEntry fails (non-fatal)', async () => {
+      vi.mocked(knowledgeBaseService.addEntry).mockRejectedValue(new Error('DB error'));
+      const result = await contextPackService.buildContextPack({
+        workspacePath: '/ws',
+        taskId: 'task-1',
+        agentId: 'agent-1',
+      });
+      expect(result.pack).toBeDefined();
+      expect(result.prompt).toBeDefined();
+    });
+
+    it('should include file hints in sections when task has files', async () => {
+      const result = await contextPackService.buildContextPack({
+        workspacePath: '/ws',
+        taskId: 'task-1',
+        agentId: 'agent-1',
+      });
+      expect(result.pack.sections.files).toContain('src/foo.ts');
+      expect(result.pack.sections.files).toContain('src/bar.ts');
     });
   });
 });
