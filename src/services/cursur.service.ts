@@ -219,6 +219,19 @@ Optional usage examples.
   }
 
   /**
+   * Add a skill from raw markdown content (e.g. from discover or remote fetch).
+   * Writes to .cursur/skills/<skillName>/SKILL.md.
+   */
+  async addSkillFromContent(workspacePath: string, content: string, skillName: string): Promise<string> {
+    const root = this.getCursurRoot(workspacePath);
+    const skillDir = path.join(root, 'skills', skillName);
+    await fs.mkdir(skillDir, { recursive: true });
+    const skillPath = path.join(skillDir, 'SKILL.md');
+    await fs.writeFile(skillPath, content, 'utf-8');
+    return skillPath;
+  }
+
+  /**
    * List rules: .cursur/rules/*.mdc.
    */
   async listRules(workspacePath: string): Promise<CursurRuleItem[]> {

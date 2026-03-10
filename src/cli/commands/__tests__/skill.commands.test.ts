@@ -31,11 +31,24 @@ vi.mock('../../../services/remote-fetch.service.js', () => ({
 
 const mockShowPreviewSummary = vi.fn();
 const mockConfirmApproval = vi.fn();
+const mockConfirmMultiSelect = vi.fn();
 vi.mock('../../utils/approval.js', () => ({
   showPreviewSummary: (...args: unknown[]) => mockShowPreviewSummary(...args),
   confirmApproval: (...args: unknown[]) => mockConfirmApproval(...args),
+  confirmMultiSelect: (...args: unknown[]) => mockConfirmMultiSelect(...args),
   buildAddPreview: (name: string, sourceUrl: string, desc: string) =>
     `Name: ${name}\nSource: ${sourceUrl}\nDescription: ${desc}`,
+}));
+
+const mockRunDiscoverPhases = vi.fn();
+const mockAddApprovedCandidates = vi.fn();
+const mockCheckCursorCompatibility = vi.fn();
+vi.mock('../../../services/skill-discover-orchestrator.service.js', () => ({
+  runDiscoverPhases: (...args: unknown[]) => mockRunDiscoverPhases(...args),
+  addApprovedCandidates: (...args: unknown[]) => mockAddApprovedCandidates(...args),
+}));
+vi.mock('../../../services/skill-cursor-compat.service.js', () => ({
+  checkCursorCompatibility: (...args: unknown[]) => mockCheckCursorCompatibility(...args),
 }));
 
 describe('Skill CLI Commands', () => {
@@ -82,6 +95,90 @@ describe('Skill CLI Commands', () => {
         '/tmp/skill-add-test',
         '# My Skill\n\nDescription here.',
         'added'
+      );
+      exitSpy.mockRestore();
+    });
+  });
+
+  describe('skill discover', () => {
+    beforeEach(() => {
+      mockRunDiscoverPhases.mockResolvedValue({
+        context: {
+          analysis: { primaryLanguage: 'typescript', framework: 'react', existingSkillNames: [] },
+          existingSkillNames: [],
+          spec: { requiredTopics: ['React'], neededTopics: ['React'], byAgent: {} },
+        },
+        spec: { requiredTopics: ['React'], neededTopics: ['React'], byAgent: {} },
+        candidatesWithContent: [
+          {
+            source: 'file:///create-skill',
+            content: '---\nname: create-skill\ndescription: Create skills\n---\n# create-skill',
+            inferredName: 'create-skill',
+            parsed: { name: 'create-skill', description: 'Create skills', instructions: [] },
+            securityReport: { level: 'low' as const, findings: [] },
+          },
+        ],
+      });
+      mockCheckCursorCompatibility.mockReturnValue({ compatible: true, errors: [], warnings: [] });
+      mockConfirmMultiSelect.mockResolvedValue(['create-skill']);
+      mockAddApprovedCandidates.mockResolvedValue({
+        added: ['/tmp/ws/.cursur/skills/create-skill/SKILL.md'],
+        skipped: [],
+      });
+    });
+
+    it('should run discover and add approved skills when --yes', async () => {
+      const exitSpy = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never);
+      await program.parseAsync([
+        'node',
+        'test',
+        'skill',
+        'discover',
+        '--yes',
+        '--workspace',
+        '/tmp/ws',
+      ]);
+      expect(mockRunDiscoverPhases).toHaveBeenCalledWith(
+        '/tmp/ws',
+        expect.objectContaining({ maxCandidates: 15 })
+      );
+      expect(mockConfirmMultiSelect).not.toHaveBeenCalled();
+      expect(mockAddApprovedCandidates).toHaveBeenCalled();
+      expect(mockAddApprovedCandidates.mock.calls[0][1]).toHaveLength(1);
+      exitSpy.mockRestore();
+    });
+
+    it('should not add when --dry-run', async () => {
+      const exitSpy = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never);
+      await program.parseAsync([
+        'node',
+        'test',
+        'skill',
+        'discover',
+        '--dry-run',
+        '--workspace',
+        '/tmp/ws',
+      ]);
+      expect(mockRunDiscoverPhases).toHaveBeenCalled();
+      expect(mockAddApprovedCandidates).not.toHaveBeenCalled();
+      exitSpy.mockRestore();
+    });
+
+    it('should pass --no-gap-analysis as gapAnalysis false', async () => {
+      const exitSpy = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never);
+      await program.parseAsync([
+        'node',
+        'test',
+        'skill',
+        'discover',
+        '--dry-run',
+        '--no-gap-analysis',
+        '--workspace',
+        '/tmp/ws',
+      ]);
+      expect(mockRunDiscoverPhases).toHaveBeenCalledWith(
+        '/tmp/ws',
+        expect.objectContaining({ gapAnalysis: false })
       );
       exitSpy.mockRestore();
     });

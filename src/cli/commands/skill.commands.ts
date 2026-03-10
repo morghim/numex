@@ -12,10 +12,13 @@ import {
   formatError,
   formatInfo,
   formatSection,
+  formatWarning,
   toErrorMessage,
 } from '../utils/output.js';
 import { showPreviewSummary, confirmApproval, buildAddPreview, confirmMultiSelect } from '../utils/approval.js';
 import { discoverSkillsFromRepo } from '../../services/repo-skills.service.js';
+import { runDiscoverPhases, addApprovedCandidates } from '../../services/skill-discover-orchestrator.service.js';
+import { checkCursorCompatibility } from '../../services/skill-cursor-compat.service.js';
 import { resolveWorkspace } from '../utils/workspace.js';
 import { promises as fs } from 'fs';
 import * as path from 'path';
@@ -238,6 +241,82 @@ export function registerSkillCommands(program: Command) {
         process.exit(1);
       }
     });
+
+  // Discover skills: analyze workspace → detect needs → search → security → approve → add to .cursur/skills
+  skillCmd
+    .command('discover')
+    .description('Analyze workspace, detect needed skills, search candidates, show security summary, approve and add to .cursur/skills')
+    .option('--workspace <path>', 'Workspace path')
+    .option('--yes', 'Add all recommended skills without prompting')
+    .option('--dry-run', 'Show analysis and candidates only, do not add')
+    .option('--no-gap-analysis', 'Recommend skills for all required topics (do not filter by existing coverage)')
+    .option('--allow-incompatible', 'Add skills even if Cursor compatibility check fails')
+    .action(
+      async (
+        options: { workspace?: string; yes?: boolean; dryRun?: boolean; gapAnalysis?: boolean; allowIncompatible?: boolean }
+      ) => {
+        try {
+          const workspacePath = resolveWorkspace(options);
+          formatSection('Workspace analysis (Phase 1–2)');
+          const { context, spec, candidatesWithContent } = await runDiscoverPhases(workspacePath, {
+            gapAnalysis: options.gapAnalysis !== false,
+            maxCandidates: 15,
+          });
+          formatInfo(
+            `Stack: ${context.analysis.primaryLanguage}/${context.analysis.framework ?? 'none'} | Existing skills: ${context.existingSkillNames.length} | Required topics: ${spec.requiredTopics.join(', ') || 'none'}`
+          );
+          if (spec.neededTopics.length > 0) {
+            formatInfo(`Needed topics (gaps): ${spec.neededTopics.join(', ')}`);
+          }
+          console.log('');
+
+          if (candidatesWithContent.length === 0) {
+            formatInfo('No skill candidates found. Try adding a catalog or use skill add <source>.');
+            return;
+          }
+
+          formatSection('Candidates (with security)');
+          const tableData = candidatesWithContent.map((c) => {
+            const compat = checkCursorCompatibility(c.content, c.parsed);
+            return {
+              Name: c.parsed?.name ?? c.inferredName,
+              Description: (c.parsed?.description ?? '').substring(0, 40) + ((c.parsed?.description?.length ?? 0) > 40 ? '...' : ''),
+              Security: c.securityReport.level,
+              'Cursor OK': compat.compatible ? 'yes' : 'no',
+            };
+          });
+          formatTable(tableData, ['Name', 'Description', 'Security', 'Cursor OK']);
+          console.log('');
+
+          if (options.dryRun) {
+            formatInfo('Dry run: no skills will be added. Use --yes to add selected.');
+            return;
+          }
+
+          const items = candidatesWithContent.map((c) => ({
+            name: c.parsed?.name ?? c.inferredName,
+            description: `${(c.parsed?.description ?? '').substring(0, 50)} [${c.securityReport.level}]`,
+          }));
+          const selectedNames = options.yes ? items.map((i) => i.name) : await confirmMultiSelect(items);
+          if (selectedNames.length === 0) {
+            formatInfo('None selected.');
+            return;
+          }
+
+          const approved = candidatesWithContent.filter((c) =>
+            selectedNames.includes(c.parsed?.name ?? c.inferredName)
+          );
+          const { added, skipped } = await addApprovedCandidates(workspacePath, approved, {
+            allowIncompatible: options.allowIncompatible,
+          });
+          for (const p of added) formatSuccess(`Added: ${p}`);
+          for (const s of skipped) formatWarning(`Skipped ${s.name}: ${s.reason}`);
+        } catch (error: unknown) {
+          formatError(`Failed to discover skills: ${toErrorMessage(error)}`);
+          process.exit(1);
+        }
+      }
+    );
 
   // Add all skills from a GitHub repo (clone → preview → approve selection → add)
   skillCmd
