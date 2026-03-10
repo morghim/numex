@@ -1,10 +1,38 @@
 {
-  "name": "@morghim/numex",
+  "name": "numex",
   "version": "1.0.0",
+  "description": "Numex - AI Development Platform CLI (planning, agents, workflows, GitHub integration)",
   "private": true,
   "type": "module",
   "bin": {
-    "opencode-bridge": "./dist/cli/index.js"
+    "numex": "./dist/src/cli/index.js",
+    "opencode-bridge": "./dist/src/cli/index.js"
+  },
+  "files": [
+    "dist",
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/morghim/numex.git"
+  },
+  "keywords": [
+    "numex",
+    "cli",
+    "ai",
+    "github",
+    "workflow",
+    "planning",
+    "agent"
+  ],
+  "engines": {
+    "node": ">=20"
   },
   "scripts": {
     "build": "tsc",

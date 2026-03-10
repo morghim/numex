@@ -1,10 +1,14 @@
-#!/usr/bin/env tsx
+#!/usr/bin/env node
 /**
- * OpenCode GitHub Bridge CLI
- * Main entry point for CLI commands
+ * Numex CLI
+ * Standalone CLI for planning, agents, workflows, and GitHub integration.
+ * Also available as: opencode-bridge (legacy bin name)
  */
 
 import { Command } from 'commander';
+import { readFileSync } from 'fs';
+import { fileURLToPath } from 'url';
+import { dirname, join } from 'path';
 import { registerProjectCommands } from './commands/project.commands.js';
 import { registerTaskCommands } from './commands/task.commands.js';
 import { registerAgentCommands } from './commands/agent.commands.js';
@@ -25,12 +29,23 @@ import { registerDiscussCommands } from './commands/discuss.commands.js';
 import { registerDesignCommands } from './commands/design.commands.js';
 import { formatError } from './utils/output.js';
 
+const __dirname = dirname(fileURLToPath(import.meta.url));
+// From dist/src/cli/index.js: go up to repo root for package.json
+const packagePath = join(__dirname, '..', '..', '..', 'package.json');
+let cliVersion = '1.0.0';
+try {
+  const pkg = JSON.parse(readFileSync(packagePath, 'utf-8'));
+  cliVersion = pkg.version ?? cliVersion;
+} catch {
+  // ignore
+}
+
 const program = new Command();
 
 program
-  .name('opencode-bridge')
-  .description('OpenCode GitHub Bridge - AI Development Platform CLI')
-  .version('1.0.0');
+  .name('numex')
+  .description('Numex - AI Development Platform CLI (planning, agents, workflows, GitHub integration)')
+  .version(cliVersion);
 
 // Register all command groups
 registerProjectCommands(program);
