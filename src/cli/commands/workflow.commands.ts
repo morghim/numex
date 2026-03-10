@@ -5,7 +5,7 @@
 
 import { Command } from 'commander';
 import * as path from 'path';
-import { formatSuccess, formatError, formatInfo, formatSection } from '../utils/output.js';
+import { formatSuccess, formatError, formatInfo, formatSection, toErrorMessage } from '../utils/output.js';
 import { createTemporalClient } from '../../temporal/client.js';
 import { taskSchedulerWorkflow } from '../../temporal/workflows/task-scheduler.workflow.js';
 import { planningWorkflow } from '../../temporal/workflows/planning.workflow.js';
@@ -38,7 +38,7 @@ export function registerWorkflowCommands(program: Command) {
         formatInfo('View workflows at: http://localhost:8080');
         formatInfo('Or use Temporal CLI: tctl workflow list');
       } catch (error: unknown) {
-        formatError(error instanceof Error ? error.message : String(error));
+        formatError(toErrorMessage(error));
         process.exit(1);
       }
     });
@@ -65,7 +65,7 @@ export function registerWorkflowCommands(program: Command) {
           console.log(`Close Time: ${description.closeTime}`);
         }
       } catch (error: unknown) {
-        formatError(error instanceof Error ? error.message : String(error));
+        formatError(toErrorMessage(error));
         process.exit(1);
       }
     });
@@ -83,7 +83,7 @@ export function registerWorkflowCommands(program: Command) {
 
         formatSuccess(`Workflow ${workflowId} cancelled`);
       } catch (error: unknown) {
-        formatError(error instanceof Error ? error.message : String(error));
+        formatError(toErrorMessage(error));
         process.exit(1);
       }
     });
@@ -99,7 +99,7 @@ export function registerWorkflowCommands(program: Command) {
         formatInfo('Use Temporal UI or CLI to retry workflows');
         formatInfo('Temporal UI: http://localhost:8080');
       } catch (error: unknown) {
-        formatError(error instanceof Error ? error.message : String(error));
+        formatError(toErrorMessage(error));
         process.exit(1);
       }
     });
@@ -121,7 +121,6 @@ export function registerWorkflowCommands(program: Command) {
           process.exit(1);
         }
 
-        const { projectService, taskService } = container;
         const repo = options.repo.trim();
         const issueNum = options.issue;
         if (isNaN(issueNum) || issueNum < 1) {
@@ -144,16 +143,16 @@ export function registerWorkflowCommands(program: Command) {
           .filter(Boolean)
           .join('\n');
 
-        const project = await projectService.getProjectByWorkspace(workspacePath);
+        const project = await container.projectService.getProjectByWorkspace(workspacePath);
         if (!project) {
           formatError('Project not found for workspace. Run from a project directory or set --workspace.');
           process.exit(1);
         }
 
-        const tasks = await taskService.getTasksByProject(workspacePath);
+        const tasks = await container.taskService.getTasksByProject(workspacePath);
         let task = tasks.find((t) => t.githubIssueNumber === issueNum);
         if (!task) {
-          task = await taskService.createTask(
+          task = await container.taskService.createTask(
             workspacePath,
             {
               projectId: project.project.id,
@@ -211,7 +210,7 @@ export function registerWorkflowCommands(program: Command) {
         console.log(`   Monitor: npm run cli workflow status ${workflowId}`);
         console.log(`   After plan completes (and validation approved): npm run cli workflow create-issues-from-plan --repo ${repo} --issue ${issueNum}`);
       } catch (error: unknown) {
-        formatError(error instanceof Error ? error.message : String(error));
+        formatError(toErrorMessage(error));
         process.exit(1);
       }
     });
@@ -294,7 +293,7 @@ export function registerWorkflowCommands(program: Command) {
           }
         }
       } catch (error: unknown) {
-        formatError(error instanceof Error ? error.message : String(error));
+        formatError(toErrorMessage(error));
         process.exit(1);
       }
     });
@@ -342,7 +341,7 @@ export function registerWorkflowCommands(program: Command) {
           formatSuccess(`Created ${result.created} issue(s): #${result.issueNumbers.join(', #')}`);
         }
       } catch (error: unknown) {
-        formatError(error instanceof Error ? error.message : String(error));
+        formatError(toErrorMessage(error));
         process.exit(1);
       }
     });
@@ -416,7 +415,7 @@ export function registerWorkflowCommands(program: Command) {
         console.log(`   Temporal UI: http://localhost:8080`);
         console.log(`   CLI: npm run cli workflow status <workflow-id>`);
       } catch (error: unknown) {
-        formatError(error instanceof Error ? error.message : String(error));
+        formatError(toErrorMessage(error));
         process.exit(1);
       }
     });
@@ -444,7 +443,7 @@ export function registerWorkflowCommands(program: Command) {
 
         formatSuccess(`✅ Scheduler workflow ${workflowId} cancelled`);
       } catch (error: unknown) {
-        formatError(error instanceof Error ? error.message : String(error));
+        formatError(toErrorMessage(error));
         process.exit(1);
       }
     });

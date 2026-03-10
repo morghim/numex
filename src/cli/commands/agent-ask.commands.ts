@@ -91,7 +91,7 @@ export function registerAgentAskCommands(agentCmd: Command): void {
                 taskTitle: q,
                 taskDescription: q,
                 maxKBEntries: 5,
-                maxContextChars: 4000,
+                maxContextTokens: 1000,
               });
               learnedContextBlock = contextBlock;
               if (contextBlock) formatInfo('Injected learned context (rules, skills, KB).\n');

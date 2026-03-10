@@ -89,6 +89,9 @@ vi.mock('../services/knowledge-base.service.js', () => ({
   KnowledgeBaseService: vi.fn(),
   knowledgeBaseService: { _type: 'KnowledgeBaseService' },
 }));
+vi.mock('../adapters/WorkspaceResolverAdapter.js', () => ({
+  workspaceResolver: { resolve: vi.fn(), _type: 'WorkspaceResolver' },
+}));
 vi.mock('../utils/logger.js', () => ({
   logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
@@ -171,10 +174,11 @@ describe('ServiceContainer', () => {
   });
 
   describe('IServiceContainer interface coverage', () => {
-    it('should have all 20 services plus config', () => {
+    it('should have all expected services plus config', () => {
       const c = getContainer();
       const keys = [
-        'config', 'sessionManager', 'workspaceSnapshot', 'workspacePermissions',
+        'config', 'workspaceResolver',
+        'sessionManager', 'workspaceSnapshot', 'workspacePermissions',
         'agentProcess', 'agentService', 'agentCoordination',
         'github', 'githubCLI', 'githubSync',
         'taskService', 'projectService', 'todoService',

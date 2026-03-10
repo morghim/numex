@@ -8,6 +8,7 @@
  */
 
 import { logger } from './logger.js';
+import { toErrorMessage } from './errors.js';
 import { learningLoopService, AutoSkill, AutoRule } from '../services/learning-loop.service.js';
 import { knowledgeBaseService } from '../services/knowledge-base.service.js';
 import { ruleEngineService } from '../services/rule-engine.service.js';
@@ -28,10 +29,8 @@ export interface PromptContextOptions {
   filePaths?: string[];
   /** Maximum number of KB entries to include */
   maxKBEntries?: number;
-  /** Maximum total context tokens to inject (replaces char-based limit). Default 1000. */
+  /** Maximum total context tokens to inject. Default 1000. */
   maxContextTokens?: number;
-  /** @deprecated Use maxContextTokens. Kept for backward compat; ignored if maxContextTokens is set. */
-  maxContextChars?: number;
   /** Whether to include auto-rules */
   includeRules?: boolean;
   /** Whether to include auto-skills */
@@ -70,15 +69,11 @@ export async function buildPromptContext(
     taskTitle,
     taskDescription,
     maxKBEntries = 5,
-    maxContextChars,
-    maxContextTokens: optTokens,
+    maxContextTokens = DEFAULT_MAX_CONTEXT_TOKENS,
     includeRules = true,
     includeSkills = true,
     includeKnowledge = true,
   } = options;
-
-  const maxContextTokens =
-    optTokens ?? (maxContextChars != null ? Math.ceil(maxContextChars / 4) : DEFAULT_MAX_CONTEXT_TOKENS);
 
   const sections: string[] = [];
   let rulesIncluded = 0;
@@ -116,7 +111,7 @@ export async function buildPromptContext(
         logger.info(`⚖️ Rule conflict resolution dropped ${resolved.dropped.length} conflicting rule(s)`);
       }
     } catch (error: unknown) {
-      logger.warn(`⚠️ Could not fetch auto-rules for context: ${(error as Error).message}`);
+      logger.warn(`⚠️ Could not fetch auto-rules for context: ${toErrorMessage(error)}`);
     }
   }
 
@@ -136,7 +131,7 @@ export async function buildPromptContext(
         }
       }
     } catch (error: unknown) {
-      logger.warn(`⚠️ Could not fetch auto-skills for context: ${(error as Error).message}`);
+      logger.warn(`⚠️ Could not fetch auto-skills for context: ${toErrorMessage(error)}`);
     }
   }
 
@@ -155,7 +150,7 @@ export async function buildPromptContext(
         }
       }
     } catch (error: unknown) {
-      logger.warn(`⚠️ Could not fetch KB entries for context: ${(error as Error).message}`);
+      logger.warn(`⚠️ Could not fetch KB entries for context: ${toErrorMessage(error)}`);
     }
   }
 

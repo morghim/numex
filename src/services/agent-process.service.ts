@@ -412,6 +412,3 @@ export class AgentProcessService {
 
 // Export singleton instance
 export const agentProcessService = new AgentProcessService();
-
-/** @deprecated Use agentProcessService instead */
-export const agentService = agentProcessService;

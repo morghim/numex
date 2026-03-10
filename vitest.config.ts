@@ -22,7 +22,7 @@ export default defineConfig({
     setupFiles: ['./src/api/__tests__/setup.ts'],
     coverage: {
       provider: 'v8',
-      reporter: ['text', 'json', 'html'],
+      reporter: ['text', 'text-summary', 'json', 'html'],
       exclude: [
         'node_modules/',
         'tests/',
@@ -31,7 +31,12 @@ export default defineConfig({
         '**/dist/',
         '**/*.test.ts',
         '**/*.spec.ts',
+        '**/__tests__/**',
+        '**/setup.ts',
+        'scripts/**',
       ],
+      // Run with --coverage to see report. Goal: 100% with real-case tests; add tests and
+      // enable thresholds (e.g. lines: 100) once coverage is sufficient.
     },
     testTimeout: 30000,
     hookTimeout: 10000,

@@ -1,10 +1,14 @@
 /**
  * Unit Tests for Webhook Verification
- * Tests GitHub webhook signature verification
+ * Tests GitHub webhook signature verification and verifyAndParseWebhookBody (real cases).
  */
 
-import { describe, it, expect, vi } from 'vitest';
-import { verifyGitHubWebhook, githubWebhookVerification } from '../webhook-verification';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import {
+  verifyGitHubWebhook,
+  githubWebhookVerification,
+  verifyAndParseWebhookBody,
+} from '../webhook-verification';
 import crypto from 'crypto';
 
 describe('Webhook Verification', () => {
@@ -262,6 +266,136 @@ describe('Webhook Verification', () => {
 
       expect(next).toHaveBeenCalled();
       expect(res.status).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('verifyAndParseWebhookBody (real cases)', () => {
+    const secret = 'test-webhook-secret';
+
+    const generateSignature = (data: string | Buffer, sec: string): string => {
+      const payloadBuffer = typeof data === 'string' ? Buffer.from(data, 'utf8') : data;
+      const sig = crypto.createHmac('sha256', sec).update(payloadBuffer).digest('hex');
+      return `sha256=${sig}`;
+    };
+
+    beforeEach(() => {
+      vi.clearAllMocks();
+    });
+
+    it('returns false and sends 500 when req.body is not a Buffer', () => {
+      const req = {
+        headers: { 'x-hub-signature-256': 'sha256=' + '0'.repeat(64) },
+        body: { parsed: 'object' },
+      } as any;
+      const res = {
+        status: vi.fn().mockReturnThis(),
+        json: vi.fn(),
+      } as any;
+
+      const result = verifyAndParseWebhookBody(req, res, secret);
+
+      expect(result).toBe(false);
+      expect(res.status).toHaveBeenCalledWith(500);
+      expect(res.json).toHaveBeenCalledWith({
+        error: 'Server configuration error',
+        message: 'Webhook body parsing failed',
+      });
+    });
+
+    it('returns false and sends 500 when req.body is null', () => {
+      const req = {
+        headers: {},
+        body: null,
+      } as any;
+      const res = {
+        status: vi.fn().mockReturnThis(),
+        json: vi.fn(),
+      } as any;
+
+      const result = verifyAndParseWebhookBody(req, res, secret);
+
+      expect(result).toBe(false);
+      expect(res.status).toHaveBeenCalledWith(500);
+    });
+
+    it('returns false and sends 401 when signature is invalid', () => {
+      const payload = Buffer.from(JSON.stringify({ event: 'ping' }), 'utf8');
+      const req = {
+        headers: { 'x-hub-signature-256': 'sha256=' + '0'.repeat(64) },
+        body: payload,
+      } as any;
+      const res = {
+        status: vi.fn().mockReturnThis(),
+        json: vi.fn(),
+      } as any;
+
+      const result = verifyAndParseWebhookBody(req, res, secret);
+
+      expect(result).toBe(false);
+      expect(res.status).toHaveBeenCalledWith(401);
+      expect(res.json).toHaveBeenCalledWith({
+        error: 'Invalid webhook signature',
+        message: expect.stringContaining('Request signature does not match'),
+      });
+    });
+
+    it('returns false and sends 400 when body is valid Buffer but invalid JSON', () => {
+      const rawBody = Buffer.from('not valid json', 'utf8');
+      const signature = generateSignature(rawBody, secret);
+      const req = {
+        headers: { 'x-hub-signature-256': signature },
+        body: rawBody,
+      } as any;
+      const res = {
+        status: vi.fn().mockReturnThis(),
+        json: vi.fn(),
+      } as any;
+
+      const result = verifyAndParseWebhookBody(req, res, secret);
+
+      expect(result).toBe(false);
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json).toHaveBeenCalledWith({
+        error: 'Invalid JSON payload',
+        message: 'Request body is not valid JSON',
+      });
+    });
+
+    it('returns true and sets req.body to parsed JSON when signature and body are valid', () => {
+      const payload = { event: 'ping', zen: 'hello' };
+      const rawBody = Buffer.from(JSON.stringify(payload), 'utf8');
+      const signature = generateSignature(rawBody, secret);
+      const req = {
+        headers: { 'x-hub-signature-256': signature },
+        body: rawBody,
+      } as any;
+      const res = {
+        status: vi.fn().mockReturnThis(),
+        json: vi.fn(),
+      } as any;
+
+      const result = verifyAndParseWebhookBody(req, res, secret);
+
+      expect(result).toBe(true);
+      expect(req.rawBody).toBe(rawBody);
+      expect(req.body).toEqual(payload);
+      expect(res.status).not.toHaveBeenCalled();
+    });
+
+    it('uses X-Hub-Signature-256 header when x-hub-signature-256 missing', () => {
+      const payload = { action: 'opened' };
+      const rawBody = Buffer.from(JSON.stringify(payload), 'utf8');
+      const signature = generateSignature(rawBody, secret);
+      const req = {
+        headers: { 'X-Hub-Signature-256': signature },
+        body: rawBody,
+      } as any;
+      const res = { status: vi.fn().mockReturnThis(), json: vi.fn() } as any;
+
+      const result = verifyAndParseWebhookBody(req, res, secret);
+
+      expect(result).toBe(true);
+      expect(req.body).toEqual(payload);
     });
   });
 });

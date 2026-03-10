@@ -3,8 +3,11 @@
  * Verifies that webhook requests are authentic using HMAC SHA-256
  */
 
+import type { Request, Response } from 'express';
 import { logger } from './logger.js';
 import * as crypto from 'crypto';
+
+export type WebhookRequest = Request & { rawBody?: Buffer };
 
 /**
  * Verify GitHub webhook signature
@@ -77,6 +80,53 @@ export function verifyGitHubWebhook(
   }
 
   return isValid;
+}
+
+const INVALID_SIGNATURE_MESSAGE =
+  'Request signature does not match expected signature. Please verify GITHUB_WEBHOOK_SECRET is set correctly.';
+
+/**
+ * Shared verify + parse: ensure body is Buffer, verify signature with given secret, parse JSON into req.body.
+ * Call from route handlers after raw body is available. Returns true if valid and req.body is set; false if response was sent.
+ */
+export function verifyAndParseWebhookBody(
+  req: WebhookRequest,
+  res: Response,
+  secret: string | undefined
+): boolean {
+  const signature = req.headers['x-hub-signature-256'] || req.headers['X-Hub-Signature-256'];
+  const rawBody = req.body;
+
+  if (!rawBody || !Buffer.isBuffer(rawBody)) {
+    logger.error('❌ Webhook body is not a Buffer - middleware configuration error');
+    res.status(500).json({
+      error: 'Server configuration error',
+      message: 'Webhook body parsing failed',
+    });
+    return false;
+  }
+
+  if (!verifyGitHubWebhook(rawBody, signature, secret)) {
+    logger.error('❌ Webhook signature verification failed - rejecting request');
+    res.status(401).json({
+      error: 'Invalid webhook signature',
+      message: INVALID_SIGNATURE_MESSAGE,
+    });
+    return false;
+  }
+
+  req.rawBody = rawBody;
+  try {
+    req.body = JSON.parse(rawBody.toString('utf8'));
+  } catch (parseError: unknown) {
+    logger.error('❌ Failed to parse webhook body as JSON:', parseError);
+    res.status(400).json({
+      error: 'Invalid JSON payload',
+      message: 'Request body is not valid JSON',
+    });
+    return false;
+  }
+  return true;
 }
 
 /**

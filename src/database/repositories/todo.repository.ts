@@ -1,6 +1,8 @@
 /**
- * Todo Repository
- * Database operations for todos
+ * Todo Repository (Legacy)
+ * Database operations for todos.
+ * @deprecated Prefer TodoRepository from TodoRepository.new.js (or repositories/index.js).
+ * New code should use the interface-based implementation; this file is kept for backward compatibility during migration.
  */
 
 import { DatabaseManager, type DbInstance } from '../db.js';

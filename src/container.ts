@@ -39,7 +39,9 @@ import { metricsService } from './services/metrics.service.js';
 import { syncService } from './services/sync.service.js';
 import { errorTrackingService } from './services/error-tracking.service.js';
 import { knowledgeBaseService } from './services/knowledge-base.service.js';
+import { workspaceResolver } from './adapters/WorkspaceResolverAdapter.js';
 
+import type { IWorkspaceResolver } from './ports/IWorkspaceResolver.js';
 import type { SessionManager } from './services/session-manager.js';
 import type { WorkspaceSnapshotService } from './services/workspace-snapshot.js';
 import type { WorkspacePermissionsService } from './services/workspace-permissions.js';
@@ -67,6 +69,9 @@ import type { KnowledgeBaseService } from './services/knowledge-base.service.js'
  */
 export interface IServiceContainer {
   readonly config: typeof config;
+
+  /** Port: resolve workspace path from repo (implemented by WorkspaceResolverAdapter). */
+  readonly workspaceResolver: IWorkspaceResolver;
 
   // Core services
   readonly sessionManager: SessionManager;
@@ -107,6 +112,7 @@ export interface IServiceContainer {
  */
 class ServiceContainer implements IServiceContainer {
   readonly config = config;
+  readonly workspaceResolver: IWorkspaceResolver = workspaceResolver;
 
   // Core services
   readonly sessionManager = sessionManager;

@@ -5,7 +5,8 @@
 
 import type { WorkflowRunCompletedEvent, CheckSuiteCompletedEvent } from '@octokit/webhooks-types';
 import { logger } from '../../../utils/logger.js';
-import { projectService } from '../../../services/project.service.js';
+import { toErrorMessage } from '../../../utils/errors.js';
+import { workspaceResolver } from '../../../adapters/WorkspaceResolverAdapter.js';
 import { getWorkspaceAutomationConfig } from '../workspace-config.js';
 import { getPRNumberByHeadBranch } from '../../../services/github/pr-lookup.js';
 import { startTemporalWorkflowIfNotRunning, workflowIdDeterministic } from '../../../temporal/start-workflow.js';
@@ -22,10 +23,52 @@ function getRepoFromPayload(payload: { repository?: { full_name?: string } }): s
   return payload.repository?.full_name ?? null;
 }
 
-async function resolveWorkspacePath(repo: string, workspacePath?: string): Promise<string | undefined> {
-  if (workspacePath?.trim()) return workspacePath;
-  const project = await projectService.getProjectByGithubRepo(repo);
-  return project?.project.workspacePath ?? undefined;
+function resolveWorkspacePath(repo: string, workspacePath?: string): Promise<string | undefined> {
+  return workspaceResolver.resolve(repo, workspacePath);
+}
+
+/**
+ * Shared logic: resolve workspace, check config, get PR by head branch, start build-and-fix if eligible.
+ * Used by both workflow_run and check_suite handlers.
+ */
+async function startBuildAndFixIfEligible(
+  repo: string,
+  headBranch: string,
+  workspacePath?: string
+): Promise<void> {
+  const resolvedWorkspace = await resolveWorkspacePath(repo, workspacePath);
+  if (!resolvedWorkspace) return;
+
+  const config = await getWorkspaceAutomationConfig(resolvedWorkspace);
+  if (!config.autoFixOnCIFailure) return;
+
+  const prNumber = await getPRNumberByHeadBranch(repo, headBranch);
+  if (prNumber == null) return;
+
+  const workflowId = workflowIdDeterministic('build-and-fix', repo.replace(/\//g, '-'), prNumber);
+  try {
+    const result = await startTemporalWorkflowIfNotRunning({
+      workflow: buildAndFixWorkflow,
+      workflowId,
+      args: [{
+        repo,
+        issueNum: prNumber,
+        workspacePath: resolvedWorkspace,
+        isPR: true,
+      }],
+    });
+    if (result === 'already_running') {
+      logger.info('CI failure auto-fix skipped (workflow already running)', { repo, prNumber });
+    } else {
+      logger.info('CI failure auto-fix started', { repo, prNumber, workflowId });
+    }
+  } catch (err) {
+    logger.error('CI failure auto-fix start failed', {
+      repo,
+      prNumber,
+      error: toErrorMessage(err),
+    });
+  }
 }
 
 /**
@@ -48,39 +91,7 @@ export async function handleWorkflowRunCIFailureAutoFix(
   const headBranch = pl.workflow_run?.head_branch ?? null;
   if (!headBranch) return;
 
-  const resolvedWorkspace = await resolveWorkspacePath(repo, workspacePath);
-  if (!resolvedWorkspace) return;
-
-  const config = await getWorkspaceAutomationConfig(resolvedWorkspace);
-  if (!config.autoFixOnCIFailure) return;
-
-  const prNumber = await getPRNumberByHeadBranch(repo, headBranch);
-  if (prNumber == null) return;
-
-  const workflowId = workflowIdDeterministic('build-and-fix', repo.replace(/\//g, '-'), prNumber);
-  try {
-    const result = await startTemporalWorkflowIfNotRunning({
-      workflow: buildAndFixWorkflow,
-      workflowId,
-      args: [{
-        repo,
-        issueNum: prNumber,
-        workspacePath: resolvedWorkspace,
-        isPR: true,
-      }],
-    });
-    if (result === 'already_running') {
-      logger.info('CI failure auto-fix skipped (workflow already running)', { repo, prNumber });
-    } else {
-      logger.info('CI failure auto-fix started', { repo, prNumber, workflowId });
-    }
-  } catch (err) {
-    logger.error('CI failure auto-fix start failed', {
-      repo,
-      prNumber,
-      error: err instanceof Error ? err.message : String(err),
-    });
-  }
+  await startBuildAndFixIfEligible(repo, headBranch, workspacePath);
 }
 
 /**
@@ -102,37 +113,5 @@ export async function handleCheckSuiteCIFailureAutoFix(
   const headBranch = pl.check_suite?.head_branch ?? null;
   if (!headBranch) return;
 
-  const resolvedWorkspace = await resolveWorkspacePath(repo, workspacePath);
-  if (!resolvedWorkspace) return;
-
-  const config = await getWorkspaceAutomationConfig(resolvedWorkspace);
-  if (!config.autoFixOnCIFailure) return;
-
-  const prNumber = await getPRNumberByHeadBranch(repo, headBranch);
-  if (prNumber == null) return;
-
-  const workflowId = workflowIdDeterministic('build-and-fix', repo.replace(/\//g, '-'), prNumber);
-  try {
-    const result = await startTemporalWorkflowIfNotRunning({
-      workflow: buildAndFixWorkflow,
-      workflowId,
-      args: [{
-        repo,
-        issueNum: prNumber,
-        workspacePath: resolvedWorkspace,
-        isPR: true,
-      }],
-    });
-    if (result === 'already_running') {
-      logger.info('CI failure auto-fix skipped (workflow already running)', { repo, prNumber });
-    } else {
-      logger.info('CI failure auto-fix started', { repo, prNumber, workflowId });
-    }
-  } catch (err) {
-    logger.error('CI failure auto-fix start failed', {
-      repo,
-      prNumber,
-      error: err instanceof Error ? err.message : String(err),
-    });
-  }
+  await startBuildAndFixIfEligible(repo, headBranch, workspacePath);
 }

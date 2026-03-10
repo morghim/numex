@@ -6,7 +6,12 @@ import request from 'supertest';
 import express from 'express';
 import workspaceWebhookRoutes from '../workspace-webhook.routes.js';
 import { projectService } from '../../../services/project.service.js';
-import { verifyGitHubWebhook } from '../../../utils/webhook-verification.js';
+import { verifyAndParseWebhookBody } from '../../../utils/webhook-verification.js';
+
+vi.mock('../../../utils/webhook-verification.js', () => ({
+  verifyGitHubWebhook: vi.fn(),
+  verifyAndParseWebhookBody: vi.fn(),
+}));
 
 vi.mock('../../../services/project.service.js', () => ({
   projectService: {
@@ -20,10 +25,6 @@ vi.mock('../../../config/index.js', () => ({
 
 vi.mock('../../../utils/logger.js', () => ({
   logger: { http: vi.fn(), warn: vi.fn(), info: vi.fn(), error: vi.fn() },
-}));
-
-vi.mock('../../../utils/webhook-verification.js', () => ({
-  verifyGitHubWebhook: vi.fn(),
 }));
 
 vi.mock('../../../middleware/security.middleware.js', () => ({
@@ -51,6 +52,11 @@ vi.mock('../../../webhook/automation/route-handlers.js', () => ({
   registerAutomationHandlers: () => {},
 }));
 
+vi.mock('../../../webhook/automation/workspace-config.js', () => ({
+  getWorkspaceWebhookSecret: vi.fn().mockResolvedValue('test-secret'),
+  getWorkspaceAutomationConfig: vi.fn(),
+}));
+
 const mockProject = {
   project: {
     id: 'proj-1',
@@ -65,7 +71,17 @@ describe('Workspace-Webhook Routes', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(verifyGitHubWebhook).mockReturnValue(true);
+    vi.mocked(verifyAndParseWebhookBody).mockImplementation((req: any, _res: any) => {
+      if (req.body && Buffer.isBuffer(req.body)) {
+        try {
+          req.body = JSON.parse(req.body.toString('utf8'));
+        } catch {
+          req.body = {};
+        }
+        req.rawBody = req.body;
+      }
+      return true;
+    });
     app = express();
     app.use(express.json());
     app.use(express.raw({ type: '*/*' }));
@@ -93,7 +109,13 @@ describe('Workspace-Webhook Routes', () => {
 
   it('returns 401 when webhook signature is invalid', async () => {
     vi.mocked(projectService.getProjectByWorkspace).mockResolvedValue(mockProject);
-    vi.mocked(verifyGitHubWebhook).mockReturnValue(false);
+    vi.mocked(verifyAndParseWebhookBody).mockImplementation((_req: any, res: any) => {
+      res.status(401).json({
+        error: 'Invalid webhook signature',
+        message: 'Request signature does not match expected signature. Please verify GITHUB_WEBHOOK_SECRET is set correctly.',
+      });
+      return false;
+    });
 
     const res = await request(app)
       .post('/api/valid-ws/github/event')
@@ -104,7 +126,6 @@ describe('Workspace-Webhook Routes', () => {
       .expect(401);
 
     expect(res.body.error).toBe('Invalid webhook signature');
-    expect(res.body.message).toContain('does not match');
   });
 
   it('returns 400 when X-GitHub-Event header is missing', async () => {

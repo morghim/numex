@@ -8,7 +8,7 @@
 
 import { Router, Request, Response, NextFunction } from 'express';
 import { config } from '../../config/index.js';
-import { verifyGitHubWebhook } from '../../utils/webhook-verification.js';
+import { verifyAndParseWebhookBody } from '../../utils/webhook-verification.js';
 import { webhookRateLimit } from '../../middleware/security.middleware.js';
 import { projectService } from '../../services/project.service.js';
 import {
@@ -21,6 +21,7 @@ import {
 import type { GitHubIssue, GitHubComment, GitHubPullRequest, GitHubWebhookPayload } from '../../webhook/index.js';
 import { parseMentionCommand, isBotUser } from '../../webhook/utils/webhook.helpers.js';
 import { logger } from '../../utils/logger.js';
+import { toErrorMessage } from '../../utils/errors.js';
 import * as path from 'path';
 import { GitHubEventAutomationRegistry } from '../../webhook/automation/registry.js';
 import { registerAutomationHandlers } from '../../webhook/automation/route-handlers.js';
@@ -144,8 +145,8 @@ async function validateWorkspace(
   } catch (error: unknown) {
     logger.error('❌ Error validating workspace', {
       workspace: sanitizedName,
-      error: (error as Error).message,
-      stack: (error as Error).stack,
+      error: toErrorMessage(error),
+      stack: error instanceof Error ? error.stack : undefined,
     });
     res.status(500).json({
       error: 'Workspace validation failed',
@@ -155,71 +156,28 @@ async function validateWorkspace(
 }
 
 /**
- * Webhook signature verification middleware
- * Must be applied after raw body parsing
+ * Webhook signature verification middleware (workspace-specific secret).
+ * Must be applied after validateWorkspace so req.workspaceContext is set.
  */
 async function verifyWebhookSignature(
   req: WorkspaceWebhookRequest,
   res: Response,
   next: NextFunction
 ): Promise<void> {
-  const signature = req.headers['x-hub-signature-256'] || req.headers['X-Hub-Signature-256'];
-  let rawBody = req.body; // This should be a Buffer from express.raw()
+  let rawBody = req.body;
 
-  // Handle case where Buffer was serialized to JSON (shouldn't happen, but be defensive)
+  // Handle case where Buffer was serialized to JSON (defensive)
   const rawObj = rawBody as unknown;
   if (rawObj && typeof rawObj === 'object' && !Buffer.isBuffer(rawObj) && (rawObj as { type?: string }).type === 'Buffer' && Array.isArray((rawObj as { data?: number[] }).data)) {
     logger.warn('⚠️ Buffer was serialized, reconstructing from JSON');
     rawBody = Buffer.from((rawObj as { data: number[] }).data);
   }
-
-  if (!rawBody || !Buffer.isBuffer(rawBody)) {
-    logger.error('❌ Webhook body is not a Buffer - middleware configuration error', {
-      bodyType: rawBody ? typeof rawBody : 'none',
-      isBuffer: Buffer.isBuffer(rawBody),
-      bodyValue: rawBody ? (typeof rawBody === 'object' ? JSON.stringify(rawBody).substring(0, 100) : String(rawBody).substring(0, 100)) : 'none',
-      constructor: rawBody ? rawBody.constructor?.name : 'none',
-    });
-    res.status(500).json({
-      error: 'Server configuration error',
-      message: 'Webhook body parsing failed',
-    });
-    return;
-  }
+  req.body = rawBody;
 
   const webhookSecret =
-    await getWorkspaceWebhookSecret(req.workspaceContext?.workspacePath) ??
-    config.githubWebhookSecret;
+    (await getWorkspaceWebhookSecret(req.workspaceContext?.workspacePath)) ?? config.githubWebhookSecret;
 
-  const isValid = verifyGitHubWebhook(rawBody, signature, webhookSecret);
-
-  if (!isValid) {
-    logger.error('❌ Webhook signature verification failed - rejecting request');
-    res.status(401).json({
-      error: 'Invalid webhook signature',
-      message: 'Request signature does not match expected signature',
-    });
-    return;
-  }
-
-  // Store raw body for potential re-use
-  req.rawBody = rawBody;
-
-  // Parse JSON body after verification
-  try {
-    req.body = JSON.parse(rawBody.toString('utf8'));
-  } catch (parseError: unknown) {
-    logger.error('❌ Failed to parse webhook body as JSON', {
-      error: (parseError as Error).message,
-      stack: (parseError as Error).stack,
-    });
-    res.status(400).json({
-      error: 'Invalid JSON payload',
-      message: 'Request body is not valid JSON',
-    });
-    return;
-  }
-
+  if (!verifyAndParseWebhookBody(req, res, webhookSecret)) return;
   next();
 }
 
@@ -694,8 +652,8 @@ router.post(
     } catch (error: unknown) {
       logger.error('❌ Error handling webhook', {
         workspace: req.workspaceContext?.workspaceName,
-        error: (error as Error).message,
-        stack: (error as Error).stack,
+        error: toErrorMessage(error),
+        stack: error instanceof Error ? error.stack : undefined,
       });
 
       if (!res.headersSent) {

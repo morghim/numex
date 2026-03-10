@@ -1,193 +1,43 @@
-# Testing Guide for OpenCode GitHub Bridge
+# Testing
 
-## Prerequisites
+## Goal
 
-1. **Bun Runtime**: Already installed at `/home/github/.bun/bin/bun`
-2. **OpenCode Server**: Should be running (detected at `http://localhost:8080`)
-3. **Dependencies**: Run `bun install` in project directory
+Tests must **cover 100% of the codebase** with **real cases** and **all tests must pass**.
 
-## Two Testing Methods
+## Commands
 
-### Method 1: Test Webhook Server (Simple) ✅
+- `npm run test` — watch mode
+- `npm run test:run` — single run, all tests
+- `npm run test:coverage` — run with coverage report (text, JSON, HTML in `coverage/`)
 
-This tests the standalone webhook server (`server.js`) that can be deployed separately.
+## Coverage
 
-#### Setup
-```bash
-# Install dependencies
-bun install
+- Current coverage is reported when you run `npm run test:coverage`.
+- Excluded from coverage: test files (`**/*.test.ts`, `**/*.spec.ts`, `**/__tests__/**`), setup files, scripts, config files.
+- To move toward 100%: add real-case tests for uncovered files, then enable `thresholds` in `vitest.config.ts` (e.g. `lines: 100`, `functions: 100`) and raise them as coverage improves.
 
-# Start the server
-bun run start
-# or
-node server.js
-```
+## Real-case tests added (refactor / new code)
 
-The server will listen on port **8081** (configured in `.env`)
+These cover the refactored and new modules with realistic scenarios:
 
-#### Test the Webhook
-```bash
-# Use the provided test script
-bash test_webhook.sh
+| Area | File | What’s covered |
+|------|------|-----------------|
+| Webhook verification | `src/utils/__tests__/webhook-verification.test.ts` | `verifyAndParseWebhookBody`: body not Buffer (500), invalid signature (401), invalid JSON (400), valid Buffer + JSON (200), header case |
+| Domain validation | `src/domain/__tests__/validation.test.ts` | `validateTodoTitle`, `isValidTodoStatus`, `isValidTodoPriority` (valid/invalid, bullets, ellipsis, placeholders) |
+| Domain todo types | `src/domain/__tests__/todo-types.test.ts` | `TODO_STATUSES`, `TODO_PRIORITIES` |
+| Workspace resolver | `src/adapters/__tests__/WorkspaceResolverAdapter.test.ts` | Override vs repo lookup, project found/missing, singleton (mocked `projectService`) |
+| Errors | `src/utils/__tests__/errors.test.ts` | `toErrorMessage`, `toError`, `execErrorDetails` (existing) |
 
-# Or manually with curl
-curl -X POST "http://localhost:8081/github/event" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "repository": "test-owner/test-repo",
-    "issueNumber": 1,
-    "comment": "/opencode run echo hello"
-  }'
-```
+## Workspace webhook routes
 
-**Expected Response:**
-```json
-{"status":"accepted"}
-```
+`src/api/routes/__tests__/workspace-webhook.routes.test.ts` mocks `verifyAndParseWebhookBody` and `getWorkspaceWebhookSecret` so route tests pass without hitting real verification or config.
 
-**Current Status:** ✅ **FULLY WORKING!** All issues resolved.
+## Enforcing 100% coverage
 
-**Fixed:** Chat timeout issue resolved by using the correct API endpoint (`/session/:id/message` instead of `/session/:id/chat`). See `FINAL_FIX.md` for details.
-
----
-
-### Method 2: Test GitHub Actions Mode (Complex) ⚠️
-
-This tests the main `index.ts` which runs as a GitHub Action.
-
-#### Requirements
-- OpenCode CLI must be installed and in PATH
-- Valid GitHub token (PAT with repo scope)
-- Mock event context
-
-#### Setup
-```bash
-# Set required environment variables
-export MODEL="openai/gpt-4o"
-export MOCK_TOKEN="your_github_token_here"
-
-# Run the test script
-bash test_run.sh
-```
-
-**Current Status:** ✅ OpenCode CLI is available and PATH is configured in test_run.sh
-
----
-
-## Test Scripts Overview
-
-### Basic Tests
-
-#### `test_webhook.sh`
-- Tests the webhook server endpoint
-- Sends a mock GitHub webhook event
-- Quick validation of server responsiveness
-
-#### `test_run.sh`
-- Tests the full GitHub Actions workflow
-- Requires OpenCode CLI (automatically adds to PATH)
-- Simulates issue comment event
-
-#### `test_sdk_connection.js`
-- Basic SDK connectivity test
-- Lists sessions and creates/deletes a test session
-- Good for validating OpenCode server connection
-
-#### `debug_chat.js`
-- Tests direct chat functionality
-- Creates session and sends a message
-- Useful for debugging SDK interactions
-
-### Advanced Diagnostic Tests
-
-#### `test_opencode_direct.js` ⭐ **Recommended**
-- Comprehensive 7-test suite
-- Tests all SDK operations
-- Identifies which operations work and which fail
-- Run with: `bun test_opencode_direct.js`
-
-#### `test_opencode_raw.js`
-- API endpoint discovery tool
-- Explores different URL patterns
-- Useful for debugging API structure
-
-#### `test_opencode_http.js`
-- Low-level HTTP testing
-- Bypasses SDK to test raw endpoints
-- Helps diagnose protocol issues
-
-#### `test_opencode_chat_final.js`
-- Focused chat functionality test
-- Uses correct endpoint paths
-- Includes timeout handling
-
----
-
-## Current Test Results
-
-### ✅ Working
-- Server starts successfully on port 8081
-- Webhook endpoint accepts POST requests
-- Session creation works
-- SDK connection is functional
-
-### ⚠️ Issues Found
-1. **Chat timeout in server.js**: Missing `providerID` and `modelID` in chat request
-2. **OpenCode CLI not in PATH**: Cannot test full GitHub Actions workflow
-3. **Port 8081 was occupied**: Had to restart server (now resolved)
-
-### 🔧 Fixes Applied
-1. Added missing `isScheduleEvent()` function in `index.ts` (line 357)
-2. Updated `debug_chat.js` to use correct port 8081
-3. Killed stale server process occupying port 8081
-
----
-
-## Quick Test Commands
-
-```bash
-# Test webhook server is running
-curl http://localhost:8081/github/event
-
-# Test OpenCode server is running
-curl http://localhost:8080/
-
-# Check if server is listening
-lsof -i :8081
-
-# View server logs (if running in background)
-tail -f server_output.log
-
-# Test SDK connection
-bun run test_sdk_connection.js
-
-# Send test webhook
-bash test_webhook.sh
-```
-
----
-
-## Recommended Next Steps
-
-1. **Fix server.js chat timeout** by adding model configuration
-2. **Add error handling** for missing model configuration
-3. **Add unit tests** using a testing framework
-4. **Add integration tests** with mock OpenCode server
-5. **Document deployment** process for production use
-
----
-
-## Environment Variables Reference
-
-### For server.js
-- `PORT`: Server port (default: 8081)
-- `OPENCODE_SERVER_URL`: OpenCode server URL (default: http://localhost:8080)
-- `GITHUB_TOKEN`: GitHub PAT for posting comments
-
-### For index.ts (GitHub Actions)
-- `MODEL`: AI model in format `provider/model` (e.g., `openai/gpt-4o`)
-- `AGENT`: Optional agent name
-- `SHARE`: Enable session sharing (true/false)
-- `TOKEN`: Optional GitHub token (bypasses OIDC)
-- `MOCK_EVENT`: JSON event for local testing
-- `MOCK_TOKEN`: Token for local testing
+1. Add tests for all uncovered branches and files (prioritize ports, adapters, domain, then services and handlers).
+2. In `vitest.config.ts` under `coverage`, set for example:
+   - `lines: 100`
+   - `functions: 100`
+   - `statements: 100`
+   - `branches: 100`
+3. Run `npm run test:coverage` and fix any failing thresholds by adding or adjusting tests.

@@ -3,10 +3,10 @@
  * Formatters for console output
  */
 
-/** Normalize unknown error to a string message for display. */
-export function toErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
+import { toErrorMessage as toErrorMessageImpl } from '../../utils/errors.js';
+
+/** Re-export shared error normalization for CLI display. */
+export const toErrorMessage = toErrorMessageImpl;
 
 export function formatTable(data: Record<string, unknown>[], columns: string[]): void {
   if (data.length === 0) {

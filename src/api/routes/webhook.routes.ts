@@ -4,9 +4,10 @@
  */
 
 import { logger } from '../../utils/logger.js';
+import { toErrorMessage } from '../../utils/errors.js';
 import { Router, Request, Response, NextFunction } from 'express';
 import { config } from '../../config/index.js';
-import { verifyGitHubWebhook } from '../../utils/webhook-verification.js';
+import { verifyAndParseWebhookBody } from '../../utils/webhook-verification.js';
 import { webhookRateLimit } from '../../middleware/security.middleware.js';
 import {
   startAgentWorkflowForIssue,
@@ -41,57 +42,13 @@ webhookRegistry.register('issues', handleIssueEvent);
 webhookRegistry.register('issue_comment', handleIssueCommentEvent);
 registerAutomationHandlers(webhookRegistry);
 
-/**
- * Webhook signature verification middleware
- * Must be applied before body parsing
- */
+/** Webhook signature verification and body parse; uses global webhook secret. */
 function verifyWebhookSignature(
   req: Request & { rawBody?: Buffer },
   res: Response,
   next: NextFunction
 ): void {
-  const signature = req.headers['x-hub-signature-256'] || req.headers['X-Hub-Signature-256'];
-  const rawBody = req.body; // This is a Buffer from express.raw()
-
-  if (!rawBody || !Buffer.isBuffer(rawBody)) {
-    logger.error('❌ Webhook body is not a Buffer - middleware configuration error');
-    res.status(500).json({
-      error: 'Server configuration error',
-      message: 'Webhook body parsing failed',
-    });
-    return;
-  }
-
-  const isValid = verifyGitHubWebhook(
-    rawBody,
-    signature,
-    config.githubWebhookSecret
-  );
-
-  if (!isValid) {
-    logger.error('❌ Webhook signature verification failed - rejecting request');
-    res.status(401).json({
-      error: 'Invalid webhook signature',
-      message: 'Request signature does not match expected signature. Please verify GITHUB_WEBHOOK_SECRET is set correctly.',
-    });
-    return;
-  }
-
-  // Store raw body for potential re-use
-  req.rawBody = rawBody;
-
-  // Parse JSON body after verification
-  try {
-    req.body = JSON.parse(rawBody.toString('utf8'));
-  } catch (parseError: unknown) {
-    logger.error('❌ Failed to parse webhook body as JSON:', parseError);
-    res.status(400).json({
-      error: 'Invalid JSON payload',
-      message: 'Request body is not valid JSON',
-    });
-    return;
-  }
-
+  if (!verifyAndParseWebhookBody(req, res, config.githubWebhookSecret)) return;
   next();
 }
 
@@ -433,7 +390,7 @@ router.post(
       if (!res.headersSent) {
         res.status(500).json({
           error: 'Internal server error',
-          message: process.env.NODE_ENV === 'development' ? (error as Error).message : 'An error occurred processing the webhook',
+          message: process.env.NODE_ENV === 'development' ? toErrorMessage(error) : 'An error occurred processing the webhook',
         });
       }
     }
