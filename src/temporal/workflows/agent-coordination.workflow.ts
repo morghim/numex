@@ -587,7 +587,7 @@ export async function agentCoordinationWorkflow(
     }
 
     // Add workspace instructions: full block for new session, short reference when resuming (saves tokens).
-    enhancedPrompt = `${enhancedPrompt}${sessionIsNew ? buildWorkspaceInstructions(agentWorkspacePath) : buildWorkspaceInstructionsResuming(agentWorkspacePath)}`;
+    enhancedPrompt = `${enhancedPrompt}${sessionIsNew ? buildWorkspaceInstructions(agentWorkspacePath, input.workspacePath) : buildWorkspaceInstructionsResuming(agentWorkspacePath)}`;
 
     workspaceLabel = agentWorkspacePath.split('/').pop() || agentWorkspacePath;
     if (githubRepo && githubIssueNumber) {

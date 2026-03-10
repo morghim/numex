@@ -222,7 +222,8 @@ export function buildWorkflowGuidanceLines(
   return lines;
 }
 
-export function buildWorkspaceInstructions(agentWorkspacePath: string): string {
+export function buildWorkspaceInstructions(agentWorkspacePath: string, todoWorkspacePath?: string): string {
+  const effectiveTodoWorkspacePath = todoWorkspacePath ?? agentWorkspacePath;
   return `\n\n=== CRITICAL: WORKSPACE RULES ===
 
 **Your workspace: \`${agentWorkspacePath}\`**
@@ -241,7 +242,7 @@ All your work happens here:
 
 Your current working directory is already set to this path. Do not \`cd\` out of it.
 
-**Database/MCP operations:** The MCP todo server is pre-configured to use the correct database automatically. You do NOT need a separate path for database operations — just use the MCP tools normally.
+**Todo MCP:** For todo MCP tools, always pass \`workspace_path\`: \`${effectiveTodoWorkspacePath}\`. When working on shared workflow todos, the \`listId\` is the workflow \`taskId\`.
 
 **Knowledge-base MCP:** For kb_list, kb_search, kb_semantic_search, kb_show, kb_delete, and kb_update, always pass \`workspace_path\`: \`${agentWorkspacePath}\`.`;
 }

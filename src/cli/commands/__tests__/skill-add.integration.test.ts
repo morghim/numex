@@ -4,20 +4,21 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process';
 import { mkdtempSync, readdirSync, existsSync, rmSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
 
-const CLI_ENTRY = join(process.cwd(), 'src/cli/index.ts');
+const REPO_ROOT = process.cwd();
+const CLI_ENTRY = join(REPO_ROOT, 'src/cli/index.ts');
+const TSX_CLI = join(REPO_ROOT, 'node_modules', 'tsx', 'dist', 'cli.mjs');
 const SKILL_ADD_DRY_URL = 'https://raw.githubusercontent.com/node-fetch/node-fetch/main/README.md';
 
 function runCli(args: string[], options?: { timeout?: number; cwd?: string }): string {
-  const cmd = `npx tsx ${CLI_ENTRY} ${args.join(' ')}`;
-  return execSync(cmd, {
+  return execFileSync(process.execPath, [TSX_CLI, CLI_ENTRY, ...args], {
     encoding: 'utf-8',
     timeout: options?.timeout ?? 20000,
-    cwd: options?.cwd ?? process.cwd(),
+    cwd: options?.cwd ?? REPO_ROOT,
   });
 }
 

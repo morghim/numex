@@ -9,10 +9,29 @@ import { countTokens } from './token-budget.js';
 /** Sentinel substring used to detect that MCP todo instructions are already present. */
 const MCP_TODO_SENTINEL = 'MCP Todo Server Integration';
 
+export interface MCPTodoInstructionOptions {
+  workspacePath?: string;
+  taskId?: string;
+}
+
 /**
  * Get MCP todo instructions for agent
  */
-export function getMCPTodoInstructions(): string {
+export function getMCPTodoInstructions(options?: MCPTodoInstructionOptions): string {
+  const guidance: string[] = [];
+
+  if (options?.workspacePath) {
+    guidance.push(
+      `- For all todo MCP tool calls, pass \`workspace_path\`: \`${options.workspacePath}\`.`
+    );
+  }
+
+  if (options?.taskId) {
+    guidance.push(
+      `- When you need the current shared todo list, use \`listId\`: \`${options.taskId}\` (Numex maps list IDs to task IDs).`
+    );
+  }
+
   return `
 ## MCP Todo Server Integration
 
@@ -38,6 +57,7 @@ You have access to a todo management system via the MCP server named "todo". Use
 - Mark todos as completed when finished
 - Create new todos for any additional work discovered
 - Mark todos as blocked if dependencies prevent progress
+${guidance.length > 0 ? `\n### Workspace Routing:\n${guidance.join('\n')}\n` : ''}
 
 ### Example Usage:
 - List todos: Use MCP todo server to get current todos
@@ -98,6 +118,10 @@ export function getTodoSummary(todos: Todo[]): string {
 export interface EnhancePromptWithMCPTodoOptions {
   /** When true (e.g. resuming a session), skip long static MCP instructions to save tokens. */
   resumingSession?: boolean;
+  /** Workspace path to use for todo MCP calls. */
+  workspacePath?: string;
+  /** Shared todo list ID / taskId when one already exists. */
+  taskId?: string;
 }
 
 /**
@@ -116,7 +140,7 @@ export function enhancePromptWithMCPTodo(
   const parts: string[] = [basePrompt];
 
   if (!skipStatic) {
-    parts.push(getMCPTodoInstructions());
+    parts.push(getMCPTodoInstructions(options));
   }
 
   // Add todo summary if todos provided (always useful for context)
@@ -125,6 +149,9 @@ export function enhancePromptWithMCPTodo(
     parts.push(
       '\n**Current Focus**: Work on the todos listed above. Use the MCP todo server to update their status as you progress.'
     );
+    if (options?.taskId) {
+      parts.push(`\n**Shared Todo List ID**: \`${options.taskId}\``);
+    }
   } else if (!skipStatic) {
     parts.push(
       '\n**Note**: No todos are currently available. You can create new todos using the MCP todo server as you identify work items.'

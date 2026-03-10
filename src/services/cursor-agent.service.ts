@@ -324,19 +324,31 @@ export class CursorAgentService {
         const todos = await todoService.getTodosByTask(todoDbPath, options.taskId);
         if (hasGitHubMCP) {
           // Prompt already has GitHub MCP, append TODO MCP instead of replacing
-          const todoInstructions = enhancePromptWithMCPTodo('', todos, { resumingSession: isResuming });
+          const todoInstructions = enhancePromptWithMCPTodo('', todos, {
+            resumingSession: isResuming,
+            workspacePath: todoDbPath,
+            taskId: options.taskId,
+          });
           // Extract just the MCP instructions part (skip the empty base prompt)
           const todoMCPPart = todoInstructions.replace(/^## MCP Todo Server Integration/, '## Additional: MCP Todo Server Integration');
           enhancedPrompt = `${enhancedPrompt}\n\n${todoMCPPart}`;
           logger.info(`ℹ️  Prompt has GitHub MCP, appending TODO MCP instructions`);
         } else {
-          enhancedPrompt = enhancePromptWithMCPTodo(enhancedPrompt, todos, { resumingSession: isResuming });
+          enhancedPrompt = enhancePromptWithMCPTodo(enhancedPrompt, todos, {
+            resumingSession: isResuming,
+            workspacePath: todoDbPath,
+            taskId: options.taskId,
+          });
         }
       } catch (error: any) {
         // If todo loading fails, still enhance with MCP instructions (without todos)
         logger.warn(`Failed to load todos for task ${options.taskId}: ${error.message}`);
         if (!hasGitHubMCP) {
-          enhancedPrompt = enhancePromptWithMCPTodo(enhancedPrompt, undefined, { resumingSession: isResuming });
+          enhancedPrompt = enhancePromptWithMCPTodo(enhancedPrompt, undefined, {
+            resumingSession: isResuming,
+            workspacePath: todoDbPath,
+            taskId: options.taskId,
+          });
         } else {
           logger.info(`ℹ️  Prompt has GitHub MCP, skipping TODO MCP enhancement`);
         }
@@ -344,7 +356,10 @@ export class CursorAgentService {
     } else {
       // Only enhance with TODO MCP if prompt doesn't already have GitHub MCP
       if (!hasGitHubMCP) {
-        enhancedPrompt = enhancePromptWithMCPTodo(enhancedPrompt, undefined, { resumingSession: isResuming });
+        enhancedPrompt = enhancePromptWithMCPTodo(enhancedPrompt, undefined, {
+          resumingSession: isResuming,
+          workspacePath: todoDbPath,
+        });
       } else {
         logger.info(`ℹ️  Prompt already has GitHub MCP instructions, preserving them`);
       }

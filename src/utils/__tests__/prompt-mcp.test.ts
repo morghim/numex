@@ -50,6 +50,18 @@ describe('MCP Prompt Enhancement Utilities', () => {
 
       expect(instructions).toContain('Example Usage');
     });
+
+    it('should include workspace routing guidance when provided', () => {
+      const instructions = getMCPTodoInstructions({
+        workspacePath: '/workspaces/project-a',
+        taskId: 'task-123',
+      });
+
+      expect(instructions).toContain('workspace_path');
+      expect(instructions).toContain('/workspaces/project-a');
+      expect(instructions).toContain('listId');
+      expect(instructions).toContain('task-123');
+    });
   });
 
   describe('getTodoSummary', () => {
@@ -256,6 +268,20 @@ describe('MCP Prompt Enhancement Utilities', () => {
       const enhanced = enhancePromptWithMCPTodo(basePrompt, undefined, { resumingSession: true });
 
       expect(enhanced).toBe(basePrompt);
+    });
+
+    it('should include workspace routing and shared task id guidance', () => {
+      const basePrompt = 'Implement the change';
+      const todos = [{ id: '1', title: 'Task', status: 'pending', priority: 'high' }] as any;
+      const enhanced = enhancePromptWithMCPTodo(basePrompt, todos, {
+        workspacePath: '/workspaces/project-a',
+        taskId: 'task-123',
+      });
+
+      expect(enhanced).toContain('workspace_path');
+      expect(enhanced).toContain('/workspaces/project-a');
+      expect(enhanced).toContain('Shared Todo List ID');
+      expect(enhanced).toContain('task-123');
     });
   });
 

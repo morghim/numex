@@ -164,23 +164,38 @@ export class OpencodeAgentService {
       try {
         const todos = await todoService.getTodosByTask(todoDbPath, options.taskId);
         if (hasGitHubMCP) {
-          const todoInstructions = enhancePromptWithMCPTodo('', todos, { resumingSession: isResuming });
+          const todoInstructions = enhancePromptWithMCPTodo('', todos, {
+            resumingSession: isResuming,
+            workspacePath: todoDbPath,
+            taskId: options.taskId,
+          });
           const todoMCPPart = todoInstructions.replace(
             /^## MCP Todo Server Integration/,
             '## Additional: MCP Todo Server Integration'
           );
           enhancedPrompt = `${enhancedPrompt}\n\n${todoMCPPart}`;
         } else {
-          enhancedPrompt = enhancePromptWithMCPTodo(enhancedPrompt, todos, { resumingSession: isResuming });
+          enhancedPrompt = enhancePromptWithMCPTodo(enhancedPrompt, todos, {
+            resumingSession: isResuming,
+            workspacePath: todoDbPath,
+            taskId: options.taskId,
+          });
         }
       } catch (error: any) {
         logger.warn(`Failed to load todos for task ${options.taskId}: ${error.message}`);
         if (!hasGitHubMCP) {
-          enhancedPrompt = enhancePromptWithMCPTodo(enhancedPrompt, undefined, { resumingSession: isResuming });
+          enhancedPrompt = enhancePromptWithMCPTodo(enhancedPrompt, undefined, {
+            resumingSession: isResuming,
+            workspacePath: todoDbPath,
+            taskId: options.taskId,
+          });
         }
       }
     } else if (!hasGitHubMCP) {
-      enhancedPrompt = enhancePromptWithMCPTodo(enhancedPrompt, undefined, { resumingSession: isResuming });
+      enhancedPrompt = enhancePromptWithMCPTodo(enhancedPrompt, undefined, {
+        resumingSession: isResuming,
+        workspacePath: todoDbPath,
+      });
     }
 
     const modelToUse =

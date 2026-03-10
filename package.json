@@ -15,6 +15,7 @@
     "cli": "tsx src/cli/index.ts",
     "init": "tsx scripts/setup/init.ts",
     "cleanup:snapshots": "tsx scripts/dev/cleanup-old-snapshots.ts",
+    "mcp:todo": "tsx scripts/mcp-servers/todo-server.ts",
     "mcp:kb": "tsx scripts/mcp-servers/kb-server.ts",
     "mcp:designer": "tsx scripts/mcp-servers/designer-server.ts",
     "docker:cursor": "docker build -f Dockerfile.cursur -t ghcr.io/morghim/numex-cursor-cli:latest .",

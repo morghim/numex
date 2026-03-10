@@ -14,10 +14,14 @@
       ]
     },
     "todo": {
+      "type": "stdio",
+      "command": "npm",
       "args": [
-        "task-list-mcp@latest"
-      ],
-      "command": "npx"
+        "--prefix",
+        "/app",
+        "run",
+        "mcp:todo"
+      ]
     },
     "github": {
       "url": "https://api.githubcopilot.com/mcp/",

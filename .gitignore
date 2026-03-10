@@ -48,3 +48,4 @@ coverage/opencode-github-bridge/
 coverage/
 coverage/coverage-final.json
 .cursur/projects/
+local_cache/

@@ -139,12 +139,12 @@ async function handlePullRequestEvent(
 
   // Process asynchronously: resolve workspace for global webhook so automation can run
   (async () => {
-    const workspacePath = (await projectService.getProjectByGithubRepo(repo))?.project.workspacePath ?? undefined;
     const prNumber = (pull_request as GitHubPullRequest).number;
     const act = action || 'unknown';
-    handlePullRequest(repo, pull_request as GitHubPullRequest, act, workspacePath).catch((err: Error) => {
+    handlePullRequest(repo, pull_request as GitHubPullRequest, act).catch((err: Error) => {
       logger.error('❌ Unhandled error in handlePullRequest:', err);
     });
+    const workspacePath = (await projectService.getProjectByGithubRepo(repo))?.project.workspacePath ?? undefined;
     if (workspacePath) {
       maybeStartAutoPRReview(repo, prNumber, act, workspacePath).catch((err: Error) => {
         logger.error('❌ Unhandled error in maybeStartAutoPRReview', { error: err.message });
