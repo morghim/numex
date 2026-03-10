@@ -19,9 +19,10 @@ export async function handleIssueComment(
   providedWorkspacePath?: string
 ): Promise<void> {
   const sessionManager = container.sessionManager;
-  const workspaceSnapshot = container.workspaceSnapshot;
+  const defaultWorkspaceSnapshot = container.workspaceSnapshot;
   const githubService = container.github;
   const agentService = container.agentProcess;
+  const projectService = 'projectService' in container ? container.projectService : undefined;
 
   logger.info(`Received comment event for ${repo}#${issueNum}`, {
     author: comment?.user?.login,
@@ -113,7 +114,19 @@ export async function handleIssueComment(
       logger.debug(`No session found for ${repo}#${issueNum}. Starting fresh.`);
     }
 
-    // Always run agent work in a snapshot workspace
+    let baseWorkspacePath = providedWorkspacePath || null;
+    if (!baseWorkspacePath && projectService?.getProjectByGithubRepo) {
+      const project = await projectService.getProjectByGithubRepo(repo);
+      baseWorkspacePath = project?.project.workspacePath || null;
+    }
+    let workspaceSnapshot = defaultWorkspaceSnapshot;
+    if (baseWorkspacePath) {
+      const { WorkspaceSnapshotService } = await import('../../services/workspace-snapshot.js');
+      workspaceSnapshot = new WorkspaceSnapshotService(undefined, baseWorkspacePath);
+    }
+
+    // Prefer an explicitly supplied workspace (used by tests/custom callers), otherwise reuse
+    // the session snapshot, and finally create a temporary snapshot from the resolved base repo.
     let workspacePath = providedWorkspacePath || sessionInfo?.snapshotWorkspacePath || null;
     if (!workspacePath) {
       logger.debug('No snapshot found; creating a temporary snapshot...');

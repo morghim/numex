@@ -4,7 +4,7 @@
  */
 
 import { promises as fs } from 'fs';
-import { join } from 'path';
+import { dirname, join, resolve } from 'path';
 import { execCommand, escapeShell } from '../utils/shell.js';
 import { getSnapshotPath } from '../utils/paths.js';
 import { config } from '../config/index.js';
@@ -66,37 +66,55 @@ async function fixGitRepositoryPermissions(repoPath: string): Promise<void> {
  * Checks if the given path is a git repository, if not, tries common locations
  */
 async function findGitRepository(basePath: string): Promise<string> {
-  // Check if basePath is a git repository
-  try {
-    await execCommand(`git -C ${escapeShell(basePath)} rev-parse --git-dir`, { cwd: basePath });
-    // Fix permissions when we find the repository
-    await fixGitRepositoryPermissions(basePath);
-    return basePath;
-  } catch {
-    // Not a git repository, try common locations
-    const possiblePaths = [
-      join(process.env.WORKSPACES_DIR || '/workspaces', 'numrh-development-platform'),
-      '/workspaces/numrh-development-platform',
-      '/app/workspaces/numrh-development-platform',
-    ];
+  const tryRepo = async (candidate: string): Promise<string | null> => {
+    try {
+      await fs.access(candidate);
+      await execCommand(`git -C ${escapeShell(candidate)} rev-parse --git-dir`, { cwd: candidate });
+      await fixGitRepositoryPermissions(candidate);
+      return candidate;
+    } catch {
+      return null;
+    }
+  };
 
-    for (const possiblePath of possiblePaths) {
-      try {
-        await fs.access(possiblePath);
-        await execCommand(`git -C ${escapeShell(possiblePath)} rev-parse --git-dir`, { cwd: possiblePath });
-        logger.info(`✅ Found git repository at: ${possiblePath}`);
-        // Fix permissions when we find the repository
-        await fixGitRepositoryPermissions(possiblePath);
-        return possiblePath;
-      } catch {
-        // Continue to next path
+  // Check if basePath is a git repository
+  const resolvedBasePath = resolve(basePath);
+  const directHit = await tryRepo(resolvedBasePath);
+  if (directHit) {
+    return directHit;
+  }
+
+  // Search parent directories first. This handles callers passing nested paths.
+  let current = dirname(resolvedBasePath);
+  while (current && current !== dirname(current)) {
+    const parentHit = await tryRepo(current);
+    if (parentHit) {
+      logger.info(`✅ Found git repository in parent path: ${parentHit}`);
+      return parentHit;
+    }
+    current = dirname(current);
+  }
+
+  // Finally scan the configured workspaces directory generically instead of relying on repo-specific names.
+  const workspacesDir = process.env.WORKSPACES_DIR || '/workspaces';
+  try {
+    const entries = await fs.readdir(workspacesDir, { withFileTypes: true });
+    for (const entry of entries) {
+      if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
+      const candidate = join(workspacesDir, entry.name);
+      const workspaceHit = await tryRepo(candidate);
+      if (workspaceHit) {
+        logger.info(`✅ Found git repository in workspaces directory: ${workspaceHit}`);
+        return workspaceHit;
       }
     }
-
-    // If none found, return original path (will fail later with better error message)
-    logger.warn(`⚠️  Could not find git repository. Using base path: ${basePath}`);
-    return basePath;
+  } catch {
+    // Ignore directory scan failures — we'll return the original path below.
   }
+
+  // If none found, return original path (will fail later with better error message)
+  logger.warn(`⚠️  Could not find git repository. Using base path: ${resolvedBasePath}`);
+  return resolvedBasePath;
 }
 
 /**

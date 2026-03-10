@@ -159,7 +159,7 @@ export async function updateIssueStatus(input: {
     }
     
     // Get project items to find the item ID
-    const items = await githubCLI.listProjectItems(project.id);
+    const items = await githubCLI.listProjectItems(projectNumber.toString(), projectOwner);
     const item = items.find(i => {
       const content = i.content as Record<string, unknown> | null;
       return content?.number === input.issueNumber;
@@ -167,7 +167,7 @@ export async function updateIssueStatus(input: {
     
     if (item) {
       // Update status field
-      await githubCLI.setItemStatus(project.id, item.id, input.status);
+      await githubCLI.setItemStatus(projectNumber.toString(), item.id, input.status, projectOwner);
       logger.info(`✅ Updated issue #${input.issueNumber} status to ${input.status}`);
     } else {
       logger.warn(`⚠️  Item not found in project for issue #${input.issueNumber}`);
@@ -178,13 +178,13 @@ export async function updateIssueStatus(input: {
         logger.info(`✅ Added issue #${input.issueNumber} to project`);
         
         // Try again to update status
-        const itemsAfter = await githubCLI.listProjectItems(project.id);
+        const itemsAfter = await githubCLI.listProjectItems(projectNumber.toString(), projectOwner);
         const itemAfter = itemsAfter.find(i => {
           const content = i.content as Record<string, unknown> | null;
           return content?.number === input.issueNumber;
         });
         if (itemAfter) {
-          await githubCLI.setItemStatus(project.id, itemAfter.id, input.status);
+          await githubCLI.setItemStatus(projectNumber.toString(), itemAfter.id, input.status, projectOwner);
         }
       } catch (addError: unknown) {
         logger.warn(`Could not add issue to project: ${(addError as Error).message}`);

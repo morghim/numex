@@ -101,8 +101,8 @@ describe('Workspace Path Utilities', () => {
 
       it('should preserve explicit /workspaces path even when WORKSPACE_PATH is set', () => {
         process.env.WORKSPACE_PATH = '/override';
-        const result = mapWorkspacePath('/workspaces/numrh-platform');
-        expect(result).toBe('/workspaces/numrh-platform');
+        const result = mapWorkspacePath('/workspaces/project-a');
+        expect(result).toBe('/workspaces/project-a');
       });
 
       it('should preserve explicit WORKSPACES_DIR path when WORKSPACE_PATH is set', () => {
@@ -114,7 +114,7 @@ describe('Workspace Path Utilities', () => {
 
       it('should override any other mapping when WORKSPACE_PATH is set', () => {
         process.env.WORKSPACE_PATH = '/override';
-        const result = mapWorkspacePath('/home/github/numrh-platform');
+        const result = mapWorkspacePath('/home/github/project-a');
         expect(result).toBe('/override');
       });
     });
@@ -134,7 +134,7 @@ describe('Workspace Path Utilities', () => {
       });
 
       it('should not apply mappings on host', () => {
-        const path = '/home/github/numrh-platform';
+        const path = '/home/github/project-a';
         const result = mapWorkspacePath(path);
         expect(result).toBe(path);
       });
@@ -144,21 +144,22 @@ describe('Workspace Path Utilities', () => {
       beforeEach(() => {
         // Simulate Docker environment with .dockerenv file
         vi.mocked(existsSync).mockReturnValue(true);
+        process.env.WORKSPACES_DIR = '/workspaces';
       });
 
-      it('should map old numrh-platform path to /workspace', () => {
-        const result = mapWorkspacePath('/home/github/numrh-platform');
-        expect(result).toBe('/workspace');
+      it('should preserve explicit container workspace path', () => {
+        const result = mapWorkspacePath('/workspaces/project-a');
+        expect(result).toBe('/workspaces/project-a');
       });
 
-      it('should map numrh-platform path with full path', () => {
-        const result = mapWorkspacePath('/home/github/opencode-github-bridge/workspaces/numrh-platform');
-        expect(result).toBe('/workspace');
+      it('should map local workspaces directory into configured workspaces dir', () => {
+        const result = mapWorkspacePath(path.join(process.cwd(), 'workspaces', 'project-a'));
+        expect(result).toBe('/workspaces/project-a');
       });
 
-      it('should map relative workspaces path', () => {
-        const result = mapWorkspacePath('workspaces/numrh-platform/src');
-        expect(result).toBe('/workspace');
+      it('should map host path containing workspaces segment to configured workspaces dir', () => {
+        const result = mapWorkspacePath('/tmp/some-parent/workspaces/project-a/src');
+        expect(result).toBe('/workspaces/project-a');
       });
 
       it('should return original path when no mapping matches', () => {
@@ -167,14 +168,9 @@ describe('Workspace Path Utilities', () => {
         expect(result).toBe(unmappedPath);
       });
 
-      it('should handle paths containing numrh-platform in the middle', () => {
-        const result = mapWorkspacePath('/home/github/opencode-github-bridge/workspaces/numrh-platform/file.ts');
-        expect(result).toBe('/workspace');
-      });
-
-      it('should handle exact string match for old path', () => {
-        const result = mapWorkspacePath('/home/github/numrh-platform');
-        expect(result).toBe('/workspace');
+      it('should return original path when no generic workspace mapping can be inferred', () => {
+        const result = mapWorkspacePath('/tmp/standalone-project');
+        expect(result).toBe('/tmp/standalone-project');
       });
     });
 
@@ -191,13 +187,13 @@ describe('Workspace Path Utilities', () => {
       it('should handle relative paths without workspaces prefix', () => {
         const relativePath = './some/relative/path';
         const result = mapWorkspacePath(relativePath);
-        expect(result).toBe(relativePath);
+        expect(result).toBe('some/relative/path');
       });
 
-      it('should handle paths with multiple segments after numrh-platform', () => {
-        const complexPath = '/home/github/opencode-github-bridge/workspaces/numrh-platform/src/components/Button.tsx';
+      it('should map paths with multiple segments after workspace repo name', () => {
+        const complexPath = '/home/github/opencode-github-bridge/workspaces/project-a/src/components/Button.tsx';
         const result = mapWorkspacePath(complexPath);
-        expect(result).toBe('/workspace');
+        expect(result).toBe('/workspaces/project-a');
       });
     });
 
@@ -206,16 +202,17 @@ describe('Workspace Path Utilities', () => {
         process.env.WORKSPACE_PATH = '/priority/workspace';
         vi.mocked(existsSync).mockReturnValue(true); // Simulate Docker
 
-        const result = mapWorkspacePath('/home/github/numrh-platform');
+        const result = mapWorkspacePath('/home/github/project-a');
         expect(result).toBe('/priority/workspace');
       });
 
-      it('should apply Docker mappings when WORKSPACE_PATH is not set', () => {
+      it('should apply generic Docker mappings when WORKSPACE_PATH is not set', () => {
         delete process.env.WORKSPACE_PATH;
+        process.env.WORKSPACES_DIR = '/workspaces';
         vi.mocked(existsSync).mockReturnValue(true); // Simulate Docker
 
-        const result = mapWorkspacePath('/home/github/numrh-platform');
-        expect(result).toBe('/workspace');
+        const result = mapWorkspacePath(path.join(process.cwd(), 'workspaces', 'project-a'));
+        expect(result).toBe('/workspaces/project-a');
       });
     });
   });

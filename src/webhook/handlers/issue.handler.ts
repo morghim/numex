@@ -14,9 +14,15 @@ import type { GitHubIssue } from '../webhook.types.js';
 export async function handleIssueOpened(repo: string, issueNum: number, issue: GitHubIssue): Promise<void> {
   const config = container.config;
   const sessionManager = container.sessionManager;
-  const workspaceSnapshot = container.workspaceSnapshot;
+  const defaultWorkspaceSnapshot = container.workspaceSnapshot;
   const githubService = container.github;
   const agentService = container.agentProcess;
+  const projectService = container.projectService;
+
+  const project = await projectService.getProjectByGithubRepo(repo);
+  const workspaceSnapshot = project?.project.workspacePath
+    ? new (await import('../../services/workspace-snapshot.js')).WorkspaceSnapshotService(undefined, project.project.workspacePath)
+    : defaultWorkspaceSnapshot;
 
   logger.info(`Issue #${issueNum} opened. Initializing new Agent session...`, { repo, issueNum, title: issue.title });
 

@@ -6,6 +6,11 @@
 import * as path from 'path';
 import { existsSync, accessSync, constants } from 'fs';
 
+function normalizeDir(input: string | undefined): string | undefined {
+  if (!input) return undefined;
+  return path.normalize(input.replace(/\/+$/, ''));
+}
+
 /**
  * Resolve workspace path to a canonical absolute form.
  * Use before DB path construction and project lookup so relative vs absolute
@@ -37,76 +42,46 @@ export function mapWorkspacePath(workspacePath: string): string {
     return '';
   }
 
+  const normalizedInput = path.normalize(workspacePath);
+  const configuredWorkspacePath = normalizeDir(process.env.WORKSPACE_PATH);
+  const configuredWorkspacesDir = normalizeDir(process.env.WORKSPACES_DIR || '/workspaces');
+  const localWorkspacesDir = normalizeDir(path.join(process.cwd(), 'workspaces'));
+
   // If the path is already an explicit workspace directory path, preserve it.
   // This prevents accidentally collapsing "/workspaces/<repo>" into a global
   // WORKSPACE_PATH value (e.g. "/workspace" or "/workspaces").
-  const configuredWorkspacesDir = process.env.WORKSPACES_DIR?.replace(/\/+$/, '');
   const isExplicitWorkspacePath =
-    workspacePath.startsWith('/workspaces/') ||
-    (!!configuredWorkspacesDir && workspacePath.startsWith(`${configuredWorkspacesDir}/`));
+    normalizedInput.startsWith('/workspaces/') ||
+    (!!configuredWorkspacesDir && normalizedInput.startsWith(`${configuredWorkspacesDir}${path.sep}`));
   if (isExplicitWorkspacePath) {
-    return workspacePath;
-  }
-
-  // Fallback override: explicit workspace path from environment.
-  if (process.env.WORKSPACE_PATH) {
-    return process.env.WORKSPACE_PATH;
+    return normalizedInput;
   }
 
   // Only apply host->container mappings when actually running in a container
   if (!isDockerEnvironment()) {
-    return workspacePath;
+    return normalizedInput;
   }
 
-  // Legacy mapping used across older tests/data:
-  // any "numrh-platform" path in Docker should resolve to /workspace.
-  if (
-    workspacePath === '/home/github/numrh-platform' ||
-    workspacePath.includes('numrh-platform') ||
-    workspacePath.startsWith('workspaces/numrh-platform')
-  ) {
-    return '/workspace';
+  // Explicit single-workspace override wins for non-workspaces paths.
+  if (configuredWorkspacePath) {
+    return configuredWorkspacePath;
   }
-  
-  // Default Docker mapping for common workspace paths
-  // Map host workspace paths to /workspaces in Docker container (Docker volume)
-  // Backward compatibility: keep old path mappings so stored paths (e.g. snapshotWorkspacePath
-  // in sessions.json) from previous deployments still resolve correctly.
-  const workspaceMappings: Array<[string | RegExp, string]> = [
-    // Old path (for backward compatibility)
-    ['/home/github/numrh-platform', '/workspaces/numrh-development-platform'],
-    // Correct path: workspaces/numrh-development-platform
-    [/\/home\/github\/numrh-development-platform/, '/workspaces/numrh-development-platform'],
-    [/\/app\/workspaces\/numrh-development-platform/, '/workspaces/numrh-development-platform'],
-    // If path contains 'numrh-development-platform', map to /workspaces
-    [/numrh-development-platform/, '/workspaces/numrh-development-platform'],
-  ];
-  
-  // Check if path matches any mapping pattern
-  for (const [pattern, mappedPath] of workspaceMappings) {
-    if (typeof pattern === 'string') {
-      if (workspacePath === pattern || workspacePath.includes(pattern)) {
-        return mappedPath;
-      }
-    } else {
-      // RegExp pattern
-      if (pattern.test(workspacePath)) {
-        return mappedPath;
-      }
+
+  // Generic host->container mapping for workspace collections.
+  const repoName = extractRepoName(normalizedInput);
+  if (repoName && configuredWorkspacesDir) {
+    if (!!localWorkspacesDir && normalizedInput.startsWith(`${localWorkspacesDir}${path.sep}`)) {
+      return path.join(configuredWorkspacesDir, repoName);
+    }
+
+    const workspacesSegment = `${path.sep}workspaces${path.sep}${repoName}`;
+    if (normalizedInput.includes(workspacesSegment)) {
+      return path.join(configuredWorkspacesDir, repoName);
     }
   }
-  
-  // If WORKSPACES_DIR is set and path doesn't match any pattern,
-  // construct path using WORKSPACES_DIR
-  if (process.env.WORKSPACES_DIR) {
-    const repoName = extractRepoName(workspacePath);
-    if (repoName) {
-      return `${process.env.WORKSPACES_DIR}/${repoName}`;
-    }
-  }
-  
+
   // Return original path if no mapping needed
-  return workspacePath;
+  return normalizedInput;
 }
 
 /**
@@ -114,11 +89,14 @@ export function mapWorkspacePath(workspacePath: string): string {
  * Helper function for path construction
  */
 function extractRepoName(workspacePath: string): string | null {
-  // Try to extract repo name from common path patterns
+  const normalized = path.normalize(workspacePath);
+  const workspacesMatch = normalized.match(/(?:^|[\\/])workspaces[\\/]+([^\\/]+)/);
+  if (workspacesMatch?.[1]) {
+    return workspacesMatch[1];
+  }
+
   const patterns = [
-    /([^/]+)\/?$/,  // Last segment
-    /([^/]+)\/workspaces\/([^/]+)/,  // workspaces/repo-name
-    /([^/]+)-development-platform/,  // repo-development-platform
+    /([^\\/]+)[\\/]?$/, // Last segment
   ];
   
   for (const pattern of patterns) {

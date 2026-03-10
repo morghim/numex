@@ -59,24 +59,46 @@ export async function verifyTodoCompletionActivity(
           'created',
           'added',
           'fixed',
+          'resolved',
         ];
-        
         const responseLower = agentResponse.toLowerCase();
         const hasCompletionIndicator = completionIndicators.some((indicator) =>
           responseLower.includes(indicator)
         );
 
-        // Check if response mentions the todo title
+        const explicitCompletionMarker =
+          responseLower.includes(`todo_completed:${todo.id.toLowerCase()}`) ||
+          responseLower.includes(`todo completed: ${todo.id.toLowerCase()}`) ||
+          responseLower.includes('completed todo') ||
+          responseLower.includes('todo completed');
+
+        const significantWords = Array.from(
+          new Set(
+            todo.title
+              .toLowerCase()
+              .split(/\W+/)
+              .filter((word) => word.length >= 4)
+          )
+        );
+        const matchedWordCount = significantWords.filter((word) => responseLower.includes(word)).length;
+
+        // Check if response mentions the todo title with enough overlap to avoid false positives.
         const mentionsTodo = todo.title
           .toLowerCase()
           .split(' ')
           .some((word) => word.length > 3 && responseLower.includes(word));
+        const strongTodoMatch =
+          responseLower.includes(todo.title.toLowerCase()) ||
+          matchedWordCount >= Math.min(2, significantWords.length) ||
+          (mentionsTodo && matchedWordCount >= 1);
 
-        if (hasCompletionIndicator && mentionsTodo) {
+        if ((explicitCompletionMarker || hasCompletionIndicator) && strongTodoMatch) {
           return {
             isCompleted: true,
             verifiedBy: 'agent_response',
-            reason: 'Agent response indicates completion',
+            reason: explicitCompletionMarker
+              ? 'Agent response includes explicit completion marker'
+              : 'Agent response indicates completion with strong todo match',
           };
         }
       }

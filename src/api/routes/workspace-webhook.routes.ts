@@ -24,6 +24,7 @@ import { logger } from '../../utils/logger.js';
 import * as path from 'path';
 import { GitHubEventAutomationRegistry } from '../../webhook/automation/registry.js';
 import { registerAutomationHandlers } from '../../webhook/automation/route-handlers.js';
+import { getWorkspaceWebhookSecret } from '../../webhook/automation/workspace-config.js';
 import {
   maybeStartAutoPRReview,
   maybeStartAutoFixOnReviewChanges,
@@ -154,11 +155,11 @@ async function validateWorkspace(
  * Webhook signature verification middleware
  * Must be applied after raw body parsing
  */
-function verifyWebhookSignature(
+async function verifyWebhookSignature(
   req: WorkspaceWebhookRequest,
   res: Response,
   next: NextFunction
-): void {
+): Promise<void> {
   const signature = req.headers['x-hub-signature-256'] || req.headers['X-Hub-Signature-256'];
   let rawBody = req.body; // This should be a Buffer from express.raw()
 
@@ -183,9 +184,9 @@ function verifyWebhookSignature(
     return;
   }
 
-  // TODO: Support workspace-specific webhook secrets
-  // For now, use the global webhook secret
-  const webhookSecret = config.githubWebhookSecret;
+  const webhookSecret =
+    await getWorkspaceWebhookSecret(req.workspaceContext?.workspacePath) ??
+    config.githubWebhookSecret;
 
   const isValid = verifyGitHubWebhook(rawBody, signature, webhookSecret);
 
@@ -560,7 +561,7 @@ async function handleIssueCommentEvent(
         repo,
         issueNum,
       });
-      Promise.resolve(handleIssueComment(repo, issueNum, comment as GitHubComment, workspaceContext?.workspacePath)).catch((err: Error) => {
+      Promise.resolve(handleIssueComment(repo, issueNum, comment as GitHubComment)).catch((err: Error) => {
         logger.error('❌ Error in issue-comment (Q&A) handler', {
           workspace: workspaceContext?.workspaceName,
           error: err.message,

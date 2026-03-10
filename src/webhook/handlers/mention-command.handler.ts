@@ -36,6 +36,7 @@ export async function handleMentionCommandFromIssueComment(payload: MentionComma
 
   const githubService = container.github;
   const commandRunService = container.commandRunService;
+  const projectService = container.projectService;
 
   logger.info('handleMentionCommandFromIssueComment called', {
     repo, issueNum, providedWorkspacePath,
@@ -47,7 +48,14 @@ export async function handleMentionCommandFromIssueComment(payload: MentionComma
   if (!parsed) return;
   if ((comment.body || '').includes(COMMAND_RUN_MARKER)) return;
 
-  const workspacePath = providedWorkspacePath || config.workspacePath;
+  const resolvedProjectWorkspace =
+    typeof projectService?.getProjectByGithubRepo === 'function'
+      ? (await projectService.getProjectByGithubRepo(repo))?.project.workspacePath
+      : undefined;
+  const workspacePath =
+    providedWorkspacePath ||
+    resolvedProjectWorkspace ||
+    config.workspacePath;
 
   logger.info('Workspace path resolved', {
     providedWorkspacePath, finalWorkspacePath: workspacePath,

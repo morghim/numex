@@ -208,24 +208,25 @@ export async function runVerifyViaAgentActivity(input: {
     );
 
     const responseText = typeof response === 'string' ? response : response.text ?? '';
-    const upper = responseText.trim().toUpperCase();
-    const success = upper.includes('VERIFY_SUCCESS');
+    const success = /^VERIFY_SUCCESS$/m.test(responseText.trim());
     const failedMatch = /VERIFY_FAILED:\s*(.+)/i.exec(responseText);
-    const lastErrors = failedMatch ? failedMatch[1].trim() : (success ? undefined : responseText.slice(-2000));
+    const hasConflictingFailure = /VERIFY_FAILED:/i.test(responseText);
+    const finalSuccess = success && !hasConflictingFailure;
+    const lastErrors = failedMatch ? failedMatch[1].trim() : (finalSuccess ? undefined : responseText.slice(-2000));
 
     logger.info('✅ [Activity] runVerifyViaAgentActivity completed', {
-      allPassed: success,
+      allPassed: finalSuccess,
       responseLength: responseText.length,
     });
 
     return {
       allPassed: success,
-      buildPassed: success,
-      lintPassed: success,
-      testsPassed: success,
+      buildPassed: finalSuccess,
+      lintPassed: finalSuccess,
+      testsPassed: finalSuccess,
       fixAttempts: 1,
-      fixedOnAttempt: success ? 1 : undefined,
-      lastErrors: success ? undefined : (lastErrors ?? 'Agent did not report VERIFY_SUCCESS or VERIFY_FAILED'),
+      fixedOnAttempt: finalSuccess ? 1 : undefined,
+      lastErrors: finalSuccess ? undefined : (lastErrors ?? 'Agent did not report a clean VERIFY_SUCCESS result'),
       responseSummary: responseText.slice(0, 500),
     };
   } catch (error: unknown) {

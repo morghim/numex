@@ -28,15 +28,21 @@ export function validateConfig(): ConfigValidationResult {
   // ── Required for webhook processing ──────────────────────────────────
   if (!config.githubToken) {
     warnings.push(
-      'TOKEN env var is not set — GitHub API calls (comments, PRs, reviews) will fail.'
+      'GITHUB_TOKEN/TOKEN env var is not set — GitHub API calls (comments, PRs, reviews) will fail.'
     );
   }
 
   if (!config.githubWebhookSecret) {
-    warnings.push(
-      'GITHUB_WEBHOOK_SECRET is not set — webhook signature verification is disabled. ' +
-      'Set it in production to prevent unauthorized payloads.'
-    );
+    if (process.env.NODE_ENV === 'test' || config.allowInsecureWebhookVerification) {
+      warnings.push(
+        'GITHUB_WEBHOOK_SECRET is not set — webhook signature verification is relaxed for this environment.'
+      );
+    } else {
+      errors.push(
+        'GITHUB_WEBHOOK_SECRET is required unless ALLOW_INSECURE_WEBHOOKS=true. ' +
+        'Refusing to start with unsigned webhook handling enabled.'
+      );
+    }
   }
 
   // ── Ports ────────────────────────────────────────────────────────────

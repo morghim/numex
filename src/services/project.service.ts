@@ -240,10 +240,31 @@ export class ProjectService {
    * List all projects
    */
   async listProjects(): Promise<Project[]> {
-    // This would need a global database or config file
-    // For now, return empty array
-    // TODO: Implement global project registry
-    return [];
+    const workspacesDir = config.workspacesDir;
+    let entries: Dirent[];
+    try {
+      entries = await fs.readdir(workspacesDir, { withFileTypes: true });
+    } catch {
+      return [];
+    }
+
+    const projects: Project[] = [];
+    for (const entry of entries) {
+      if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
+      if (/_issue\d+_temp_\d+/.test(entry.name) || entry.name.includes('_agent_')) continue;
+
+      const workspacePath = path.join(workspacesDir, entry.name);
+      try {
+        const projectData = await this.getProjectByWorkspace(workspacePath);
+        if (projectData?.project) {
+          projects.push(projectData.project);
+        }
+      } catch {
+        continue;
+      }
+    }
+
+    return projects.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   }
 }
 

@@ -3,9 +3,8 @@
  * Wrapper around gh CLI for GitHub operations
  */
 
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process';
 import { logger } from '../utils/logger.js';
-import { errorWithCause } from '../utils/error-with-cause.js';
 
 export interface GitHubProject {
   id: string;
@@ -45,11 +44,11 @@ export interface GitHubIssue {
 
 export class GitHubCLIService {
   /**
-   * Execute gh command and return JSON
+   * Execute gh command safely and return stdout.
    */
-  private execGh(command: string, parseJson = true): any {
+  private execGhArgs(args: string[], parseJson = true): any {
     try {
-      const output = execSync(`gh ${command}`, {
+      const output = execFileSync('gh', args, {
         encoding: 'utf-8',
         stdio: ['pipe', 'pipe', 'pipe'],
       });
@@ -61,7 +60,7 @@ export class GitHubCLIService {
       
       // Log more details for debugging
       if (process.env.DEBUG_GITHUB_CLI) {
-        logger.error(`GitHub CLI command failed: gh ${command}`);
+        logger.error(`GitHub CLI command failed: gh ${args.join(' ')}`);
         logger.error(`STDERR: ${stderr}`);
         logger.error(`STDOUT: ${stdout}`);
       }
@@ -75,29 +74,8 @@ export class GitHubCLIService {
   /**
    * Execute gh command without JSON parsing
    */
-  private execGhRaw(command: string): string {
-    try {
-      const output = execSync(`gh ${command}`, {
-        encoding: 'utf-8',
-        stdio: ['pipe', 'pipe', 'pipe'],
-      });
-      return output.trim();
-    } catch (error: any) {
-      const stderr = error.stderr?.toString() || '';
-      const stdout = error.stdout?.toString() || '';
-      const errorMessage = stderr || error.message || 'Unknown error';
-      
-      // Log more details for debugging
-      if (process.env.DEBUG_GITHUB_CLI) {
-        logger.error(`GitHub CLI command failed: gh ${command}`);
-        logger.error(`STDERR: ${stderr}`);
-        logger.error(`STDOUT: ${stdout}`);
-      }
-      
-      const err = new Error(`GitHub CLI error: ${errorMessage}`);
-      (err as Error & { cause?: unknown }).cause = error;
-      throw err;
-    }
+  private execGhRaw(args: string[]): string {
+    return this.execGhArgs(args, false);
   }
 
   /**
@@ -105,7 +83,7 @@ export class GitHubCLIService {
    */
   async checkAuth(): Promise<boolean> {
     try {
-      this.execGhRaw('auth status');
+      this.execGhRaw(['auth', 'status']);
       return true;
     } catch {
       return false;
@@ -117,7 +95,7 @@ export class GitHubCLIService {
    */
   async listProjects(owner: string): Promise<GitHubProject[]> {
     try {
-      const response = this.execGh(`project list --owner ${owner} --format json`);
+      const response = this.execGhArgs(['project', 'list', '--owner', owner, '--format', 'json']);
       // GitHub CLI returns {projects: [...], totalCount: ...}
       // Extract projects array if response is an object, otherwise return as-is
       if (response && typeof response === 'object' && !Array.isArray(response)) {
@@ -170,7 +148,7 @@ export class GitHubCLIService {
         `.replace(/\s+/g, ' ').trim();
         
         const variables = JSON.stringify({ id: projectId });
-        const response = this.execGh(`api graphql -f query="${query}" -f variables='${variables}'`);
+        const response = this.execGhArgs(['api', 'graphql', '-f', `query=${query}`, '-f', `variables=${variables}`]);
         
         if (response?.data?.node) {
           const project = response.data.node;
@@ -208,7 +186,7 @@ export class GitHubCLIService {
       }
       
       // Last resort: try direct view command (might work if projectId is actually a number)
-      return this.execGh(`project view ${projectId} --format json`);
+      return this.execGhArgs(['project', 'view', projectId, '--format', 'json']);
     } catch (error: any) {
       const err = new Error(`Failed to get project ${projectId}: ${error.message}`);
       (err as Error & { cause?: unknown }).cause = error;
@@ -221,8 +199,10 @@ export class GitHubCLIService {
    */
   async listProjectItems(projectId: string, owner?: string): Promise<GitHubProjectItem[]> {
     try {
-      const ownerFlag = owner ? `--owner ${owner}` : '';
-      const response = this.execGh(`project item-list ${projectId} ${ownerFlag} --format json`);
+      const args = ['project', 'item-list', projectId];
+      if (owner) args.push('--owner', owner);
+      args.push('--format', 'json');
+      const response = this.execGhArgs(args);
       // GitHub CLI returns {items: [...], totalCount: ...}
       if (response && typeof response === 'object' && !Array.isArray(response) && 'items' in response) {
         const items = (response as any).items;
@@ -241,7 +221,7 @@ export class GitHubCLIService {
    */
   async getProjectItem(projectId: string, itemId: string): Promise<GitHubProjectItem> {
     try {
-      return this.execGh(`project item-view ${projectId} --item-id ${itemId} --format json`);
+      return this.execGhArgs(['project', 'item-view', projectId, '--item-id', itemId, '--format', 'json']);
     } catch (error: any) {
       const err = new Error(`Failed to get item ${itemId} from project ${projectId}: ${error.message}`);
       (err as Error & { cause?: unknown }).cause = error;
@@ -259,9 +239,17 @@ export class GitHubCLIService {
     optionId: string
   ): Promise<void> {
     try {
-      this.execGhRaw(
-        `project item-edit ${projectId} --item-id ${itemId} --field-id ${fieldId} --single-select-option-id ${optionId}`
-      );
+      this.execGhRaw([
+        'project',
+        'item-edit',
+        projectId,
+        '--item-id',
+        itemId,
+        '--field-id',
+        fieldId,
+        '--single-select-option-id',
+        optionId,
+      ]);
     } catch (error: any) {
       const err = new Error(`Failed to update field ${fieldId} for item ${itemId}: ${error.message}`);
       (err as Error & { cause?: unknown }).cause = error;
@@ -284,11 +272,9 @@ export class GitHubCLIService {
     try {
       // GitHub CLI requires project number with --owner flag
       // Format: gh project item-add <number> --owner <owner> --url <issueUrl>
-      const cmd = `project item-add ${projectNumber} --owner ${owner} --url ${issueUrl}`;
-      
       // Execute the add command
       try {
-        this.execGhRaw(cmd);
+        this.execGhRaw(['project', 'item-add', String(projectNumber), '--owner', owner, '--url', issueUrl]);
       } catch (addError: any) {
         // Check if issue is already in project
         const errorMsg = addError.message?.toLowerCase() || '';
@@ -347,20 +333,26 @@ export class GitHubCLIService {
   /**
    * Get project fields (to find backlog field)
    */
-  async getProjectFields(projectId: string): Promise<Array<{
+  async getProjectFields(projectId: string, owner?: string): Promise<Array<{
     id: string;
     name: string;
     type: string;
     options?: Array<{ id: string; name: string }>;
   }>> {
     try {
-      return this.execGh(`project view ${projectId} --format json --field fields`);
+      const args = ['project', 'view', projectId];
+      if (owner) args.push('--owner', owner);
+      args.push('--format', 'json', '--field', 'fields');
+      return this.execGhArgs(args);
     } catch (error: any) {
       // Fallback: try to get fields from project view
       try {
         const project = await this.getProject(projectId);
         // Fields might be in a different format, try alternative
-        return this.execGh(`project field-list ${projectId} --format json`);
+        const args = ['project', 'field-list', projectId];
+        if (owner || project.owner?.login) args.push('--owner', owner || project.owner.login);
+        args.push('--format', 'json');
+        return this.execGhArgs(args);
       } catch (fallbackError: any) {
         const err = new Error(`Failed to get project fields for ${projectId}: ${error.message}`);
         (err as Error & { cause?: unknown }).cause = fallbackError;
@@ -375,10 +367,11 @@ export class GitHubCLIService {
   async setItemStatus(
     projectId: string,
     itemId: string,
-    status: string
+    status: string,
+    owner?: string
   ): Promise<void> {
     try {
-      const fields = await this.getProjectFields(projectId);
+      const fields = await this.getProjectFields(projectId, owner);
       const statusField = fields.find(f => 
         f.name.toLowerCase() === 'status' || 
         f.name.toLowerCase() === 'state' ||
@@ -413,12 +406,13 @@ export class GitHubCLIService {
     projectId: string,
     itemId: string,
     statusFieldId?: string,
-    backlogOptionId?: string
+    backlogOptionId?: string,
+    owner?: string
   ): Promise<void> {
     try {
       // If field IDs not provided, try to find them
       if (!statusFieldId || !backlogOptionId) {
-        const fields = await this.getProjectFields(projectId);
+        const fields = await this.getProjectFields(projectId, owner);
         const statusField = fields.find(f => 
           f.name.toLowerCase() === 'status' || 
           f.name.toLowerCase() === 'state' ||
@@ -456,9 +450,7 @@ export class GitHubCLIService {
    */
   async createComment(repo: string, issueNumber: number, body: string): Promise<void> {
     try {
-      // Escape body for shell
-      const escapedBody = body.replace(/"/g, '\\"').replace(/\n/g, '\\n');
-      this.execGhRaw(`issue comment ${issueNumber} --repo ${repo} --body "${escapedBody}"`);
+      this.execGhRaw(['issue', 'comment', String(issueNumber), '--repo', repo, '--body', body]);
     } catch (error: any) {
       const err = new Error(`Failed to create comment on issue ${issueNumber}: ${error.message}`);
       (err as Error & { cause?: unknown }).cause = error;
@@ -471,7 +463,7 @@ export class GitHubCLIService {
    */
   async getIssue(repo: string, issueNumber: number): Promise<GitHubIssue> {
     try {
-      return this.execGh(`issue view ${issueNumber} --repo ${repo} --json number,title,body,state,url`);
+      return this.execGhArgs(['issue', 'view', String(issueNumber), '--repo', repo, '--json', 'number,title,body,state,url']);
     } catch (error: any) {
       const err = new Error(`Failed to get issue ${issueNumber}: ${error.message}`);
       (err as Error & { cause?: unknown }).cause = error;
@@ -491,12 +483,10 @@ export class GitHubCLIService {
     draft = false
   ): Promise<any> {
     try {
-      const draftFlag = draft ? '--draft' : '';
-      const escapedTitle = title.replace(/"/g, '\\"');
-      const escapedBody = body.replace(/"/g, '\\"').replace(/\n/g, '\\n');
-      return this.execGh(
-        `pr create --repo ${repo} --title "${escapedTitle}" --body "${escapedBody}" --head ${head} --base ${base} ${draftFlag} --format json`
-      );
+      const args = ['pr', 'create', '--repo', repo, '--title', title, '--body', body, '--head', head, '--base', base];
+      if (draft) args.push('--draft');
+      args.push('--format', 'json');
+      return this.execGhArgs(args);
     } catch (error: any) {
       const err = new Error(`Failed to create PR: ${error.message}`);
       (err as Error & { cause?: unknown }).cause = error;
@@ -513,9 +503,18 @@ export class GitHubCLIService {
     limit = 20
   ): Promise<Array<{ number: number; title: string; url: string; state: string; draft?: boolean; isDraft?: boolean }>> {
     try {
-      return this.execGh(
-        `pr list --repo ${repo} --state ${state} --limit ${limit} --json number,title,url,state,isDraft,draft`
-      );
+      return this.execGhArgs([
+        'pr',
+        'list',
+        '--repo',
+        repo,
+        '--state',
+        state,
+        '--limit',
+        String(limit),
+        '--json',
+        'number,title,url,state,isDraft,draft',
+      ]);
     } catch (error: any) {
       const err = new Error(`Failed to list pull requests for ${repo}: ${error.message}`);
       (err as Error & { cause?: unknown }).cause = error;
@@ -528,7 +527,7 @@ export class GitHubCLIService {
    */
   async cloneRepo(repo: string, destination: string): Promise<void> {
     try {
-      execSync(`gh repo clone ${repo} ${destination}`, {
+      execFileSync('gh', ['repo', 'clone', repo, destination], {
         stdio: 'inherit',
       });
     } catch (error: any) {
@@ -543,7 +542,7 @@ export class GitHubCLIService {
    */
   async getRepo(repo: string): Promise<any> {
     try {
-      return this.execGh(`repo view ${repo} --format json`);
+      return this.execGhArgs(['repo', 'view', repo, '--format', 'json']);
     } catch (error: any) {
       const err = new Error(`Failed to get repository ${repo}: ${error.message}`);
       (err as Error & { cause?: unknown }).cause = error;

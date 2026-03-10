@@ -9,6 +9,7 @@ import { createProjectDatabase } from '../database/db.js';
 import { ProjectRepository } from '../database/repositories/project.repository.js';
 import { TaskRepository, CreateTaskInput } from '../database/repositories/task.repository.js';
 import { githubCLI, GitHubProjectItem } from './github-cli.service.js';
+import { githubSyncService } from './github-sync.service.js';
 
 export interface SyncState {
   projectId: string;
@@ -27,6 +28,16 @@ export interface SyncResult {
 }
 
 export class SyncService {
+  private getProjectOwner(project: { githubProjectOwner?: string | null; githubRepo?: string | null }): string | null {
+    if (project.githubProjectOwner && project.githubProjectOwner.trim()) {
+      return project.githubProjectOwner.trim();
+    }
+    if (project.githubRepo && project.githubRepo.includes('/')) {
+      return project.githubRepo.split('/')[0]?.trim() || null;
+    }
+    return null;
+  }
+
   /**
    * Get database manager for a project
    */
@@ -64,6 +75,10 @@ export class SyncService {
       if (!project.githubProjectId) {
         throw new Error('GitHub Project ID not configured');
       }
+      const projectOwner = this.getProjectOwner(project);
+      if (!projectOwner) {
+        throw new Error('GitHub Project owner not configured');
+      }
 
       // Update sync state to syncing
       this.updateSyncState(dbManager, project.id, {
@@ -73,7 +88,7 @@ export class SyncService {
 
       // Fetch items from GitHub (need project number, not ID)
       // Get project number from project ID
-      const ghProjects = await githubCLI.listProjects('morghim');
+      const ghProjects = await githubCLI.listProjects(projectOwner);
       logger.info('DEBUG: Found projects:', ghProjects.length);
       const ghProject = ghProjects.find((p: any) => p.id === project.githubProjectId);
       
@@ -85,15 +100,19 @@ export class SyncService {
 
       logger.info('DEBUG: Found project, number:', ghProject.number);
       const projectNumber = ghProject.number;
-      const items = await githubCLI.listProjectItems(projectNumber.toString(), 'morghim');
+      const items = await githubCLI.listProjectItems(projectNumber.toString(), projectOwner);
       logger.info('DEBUG: Found items:', items.length);
       result.itemsProcessed = items.length;
 
       // Process each item
       for (const item of items) {
         try {
-          await this.processGitHubItem(dbManager, project.id, item, taskRepo);
-          result.itemsCreated++;
+          const outcome = await this.processGitHubItem(dbManager, project.id, item, taskRepo);
+          if (outcome === 'created') {
+            result.itemsCreated++;
+          } else {
+            result.itemsUpdated++;
+          }
         } catch (error: unknown) {
           const errorMessage = error instanceof Error ? error.message : String(error);
           result.errors.push(`Failed to process item ${item.id}: ${errorMessage}`);
@@ -144,7 +163,7 @@ export class SyncService {
     projectId: string,
     item: GitHubProjectItem,
     taskRepo: TaskRepository
-  ): Promise<void> {
+  ): Promise<'created' | 'updated'> {
     if (!projectId || typeof projectId !== 'string') {
       throw new Error('Invalid project ID');
     }
@@ -200,9 +219,11 @@ export class SyncService {
     if (existingTask) {
       // Update existing task
       taskRepo.update(existingTask.id, taskData);
+      return 'updated';
     } else {
       // Create new task
       taskRepo.create(taskData);
+      return 'created';
     }
   }
 
@@ -210,37 +231,7 @@ export class SyncService {
    * Sync to GitHub Projects (update GitHub from local database)
    */
   async syncToGitHub(workspacePath: string, taskId: string): Promise<void> {
-    const resolvedPath = path.resolve(workspacePath);
-    const dbManager = this.getDbManager(resolvedPath);
-    await dbManager.initialize();
-
-    try {
-      const projectRepo = new ProjectRepository(dbManager);
-      const taskRepo = new TaskRepository(dbManager);
-
-      // Get project
-      const projects = projectRepo.getAll();
-      const project = projects.find((p) => p.workspacePath === resolvedPath);
-      if (!project || !project.githubProjectId) {
-        throw new Error('GitHub Project not configured');
-      }
-
-      // Get task
-      const task = taskRepo.getById(taskId);
-      if (!task || !task.githubItemId) {
-        throw new Error('Task not found or not linked to GitHub');
-      }
-
-      // Update GitHub item fields
-      // Note: This requires knowing the field IDs from GitHub
-      // For now, we'll need to fetch them first or store them in project config
-      // This is a simplified version - full implementation would need field ID mapping
-
-      // TODO: Implement field ID mapping and actual update
-      logger.info(`Would update GitHub item ${task.githubItemId} with state: ${task.state}`);
-    } finally {
-      dbManager.close();
-    }
+    await githubSyncService.syncTaskStateToGitHub(path.resolve(workspacePath), taskId);
   }
 
   /**

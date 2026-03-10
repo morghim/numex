@@ -96,11 +96,11 @@ function parseVerifyConfig(v: unknown): VerifyConfig | undefined {
 
 /**
  * Read workspace config from .opencode/project.json if present.
- * Returns { automations?, verify? } or null if file missing/invalid.
+ * Returns { automations?, verify?, webhookSecret? } or null if file missing/invalid.
  */
 export async function readWorkspaceConfigFile(
   workspacePath: string
-): Promise<{ automations?: unknown; verify?: VerifyConfig } | null> {
+): Promise<{ automations?: unknown; verify?: VerifyConfig; webhookSecret?: string } | null> {
   const filePath = path.join(path.resolve(workspacePath), '.opencode', 'project.json');
   try {
     const raw = await fs.readFile(filePath, 'utf-8');
@@ -108,7 +108,17 @@ export async function readWorkspaceConfigFile(
     const automations = data['automations'];
     const verifyRaw = data[CONFIG_KEY_VERIFY];
     const verify = parseVerifyConfig(verifyRaw);
-    return { automations: automations ?? undefined, verify };
+    const githubConfig = data['github'];
+    const webhookConfig = data['webhook'];
+    const webhookSecret =
+      typeof data['webhookSecret'] === 'string'
+        ? data['webhookSecret'].trim() || undefined
+        : githubConfig && typeof githubConfig === 'object' && typeof (githubConfig as Record<string, unknown>)['webhookSecret'] === 'string'
+          ? (((githubConfig as Record<string, unknown>)['webhookSecret'] as string).trim() || undefined)
+          : webhookConfig && typeof webhookConfig === 'object' && typeof (webhookConfig as Record<string, unknown>)['secret'] === 'string'
+            ? (((webhookConfig as Record<string, unknown>)['secret'] as string).trim() || undefined)
+            : undefined;
+    return { automations: automations ?? undefined, verify, webhookSecret };
   } catch {
     return null;
   }
@@ -135,6 +145,50 @@ export async function getWorkspaceVerifyConfig(
     if (typeof raw !== 'string') return undefined;
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     return parseVerifyConfig(parsed[CONFIG_KEY_VERIFY]);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Get webhook secret for a workspace. File-first: .opencode/project.json then DB project.config JSON.
+ */
+export async function getWorkspaceWebhookSecret(
+  workspacePath: string | undefined
+): Promise<string | undefined> {
+  if (!workspacePath || typeof workspacePath !== 'string' || !workspacePath.trim()) {
+    return undefined;
+  }
+
+  const fileConfig = await readWorkspaceConfigFile(workspacePath);
+  if (fileConfig?.webhookSecret) {
+    return fileConfig.webhookSecret;
+  }
+
+  try {
+    const projectData = await projectService.getProjectByWorkspace(workspacePath);
+    const raw = projectData?.project?.config;
+    if (typeof raw !== 'string') return undefined;
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const direct = parsed['webhookSecret'];
+    if (typeof direct === 'string' && direct.trim()) {
+      return direct.trim();
+    }
+    const githubConfig = parsed['github'];
+    if (githubConfig && typeof githubConfig === 'object') {
+      const candidate = (githubConfig as Record<string, unknown>)['webhookSecret'];
+      if (typeof candidate === 'string' && candidate.trim()) {
+        return candidate.trim();
+      }
+    }
+    const webhookConfig = parsed['webhook'];
+    if (webhookConfig && typeof webhookConfig === 'object') {
+      const candidate = (webhookConfig as Record<string, unknown>)['secret'];
+      if (typeof candidate === 'string' && candidate.trim()) {
+        return candidate.trim();
+      }
+    }
+    return undefined;
   } catch {
     return undefined;
   }

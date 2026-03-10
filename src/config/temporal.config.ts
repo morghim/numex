@@ -5,6 +5,7 @@
 
 import { Connection, Client } from '@temporalio/client';
 import { hostname } from 'os';
+import { readFile } from 'fs/promises';
 
 export interface TemporalConfig {
   address: string;
@@ -157,15 +158,32 @@ export async function createTemporalConnection(): Promise<Connection> {
   const config = getTemporalConfig();
   
   try {
+    let tls:
+      | {
+          clientCertPair: {
+            crt: Buffer;
+            key: Buffer;
+          };
+        }
+      | undefined;
+
+    if (process.env.TEMPORAL_TLS_ENABLED === 'true') {
+      const certPath = process.env.TEMPORAL_TLS_CERT_PATH;
+      const keyPath = process.env.TEMPORAL_TLS_KEY_PATH;
+      if (!certPath || !keyPath) {
+        throw new Error('TEMPORAL_TLS_CERT_PATH and TEMPORAL_TLS_KEY_PATH are required when TEMPORAL_TLS_ENABLED=true');
+      }
+      tls = {
+        clientCertPair: {
+          crt: await readFile(certPath),
+          key: await readFile(keyPath),
+        },
+      };
+    }
+
     const connection = await Connection.connect({
       address: config.address,
-      // Add TLS config if needed
-      tls: process.env.TEMPORAL_TLS_ENABLED === 'true' ? {
-        clientCertPair: {
-          crt: Buffer.from(process.env.TEMPORAL_TLS_CERT_PATH || ''),
-          key: Buffer.from(process.env.TEMPORAL_TLS_KEY_PATH || ''),
-        },
-      } : undefined,
+      tls,
     });
     
     return connection;

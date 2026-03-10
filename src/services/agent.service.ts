@@ -71,23 +71,57 @@ export class AgentService {
       });
     }
     
-    // Additional fallback: try Docker path mappings
+    // Additional fallback: compare well-known mapped candidates without repo-specific assumptions.
     if (!project) {
-      // If workspacePath is /workspace, try common host paths
-      if (mappedPath === '/workspace' || normalizedWorkspacePath === '/workspace') {
-        const commonPaths = [
-          '/home/github/numrh-platform',
-          '/home/github/opencode-github-bridge/workspaces/numrh',
-          '/home/github/opencode-github-bridge/workspaces/numrh-platform',
-        ];
-        for (const commonPath of commonPaths) {
-          project = projects.find((p: any) => p.workspacePath === commonPath);
-          if (project) break;
-        }
+      const candidatePaths = new Set<string>();
+      candidatePaths.add(workspacePath);
+      candidatePaths.add(mappedPath);
+      candidatePaths.add(resolvedWorkspacePath);
+      candidatePaths.add(normalizedWorkspacePath);
+
+      if (process.env.WORKSPACE_PATH) {
+        candidatePaths.add(process.env.WORKSPACE_PATH);
       }
-      // If workspacePath is a host path, try /workspace
-      else if (normalizedWorkspacePath.includes('/home/github/')) {
-        project = projects.find((p: any) => p.workspacePath === '/workspace');
+
+      const repoName = path.basename(normalizedWorkspacePath);
+      if (repoName && process.env.WORKSPACES_DIR) {
+        candidatePaths.add(path.join(process.env.WORKSPACES_DIR, repoName));
+      }
+
+      project = projects.find((p: any) => {
+        try {
+          const projectResolved = path.normalize(
+            path.isAbsolute(p.workspacePath)
+              ? p.workspacePath
+              : path.resolve(process.cwd(), p.workspacePath)
+          );
+          return Array.from(candidatePaths).some((candidate) => {
+            const normalizedCandidate = path.normalize(
+              path.isAbsolute(candidate)
+                ? candidate
+                : path.resolve(process.cwd(), candidate)
+            );
+            return projectResolved === normalizedCandidate;
+          });
+        } catch {
+          return false;
+        }
+      });
+
+      if (!project && process.env.WORKSPACE_PATH) {
+        const configuredWorkspace = path.normalize(path.resolve(process.env.WORKSPACE_PATH));
+        project = projects.find((p: any) => {
+          try {
+            const projectResolved = path.normalize(
+              path.isAbsolute(p.workspacePath)
+                ? p.workspacePath
+                : path.resolve(process.cwd(), p.workspacePath)
+            );
+            return projectResolved === configuredWorkspace;
+          } catch {
+            return false;
+          }
+        });
       }
     }
     

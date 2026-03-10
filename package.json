@@ -50,7 +50,7 @@
     "@temporalio/workflow": "^1.8.0",
     "archiver": "^7.0.1",
     "bcryptjs": "^2.4.3",
-    "better-sqlite3": "^9.6.0",
+    "better-sqlite3": "^12.6.2",
     "bottleneck": "^2.19.0",
     "chroma-js": "^3.2.0",
     "commander": "^11.0.0",

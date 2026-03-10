@@ -338,7 +338,11 @@ async function handleIssueCommentEvent(
     return;
   }
 
-  Promise.resolve(handleMentionCommandFromIssueComment({ repo, issue: issue as GitHubIssue, comment: comment as GitHubComment })).catch((err: Error) => {
+  Promise.resolve(handleMentionCommandFromIssueComment({
+    repo,
+    issue: issue as GitHubIssue,
+    comment: comment as GitHubComment,
+  })).catch((err: Error) => {
     logger.error('❌ Unhandled error in mention-command handler (issue_comment):', err);
   });
 }

@@ -19,10 +19,14 @@ export function verifyGitHubWebhook(
   signature: string | string[] | undefined,
   secret: string | undefined
 ): boolean {
-  // If no secret is configured, skip verification (for development)
+  // Only allow unsigned webhooks in explicit insecure mode or tests.
   if (!secret) {
-    logger.warn('⚠️  GITHUB_WEBHOOK_SECRET not set - webhook verification disabled');
-    return true; // Allow in development, but warn
+    if (process.env.NODE_ENV === 'test' || process.env.ALLOW_INSECURE_WEBHOOKS === 'true') {
+      logger.warn('⚠️  GITHUB_WEBHOOK_SECRET not set - webhook verification relaxed for this environment');
+      return true;
+    }
+    logger.error('❌ GITHUB_WEBHOOK_SECRET not set - refusing unsigned webhook');
+    return false;
   }
 
   // If no signature provided, reject
@@ -42,6 +46,10 @@ export function verifyGitHubWebhook(
 
   // Extract the hex signature
   const receivedSignature = sig.substring(7);
+  if (!/^[a-fA-F0-9]{64}$/.test(receivedSignature)) {
+    logger.error('❌ Invalid signature value - expected 64 hex characters');
+    return false;
+  }
 
   // Calculate expected signature
   const payloadBuffer = typeof payload === 'string' ? Buffer.from(payload, 'utf8') : payload;
@@ -51,10 +59,14 @@ export function verifyGitHubWebhook(
     .digest('hex');
 
   // Use constant-time comparison to prevent timing attacks
-  const isValid = crypto.timingSafeEqual(
-    Buffer.from(receivedSignature, 'hex'),
-    Buffer.from(expectedSignature, 'hex')
-  );
+  const receivedBuffer = Buffer.from(receivedSignature, 'hex');
+  const expectedBuffer = Buffer.from(expectedSignature, 'hex');
+  if (receivedBuffer.length !== expectedBuffer.length) {
+    logger.error('❌ Webhook signature length mismatch');
+    return false;
+  }
+
+  const isValid = crypto.timingSafeEqual(receivedBuffer, expectedBuffer);
 
   if (!isValid) {
     logger.error('❌ Webhook signature verification failed');

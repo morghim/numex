@@ -109,7 +109,10 @@ export class GitHubProjectBacklogService {
         try {
           await githubCLI.setItemToBacklog(
             options.projectNumber.toString(),
-            projectItem.id
+            projectItem.id,
+            undefined,
+            undefined,
+            options.projectOwner
           );
           logger.info(`✅ Successfully added issue #${issueNumber} to backlog`);
         } catch (backlogError: any) {
@@ -160,7 +163,10 @@ export class GitHubProjectBacklogService {
       logger.info(`📥 Setting item to backlog...`);
       await githubCLI.setItemToBacklog(
         projectNumber.toString(),
-        projectItem.id
+        projectItem.id,
+        undefined,
+        undefined,
+        projectOwner
       );
       
       logger.info(`✅ Successfully added issue #${issueNumber} to backlog`);
@@ -227,7 +233,7 @@ export class GitHubProjectBacklogService {
     itemId: string
   ): Promise<void> {
     try {
-      await githubCLI.setItemToBacklog(projectNumber.toString(), itemId);
+      await githubCLI.setItemToBacklog(projectNumber.toString(), itemId, undefined, undefined, projectOwner);
       logger.info(`✅ Moved item ${itemId} to backlog`);
     } catch (error: unknown) {
       const errorMessage = error instanceof Error ? error.message : String(error);

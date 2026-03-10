@@ -10,7 +10,7 @@ export const config = {
   apiPort: parseInt(process.env.API_PORT || '3001', 10),
   
   // Workspace configuration
-  workspacePath: process.env.WORKSPACE_PATH || '/home/github/numrh-platform',
+  workspacePath: process.env.WORKSPACE_PATH || process.cwd(),
   workspacesDir: process.env.WORKSPACES_DIR || (process.env.DOCKER_CONTAINER ? '/workspaces' : join(process.cwd(), 'workspaces')),
   snapshotsDir: process.env.SNAPSHOTS_DIR || join(process.cwd(), 'workspace-snapshots'),
   
@@ -21,9 +21,10 @@ export const config = {
   agentCmd: process.env.AGENT_CMD || '/usr/local/bin/agent',
   
   // GitHub configuration
-  githubToken: process.env.TOKEN,
-  githubReviewToken: process.env.GITHUB_REVIEW_TOKEN || process.env.TOKEN, // Falls back to main token if not set
+  githubToken: process.env.GITHUB_TOKEN || process.env.TOKEN,
+  githubReviewToken: process.env.GITHUB_REVIEW_TOKEN || process.env.GITHUB_TOKEN || process.env.TOKEN, // Falls back to main token if not set
   githubWebhookSecret: process.env.GITHUB_WEBHOOK_SECRET,
+  allowInsecureWebhookVerification: process.env.ALLOW_INSECURE_WEBHOOKS === 'true',
   shareUrl: process.env.SHARE_URL || (process.env.NODE_ENV === 'development' ? 'https://dev.opencode.ai' : 'https://opencode.ai'),
   
   // OpenCode configuration
