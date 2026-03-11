@@ -46,6 +46,13 @@ describe('extractSvgFromResponse', () => {
     const result = extractSvgFromResponse('This is just plain text with no SVG');
     expect(result).toBeNull();
   });
+
+  it('extracts from other fenced block (e.g. html) containing svg', () => {
+    const response = '```html\n<svg xmlns="http://www.w3.org/2000/svg"><circle r="10"/></svg>\n```';
+    const result = extractSvgFromResponse(response);
+    expect(result).toContain('<svg');
+    expect(result).toContain('<circle');
+  });
 });
 
 describe('validateSvg', () => {
@@ -77,6 +84,12 @@ describe('validateSvg', () => {
     const unbalanced = '<svg xmlns="http://www.w3.org/2000/svg"><g><path d="M0 0"/></svg>';
     const result = validateSvg(unbalanced);
     expect(result.errors.some((e) => e.includes('unbalanced') && e.includes('opening'))).toBe(true);
+  });
+
+  it('adds error when missing viewBox and missing width/height', () => {
+    const noViewBoxNoSize = '<svg xmlns="http://www.w3.org/2000/svg"><rect /></svg>';
+    const result = validateSvg(noViewBoxNoSize);
+    expect(result.errors.some((e) => e.includes('viewBox') || e.includes('width') || e.includes('height'))).toBe(true);
   });
 });
 
@@ -127,8 +140,14 @@ describe('processAgentSvgResponse', () => {
     expect(() => processAgentSvgResponse('no svg here')).toThrow('No SVG content found');
   });
 
-  it('throws on invalid SVG', () => {
-    const badSvg = '```svg\n<div>not svg</div>\n```';
-    expect(() => processAgentSvgResponse(badSvg)).toThrow();
+  it('throws on invalid SVG with error message including validation errors', () => {
+    const badSvg = '```svg\n<svg>\n```';
+    expect(() => processAgentSvgResponse(badSvg)).toThrow(/Invalid SVG/);
+    try {
+      processAgentSvgResponse(badSvg);
+    } catch (e: any) {
+      expect(e.message).toContain('Invalid SVG');
+      expect(e.message).toMatch(/Missing|error/i);
+    }
   });
 });

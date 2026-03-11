@@ -58,6 +58,26 @@ describe('design-export', () => {
     ).rejects.toThrow('Design not found');
   });
 
+  it('throws when design has no SVG artifact', async () => {
+    const designDir = join(workspacePath, '.numex', 'designs', 'no-svg-design');
+    mkdirSync(designDir, { recursive: true });
+    writeFileSync(
+      join(designDir, 'metadata.json'),
+      JSON.stringify({
+        id: 'no-svg-design',
+        type: 'logo',
+        format: 'png',
+        artifactPaths: ['logo.png'],
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      })
+    );
+    const { exportDesign } = await import('../design-export.js');
+    await expect(
+      exportDesign(workspacePath, 'no-svg-design', { format: 'png' })
+    ).rejects.toThrow(/has no SVG artifact to export/);
+  });
+
   it('exports to PNG format', async () => {
     // Only run if resvg-js and sharp are available
     try {

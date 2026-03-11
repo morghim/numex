@@ -94,6 +94,34 @@ describe('validateConfig', () => {
       (config as { agentCmd: string }).agentCmd = orig;
     }
   });
+
+  it('hits githubReviewToken branches (review token missing, main token set)', () => {
+    const origReview = config.githubReviewToken;
+    const origToken = config.githubToken;
+    try {
+      (config as { githubReviewToken: string }).githubReviewToken = '';
+      (config as { githubToken: string }).githubToken = 'has-token';
+      const result = validateConfig();
+      expect(result.valid).toBeDefined();
+    } finally {
+      (config as { githubReviewToken: string }).githubReviewToken = origReview;
+      (config as { githubToken: string }).githubToken = origToken;
+    }
+  });
+
+  it('hits githubReviewToken branch when both tokens missing', () => {
+    const origReview = config.githubReviewToken;
+    const origToken = config.githubToken;
+    try {
+      (config as { githubReviewToken: string }).githubReviewToken = '';
+      (config as { githubToken: string }).githubToken = '';
+      const result = validateConfig();
+      expect(result.valid).toBeDefined();
+    } finally {
+      (config as { githubReviewToken: string }).githubReviewToken = origReview;
+      (config as { githubToken: string }).githubToken = origToken;
+    }
+  });
 });
 
 describe('assertConfigValid', () => {

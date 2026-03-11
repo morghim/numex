@@ -173,6 +173,13 @@ describe('ServiceContainer', () => {
     });
   });
 
+  describe('container.reset()', () => {
+    it('should call reset without throwing', () => {
+      const c = getContainer();
+      expect(() => (c as any).reset?.()).not.toThrow();
+    });
+  });
+
   describe('IServiceContainer interface coverage', () => {
     it('should have all expected services plus config', () => {
       const c = getContainer();

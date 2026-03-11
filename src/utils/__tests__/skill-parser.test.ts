@@ -272,6 +272,26 @@ describe('Skill Parser', () => {
       expect(result.instructions.filter((s) => s === 'Common Step')).toHaveLength(1);
     });
 
+    it('should deduplicate scripts and triggers via Set', () => {
+      const skill1: SkillDefinition = {
+        name: 'Skill 1',
+        description: 'First',
+        instructions: ['Step 1'],
+        scripts: ['a.sh', 'a.sh'],
+        triggers: ['push', 'push'],
+      };
+      const skill2: SkillDefinition = {
+        name: 'Skill 2',
+        description: 'Second',
+        instructions: ['Step 2'],
+        scripts: ['a.sh'],
+        triggers: ['push'],
+      };
+      const result = composeSkills([skill1, skill2]);
+      expect(result.scripts).toEqual(['a.sh']);
+      expect(result.triggers).toEqual(['push']);
+    });
+
     it('should remove duplicate commands', () => {
       const skill1: SkillDefinition = {
         name: 'Skill 1',

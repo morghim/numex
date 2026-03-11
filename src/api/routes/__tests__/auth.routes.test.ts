@@ -91,6 +91,27 @@ describe('Auth Routes', () => {
         .send({ password: 'password123' })
         .expect(400);
     });
+
+    it('uses COOKIE_SAME_SITE when set in production', async () => {
+      const origEnv = process.env.NODE_ENV;
+      const origCookie = process.env.COOKIE_SAME_SITE;
+      process.env.NODE_ENV = 'production';
+      process.env.COOKIE_SAME_SITE = 'strict';
+      vi.mocked(authService.login).mockResolvedValue({
+        user: { id: 'u', username: 'u', status: 'active' },
+        tokens: { accessToken: 'a', refreshToken: 'r' },
+      });
+      try {
+        const res = await request(app)
+          .post('/auth/login')
+          .send({ username: 'u', password: 'p' })
+          .expect(200);
+        expect(res.headers['set-cookie']).toBeDefined();
+      } finally {
+        process.env.NODE_ENV = origEnv;
+        process.env.COOKIE_SAME_SITE = origCookie;
+      }
+    });
   });
 
   describe('POST /auth/logout', () => {

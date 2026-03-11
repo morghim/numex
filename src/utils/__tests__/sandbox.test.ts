@@ -147,6 +147,26 @@ describe('Sandbox Utilities', () => {
       const dockerCmd = lastCall[0] as string;
       expect(dockerCmd).not.toContain('--user');
     });
+
+    it('should use options.network when allowNetwork is false', async () => {
+      mockedExecCommand.mockImplementation(async (cmd: string) => {
+        if (cmd === 'id -u') return { stdout: '1000\n', stderr: '' };
+        if (cmd === 'id -g') return { stdout: '1000\n', stderr: '' };
+        return { stdout: '', stderr: '' };
+      });
+
+      await execInSandbox({
+        image: 'node:20-slim',
+        workspacePath: '/tmp/workspace',
+        command: 'echo hi',
+        allowNetwork: false,
+        network: 'host',
+      });
+
+      const lastCall = mockedExecCommand.mock.calls[mockedExecCommand.mock.calls.length - 1];
+      const dockerCmd = lastCall[0] as string;
+      expect(dockerCmd).toContain('--network host');
+    });
   });
 
   describe('execMaybeInSandbox', () => {
@@ -206,6 +226,36 @@ describe('Sandbox Utilities', () => {
       const dockerCmd = lastCall[0] as string;
       expect(dockerCmd).toContain('--network bridge');
     });
+
+    it('should use override image and merged env when sandbox.json provides them', async () => {
+      const fs = await import('fs');
+      const origReadFile = (fs.promises as any).readFile;
+      (fs.promises as any).readFile = vi.fn().mockImplementation((p: string) => {
+        if (p.includes('sandbox.json')) {
+          return Promise.resolve(JSON.stringify({ image: 'override-image:1', env: { FROM_FILE: 'yes' } }));
+        }
+        return origReadFile.call(fs.promises, p);
+      });
+
+      mockedExecCommand.mockImplementation(async (cmd: string) => {
+        if (cmd === 'id -u') return { stdout: '1000\n', stderr: '' };
+        if (cmd === 'id -g') return { stdout: '1000\n', stderr: '' };
+        return { stdout: 'ok', stderr: '' };
+      });
+
+      try {
+        await execMaybeInSandbox('make build', '/workspace/proj', 'default-image', {
+          env: { OPTS: '1' },
+        });
+        const lastCall = mockedExecCommand.mock.calls[mockedExecCommand.mock.calls.length - 1];
+        const dockerCmd = lastCall[0] as string;
+        expect(dockerCmd).toContain('override-image:1');
+        expect(dockerCmd).toContain('-e FROM_FILE=yes');
+        expect(dockerCmd).toContain('-e OPTS=1');
+      } finally {
+        (fs.promises as any).readFile = origReadFile;
+      }
+    });
   });
 
   describe('readSandboxOverride', () => {
@@ -248,6 +298,26 @@ describe('Sandbox Utilities', () => {
       try {
         const result = await readSandboxOverride('/workspace');
         expect(result).toBeNull();
+      } finally {
+        (fs.promises as any).readFile = origReadFile;
+      }
+    });
+
+    it('should return env undefined when env is not an object', async () => {
+      const fs = await import('fs');
+      const origReadFile = (fs.promises as any).readFile;
+      (fs.promises as any).readFile = vi.fn().mockImplementation((p: string) => {
+        if (p.includes('sandbox.json')) {
+          return Promise.resolve(JSON.stringify({ image: 'img:1', env: 'not-an-object' }));
+        }
+        return origReadFile.call(fs.promises, p);
+      });
+
+      try {
+        const result = await readSandboxOverride('/workspace');
+        expect(result).not.toBeNull();
+        expect(result!.image).toBe('img:1');
+        expect(result!.env).toBeUndefined();
       } finally {
         (fs.promises as any).readFile = origReadFile;
       }

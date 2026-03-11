@@ -22,6 +22,11 @@ describe('Path Utilities', () => {
       const key = getSessionKey('a/b', 1, '/some/path/to/workspace-dir');
       expect(key).toBe('a/b#1#workspace-dir');
     });
+
+    it('uses workspacePath when path ends with slash (pop empty)', () => {
+      const key = getSessionKey('r/o', 1, '/single/');
+      expect(key).toBe('r/o#1#/single/');
+    });
   });
 
   describe('getIssueKey', () => {

@@ -82,4 +82,21 @@ describe('embedding-dedup', () => {
     });
     expect(indices.length).toBeGreaterThanOrEqual(1);
   });
+
+  it('treats undefined other in selected as non-duplicate (defensive branch)', () => {
+    const vec = new Float32Array([1, 0, 0]);
+    let readCount = 0;
+    const embeddings = new Proxy([vec, vec, vec] as (Float32Array | undefined)[], {
+      get(t, p) {
+        if (String(p) === '0' && ++readCount >= 2) return undefined;
+        return Reflect.get(t, p);
+      },
+    });
+    const indices = deduplicateBySimilarity({
+      texts: ['a', 'b', 'c'],
+      embeddings,
+      similarityThreshold: 0.99,
+    });
+    expect(indices).toEqual([0, 1]);
+  });
 });

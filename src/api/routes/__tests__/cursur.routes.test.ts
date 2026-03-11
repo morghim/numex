@@ -231,6 +231,16 @@ describe('Cursur Routes', () => {
       await request(app).post('/api/cursur/subagents').send({ description: 'x' }).expect(400);
       expect(mockCreateSubagent).not.toHaveBeenCalled();
     });
+
+    it('returns 500 when createSubagent throws', async () => {
+      mockCreateSubagent.mockRejectedValue(new Error('Create failed'));
+      const res = await request(app)
+        .post('/api/cursur/subagents')
+        .send({ name: 'sub', workspacePath: '/wp' })
+        .expect(500);
+      expect(res.body).toHaveProperty('error', 'Failed to create subagent');
+      expect(res.body).toHaveProperty('message', 'Create failed');
+    });
   });
 
   describe('POST /api/cursur/commands', () => {
@@ -250,6 +260,16 @@ describe('Cursur Routes', () => {
     it('returns 400 when name is missing', async () => {
       await request(app).post('/api/cursur/commands').send({ description: 'x' }).expect(400);
       expect(mockCreateCommand).not.toHaveBeenCalled();
+    });
+
+    it('returns 500 when createCommand throws', async () => {
+      mockCreateCommand.mockRejectedValue(new Error('Command create failed'));
+      const res = await request(app)
+        .post('/api/cursur/commands')
+        .send({ name: 'cmd', workspacePath: '/wp' })
+        .expect(500);
+      expect(res.body).toHaveProperty('error', 'Failed to create command');
+      expect(res.body).toHaveProperty('message', 'Command create failed');
     });
   });
 
