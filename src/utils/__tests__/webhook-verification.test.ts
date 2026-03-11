@@ -48,6 +48,31 @@ describe('Webhook Verification', () => {
       expect(result).toBe(false);
     });
 
+    it('should reject signature with invalid hex (non-64 hex chars)', () => {
+      const result = verifyGitHubWebhook(payload, 'sha256=nothex', secret);
+      expect(result).toBe(false);
+    });
+
+    it('should reject signature with wrong length hex (63 chars)', () => {
+      const shortHex = 'a'.repeat(63);
+      const result = verifyGitHubWebhook(payload, 'sha256=' + shortHex, secret);
+      expect(result).toBe(false);
+    });
+
+    it('should return false when no secret and not in test/insecure mode', () => {
+      const orig = process.env.NODE_ENV;
+      const origAllow = process.env.ALLOW_INSECURE_WEBHOOKS;
+      process.env.NODE_ENV = 'production';
+      process.env.ALLOW_INSECURE_WEBHOOKS = 'false';
+      try {
+        const result = verifyGitHubWebhook(payload, 'sha256=' + '0'.repeat(64), undefined);
+        expect(result).toBe(false);
+      } finally {
+        process.env.NODE_ENV = orig;
+        process.env.ALLOW_INSECURE_WEBHOOKS = origAllow;
+      }
+    });
+
     it('should reject when signature is missing', () => {
       const result = verifyGitHubWebhook(payload, undefined, secret);
       expect(result).toBe(false);
@@ -128,6 +153,31 @@ describe('Webhook Verification', () => {
       // Invalid signature (same length to test timing-safe comparison)
       const invalidSig = 'sha256=' + '0'.repeat(64);
       expect(verifyGitHubWebhook(payload, invalidSig, secret)).toBe(false);
+    });
+
+    it('should reject when no secret and not in relaxed environment', () => {
+      const orig = process.env.NODE_ENV;
+      const origAllow = process.env.ALLOW_INSECURE_WEBHOOKS;
+      process.env.NODE_ENV = 'production';
+      delete process.env.ALLOW_INSECURE_WEBHOOKS;
+      try {
+        const result = verifyGitHubWebhook(payload, 'sha256=' + '0'.repeat(64), undefined);
+        expect(result).toBe(false);
+      } finally {
+        process.env.NODE_ENV = orig;
+        if (origAllow !== undefined) process.env.ALLOW_INSECURE_WEBHOOKS = origAllow;
+      }
+    });
+
+    it('should reject signature with invalid hex (non-hex characters)', () => {
+      const result = verifyGitHubWebhook(payload, 'sha256=ghij' + '0'.repeat(60), secret);
+      expect(result).toBe(false);
+    });
+
+    it('should reject signature with wrong hex length (length mismatch)', () => {
+      // 63 hex chars -> 31-byte buffer; expected is 32 bytes
+      const result = verifyGitHubWebhook(payload, 'sha256=' + 'a'.repeat(63), secret);
+      expect(result).toBe(false);
     });
   });
 

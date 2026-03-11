@@ -3,7 +3,15 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { showPreviewSummary, confirmApproval, buildAddPreview } from '../approval.js';
+import inquirer from 'inquirer';
+import {
+  showPreviewSummary,
+  confirmApproval,
+  buildAddPreview,
+  confirmMultiSelect,
+} from '../approval.js';
+
+vi.mock('inquirer');
 
 describe('Approval helper', () => {
   let consoleSpy: ReturnType<typeof vi.spyOn>;
@@ -64,6 +72,111 @@ describe('Approval helper', () => {
       try {
         const result = await confirmApproval({});
         expect(result).toBe(false);
+      } finally {
+        stdin.isTTY = origStdin;
+        stdout.isTTY = origStdout;
+      }
+    });
+
+    it('returns user choice when TTY and inquirer confirms', async () => {
+      const stdin = process.stdin as NodeJS.ReadStream & { isTTY?: boolean };
+      const stdout = process.stdout as NodeJS.WriteStream & { isTTY?: boolean };
+      const origStdin = stdin.isTTY;
+      const origStdout = stdout.isTTY;
+      stdin.isTTY = true;
+      stdout.isTTY = true;
+      vi.mocked(inquirer.prompt).mockResolvedValueOnce({ approved: true });
+      try {
+        const result = await confirmApproval({ message: 'Proceed?' });
+        expect(result).toBe(true);
+        expect(inquirer.prompt).toHaveBeenCalled();
+      } finally {
+        stdin.isTTY = origStdin;
+        stdout.isTTY = origStdout;
+      }
+    });
+
+    it('returns false when TTY and user declines', async () => {
+      const stdin = process.stdin as NodeJS.ReadStream & { isTTY?: boolean };
+      const stdout = process.stdout as NodeJS.WriteStream & { isTTY?: boolean };
+      const origStdin = stdin.isTTY;
+      const origStdout = stdout.isTTY;
+      stdin.isTTY = true;
+      stdout.isTTY = true;
+      vi.mocked(inquirer.prompt).mockResolvedValueOnce({ approved: false });
+      try {
+        const result = await confirmApproval({});
+        expect(result).toBe(false);
+      } finally {
+        stdin.isTTY = origStdin;
+        stdout.isTTY = origStdout;
+      }
+    });
+  });
+
+  describe('confirmMultiSelect', () => {
+    const items = [
+      { name: 'skill-a', description: 'Desc A' },
+      { name: 'skill-b', description: 'Desc B longer than sixty chars here' },
+    ];
+
+    it('returns all names when selectAll is true', async () => {
+      const result = await confirmMultiSelect(items, { selectAll: true });
+      expect(result).toEqual(['skill-a', 'skill-b']);
+    });
+
+    it('returns all names when items is empty', async () => {
+      const result = await confirmMultiSelect([], {});
+      expect(result).toEqual([]);
+    });
+
+    it('returns [] when not TTY', async () => {
+      const stdin = process.stdin as NodeJS.ReadStream & { isTTY?: boolean };
+      const stdout = process.stdout as NodeJS.WriteStream & { isTTY?: boolean };
+      const origStdin = stdin.isTTY;
+      const origStdout = stdout.isTTY;
+      stdin.isTTY = false;
+      stdout.isTTY = false;
+      try {
+        const result = await confirmMultiSelect(items, {});
+        expect(result).toEqual([]);
+      } finally {
+        stdin.isTTY = origStdin;
+        stdout.isTTY = origStdout;
+      }
+    });
+
+    it('returns selected names when TTY and user selects', async () => {
+      const stdin = process.stdin as NodeJS.ReadStream & { isTTY?: boolean };
+      const stdout = process.stdout as NodeJS.WriteStream & { isTTY?: boolean };
+      const origStdin = stdin.isTTY;
+      const origStdout = stdout.isTTY;
+      stdin.isTTY = true;
+      stdout.isTTY = true;
+      vi.mocked(inquirer.prompt).mockResolvedValueOnce({ selected: ['skill-a'] });
+      try {
+        const result = await confirmMultiSelect(items, { message: 'Pick skills' });
+        expect(result).toEqual(['skill-a']);
+        expect(inquirer.prompt).toHaveBeenCalled();
+      } finally {
+        stdin.isTTY = origStdin;
+        stdout.isTTY = origStdout;
+      }
+    });
+
+    it('returns empty array when inquirer returns undefined selected', async () => {
+      const stdin = process.stdin as NodeJS.ReadStream & { isTTY?: boolean };
+      const stdout = process.stdout as NodeJS.WriteStream & { isTTY?: boolean };
+      const origStdin = stdin.isTTY;
+      const origStdout = stdout.isTTY;
+      stdin.isTTY = true;
+      stdout.isTTY = true;
+      vi.mocked(inquirer.prompt).mockResolvedValueOnce({ selected: undefined } as {
+        selected: string[];
+      });
+      try {
+        const result = await confirmMultiSelect(items, {});
+        expect(result).toEqual([]);
       } finally {
         stdin.isTTY = origStdin;
         stdout.isTTY = origStdout;

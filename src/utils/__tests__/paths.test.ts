@@ -4,10 +4,26 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { getIssueKey, generateSnapshotName, getSnapshotPath } from '../paths';
+import { getIssueKey, getSessionKey, generateSnapshotName, getSnapshotPath } from '../paths';
 import { join } from 'path';
 
 describe('Path Utilities', () => {
+  describe('getSessionKey', () => {
+    it('returns legacy issue key when workspacePath is undefined', () => {
+      expect(getSessionKey('owner/repo', 42)).toBe('owner/repo#42');
+    });
+
+    it('returns workspace-scoped key when workspacePath is provided', () => {
+      const key = getSessionKey('owner/repo', 42, '/home/user/my-workspace');
+      expect(key).toBe('owner/repo#42#my-workspace');
+    });
+
+    it('uses workspace dir name from path', () => {
+      const key = getSessionKey('a/b', 1, '/some/path/to/workspace-dir');
+      expect(key).toBe('a/b#1#workspace-dir');
+    });
+  });
+
   describe('getIssueKey', () => {
     it('should generate issue key from repo and issue number', () => {
       const key = getIssueKey('owner/repo', 123);

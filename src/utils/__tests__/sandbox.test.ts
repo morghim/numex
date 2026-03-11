@@ -213,5 +213,44 @@ describe('Sandbox Utilities', () => {
       const result = await readSandboxOverride('/nonexistent/path');
       expect(result).toBeNull();
     });
+
+    it('should return override with image and env when sandbox.json is valid', async () => {
+      const fs = await import('fs');
+      const path = await import('path');
+      const origReadFile = (fs.promises as any).readFile;
+      (fs.promises as any).readFile = vi.fn().mockImplementation((p: string) => {
+        if (p.includes('sandbox.json')) {
+          return Promise.resolve(JSON.stringify({ image: 'custom:latest', env: { NODE_ENV: 'test' } }));
+        }
+        return origReadFile.call(fs.promises, p);
+      });
+
+      try {
+        const result = await readSandboxOverride('/workspace/with/sandbox');
+        expect(result).not.toBeNull();
+        expect(result!.image).toBe('custom:latest');
+        expect(result!.env).toEqual({ NODE_ENV: 'test' });
+      } finally {
+        (fs.promises as any).readFile = origReadFile;
+      }
+    });
+
+    it('should return null when sandbox.json has no image string', async () => {
+      const fs = await import('fs');
+      const origReadFile = (fs.promises as any).readFile;
+      (fs.promises as any).readFile = vi.fn().mockImplementation((p: string) => {
+        if (p.includes('sandbox.json')) {
+          return Promise.resolve(JSON.stringify({ env: {} }));
+        }
+        return origReadFile.call(fs.promises, p);
+      });
+
+      try {
+        const result = await readSandboxOverride('/workspace');
+        expect(result).toBeNull();
+      } finally {
+        (fs.promises as any).readFile = origReadFile;
+      }
+    });
   });
 });

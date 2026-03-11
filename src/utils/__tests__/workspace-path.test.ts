@@ -168,6 +168,11 @@ describe('Workspace Path Utilities', () => {
         expect(result).toBe(unmappedPath);
       });
 
+      it('should return root path when given root (extractRepoName returns null)', () => {
+        const result = mapWorkspacePath('/');
+        expect(result).toBe(path.normalize('/'));
+      });
+
       it('should return original path when no generic workspace mapping can be inferred', () => {
         const result = mapWorkspacePath('/tmp/standalone-project');
         expect(result).toBe('/tmp/standalone-project');
@@ -177,6 +182,12 @@ describe('Workspace Path Utilities', () => {
     describe('edge cases', () => {
       beforeEach(() => {
         vi.mocked(existsSync).mockReturnValue(true); // Docker env
+      });
+
+      it('should throw when workspacePath is not a string', () => {
+        expect(() => mapWorkspacePath(null as any)).toThrow('Invalid workspace path: must be a non-empty string');
+        expect(() => mapWorkspacePath(undefined as any)).toThrow('Invalid workspace path: must be a non-empty string');
+        expect(() => mapWorkspacePath(123 as any)).toThrow('Invalid workspace path: must be a non-empty string');
       });
 
       it('should handle empty string', () => {

@@ -62,6 +62,17 @@ describe('KPI Routes', () => {
       expect(kpiDashboardService.getDashboard).toHaveBeenCalledWith('/wp', 7, 'proj-1');
     });
 
+    it('defaults days to 30 when invalid', async () => {
+      vi.mocked(kpiDashboardService.getDashboard).mockResolvedValue({});
+
+      await request(app)
+        .get('/api/kpi/dashboard')
+        .query({ days: 'not-a-number' })
+        .expect(200);
+
+      expect(kpiDashboardService.getDashboard).toHaveBeenCalledWith('/default/workspace', 30, undefined);
+    });
+
     it('returns 500 on service error', async () => {
       vi.mocked(kpiDashboardService.getDashboard).mockRejectedValue(new Error('KPI error'));
 
@@ -83,6 +94,17 @@ describe('KPI Routes', () => {
 
       expect(res.body).toEqual({ success: true, message: 'KPI snapshot saved' });
       expect(kpiDashboardService.snapshot).toHaveBeenCalledWith('/wp', 14, undefined);
+    });
+
+    it('defaults days to 30 when body.days is invalid', async () => {
+      vi.mocked(kpiDashboardService.snapshot).mockResolvedValue(undefined);
+
+      await request(app)
+        .post('/api/kpi/snapshot')
+        .send({ days: 'invalid' })
+        .expect(200);
+
+      expect(kpiDashboardService.snapshot).toHaveBeenCalledWith('/default/workspace', 30, undefined);
     });
 
     it('returns 500 on snapshot error', async () => {

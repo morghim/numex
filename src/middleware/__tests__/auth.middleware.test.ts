@@ -30,6 +30,7 @@ describe('Authentication Middleware', () => {
     mockRes = {
       status: vi.fn().mockReturnThis(),
       json: vi.fn(),
+      cookie: vi.fn().mockReturnThis(),
     };
     mockNext = vi.fn();
     vi.clearAllMocks();
@@ -173,6 +174,49 @@ describe('Authentication Middleware', () => {
 
       expect(authService.verifyAccessToken).toHaveBeenCalledWith(bearerToken);
       expect(mockNext).toHaveBeenCalled();
+    });
+
+    it('should refresh expired token when refreshToken cookie present', async () => {
+      mockReq.headers.authorization = 'Bearer expired-token';
+      mockReq.cookies = { accessToken: 'expired', refreshToken: 'valid-refresh' };
+      mockReq.socket = { remoteAddress: '127.0.0.1' };
+      mockReq.headers['x-forwarded-for'] = '10.0.0.1';
+      mockReq.headers['user-agent'] = 'TestAgent';
+
+      vi.mocked(authService.verifyAccessToken)
+        .mockReturnValueOnce(null)
+        .mockReturnValueOnce({ userId: 'user-1' });
+      vi.mocked(authService.refreshAccessToken).mockResolvedValue({
+        accessToken: 'new-access',
+        refreshToken: 'new-refresh',
+        expiresAt: new Date(),
+      });
+      vi.mocked(authService.getUserById).mockResolvedValue({ id: 'user-1', status: 'active' });
+
+      await authenticate(mockReq, mockRes, mockNext);
+
+      expect(authService.refreshAccessToken).toHaveBeenCalledWith(
+        'valid-refresh',
+        expect.objectContaining({ ipAddress: '10.0.0.1', userAgent: 'TestAgent' })
+      );
+      expect(mockRes.cookie).toHaveBeenCalledWith('accessToken', 'new-access', expect.any(Object));
+      expect(mockRes.cookie).toHaveBeenCalledWith('refreshToken', 'new-refresh', expect.any(Object));
+      expect(mockNext).toHaveBeenCalled();
+    });
+
+    it('should return 401 when refresh fails after expired token', async () => {
+      mockReq.cookies = { accessToken: 'expired', refreshToken: 'bad-refresh' };
+
+      vi.mocked(authService.verifyAccessToken).mockReturnValue(null);
+      vi.mocked(authService.refreshAccessToken).mockRejectedValue(new Error('Refresh failed'));
+
+      await authenticate(mockReq, mockRes, mockNext);
+
+      expect(mockRes.status).toHaveBeenCalledWith(401);
+      expect(mockRes.json).toHaveBeenCalledWith(
+        expect.objectContaining({ code: 'TOKEN_INVALID' })
+      );
+      expect(mockNext).not.toHaveBeenCalled();
     });
   });
 

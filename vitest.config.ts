@@ -116,11 +116,11 @@ export default defineConfig({
         'src/contracts/review.contract.ts',
         'src/cli/utils/validators.ts',
       ],
-      // Target 100% on testable code (current ~81%; add tests for remaining services/routes to reach 100%).
-      lines: 81,
-      functions: 84,
-      branches: 76,
-      statements: 81,
+      // Target 100% on testable code (current ~83%; add tests for remaining branches to reach 100%).
+      lines: 82,
+      functions: 86,
+      branches: 78,
+      statements: 82,
     },
     testTimeout: 30000,
     hookTimeout: 10000,

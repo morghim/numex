@@ -15,6 +15,7 @@ vi.mock('../../../webhook/index', () => ({
   handlePullRequest: vi.fn(),
   handlePRReview: vi.fn(),
   handleMentionCommandFromIssueComment: vi.fn(),
+  handleIssueComment: vi.fn().mockResolvedValue(undefined),
 }));
 
 // Mock rate limiting
@@ -79,6 +80,24 @@ describe('Webhook Routes', () => {
       expect(response.body).toHaveProperty('status', 'ok');
       expect(response.body).toHaveProperty('message', 'pong');
     });
+
+    it('should include deliveryId and hookId in response', async () => {
+      const payload = JSON.stringify({ zen: 'test' });
+      const signature = generateSignature(payload);
+
+      const response = await request(app)
+        .post('/')
+        .set('X-GitHub-Event', 'ping')
+        .set('X-Hub-Signature-256', signature)
+        .set('X-GitHub-Delivery', 'delivery-123')
+        .set('X-GitHub-Hook-ID', 'hook-456')
+        .set('Content-Type', 'application/json')
+        .send(payload)
+        .expect(200);
+
+      expect(response.body.deliveryId).toBe('delivery-123');
+      expect(response.body.hookId).toBe('hook-456');
+    });
   });
 
   describe('POST / (pull_request event)', () => {
@@ -107,6 +126,41 @@ describe('Webhook Routes', () => {
 
       expect(response.body).toHaveProperty('status', 'accepted');
       expect(handlePullRequest).toHaveBeenCalled();
+    });
+
+    it('should return 400 when repository or pull_request is missing', async () => {
+      const payloadMissingRepo = JSON.stringify({
+        action: 'opened',
+        pull_request: { number: 1 },
+      });
+      const sig1 = generateSignature(payloadMissingRepo);
+
+      const res1 = await request(app)
+        .post('/')
+        .set('X-GitHub-Event', 'pull_request')
+        .set('X-Hub-Signature-256', sig1)
+        .set('Content-Type', 'application/json')
+        .send(payloadMissingRepo)
+        .expect(400);
+
+      expect(res1.body.error).toBe('Missing required data');
+      expect(handlePullRequest).not.toHaveBeenCalled();
+
+      const payloadMissingPR = JSON.stringify({
+        action: 'opened',
+        repository: { full_name: 'owner/repo' },
+      });
+      const sig2 = generateSignature(payloadMissingPR);
+
+      const res2 = await request(app)
+        .post('/')
+        .set('X-GitHub-Event', 'pull_request')
+        .set('X-Hub-Signature-256', sig2)
+        .set('Content-Type', 'application/json')
+        .send(payloadMissingPR)
+        .expect(400);
+
+      expect(res2.body.error).toBe('Missing required data');
     });
   });
 

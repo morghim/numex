@@ -95,6 +95,26 @@ describe('Agent Routes', () => {
       expect(response.body).toHaveProperty('agents');
       expect(Array.isArray(response.body.agents)).toBe(true);
     });
+
+    it('should return empty agents when no workspacePath and getProjectByWorkspace throws', async () => {
+      vi.mocked(projectService.getProjectByWorkspace).mockRejectedValue(new Error('No project'));
+
+      const response = await request(app)
+        .get('/api/agents')
+        .expect(200);
+
+      expect(response.body.agents).toEqual([]);
+    });
+
+    it('should return empty agents when no workspacePath and getProjectByWorkspace returns null', async () => {
+      vi.mocked(projectService.getProjectByWorkspace).mockResolvedValue(null as any);
+
+      const response = await request(app)
+        .get('/api/agents')
+        .expect(200);
+
+      expect(response.body.agents).toEqual([]);
+    });
   });
 
   describe('GET /api/agents/:id', () => {
@@ -130,6 +150,18 @@ describe('Agent Routes', () => {
         .get('/api/agents/agent-1')
         .expect(400);
     });
+
+    it('should handle array query and params', async () => {
+      vi.mocked(agentService.getAgent).mockResolvedValue({ id: 'agent-1', name: 'A' } as any);
+
+      const response = await request(app)
+        .get('/api/agents/agent-1')
+        .query({ workspacePath: ['/path/one'] })
+        .expect(200);
+
+      expect(response.body.agent).toBeDefined();
+      expect(agentService.getAgent).toHaveBeenCalledWith('/path/one', 'agent-1');
+    });
   });
 
   describe('POST /api/agents/:id/stop', () => {
@@ -163,6 +195,21 @@ describe('Agent Routes', () => {
       expect(response.body.metrics.total).toBe(2);
       expect(response.body.metrics.running).toBe(1);
       expect(response.body.metrics.stopped).toBe(1);
+    });
+
+    it('should return zeros when getProjectByWorkspace throws', async () => {
+      vi.mocked(projectService.getProjectByWorkspace).mockRejectedValue(new Error('DB error'));
+
+      const response = await request(app)
+        .get('/api/agents/metrics/summary')
+        .expect(200);
+
+      expect(response.body.metrics).toEqual({
+        total: 0,
+        running: 0,
+        stopped: 0,
+        errors: 1,
+      });
     });
   });
 });

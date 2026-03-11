@@ -4,7 +4,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { getMCPTodoInstructions, getTodoSummary, enhancePromptWithMCPTodo } from '../prompt-mcp';
+import { getMCPTodoInstructions, getTodoSummary, enhancePromptWithMCPTodo, countPromptTokens } from '../prompt-mcp';
 
 describe('MCP Prompt Enhancement Utilities', () => {
   describe('getMCPTodoInstructions', () => {
@@ -282,6 +282,18 @@ describe('MCP Prompt Enhancement Utilities', () => {
       expect(enhanced).toContain('/workspaces/project-a');
       expect(enhanced).toContain('Shared Todo List ID');
       expect(enhanced).toContain('task-123');
+    });
+  });
+
+  describe('countPromptTokens', () => {
+    it('returns token count for prompt string', () => {
+      const n = countPromptTokens('Hello world');
+      expect(n).toBeGreaterThan(0);
+      expect(Number.isInteger(n)).toBe(true);
+    });
+
+    it('returns 0 for empty string', () => {
+      expect(countPromptTokens('')).toBe(0);
     });
   });
 

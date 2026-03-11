@@ -13,6 +13,8 @@ vi.mock('../../../services/learning-loop.service.js', () => ({
     getActiveAutoRules: vi.fn(),
     getTaskPatterns: vi.fn(),
     getPatternStats: vi.fn(),
+    updateAutoSkillStatus: vi.fn(),
+    updateAutoRuleStatus: vi.fn(),
   },
 }));
 
@@ -79,6 +81,25 @@ describe('Learning Routes', () => {
 
       expect(res.body).toEqual({ success: true, data: rules });
     });
+
+    it('passes projectId when provided in query', async () => {
+      vi.mocked(learningLoopService.getActiveAutoRules).mockResolvedValue([]);
+
+      await request(app)
+        .get('/api/learning/rules')
+        .query({ workspacePath: '/wp', projectId: 'proj-1' })
+        .expect(200);
+
+      expect(learningLoopService.getActiveAutoRules).toHaveBeenCalledWith('/wp', 'proj-1');
+    });
+
+    it('returns 500 on service error', async () => {
+      vi.mocked(learningLoopService.getActiveAutoRules).mockRejectedValue(new Error('Rules error'));
+
+      const res = await request(app).get('/api/learning/rules').expect(500);
+
+      expect(res.body.success).toBe(false);
+    });
   });
 
   describe('GET /api/learning/patterns', () => {
@@ -90,6 +111,14 @@ describe('Learning Routes', () => {
 
       expect(res.body).toEqual({ success: true, data: patterns });
     });
+
+    it('returns 500 on service error', async () => {
+      vi.mocked(learningLoopService.getTaskPatterns).mockRejectedValue(new Error('Patterns error'));
+
+      const res = await request(app).get('/api/learning/patterns').expect(500);
+
+      expect(res.body.success).toBe(false);
+    });
   });
 
   describe('GET /api/learning/stats', () => {
@@ -100,6 +129,86 @@ describe('Learning Routes', () => {
       const res = await request(app).get('/api/learning/stats').expect(200);
 
       expect(res.body).toEqual({ success: true, data: stats });
+    });
+
+    it('returns 500 on service error', async () => {
+      vi.mocked(learningLoopService.getPatternStats).mockRejectedValue(new Error('Stats error'));
+
+      const res = await request(app).get('/api/learning/stats').expect(500);
+
+      expect(res.body.success).toBe(false);
+    });
+  });
+
+  describe('PATCH /api/learning/skills/:id/status', () => {
+    it('updates skill status and returns success', async () => {
+      vi.mocked(learningLoopService.updateAutoSkillStatus).mockResolvedValue(undefined);
+
+      const res = await request(app)
+        .patch('/api/learning/skills/skill-1/status')
+        .send({ status: 'active', workspacePath: '/wp' })
+        .expect(200);
+
+      expect(res.body.success).toBe(true);
+      expect(res.body.message).toContain('active');
+      expect(learningLoopService.updateAutoSkillStatus).toHaveBeenCalledWith('/wp', 'skill-1', 'active');
+    });
+
+    it('returns 400 for invalid status', async () => {
+      const res = await request(app)
+        .patch('/api/learning/skills/skill-1/status')
+        .send({ status: 'invalid' })
+        .expect(400);
+
+      expect(res.body.success).toBe(false);
+      expect(res.body.error).toContain('Invalid status');
+      expect(learningLoopService.updateAutoSkillStatus).not.toHaveBeenCalled();
+    });
+
+    it('returns 500 on service error', async () => {
+      vi.mocked(learningLoopService.updateAutoSkillStatus).mockRejectedValue(new Error('Update failed'));
+
+      const res = await request(app)
+        .patch('/api/learning/skills/s1/status')
+        .send({ status: 'disabled' })
+        .expect(500);
+
+      expect(res.body.success).toBe(false);
+    });
+  });
+
+  describe('PATCH /api/learning/rules/:id/status', () => {
+    it('updates rule status and returns success', async () => {
+      vi.mocked(learningLoopService.updateAutoRuleStatus).mockResolvedValue(undefined);
+
+      const res = await request(app)
+        .patch('/api/learning/rules/rule-1/status')
+        .send({ status: 'archived', workspacePath: '/wp' })
+        .expect(200);
+
+      expect(res.body.success).toBe(true);
+      expect(learningLoopService.updateAutoRuleStatus).toHaveBeenCalledWith('/wp', 'rule-1', 'archived');
+    });
+
+    it('returns 400 for invalid status', async () => {
+      const res = await request(app)
+        .patch('/api/learning/rules/rule-1/status')
+        .send({ status: 'invalid' })
+        .expect(400);
+
+      expect(res.body.success).toBe(false);
+      expect(learningLoopService.updateAutoRuleStatus).not.toHaveBeenCalled();
+    });
+
+    it('accepts expired status for rules', async () => {
+      vi.mocked(learningLoopService.updateAutoRuleStatus).mockResolvedValue(undefined);
+
+      await request(app)
+        .patch('/api/learning/rules/r1/status')
+        .send({ status: 'expired' })
+        .expect(200);
+
+      expect(learningLoopService.updateAutoRuleStatus).toHaveBeenCalledWith('/default/workspace', 'r1', 'expired');
     });
   });
 });

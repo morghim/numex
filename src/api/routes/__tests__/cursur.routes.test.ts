@@ -67,6 +67,18 @@ describe('Cursur Routes', () => {
       expect(res.body[0].name).toBe('api-review');
       expect(mockListSkills).toHaveBeenCalled();
     });
+
+    it('uses workspace from query when provided', async () => {
+      await request(app).get('/api/cursur/skills').query({ workspace: '/custom/workspace' }).expect(200);
+      expect(mockListSkills).toHaveBeenCalledWith(expect.stringContaining('custom'));
+    });
+
+    it('returns 500 when listSkills throws', async () => {
+      mockListSkills.mockRejectedValue(new Error('FS error'));
+      const res = await request(app).get('/api/cursur/skills').expect(500);
+      expect(res.body).toHaveProperty('error', 'Failed to list skills');
+      expect(res.body).toHaveProperty('message', 'FS error');
+    });
   });
 
   describe('GET /api/cursur/rules', () => {
@@ -105,6 +117,28 @@ describe('Cursur Routes', () => {
         'api-review',
         expect.objectContaining({ description: 'Review APIs' })
       );
+    });
+
+    it('uses workspace from body when provided', async () => {
+      await request(app)
+        .post('/api/cursur/skills')
+        .send({ name: 'body-ws-skill', workspace: '/body/workspace' })
+        .expect(201);
+      expect(mockCreateSkill).toHaveBeenCalledWith(
+        expect.stringMatching(/body\/workspace/),
+        'body-ws-skill',
+        expect.any(Object)
+      );
+    });
+
+    it('returns 500 when createSkill throws', async () => {
+      mockCreateSkill.mockRejectedValue(new Error('Write failed'));
+      const res = await request(app)
+        .post('/api/cursur/skills')
+        .send({ name: 'fail-skill' })
+        .expect(500);
+      expect(res.body.error).toBe('Failed to create skill');
+      expect(res.body.message).toBe('Write failed');
     });
 
     it('returns 400 when name is missing', async () => {
@@ -169,6 +203,18 @@ describe('Cursur Routes', () => {
         })
       );
     });
+
+    it('accepts priority as string number', async () => {
+      await request(app)
+        .post('/api/cursur/rules')
+        .send({ name: 'str-priority', priority: '10' })
+        .expect(201);
+      expect(mockCreateRule).toHaveBeenCalledWith(
+        expect.any(String),
+        'str-priority',
+        expect.objectContaining({ priority: 10 })
+      );
+    });
   });
 
   describe('POST /api/cursur/subagents', () => {
@@ -214,6 +260,18 @@ describe('Cursur Routes', () => {
       expect(res.body).toHaveProperty('migrated');
       expect(Array.isArray(res.body.migrated)).toBe(true);
       expect(mockMigrateToSkills).toHaveBeenCalledWith(expect.any(String), expect.any(Object));
+    });
+
+    it('passes deleteOriginals true when in body', async () => {
+      mockMigrateToSkills.mockResolvedValue({ migrated: [] });
+      await request(app).post('/api/cursur/migrate').send({ deleteOriginals: true }).expect(200);
+      expect(mockMigrateToSkills).toHaveBeenCalledWith(expect.any(String), { deleteOriginals: true });
+    });
+
+    it('returns 500 when migrate throws', async () => {
+      mockMigrateToSkills.mockRejectedValue(new Error('Migration failed'));
+      const res = await request(app).post('/api/cursur/migrate').send({}).expect(500);
+      expect(res.body.error).toBe('Failed to migrate');
     });
   });
 });

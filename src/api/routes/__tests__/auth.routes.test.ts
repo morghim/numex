@@ -105,6 +105,17 @@ describe('Auth Routes', () => {
       expect(response.body).toHaveProperty('message');
       expect(authService.logout).toHaveBeenCalled();
     });
+
+    it('should use Authorization Bearer when no cookie', async () => {
+      vi.mocked(authService.logout).mockResolvedValue(undefined);
+
+      await request(app)
+        .post('/auth/logout')
+        .set('Authorization', 'Bearer bearer-token')
+        .expect(200);
+
+      expect(authService.logout).toHaveBeenCalledWith('bearer-token');
+    });
   });
 
   describe('POST /auth/refresh', () => {
@@ -135,6 +146,25 @@ describe('Auth Routes', () => {
 
       expect(response.body).toHaveProperty('error');
     });
+
+    it('should accept refresh token from body', async () => {
+      vi.mocked(authService.refreshAccessToken).mockResolvedValue({
+        accessToken: 'new-access',
+        refreshToken: 'new-refresh',
+        expiresAt: new Date(),
+      });
+
+      const response = await request(app)
+        .post('/auth/refresh')
+        .send({ refreshToken: 'body-refresh-token' })
+        .expect(200);
+
+      expect(response.body.accessToken).toBe('new-access');
+      expect(authService.refreshAccessToken).toHaveBeenCalledWith(
+        'body-refresh-token',
+        expect.any(Object)
+      );
+    });
   });
 
   describe('GET /auth/me', () => {
@@ -149,6 +179,16 @@ describe('Auth Routes', () => {
       expect(response.body).toHaveProperty('user');
       expect(response.body.user.id).toBe('test-user-id');
     });
+
+    it('should return 404 when user not found', async () => {
+      vi.mocked(authService.getUserById).mockResolvedValue(null);
+
+      const response = await request(app)
+        .get('/auth/me')
+        .expect(404);
+
+      expect(response.body).toHaveProperty('error');
+    });
   });
 
   describe('PUT /auth/profile', () => {
@@ -159,6 +199,36 @@ describe('Auth Routes', () => {
         .expect(200);
 
       expect(response.body).toHaveProperty('message');
+    });
+
+    it('should return 400 for invalid email', async () => {
+      const response = await request(app)
+        .put('/auth/profile')
+        .send({ email: 'not-an-email' })
+        .expect(400);
+
+      expect(response.body).toHaveProperty('error');
+    });
+  });
+
+  describe('PUT /auth/password', () => {
+    it('should return message for password change', async () => {
+      const response = await request(app)
+        .put('/auth/password')
+        .send({
+          currentPassword: 'oldpass123',
+          newPassword: 'newpass1234',
+        })
+        .expect(200);
+
+      expect(response.body).toHaveProperty('message');
+    });
+
+    it('should return 400 when validation fails', async () => {
+      await request(app)
+        .put('/auth/password')
+        .send({ currentPassword: 'old', newPassword: 'short' })
+        .expect(400);
     });
   });
 });

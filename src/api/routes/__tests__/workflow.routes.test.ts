@@ -120,6 +120,33 @@ describe('Workflow Routes', () => {
         .get('/api/workflows/non-existent')
         .expect(404);
     });
+
+    it('should return 500 for generic workflow error', async () => {
+      mockHandle.describe.mockRejectedValue(new Error('Connection refused'));
+
+      const res = await request(app)
+        .get('/api/workflows/wf-1')
+        .expect(500);
+
+      expect(res.body).toHaveProperty('error');
+      expect(res.body.message).toContain('Connection refused');
+    });
+
+    it('should use workflowType.name when workflowType is object', async () => {
+      mockHandle.describe.mockResolvedValue({
+        workflowType: { name: 'AgentCoordinationWorkflow' },
+        status: { name: 'COMPLETED' },
+        runId: 'run-1',
+        startTime: new Date('2024-01-01'),
+        closeTime: new Date('2024-01-02'),
+      });
+
+      const response = await request(app)
+        .get('/api/workflows/wf-1')
+        .expect(200);
+
+      expect(response.body.workflow.workflowType).toBe('AgentCoordinationWorkflow');
+    });
   });
 
   describe('GET /api/workflows/:workflowId/status', () => {
@@ -139,6 +166,14 @@ describe('Workflow Routes', () => {
 
       expect(response.body).toHaveProperty('status', 'RUNNING');
       expect(response.body).toHaveProperty('workflowType');
+    });
+
+    it('should return 404 when workflow not found', async () => {
+      mockHandle.describe.mockRejectedValue(new Error('not found'));
+
+      await request(app)
+        .get('/api/workflows/missing/status')
+        .expect(404);
     });
   });
 
@@ -164,6 +199,15 @@ describe('Workflow Routes', () => {
         .expect(200);
 
       expect(mockHandle.terminate).toHaveBeenCalledWith('Terminated via API');
+    });
+
+    it('should return 404 when workflow not found', async () => {
+      mockHandle.terminate.mockRejectedValue(new Error('not found'));
+
+      await request(app)
+        .post('/api/workflows/missing/terminate')
+        .send({})
+        .expect(404);
     });
   });
 
