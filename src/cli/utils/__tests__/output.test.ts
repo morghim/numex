@@ -44,6 +44,12 @@ describe('CLI output', () => {
       expect(consoleLog).toHaveBeenNthCalledWith(3, '1  | Foo ');
       expect(consoleLog).toHaveBeenNthCalledWith(4, '2  | Bar ');
     });
+
+    it('uses empty string for missing column values', () => {
+      formatTable([{ id: '1' }, { id: '2', name: 'Bar' }], ['id', 'name']);
+      expect(consoleLog).toHaveBeenNthCalledWith(3, '1  |     ');
+      expect(consoleLog).toHaveBeenNthCalledWith(4, '2  | Bar ');
+    });
   });
 
   describe('formatJSON', () => {

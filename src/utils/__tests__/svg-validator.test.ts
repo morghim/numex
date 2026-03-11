@@ -72,6 +72,12 @@ describe('validateSvg', () => {
     expect(result.valid).toBe(true);
     expect(result.errors.some((e) => e.includes('xmlns'))).toBe(true);
   });
+
+  it('adds error when tags are unbalanced', () => {
+    const unbalanced = '<svg xmlns="http://www.w3.org/2000/svg"><g><path d="M0 0"/></svg>';
+    const result = validateSvg(unbalanced);
+    expect(result.errors.some((e) => e.includes('unbalanced') && e.includes('opening'))).toBe(true);
+  });
 });
 
 describe('sanitizeSvg', () => {

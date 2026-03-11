@@ -120,6 +120,31 @@ describe('Approval helper', () => {
       { name: 'skill-b', description: 'Desc B longer than sixty chars here' },
     ];
 
+    it('truncates description to 60 chars with ellipsis in choices', async () => {
+      const longDesc = [
+        { name: 'x', description: 'a'.repeat(80) },
+      ];
+      const stdin = process.stdin as NodeJS.ReadStream & { isTTY?: boolean };
+      const stdout = process.stdout as NodeJS.WriteStream & { isTTY?: boolean };
+      const origStdin = stdin.isTTY;
+      const origStdout = stdout.isTTY;
+      stdin.isTTY = true;
+      stdout.isTTY = true;
+      vi.mocked(inquirer.prompt).mockImplementation(async (questions: any) => {
+        const q = Array.isArray(questions) ? questions[0] : questions;
+        expect(q.choices?.[0]?.name).toContain('a'.repeat(60));
+        expect(q.choices?.[0]?.name).toContain('...');
+        return { selected: ['x'] };
+      });
+      try {
+        const result = await confirmMultiSelect(longDesc, {});
+        expect(result).toEqual(['x']);
+      } finally {
+        stdin.isTTY = origStdin;
+        stdout.isTTY = origStdout;
+      }
+    });
+
     it('returns all names when selectAll is true', async () => {
       const result = await confirmMultiSelect(items, { selectAll: true });
       expect(result).toEqual(['skill-a', 'skill-b']);

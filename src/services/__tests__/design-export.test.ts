@@ -101,4 +101,34 @@ describe('design-export', () => {
     expect(result.exportedFiles.some((f) => f.includes('favicon-512x512'))).toBe(true);
     expect(result.exportedFiles.some((f) => f.includes('favicon.svg'))).toBe(true);
   });
+
+  it('exports to ICO format', async () => {
+    try {
+      await import('@resvg/resvg-js');
+      await import('sharp');
+    } catch {
+      return;
+    }
+
+    const { exportDesign } = await import('../design-export.js');
+    const result = await exportDesign(workspacePath, 'test-design', { format: 'ico' });
+
+    expect(result.designId).toBe('test-design');
+    expect(result.exportedFiles).toContain('exports/favicon.ico');
+  });
+
+  it('exports to social-media (OG image)', async () => {
+    try {
+      await import('@resvg/resvg-js');
+      await import('sharp');
+    } catch {
+      return;
+    }
+
+    const { exportDesign } = await import('../design-export.js');
+    const result = await exportDesign(workspacePath, 'test-design', { format: 'social-media' });
+
+    expect(result.designId).toBe('test-design');
+    expect(result.exportedFiles).toContain('exports/og-image.png');
+  });
 });

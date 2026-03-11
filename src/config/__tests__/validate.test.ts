@@ -49,6 +49,51 @@ describe('validateConfig', () => {
         (config as { apiPort: number }).apiPort = orig;
     }
   });
+
+  it('adds warning when githubWebhookSecret is missing in test or insecure mode', () => {
+    const origSecret = config.githubWebhookSecret;
+    const origAllow = config.allowInsecureWebhookVerification;
+    const origEnv = process.env.NODE_ENV;
+    try {
+      (config as { githubWebhookSecret: string }).githubWebhookSecret = '';
+      (config as { allowInsecureWebhookVerification: boolean }).allowInsecureWebhookVerification = true;
+      process.env.NODE_ENV = 'production';
+      const result = validateConfig();
+      expect(result.warnings.some((w) => w.includes('GITHUB_WEBHOOK_SECRET') && w.includes('relaxed'))).toBe(true);
+    } finally {
+      (config as { githubWebhookSecret: string }).githubWebhookSecret = origSecret;
+      (config as { allowInsecureWebhookVerification: boolean }).allowInsecureWebhookVerification = origAllow;
+      process.env.NODE_ENV = origEnv;
+    }
+  });
+
+  it('adds error when githubWebhookSecret is missing and not relaxed', () => {
+    const origSecret = config.githubWebhookSecret;
+    const origAllow = config.allowInsecureWebhookVerification;
+    const origEnv = process.env.NODE_ENV;
+    try {
+      (config as { githubWebhookSecret: string }).githubWebhookSecret = '';
+      (config as { allowInsecureWebhookVerification: boolean }).allowInsecureWebhookVerification = false;
+      process.env.NODE_ENV = 'production';
+      const result = validateConfig();
+      expect(result.errors.some((e) => e.includes('GITHUB_WEBHOOK_SECRET') && e.includes('required'))).toBe(true);
+    } finally {
+      (config as { githubWebhookSecret: string }).githubWebhookSecret = origSecret;
+      (config as { allowInsecureWebhookVerification: boolean }).allowInsecureWebhookVerification = origAllow;
+      process.env.NODE_ENV = origEnv;
+    }
+  });
+
+  it('adds warning when agentCmd is not set', () => {
+    const orig = config.agentCmd;
+    try {
+      (config as { agentCmd: string }).agentCmd = '';
+      const result = validateConfig();
+      expect(result.warnings.some((w) => w.includes('AGENT_CMD'))).toBe(true);
+    } finally {
+      (config as { agentCmd: string }).agentCmd = orig;
+    }
+  });
 });
 
 describe('assertConfigValid', () => {
@@ -83,5 +128,16 @@ describe('assertConfigValid', () => {
   it('logs success when valid', () => {
     assertConfigValid();
     expect(loggerInfo).toHaveBeenCalledWith('✅ Configuration validated successfully');
+  });
+
+  it('logs each warning when valid but warnings present', () => {
+    const orig = config.agentCmd;
+    try {
+      (config as { agentCmd: string }).agentCmd = '';
+      assertConfigValid();
+      expect(loggerWarn).toHaveBeenCalled();
+    } finally {
+      (config as { agentCmd: string }).agentCmd = orig;
+    }
   });
 });
