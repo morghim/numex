@@ -29,4 +29,36 @@ describe('CriticMergeService', () => {
     expect(result.conflicts.length).toBeGreaterThan(0);
     expect(result.confidence).toBeLessThan(0.55);
   });
+
+  it('includes pass action when verdict is pass', () => {
+    const result = criticMergeService.merge({
+      mainOutput: 'Done. All tests pass.',
+      subagentResults: [
+        { subagentName: 'a', output: 'OK', success: true },
+        { subagentName: 'b', output: 'OK', success: true },
+      ],
+      required: false,
+    });
+    expect(result.verdict).toBe('pass');
+    expect(result.mergedOutput).toContain('continue with normal finalization');
+  });
+
+  it('detects low-certainty language and adds conflict', () => {
+    const result = criticMergeService.merge({
+      mainOutput: 'Implementation is uncertain about edge cases.',
+      subagentResults: [{ subagentName: 'x', output: 'not sure', success: true }],
+      required: false,
+    });
+    expect(result.conflicts).toContain('low-certainty-language-detected');
+    expect(result.verdict).toBe('needs-review');
+  });
+
+  it('detects open follow-ups and adds conflict', () => {
+    const result = criticMergeService.merge({
+      mainOutput: 'Done. TODO: add follow up tasks.',
+      subagentResults: [{ subagentName: 'x', output: 'follow up needed', success: true }],
+      required: false,
+    });
+    expect(result.conflicts.some((c) => c.includes('follow-up'))).toBe(true);
+  });
 });

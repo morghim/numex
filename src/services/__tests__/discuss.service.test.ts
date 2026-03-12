@@ -60,6 +60,8 @@ vi.mock('../../utils/logger.js', () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
 
+import { analyzeCodebase } from '../codebase-analysis.service.js';
+import { buildPromptContext } from '../../utils/prompt-context-builder.js';
 import { runExpertDiscussion, runAgentDebate } from '../discuss.service.js';
 
 describe('Discuss Service', () => {
@@ -125,6 +127,56 @@ describe('Discuss Service', () => {
       await expect(
         runExpertDiscussion({ topic: 'Test', workspacePath: '/tmp/p', repo: 'o/r' }),
       ).rejects.toThrow(/empty response/i);
+    });
+
+    it('should return summary without discussionUrl when createDiscussion throws', async () => {
+      mockSpawnAgent.mockResolvedValue('Here is my answer.');
+      mockCreateDiscussion.mockRejectedValueOnce(new Error('GitHub API error'));
+
+      const result = await runExpertDiscussion({
+        topic: 'Test',
+        workspacePath: '/tmp/p',
+        repo: 'owner/repo',
+      });
+
+      expect(result.summary).toContain('my answer');
+      expect(result.discussionUrl).toBeUndefined();
+    });
+
+    it('should include learned context when project exists for workspace', async () => {
+      mockGetProjectByWorkspace.mockResolvedValueOnce({
+        project: { id: 'proj-1', workspacePath: '/tmp/p' },
+      });
+      vi.mocked(buildPromptContext).mockResolvedValueOnce({
+        contextBlock: 'Learned from KB',
+        rulesIncluded: 1,
+        skillsIncluded: 0,
+        knowledgeIncluded: 1,
+        contextTokens: 100,
+      });
+      mockSpawnAgent.mockResolvedValue('Answer with context.');
+
+      const result = await runExpertDiscussion({
+        topic: 'Question',
+        workspacePath: '/tmp/p',
+        repo: 'o/r',
+      });
+
+      expect(result.summary).toContain('Answer with context');
+      expect(buildPromptContext).toHaveBeenCalled();
+    });
+
+    it('should still return summary when codebase analysis throws', async () => {
+      vi.mocked(analyzeCodebase).mockRejectedValueOnce(new Error('analysis failed'));
+      mockSpawnAgent.mockResolvedValue('Answer without codebase context.');
+
+      const result = await runExpertDiscussion({
+        topic: 'Question',
+        workspacePath: '/tmp/p',
+        repo: 'o/r',
+      });
+
+      expect(result.summary).toContain('Answer without codebase context');
     });
   });
 
@@ -209,6 +261,73 @@ describe('Discuss Service', () => {
 
       expect(result.discussionUrl).toBeUndefined();
       expect(mockCreateDiscussion).not.toHaveBeenCalled();
+    });
+
+    it('should include thread with comments and replies when discussion exists', async () => {
+      mockListComments.mockImplementation(() =>
+        Promise.resolve([
+          {
+            nodeId: 'C_1',
+            author: 'model-a',
+            body: 'First take',
+            replies: [{ nodeId: 'R_1', author: 'model-b', body: 'I agree with nuance.' }],
+          },
+        ]),
+      );
+      mockSpawnAgent.mockImplementation(() =>
+        Promise.resolve('{"choice": "approach A", "reason": "consensus"}'),
+      );
+
+      const result = await runAgentDebate({
+        topic: 'Architecture',
+        workspacePath: '/tmp/p',
+        repo: 'o/r',
+        maxModels: 2,
+        maxReplies: 1,
+        modelPool: ['model-a', 'model-b'],
+      });
+
+      expect(result.votes.length).toBeGreaterThanOrEqual(1);
+      expect(mockListComments).toHaveBeenCalled();
+    });
+
+    it('should throw when posting round comment fails', async () => {
+      mockSpawnAgent
+        .mockResolvedValueOnce('First perspective.')
+        .mockResolvedValueOnce('{"choice": "A", "reason": "ok"}');
+      mockPostComment.mockRejectedValueOnce(new Error('Post failed'));
+
+      await expect(
+        runAgentDebate({
+          topic: 'T',
+          workspacePath: '/tmp/p',
+          repo: 'o/r',
+          maxModels: 1,
+          maxReplies: 1,
+          modelPool: ['m1'],
+        }),
+      ).rejects.toThrow('Post failed');
+    });
+
+    it('should throw when posting vote summary comment fails', async () => {
+      mockSpawnAgent.mockImplementation(() =>
+        Promise.resolve('{"choice": "X", "reason": "because"}'),
+      );
+      mockPostComment
+        .mockResolvedValueOnce({ nodeId: 'C1' })
+        .mockResolvedValueOnce({ nodeId: 'C2' })
+        .mockRejectedValueOnce(new Error('Vote summary post failed'));
+
+      await expect(
+        runAgentDebate({
+          topic: 'T',
+          workspacePath: '/tmp/p',
+          repo: 'o/r',
+          maxModels: 2,
+          maxReplies: 1,
+          modelPool: ['m1', 'm2'],
+        }),
+      ).rejects.toThrow('Vote summary post failed');
     });
   });
 });

@@ -20,4 +20,21 @@ describe('ModelRoutingService', () => {
     expect(route.stage).toBe('review');
     expect(route.reason).toBe('cost-sensitive-route');
   });
+
+  it('routeAllStages returns decisions for every stage', () => {
+    const all = modelRoutingService.routeAllStages();
+    expect(all).toHaveLength(5);
+    const stages = all.map((r) => r.stage);
+    expect(stages).toContain('triage');
+    expect(stages).toContain('planning');
+    expect(stages).toContain('coding');
+    expect(stages).toContain('review');
+    expect(stages).toContain('planValidation');
+  });
+
+  it('route planValidation stage uses default', () => {
+    const route = modelRoutingService.route('planValidation');
+    expect(route.stage).toBe('planValidation');
+    expect(route.reason).toBe('stage-default');
+  });
 });

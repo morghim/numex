@@ -91,6 +91,27 @@ describe('Server Factory', () => {
       expect(response.status).toBe(200);
       expect(response.body.received).toEqual({ name: 'test', value: '123' });
     });
+
+    it('should use raw body parser for paths matching rawBodyPaths', async () => {
+      const app = createServer({
+        rawBodyPaths: [(path) => path === '/api/webhook' || path.endsWith('/webhook')],
+      });
+      app.post('/api/webhook', (req, res) => {
+        const isBuffer = Buffer.isBuffer(req.body);
+        const length = isBuffer ? req.body.length : 0;
+        res.json({ raw: isBuffer, length });
+      });
+
+      const body = JSON.stringify({ event: 'push' });
+      const response = await request(app)
+        .post('/api/webhook')
+        .set('Content-Type', 'application/json')
+        .send(body);
+
+      expect(response.status).toBe(200);
+      expect(response.body.raw).toBe(true);
+      expect(response.body.length).toBeGreaterThan(0);
+    });
   });
 
   describe('applyHealthCheck', () => {

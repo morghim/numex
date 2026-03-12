@@ -79,6 +79,13 @@ describe('Cursur Routes', () => {
       expect(res.body).toHaveProperty('error', 'Failed to list skills');
       expect(res.body).toHaveProperty('message', 'FS error');
     });
+
+    it('returns 500 with string message when listSkills rejects with non-Error', async () => {
+      mockListSkills.mockRejectedValue('plain string error');
+      const res = await request(app).get('/api/cursur/skills').expect(500);
+      expect(res.body).toHaveProperty('error', 'Failed to list skills');
+      expect(res.body).toHaveProperty('message', 'plain string error');
+    });
   });
 
   describe('GET /api/cursur/rules', () => {
@@ -86,6 +93,13 @@ describe('Cursur Routes', () => {
       const res = await request(app).get('/api/cursur/rules').expect(200);
       expect(Array.isArray(res.body)).toBe(true);
       expect(mockListRules).toHaveBeenCalled();
+    });
+
+    it('returns 500 when listRules throws with non-Error', async () => {
+      mockListRules.mockRejectedValue({ code: 'ERR' });
+      const res = await request(app).get('/api/cursur/rules').expect(500);
+      expect(res.body).toHaveProperty('error', 'Failed to list rules');
+      expect(res.body.message).toBe('[object Object]');
     });
   });
 
@@ -95,6 +109,13 @@ describe('Cursur Routes', () => {
       expect(Array.isArray(res.body)).toBe(true);
       expect(mockListSubagents).toHaveBeenCalled();
     });
+
+    it('returns 500 when listSubagents rejects with non-Error', async () => {
+      mockListSubagents.mockRejectedValue('subagents failed');
+      const res = await request(app).get('/api/cursur/subagents').expect(500);
+      expect(res.body).toHaveProperty('error', 'Failed to list subagents');
+      expect(res.body).toHaveProperty('message', 'subagents failed');
+    });
   });
 
   describe('GET /api/cursur/commands', () => {
@@ -102,6 +123,13 @@ describe('Cursur Routes', () => {
       const res = await request(app).get('/api/cursur/commands').expect(200);
       expect(Array.isArray(res.body)).toBe(true);
       expect(mockListCommands).toHaveBeenCalled();
+    });
+
+    it('returns 500 when listCommands throws', async () => {
+      mockListCommands.mockRejectedValue(new Error('list commands error'));
+      const res = await request(app).get('/api/cursur/commands').expect(500);
+      expect(res.body).toHaveProperty('error', 'Failed to list commands');
+      expect(res.body).toHaveProperty('message', 'list commands error');
     });
   });
 
@@ -214,6 +242,16 @@ describe('Cursur Routes', () => {
         'str-priority',
         expect.objectContaining({ priority: 10 })
       );
+    });
+
+    it('returns 500 when createRule throws', async () => {
+      mockCreateRule.mockRejectedValue(new Error('create rule error'));
+      const res = await request(app)
+        .post('/api/cursur/rules')
+        .send({ name: 'fail-rule' })
+        .expect(500);
+      expect(res.body).toHaveProperty('error', 'Failed to create rule');
+      expect(res.body).toHaveProperty('message', 'create rule error');
     });
   });
 

@@ -1,7 +1,9 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import * as fs from 'fs/promises';
 import {
   generateBrandGuideHtml,
   generateBrandGuideMarkdown,
+  saveBrandGuide,
 } from '../brand-guide-generator.js';
 import type { BrandKitOutput } from '../design.service.types.js';
 
@@ -81,5 +83,39 @@ describe('generateBrandGuideMarkdown', () => {
     expect(md).toContain('Inter');
     expect(md).toContain('| Heading |');
     expect(md).toContain('| Body |');
+  });
+});
+
+vi.mock('fs/promises');
+vi.mock('../../utils/logger.js', () => ({
+  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+}));
+
+describe('saveBrandGuide', () => {
+  beforeEach(() => {
+    vi.mocked(fs.mkdir).mockResolvedValue(undefined);
+    vi.mocked(fs.writeFile).mockResolvedValue(undefined);
+  });
+
+  it('writes HTML and MD files to design dir and returns filenames', async () => {
+    const result = await saveBrandGuide(
+      '/ws',
+      'design-1',
+      'MyProject',
+      mockBrandKit,
+    );
+    expect(result).toEqual(['brand-guide.html', 'brand-guide.md']);
+    expect(fs.mkdir).toHaveBeenCalledWith(
+      expect.stringContaining('.numex/designs/design-1'),
+      { recursive: true },
+    );
+    expect(fs.writeFile).toHaveBeenCalledTimes(2);
+  });
+
+  it('includes logoSvg in HTML when provided', async () => {
+    await saveBrandGuide('/ws', 'd1', 'P', mockBrandKit, '<svg></svg>');
+    const writeCalls = vi.mocked(fs.writeFile).mock.calls;
+    const htmlCall = writeCalls.find((c) => c[0].endsWith('brand-guide.html'));
+    expect(htmlCall?.[1]).toContain('<svg></svg>');
   });
 });

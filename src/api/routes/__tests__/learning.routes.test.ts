@@ -210,5 +210,17 @@ describe('Learning Routes', () => {
 
       expect(learningLoopService.updateAutoRuleStatus).toHaveBeenCalledWith('/default/workspace', 'r1', 'expired');
     });
+
+    it('returns 500 when updateAutoRuleStatus throws', async () => {
+      vi.mocked(learningLoopService.updateAutoRuleStatus).mockRejectedValue(new Error('Rule update failed'));
+
+      const res = await request(app)
+        .patch('/api/learning/rules/rule-1/status')
+        .send({ status: 'disabled' })
+        .expect(500);
+
+      expect(res.body.success).toBe(false);
+      expect(res.body.error).toContain('Rule update failed');
+    });
   });
 });

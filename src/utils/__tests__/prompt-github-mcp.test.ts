@@ -4,9 +4,20 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { getGitHubMCPInstructions } from '../prompt-github-mcp';
+import { getGitHubMCPInstructions, enhancePromptWithGitHubMCP } from '../prompt-github-mcp';
 
 describe('GitHub MCP Prompt Enhancement Utilities', () => {
+  describe('enhancePromptWithGitHubMCP', () => {
+    it('should prepend base prompt and append GitHub MCP instructions', () => {
+      const base = 'Review this PR for security issues.';
+      const result = enhancePromptWithGitHubMCP(base, 'owner/repo', 42);
+      expect(result).toContain(base);
+      expect(result).toContain('GitHub MCP Server Integration');
+      expect(result).toContain('owner/repo');
+      expect(result.split('\n\n')[0]).toBe(base);
+    });
+  });
+
   describe('getGitHubMCPInstructions', () => {
     it('should return GitHub MCP instructions', () => {
       const instructions = getGitHubMCPInstructions('owner/repo', 123);

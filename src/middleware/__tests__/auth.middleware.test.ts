@@ -159,6 +159,21 @@ describe('Authentication Middleware', () => {
       expect(mockNext).not.toHaveBeenCalled();
     });
 
+    it('should extract token when Authorization header is array', async () => {
+      const token = 'array-bearer-token';
+      const session = { userId: 'user-123' };
+      const user = { id: 'user-123', status: 'active' };
+
+      mockReq.headers.authorization = [`Bearer ${token}`];
+      vi.mocked(authService.verifyAccessToken).mockReturnValue(session);
+      vi.mocked(authService.getUserById).mockResolvedValue(user);
+
+      await authenticate(mockReq, mockRes, mockNext);
+
+      expect(authService.verifyAccessToken).toHaveBeenCalledWith(token);
+      expect(mockNext).toHaveBeenCalled();
+    });
+
     it('should prefer Bearer token over cookie', async () => {
       const bearerToken = 'bearer-token';
       const cookieToken = 'cookie-token';
@@ -201,6 +216,32 @@ describe('Authentication Middleware', () => {
       );
       expect(mockRes.cookie).toHaveBeenCalledWith('accessToken', 'new-access', expect.any(Object));
       expect(mockRes.cookie).toHaveBeenCalledWith('refreshToken', 'new-refresh', expect.any(Object));
+      expect(mockNext).toHaveBeenCalled();
+    });
+
+    it('should pass array x-forwarded-for and user-agent to refreshAccessToken', async () => {
+      mockReq.headers.authorization = 'Bearer expired';
+      mockReq.cookies = { accessToken: 'expired', refreshToken: 'refresh-ok' };
+      mockReq.socket = { remoteAddress: '127.0.0.1' };
+      mockReq.headers['x-forwarded-for'] = ['192.168.1.1', '10.0.0.1'];
+      mockReq.headers['user-agent'] = ['Mozilla/5.0', 'Custom'];
+
+      vi.mocked(authService.verifyAccessToken)
+        .mockReturnValueOnce(null)
+        .mockReturnValueOnce({ userId: 'u1' });
+      vi.mocked(authService.refreshAccessToken).mockResolvedValue({
+        accessToken: 'a',
+        refreshToken: 'r',
+        expiresAt: new Date(),
+      });
+      vi.mocked(authService.getUserById).mockResolvedValue({ id: 'u1', status: 'active' });
+
+      await authenticate(mockReq, mockRes, mockNext);
+
+      expect(authService.refreshAccessToken).toHaveBeenCalledWith(
+        'refresh-ok',
+        expect.objectContaining({ ipAddress: '192.168.1.1', userAgent: 'Mozilla/5.0' })
+      );
       expect(mockNext).toHaveBeenCalled();
     });
 

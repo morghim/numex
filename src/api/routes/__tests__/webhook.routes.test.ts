@@ -8,6 +8,7 @@ import express from 'express';
 import webhookRoutes from '../webhook.routes.js';
 import crypto from 'crypto';
 import { startAgentWorkflowForIssue, handlePullRequest, handleMentionCommandFromIssueComment } from '../../../webhook/index.js';
+import { projectService } from '../../../services/project.service.js';
 
 // Mock webhook handlers
 vi.mock('../../../webhook/index', () => ({
@@ -28,6 +29,22 @@ vi.mock('../../../services/project.service.js', () => ({
   projectService: {
     getProjectByGithubRepo: vi.fn().mockResolvedValue(null),
   },
+}));
+
+// Mock PR automation so workspace-path branches run without calling real logic
+vi.mock('../../../webhook/automation/pr-automation.js', () => ({
+  maybeStartAutoPRReview: vi.fn().mockResolvedValue(undefined),
+  maybeStartSecurityScan: vi.fn().mockResolvedValue(undefined),
+  maybeStartDependencyAudit: vi.fn().mockResolvedValue(undefined),
+  maybeStartAutoFixOnReviewChanges: vi.fn().mockResolvedValue(undefined),
+  maybeStartAutoMergeOnApproval: vi.fn().mockResolvedValue(undefined),
+}));
+vi.mock('../../../webhook/automation/issue-automation.js', () => ({
+  maybeStartAutoPlanning: vi.fn().mockResolvedValue(undefined),
+  isAutoPlanLabel: vi.fn().mockReturnValue(false),
+}));
+vi.mock('../../../webhook/automation/workspace-config.js', () => ({
+  getWorkspaceAutomationConfig: vi.fn().mockResolvedValue(null),
 }));
 
 // Ensure webhook route uses the same secret as tests (config is read at module load time)
@@ -98,6 +115,71 @@ describe('Webhook Routes', () => {
       expect(response.body.deliveryId).toBe('delivery-123');
       expect(response.body.hookId).toBe('hook-456');
     });
+
+    it('should handle ping when delivery and hook id headers are missing', async () => {
+      const payload = JSON.stringify({ zen: 'test' });
+      const signature = generateSignature(payload);
+
+      const response = await request(app)
+        .post('/')
+        .set('X-GitHub-Event', 'ping')
+        .set('X-Hub-Signature-256', signature)
+        .set('Content-Type', 'application/json')
+        .send(payload)
+        .expect(200);
+
+      expect(response.body.status).toBe('ok');
+      expect(response.body.message).toBe('pong');
+    });
+  });
+
+  describe('POST / (pull_request_review event)', () => {
+    it('should return 400 when repository or pull_request is missing', async () => {
+      const payload = JSON.stringify({
+        action: 'submitted',
+        pull_request: { number: 1 },
+        // no repository
+      });
+      const sig = generateSignature(payload);
+
+      const res = await request(app)
+        .post('/')
+        .set('X-GitHub-Event', 'pull_request_review')
+        .set('X-Hub-Signature-256', sig)
+        .set('Content-Type', 'application/json')
+        .send(payload)
+        .expect(400);
+
+      expect(res.body.error).toBe('Missing required data');
+    });
+  });
+
+  describe('POST / (pull_request event with workspace)', () => {
+    it('should call automation when project has workspace path', async () => {
+      const { maybeStartAutoPRReview } = await import('../../../webhook/automation/pr-automation.js');
+      vi.mocked(projectService.getProjectByGithubRepo).mockResolvedValueOnce({
+        project: { workspacePath: '/tmp/ws', id: 'p1' },
+      } as any);
+
+      const payload = JSON.stringify({
+        action: 'opened',
+        pull_request: { number: 99, title: 'PR' },
+        repository: { full_name: 'owner/repo' },
+      });
+      const signature = generateSignature(payload);
+      vi.mocked(handlePullRequest).mockResolvedValue(undefined);
+
+      await request(app)
+        .post('/')
+        .set('X-GitHub-Event', 'pull_request')
+        .set('X-Hub-Signature-256', signature)
+        .set('Content-Type', 'application/json')
+        .send(payload)
+        .expect(202);
+
+      await new Promise((r) => setTimeout(r, 50));
+      expect(maybeStartAutoPRReview).toHaveBeenCalledWith('owner/repo', 99, 'opened', '/tmp/ws');
+    });
   });
 
   describe('POST / (pull_request event)', () => {
@@ -165,6 +247,54 @@ describe('Webhook Routes', () => {
   });
 
   describe('POST / (issues event)', () => {
+    it('should return 202 and start auto-planning when workspace has autoPlanOnIssueOpen', async () => {
+      const { getWorkspaceAutomationConfig } = await import('../../../webhook/automation/workspace-config.js');
+      const { maybeStartAutoPlanning } = await import('../../../webhook/automation/issue-automation.js');
+      vi.mocked(projectService.getProjectByGithubRepo).mockResolvedValueOnce({
+        project: { workspacePath: '/tmp/ws', id: 'p1' },
+      } as any);
+      vi.mocked(getWorkspaceAutomationConfig).mockResolvedValueOnce({ autoPlanOnIssueOpen: true } as any);
+
+      const payload = JSON.stringify({
+        action: 'opened',
+        issue: { number: 10, title: 'Issue', body: 'Body' },
+        repository: { full_name: 'owner/repo' },
+      });
+      const signature = generateSignature(payload);
+
+      const res = await request(app)
+        .post('/')
+        .set('X-GitHub-Event', 'issues')
+        .set('X-Hub-Signature-256', signature)
+        .set('Content-Type', 'application/json')
+        .send(payload)
+        .expect(202);
+
+      expect(res.body.status).toBe('accepted');
+      await new Promise((r) => setTimeout(r, 50));
+      expect(maybeStartAutoPlanning).toHaveBeenCalled();
+    });
+
+    it('should return 200 ignored when repository or issue is missing', async () => {
+      const payload = JSON.stringify({
+        action: 'opened',
+        issue: { number: 1 },
+        // missing repository
+      });
+      const signature = generateSignature(payload);
+
+      const res = await request(app)
+        .post('/')
+        .set('X-GitHub-Event', 'issues')
+        .set('X-Hub-Signature-256', signature)
+        .set('Content-Type', 'application/json')
+        .send(payload)
+        .expect(200);
+
+      expect(res.body.status).toBe('ignored');
+      expect(res.body.message).toContain('missing');
+    });
+
     it('should handle issue opened event', async () => {
       const payload = JSON.stringify({
         action: 'opened',
@@ -248,6 +378,25 @@ describe('Webhook Routes', () => {
   });
 
   describe('POST / (issue_comment event)', () => {
+    it('should return 400 when repo, issue, or comment is missing', async () => {
+      const payloadNoRepo = JSON.stringify({
+        action: 'created',
+        issue: { number: 1 },
+        comment: { body: 'x' },
+      });
+      const sig = generateSignature(payloadNoRepo);
+
+      const res = await request(app)
+        .post('/')
+        .set('X-GitHub-Event', 'issue_comment')
+        .set('X-Hub-Signature-256', sig)
+        .set('Content-Type', 'application/json')
+        .send(payloadNoRepo)
+        .expect(400);
+
+      expect(res.body.error).toBe('Missing required data');
+    });
+
     it('should ignore non-command issue comments', async () => {
       const payload = JSON.stringify({
         action: 'created',

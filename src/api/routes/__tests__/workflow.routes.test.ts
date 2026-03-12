@@ -66,6 +66,35 @@ describe('Workflow Routes', () => {
       expect(response.body).toHaveProperty('workflows');
       expect(response.body).toHaveProperty('pagination');
     });
+
+    it('should accept limit query param', async () => {
+      const response = await request(app)
+        .get('/api/workflows')
+        .query({ limit: '10' })
+        .expect(200);
+      expect(response.body.pagination.limit).toBe(10);
+    });
+
+    it('should return 500 when listing workflows throws', async () => {
+      const failingApp = express();
+      failingApp.use(express.json());
+      failingApp.use((_req, res, next) => {
+        const orig = res.json.bind(res);
+        res.json = (body: unknown) => {
+          if (typeof body === 'object' && body !== null && (body as any).workflows) {
+            throw new Error('list workflows throw');
+          }
+          return orig(body);
+        };
+        next();
+      });
+      failingApp.use('/api/workflows', workflowRoutes);
+      const response = await request(failingApp)
+        .get('/api/workflows')
+        .expect(500);
+      expect(response.body).toHaveProperty('error', 'Failed to list workflows');
+      expect(response.body).toHaveProperty('message', 'list workflows throw');
+    });
   });
 
   describe('GET /api/workflows/:workflowId', () => {
@@ -147,6 +176,22 @@ describe('Workflow Routes', () => {
 
       expect(response.body.workflow.workflowType).toBe('AgentCoordinationWorkflow');
     });
+
+    it('should return workflowType "unknown" when workflowType is missing or invalid', async () => {
+      mockHandle.describe.mockResolvedValue({
+        workflowType: undefined,
+        status: { name: 'RUNNING' },
+        runId: 'run-1',
+        startTime: new Date('2024-01-01'),
+        closeTime: null,
+      });
+
+      const response = await request(app)
+        .get('/api/workflows/wf-1')
+        .expect(200);
+
+      expect(response.body.workflow.workflowType).toBe('unknown');
+    });
   });
 
   describe('GET /api/workflows/:workflowId/status', () => {
@@ -219,6 +264,27 @@ describe('Workflow Routes', () => {
 
       expect(response.body).toHaveProperty('metrics');
       expect(response.body.metrics).toHaveProperty('total');
+    });
+
+    it('should return 500 when handler throws', async () => {
+      const failingApp = express();
+      failingApp.use(express.json());
+      failingApp.use((_req, res, next) => {
+        const orig = res.json.bind(res);
+        res.json = (body: unknown) => {
+          if (typeof body === 'object' && body !== null && (body as any).metrics) {
+            throw new Error('metrics throw');
+          }
+          return orig(body);
+        };
+        next();
+      });
+      failingApp.use('/api/workflows', workflowRoutes);
+      const response = await request(failingApp)
+        .get('/api/workflows/metrics/summary')
+        .expect(500);
+      expect(response.body).toHaveProperty('error', 'Failed to get workflow metrics');
+      expect(response.body).toHaveProperty('message', 'metrics throw');
     });
   });
 });

@@ -69,5 +69,16 @@ describe('validation.middleware', () => {
       const mw = validateParams(schema);
       expect(() => mw(mockReq, mockRes, mockNext)).toThrow('Invalid route parameters');
     });
+
+    it('calls next(error) when parse throws non-ZodError', () => {
+      const schemaThatThrows = z.object({ id: z.string().uuid() });
+      (schemaThatThrows as any).parse = () => {
+        throw new Error('custom error');
+      };
+      const mw = validateParams(schemaThatThrows);
+      mockReq.params = { id: '550e8400-e29b-41d4-a716-446655440000' };
+      mw(mockReq, mockRes, mockNext);
+      expect(mockNext).toHaveBeenCalledWith(expect.any(Error));
+    });
   });
 });

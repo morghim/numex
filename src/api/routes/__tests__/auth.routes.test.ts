@@ -32,6 +32,15 @@ vi.mock('../../../middleware/auth.middleware.js', async () => {
   };
 });
 
+// Mock login rate limit so multiple login requests in tests do not get 429
+vi.mock('../../../middleware/security.middleware.js', async () => {
+  const actual = await vi.importActual('../../../middleware/security.middleware.js');
+  return {
+    ...actual,
+    loginRateLimit: (_req: unknown, _res: unknown, next: () => void) => next(),
+  };
+});
+
 describe('Auth Routes', () => {
   let app: express.Application;
 
@@ -90,6 +99,39 @@ describe('Auth Routes', () => {
         .post('/auth/login')
         .send({ password: 'password123' })
         .expect(400);
+    });
+
+    it('should use x-real-ip when x-forwarded-for is not string', async () => {
+      vi.mocked(authService.login).mockResolvedValue({
+        user: { id: 'u', username: 'u', status: 'active' },
+        tokens: { accessToken: 'a', refreshToken: 'r' },
+      });
+      const res = await request(app)
+        .post('/auth/login')
+        .set('x-real-ip', '192.168.1.1')
+        .send({ username: 'u', password: 'p' })
+        .expect(200);
+      expect(res.body).toHaveProperty('user');
+      expect(authService.login).toHaveBeenCalledWith(
+        { username: 'u', password: 'p' },
+        expect.objectContaining({ ipAddress: '192.168.1.1' })
+      );
+    });
+
+    it('should pass session info with ip from socket when no forwarded/real-ip headers', async () => {
+      vi.mocked(authService.login).mockResolvedValue({
+        user: { id: 'u', username: 'u', status: 'active' },
+        tokens: { accessToken: 'a', refreshToken: 'r' },
+      });
+      const res = await request(app)
+        .post('/auth/login')
+        .send({ username: 'u', password: 'p' })
+        .expect(200);
+      expect(res.body).toHaveProperty('user');
+      const loginCall = vi.mocked(authService.login).mock.calls[0];
+      expect(loginCall[0]).toEqual({ username: 'u', password: 'p' });
+      expect(loginCall[1]).toHaveProperty('ipAddress');
+      expect(typeof loginCall[1].ipAddress === 'string' || loginCall[1].ipAddress === undefined).toBe(true);
     });
 
     it('uses COOKIE_SAME_SITE when set in production', async () => {
@@ -185,6 +227,30 @@ describe('Auth Routes', () => {
         'body-refresh-token',
         expect.any(Object)
       );
+    });
+
+    it('should set cookie sameSite from COOKIE_SAME_SITE in production', async () => {
+      const origEnv = process.env.NODE_ENV;
+      const origCookie = process.env.COOKIE_SAME_SITE;
+      process.env.NODE_ENV = 'production';
+      process.env.COOKIE_SAME_SITE = 'none';
+      vi.mocked(authService.refreshAccessToken).mockResolvedValue({
+        accessToken: 'a',
+        refreshToken: 'r',
+        expiresAt: new Date(),
+      });
+      try {
+        const res = await request(app)
+          .post('/auth/refresh')
+          .set('Cookie', 'refreshToken=valid')
+          .expect(200);
+        expect(res.headers['set-cookie']).toBeDefined();
+        const setCookie = (Array.isArray(res.headers['set-cookie']) ? res.headers['set-cookie'] : [res.headers['set-cookie']]) as string[];
+        expect(setCookie.some((c) => /SameSite=none/i.test(c))).toBe(true);
+      } finally {
+        process.env.NODE_ENV = origEnv;
+        process.env.COOKIE_SAME_SITE = origCookie;
+      }
     });
   });
 

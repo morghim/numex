@@ -90,6 +90,15 @@ describe('planning.contract', () => {
       expect(out!.plan).toBe('Build it');
     });
 
+    it('extracts JSON with nested braces from bare text', () => {
+      const raw = 'text {"plan":"P","risks":[],"todos":[{"title":"Nested"}]} tail';
+      const out = parsePlanningOutput(raw);
+      expect(out).not.toBeNull();
+      expect(out!.plan).toBe('P');
+      expect(out!.todos).toHaveLength(1);
+      expect(out!.todos![0].title).toBe('Nested');
+    });
+
     it('returns null when no JSON block', () => {
       expect(parsePlanningOutput('no brace here')).toBeNull();
     });

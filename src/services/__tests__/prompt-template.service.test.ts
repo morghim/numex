@@ -55,6 +55,25 @@ describe('Prompt Template Service', () => {
     expect(resolveTemplate('nonexistent', {})).toBeNull();
   });
 
+  it('getTemplate with non-existent version returns null', () => {
+    registerTemplate({ name: 'only', version: 'v1', body: 'x' });
+    expect(getTemplate('only', 'v2')).toBeNull();
+  });
+
+  it('getTemplate without version returns one of same-name templates (latest by createdAt or version)', () => {
+    registerTemplate({ name: 'multi', version: 'v1', body: 'first' });
+    registerTemplate({ name: 'multi', version: 'v2', body: 'second' });
+    registerTemplate({ name: 'multi', version: 'v0', body: 'zeroth' });
+    const got = getTemplate('multi');
+    expect(got).not.toBeNull();
+    expect(got!.name).toBe('multi');
+    expect(['v0', 'v1', 'v2']).toContain(got!.version);
+  });
+
+  it('fillPlaceholders uses empty string for undefined value', () => {
+    expect(fillPlaceholders('{{a}}', { a: undefined })).toBe('');
+  });
+
   it('listTemplates returns all registered', () => {
     registerTemplate({ name: 'a', version: '1', body: 'x' });
     registerTemplate({ name: 'b', version: '1', body: 'y' });

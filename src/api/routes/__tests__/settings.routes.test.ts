@@ -48,6 +48,27 @@ describe('Settings Routes', () => {
       expect(response.body.settings).toHaveProperty('opencode');
       expect(response.body.settings).toHaveProperty('agent');
     });
+
+    it('should return 500 when GET /api/settings handler throws', async () => {
+      const failingApp = express();
+      failingApp.use(express.json());
+      failingApp.use((_req, res, next) => {
+        const orig = res.json.bind(res);
+        res.json = (body: unknown) => {
+          if (typeof body === 'object' && body !== null && (body as any).settings) {
+            throw new Error('get settings json throw');
+          }
+          return orig(body);
+        };
+        next();
+      });
+      failingApp.use('/api/settings', settingsRoutes);
+      const response = await request(failingApp)
+        .get('/api/settings')
+        .expect(500);
+      expect(response.body).toHaveProperty('error', 'Failed to get settings');
+      expect(response.body).toHaveProperty('message', 'get settings json throw');
+    });
   });
 
   describe('PUT /api/settings', () => {
@@ -71,6 +92,28 @@ describe('Settings Routes', () => {
       expect(response.body).toHaveProperty('message', 'Settings updated successfully');
       expect(response.body).toHaveProperty('settings');
     });
+
+    it('should return 500 when handler throws', async () => {
+      const failingApp = express();
+      failingApp.use(express.json());
+      failingApp.use((_req, res, next) => {
+        const orig = res.json.bind(res);
+        res.json = (body: unknown) => {
+          if (typeof body === 'object' && body !== null && (body as any).message === 'Settings updated successfully') {
+            throw new Error('res.json throw');
+          }
+          return orig(body);
+        };
+        next();
+      });
+      failingApp.use('/api/settings', settingsRoutes);
+      const response = await request(failingApp)
+        .put('/api/settings')
+        .send({ workspace: {} })
+        .expect(500);
+      expect(response.body).toHaveProperty('error', 'Failed to update settings');
+      expect(response.body).toHaveProperty('message', 'res.json throw');
+    });
   });
 
   describe('GET /api/settings/health', () => {
@@ -86,6 +129,27 @@ describe('Settings Routes', () => {
       expect(response.body.health.system).toHaveProperty('nodeVersion');
       expect(response.body.health.system).toHaveProperty('uptime');
       expect(response.body.health.system).toHaveProperty('memory');
+    });
+
+    it('should return 500 when handler throws', async () => {
+      const failingApp = express();
+      failingApp.use(express.json());
+      failingApp.use((_req, res, next) => {
+        const orig = res.json.bind(res);
+        res.json = (body: unknown) => {
+          if (typeof body === 'object' && body !== null && (body as any).health?.status === 'ok') {
+            throw new Error('health json throw');
+          }
+          return orig(body);
+        };
+        next();
+      });
+      failingApp.use('/api/settings', settingsRoutes);
+      const response = await request(failingApp)
+        .get('/api/settings/health')
+        .expect(500);
+      expect(response.body).toHaveProperty('error', 'Failed to get system health');
+      expect(response.body).toHaveProperty('message', 'health json throw');
     });
   });
 });

@@ -115,6 +115,18 @@ describe('Agent Routes', () => {
 
       expect(response.body.agents).toEqual([]);
     });
+
+    it('should return 500 when workspacePath is set but getAgents throws', async () => {
+      vi.mocked(agentService.getAgents).mockRejectedValue(new Error('DB connection failed'));
+
+      const response = await request(app)
+        .get('/api/agents')
+        .query({ workspacePath: '/test/workspace' })
+        .expect(500);
+
+      expect(response.body).toHaveProperty('error', 'Failed to list agents');
+      expect(response.body).toHaveProperty('message', 'DB connection failed');
+    });
   });
 
   describe('GET /api/agents/:id', () => {
@@ -162,6 +174,18 @@ describe('Agent Routes', () => {
       expect(response.body.agent).toBeDefined();
       expect(agentService.getAgent).toHaveBeenCalledWith('/path/one', 'agent-1');
     });
+
+    it('should return 500 when getAgent throws', async () => {
+      vi.mocked(agentService.getAgent).mockRejectedValue(new Error('Service unavailable'));
+
+      const response = await request(app)
+        .get('/api/agents/agent-1')
+        .query({ workspacePath: '/test/workspace' })
+        .expect(500);
+
+      expect(response.body).toHaveProperty('error', 'Failed to get agent');
+      expect(response.body).toHaveProperty('message', 'Service unavailable');
+    });
   });
 
   describe('POST /api/agents/:id/stop', () => {
@@ -171,6 +195,26 @@ describe('Agent Routes', () => {
         .expect(200);
 
       expect(response.body).toHaveProperty('message');
+    });
+
+    it('should return 500 when handler throws', async () => {
+      const appWithFailingJson = express();
+      appWithFailingJson.use(express.json());
+      appWithFailingJson.use((_req, res, next) => {
+        const orig = res.json.bind(res);
+        res.json = (body: unknown) => {
+          const isSuccess = typeof body === 'object' && body !== null && (body as any).message === 'Agent stop requested (implementation pending)';
+          if (isSuccess) throw new Error('res.json throw');
+          return orig(body);
+        };
+        next();
+      });
+      appWithFailingJson.use('/api/agents', agentRoutes);
+      const response = await request(appWithFailingJson)
+        .post('/api/agents/agent-1/stop')
+        .expect(500);
+      expect(response.body).toHaveProperty('error', 'Failed to stop agent');
+      expect(response.body).toHaveProperty('message', 'res.json throw');
     });
   });
 
@@ -210,6 +254,30 @@ describe('Agent Routes', () => {
         stopped: 0,
         errors: 1,
       });
+    });
+
+    it('should return 500 when outer handler throws', async () => {
+      vi.mocked(projectService.getProjectByWorkspace).mockResolvedValue({
+        project: { workspacePath: '/w' },
+        agents: [],
+      });
+      vi.mocked(agentService.getAgents).mockResolvedValue([{ enabled: true }] as any);
+      const appThrowOnMetricsJson = express();
+      appThrowOnMetricsJson.use(express.json());
+      appThrowOnMetricsJson.use((_req, res, next) => {
+        const orig = res.json.bind(res);
+        res.json = (body: unknown) => {
+          if (typeof body === 'object' && body !== null && 'metrics' in body) throw new Error('getAgents throw');
+          return orig(body);
+        };
+        next();
+      });
+      appThrowOnMetricsJson.use('/api/agents', agentRoutes);
+      const response = await request(appThrowOnMetricsJson)
+        .get('/api/agents/metrics/summary')
+        .expect(500);
+      expect(response.body).toHaveProperty('error', 'Failed to get agent metrics');
+      expect(response.body).toHaveProperty('message', 'getAgents throw');
     });
   });
 });

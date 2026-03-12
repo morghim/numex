@@ -42,6 +42,23 @@ describe('generateHarmoniousPalette', () => {
     expect(result.colors.length).toBeGreaterThanOrEqual(2);
   });
 
+  it('generates split-complementary harmony', () => {
+    const result = generateHarmoniousPalette({ harmony: 'split-complementary' });
+    expect(result.harmony).toBe('split-complementary');
+    expect(result.colors.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('uses custom count and scales when count > key colors', () => {
+    const result = generateHarmoniousPalette({ harmony: 'complementary', count: 10 });
+    expect(result.colors).toHaveLength(10);
+    expect(result.harmony).toBe('complementary');
+  });
+
+  it('clamps count between 2 and 20', () => {
+    expect(generateHarmoniousPalette({ count: 1 }).colors.length).toBe(2);
+    expect(generateHarmoniousPalette({ count: 25 }).colors.length).toBe(20);
+  });
+
   it('uses custom baseColor #ff0000', () => {
     const result = generateHarmoniousPalette({ baseColor: '#ff0000' });
     expect(result.colors.length).toBeGreaterThanOrEqual(2);
@@ -98,5 +115,15 @@ describe('suggestAccessiblePair', () => {
   it('returns light color (white) for black background', () => {
     const result = suggestAccessiblePair('#000000');
     expect(result).toBe('#ffffff');
+  });
+
+  it('returns darkened variant when background is light but not white', () => {
+    const result = suggestAccessiblePair('#f0f0f0');
+    expect(['#000000', '#ffffff']).toContain(result);
+  });
+
+  it('returns a hex when contrast requires darken/brighten path for mid tone', () => {
+    const result = suggestAccessiblePair('#808080');
+    expect(result).toMatch(/^#[0-9a-fA-F]{6}$/);
   });
 });

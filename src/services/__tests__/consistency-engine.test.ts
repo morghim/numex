@@ -170,5 +170,27 @@ describe('consistency-engine', () => {
       const out = await getDesignPalette(workspacePath);
       expect(out.colors.some((c) => c.includes('abcd'))).toBe(true);
     });
+
+    it('extracts palette value as string and nested object without hex', async () => {
+      vi.mocked(fs.readdir).mockResolvedValueOnce(['brand1']);
+      vi.mocked(fs.readFile)
+        .mockResolvedValueOnce(
+          JSON.stringify({ id: 'brand1', type: 'branding', params: {} })
+        )
+        .mockResolvedValueOnce(
+          JSON.stringify({
+            palette: {
+              primary: { hex: '#111111' },
+              accent: '#222222',
+              nested: { sub: { hex: '#333333' } },
+            },
+          })
+        );
+      const out = await getDesignPalette(workspacePath);
+      expect(out.colors).toContain('#111111');
+      expect(out.colors).toContain('#222222');
+      expect(out.colors).toContain('#333333');
+      expect(out.sources['#111111']).toContain('brand1');
+    });
   });
 });
