@@ -88,6 +88,31 @@ describe('consistency-engine', () => {
       expect(out.summary).toContain('All 1 designs are consistent');
     });
 
+    it('handles design with no params (extractColors uses empty object)', async () => {
+      vi.mocked(fs.readdir).mockResolvedValueOnce(['noParams']);
+      vi.mocked(fs.readFile).mockResolvedValueOnce(
+        JSON.stringify({ id: 'noParams', type: 'logo' })
+      );
+      const out = await checkConsistency(workspacePath);
+      expect(out.totalDesigns).toBe(1);
+      expect(out.issues).toEqual([]);
+    });
+
+    it('skips brand kit when kit has no palette', async () => {
+      vi.mocked(fs.readdir).mockResolvedValueOnce(['logo1', 'brand1']);
+      vi.mocked(fs.readFile)
+        .mockResolvedValueOnce(
+          JSON.stringify({ id: 'logo1', type: 'logo', params: { primary_color: '#111' } })
+        )
+        .mockResolvedValueOnce(
+          JSON.stringify({ id: 'brand1', type: 'branding', params: {} })
+        )
+        .mockResolvedValueOnce(JSON.stringify({}));
+      const out = await checkConsistency(workspacePath);
+      expect(out.totalDesigns).toBe(2);
+      expect(out.issues.filter((i) => i.message.includes('differs from brand kit'))).toHaveLength(0);
+    });
+
     it('checks brand kit vs logo colors when branding design has brand-kit', async () => {
       vi.mocked(fs.readdir).mockResolvedValueOnce(['logo1', 'brand1']);
       vi.mocked(fs.readFile)
@@ -116,6 +141,55 @@ describe('consistency-engine', () => {
       const out = await checkConsistency(workspacePath);
       expect(out.totalDesigns).toBe(2);
       expect(out.issues.some((i) => i.message.includes('differs from brand kit'))).toBe(true);
+    });
+
+    it('skips brand kit check when brand-kit.json is missing or unreadable', async () => {
+      vi.mocked(fs.readdir).mockResolvedValueOnce(['logo1', 'brand1']);
+      vi.mocked(fs.readFile)
+        .mockResolvedValueOnce(
+          JSON.stringify({ id: 'logo1', type: 'logo', params: { primary_color: '#111' } })
+        )
+        .mockResolvedValueOnce(
+          JSON.stringify({ id: 'brand1', type: 'branding', params: {} })
+        )
+        .mockRejectedValueOnce(new Error('ENOENT'));
+      const out = await checkConsistency(workspacePath);
+      expect(out.totalDesigns).toBe(2);
+      expect(out.issues.filter((i) => i.message.includes('differs from brand kit'))).toHaveLength(0);
+    });
+
+    it('reports logo secondary color differing from brand kit secondary', async () => {
+      vi.mocked(fs.readdir).mockResolvedValueOnce(['logo1', 'brand1']);
+      vi.mocked(fs.readFile)
+        .mockResolvedValueOnce(
+          JSON.stringify({
+            id: 'logo1',
+            type: 'logo',
+            params: { primary_color: '#0000FF', secondary_color: '#FF00FF' },
+          })
+        )
+        .mockResolvedValueOnce(
+          JSON.stringify({
+            id: 'brand1',
+            type: 'branding',
+            params: {},
+          })
+        )
+        .mockResolvedValueOnce(
+          JSON.stringify({
+            palette: {
+              primary: { hex: '#0000FF' },
+              secondary: { hex: '#00FF00' },
+            },
+          })
+        );
+      const out = await checkConsistency(workspacePath);
+      const secondaryIssue = out.issues.find(
+        (i) => i.field === 'params.secondary_color' && i.message.includes('differs from brand kit secondary')
+      );
+      expect(secondaryIssue).toBeDefined();
+      expect(secondaryIssue!.message).toContain('FF00FF');
+      expect(secondaryIssue!.message.toLowerCase()).toContain('00ff00');
     });
 
     it('reports inconsistent project names', async () => {

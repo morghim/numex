@@ -220,6 +220,17 @@ describe('Workflow Routes', () => {
         .get('/api/workflows/missing/status')
         .expect(404);
     });
+
+    it('should return 500 for generic status error', async () => {
+      mockHandle.describe.mockRejectedValue(new Error('Temporal unavailable'));
+
+      const res = await request(app)
+        .get('/api/workflows/wf-1/status')
+        .expect(500);
+
+      expect(res.body).toHaveProperty('error');
+      expect(res.body.message).toContain('Temporal unavailable');
+    });
   });
 
   describe('POST /api/workflows/:workflowId/terminate', () => {
@@ -253,6 +264,18 @@ describe('Workflow Routes', () => {
         .post('/api/workflows/missing/terminate')
         .send({})
         .expect(404);
+    });
+
+    it('should return 500 when terminate throws generic error', async () => {
+      mockHandle.terminate.mockRejectedValue(new Error('Connection refused'));
+
+      const res = await request(app)
+        .post('/api/workflows/wf-1/terminate')
+        .send({ reason: 'test' })
+        .expect(500);
+
+      expect(res.body).toHaveProperty('error');
+      expect(res.body.message).toContain('Connection refused');
     });
   });
 

@@ -89,5 +89,14 @@ describe('learning-loop-auto-skill', () => {
       const md = formatAutoSkillMarkdown(skill, { occurrenceCount: 1 });
       expect(md).toContain('## Triggers');
     });
+
+    it('omits Commands section when commands is empty', () => {
+      const noCommands: AutoSkillPattern = { ...samplePattern, patternCommands: [] };
+      const skill = buildAutoSkillDefinition(noCommands);
+      const md = formatAutoSkillMarkdown(skill, { occurrenceCount: 1 });
+      expect(md).toContain('## Instructions');
+      expect(md).not.toContain('## Commands');
+      expect(md).toContain('## Triggers');
+    });
   });
 });

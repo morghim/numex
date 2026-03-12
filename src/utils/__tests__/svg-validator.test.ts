@@ -91,6 +91,21 @@ describe('validateSvg', () => {
     const result = validateSvg(noViewBoxNoSize);
     expect(result.errors.some((e) => e.includes('viewBox') || e.includes('width') || e.includes('height'))).toBe(true);
   });
+
+  it('accepts SVG with only viewBox (no width/height)', () => {
+    const viewBoxOnly = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle r="10"/></svg>';
+    const result = validateSvg(viewBoxOnly);
+    expect(result.valid).toBe(true);
+    expect(result.errors.some((e) => e.includes('viewBox') && e.includes('width'))).toBe(false);
+  });
+
+  it('reports unbalanced tags and includes self-closing count in message', () => {
+    const unbalanced = '<svg xmlns="http://www.w3.org/2000/svg"><g></svg>';
+    const result = validateSvg(unbalanced);
+    const unbalancedMsg = result.errors.find((e) => e.includes('unbalanced'));
+    expect(unbalancedMsg).toBeDefined();
+    expect(unbalancedMsg).toMatch(/self-closing|opening|closing/);
+  });
 });
 
 describe('sanitizeSvg', () => {

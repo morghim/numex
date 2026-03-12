@@ -67,6 +67,27 @@ describe('design-context.service', () => {
     expect(ctx.framework).toBe('nextjs');
   });
 
+  it('returns cssFramework unknown when deps have no tailwind or css-modules', async () => {
+    writeFileSync(
+      join(workspacePath, 'package.json'),
+      JSON.stringify({ dependencies: { lodash: '^4.0.0', axios: '^1.0.0' } })
+    );
+    const ctx = await collectWorkspaceContext(workspacePath);
+    expect(ctx.cssFramework).toBe('unknown');
+  });
+
+  it('detects css-modules when devDependencies include css-modules', async () => {
+    writeFileSync(
+      join(workspacePath, 'package.json'),
+      JSON.stringify({
+        dependencies: { react: '^18.0.0' },
+        devDependencies: { 'css-modules': '^5.0.0', typescript: '^5.0.0' },
+      })
+    );
+    const ctx = await collectWorkspaceContext(workspacePath);
+    expect(ctx.cssFramework).toBe('css-modules');
+  });
+
   it('reads description from README when package.json has none', async () => {
     writeFileSync(join(workspacePath, 'README.md'), '# My Project\n\nThis is a great project for testing.\n');
     const ctx = await collectWorkspaceContext(workspacePath);

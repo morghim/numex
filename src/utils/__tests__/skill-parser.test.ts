@@ -253,6 +253,24 @@ describe('Skill Parser', () => {
       expect(result.triggers).toEqual(['on_push', 'on_pr', 'on_issue']);
     });
 
+    it('should deduplicate triggers when composing skills with overlapping triggers', () => {
+      const skill1: SkillDefinition = {
+        name: 'A',
+        description: 'A',
+        instructions: ['i1'],
+        triggers: ['t1', 't2'],
+      };
+      const skill2: SkillDefinition = {
+        name: 'B',
+        description: 'B',
+        instructions: ['i2'],
+        triggers: ['t2', 't3'],
+      };
+      const result = composeSkills([skill1, skill2]);
+      expect(result.triggers).toBeDefined();
+      expect(result.triggers!.sort()).toEqual(['t1', 't2', 't3']);
+    });
+
     it('should remove duplicate instructions', () => {
       const skill1: SkillDefinition = {
         name: 'Skill 1',

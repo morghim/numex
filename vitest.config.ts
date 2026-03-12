@@ -140,7 +140,7 @@ export default defineConfig({
         'src/services/workspace-skill-context.service.ts',
         'src/services/cursur.service.ts',
       ],
-      // Target 90% on testable code (current ~89.66%; thresholds 89 so CI passes until 90% reached).
+      // Target 90% on testable code (current ~89.7%; raise to 90 when coverage reaches it).
       lines: 89,
       functions: 86,
       branches: 78,

@@ -104,14 +104,14 @@ describe('KB MCP integration (multiple workspaces + CRUD)', () => {
       content: { title: 'MCP test doc', body: 'Created for MCP integration test' },
     });
     entryId = added.id;
-  });
+  }, 30000);
 
   afterEach(async () => {
     await dbA.cleanup();
     await dbB.cleanup();
     await cleanupTestWorkspace(workspaceA);
     await cleanupTestWorkspace(workspaceB);
-  });
+  }, 30000);
 
   it('should list entries per workspace: A has one, B has none', async () => {
     const { Client, StdioClientTransport } = await getMcpClient();

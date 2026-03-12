@@ -33,6 +33,17 @@ describe('validation.middleware', () => {
       expect(() => mw(mockReq, mockRes, mockNext)).toThrow('Validation failed');
       expect(mockNext).not.toHaveBeenCalled();
     });
+
+    it('calls next(error) when parse throws non-ZodError', () => {
+      const schemaThatThrows = z.object({ name: z.string() });
+      (schemaThatThrows as any).parse = () => {
+        throw new Error('custom body error');
+      };
+      const mw = validateBody(schemaThatThrows);
+      mockReq.body = { name: 'test' };
+      mw(mockReq, mockRes, mockNext);
+      expect(mockNext).toHaveBeenCalledWith(expect.any(Error));
+    });
   });
 
   describe('validateQuery', () => {
@@ -51,6 +62,17 @@ describe('validation.middleware', () => {
       mockReq.query = { page: 'not-a-number' };
       const mw = validateQuery(schema);
       expect(() => mw(mockReq, mockRes, mockNext)).toThrow('Invalid query parameters');
+    });
+
+    it('calls next(error) when parse throws non-ZodError', () => {
+      const schemaThatThrows = z.object({ page: z.number() });
+      (schemaThatThrows as any).parse = () => {
+        throw new TypeError('custom query error');
+      };
+      const mw = validateQuery(schemaThatThrows);
+      mockReq.query = { page: 1 };
+      mw(mockReq, mockRes, mockNext);
+      expect(mockNext).toHaveBeenCalledWith(expect.any(TypeError));
     });
   });
 

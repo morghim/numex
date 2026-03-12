@@ -167,6 +167,47 @@ describe('Sandbox Utilities', () => {
       const dockerCmd = lastCall[0] as string;
       expect(dockerCmd).toContain('--network host');
     });
+
+    it('should use config.sandboxNetwork when allowNetwork false and no network option', async () => {
+      mockedExecCommand.mockImplementation(async (cmd: string) => {
+        if (cmd === 'id -u') return { stdout: '1000\n', stderr: '' };
+        if (cmd === 'id -g') return { stdout: '1000\n', stderr: '' };
+        return { stdout: '', stderr: '' };
+      });
+
+      await execInSandbox({
+        image: 'alpine:3',
+        workspacePath: '/tmp/ws',
+        command: 'echo ok',
+        allowNetwork: false,
+      });
+
+      const lastCall = mockedExecCommand.mock.calls[mockedExecCommand.mock.calls.length - 1];
+      const dockerCmd = lastCall[0] as string;
+      expect(dockerCmd).toContain('--network none');
+    });
+
+    it('should use default none when allowNetwork false, no network option, and config.sandboxNetwork undefined', async () => {
+      const orig = (config as any).sandboxNetwork;
+      (config as any).sandboxNetwork = undefined;
+      mockedExecCommand.mockImplementation(async (cmd: string) => {
+        if (cmd === 'id -u') return { stdout: '1000\n', stderr: '' };
+        if (cmd === 'id -g') return { stdout: '1000\n', stderr: '' };
+        return { stdout: '', stderr: '' };
+      });
+
+      await execInSandbox({
+        image: 'alpine:3',
+        workspacePath: '/tmp/ws',
+        command: 'echo ok',
+        allowNetwork: false,
+      });
+
+      const lastCall = mockedExecCommand.mock.calls[mockedExecCommand.mock.calls.length - 1];
+      const dockerCmd = lastCall[0] as string;
+      expect(dockerCmd).toContain('--network none');
+      (config as any).sandboxNetwork = orig;
+    });
   });
 
   describe('execMaybeInSandbox', () => {

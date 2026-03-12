@@ -118,6 +118,76 @@ describe('Auth Routes', () => {
       );
     });
 
+    it('should use first element when x-forwarded-for is array', async () => {
+      vi.mocked(authService.login).mockResolvedValue({
+        user: { id: 'u', username: 'u', status: 'active' },
+        tokens: { accessToken: 'a', refreshToken: 'r' },
+      });
+      const appWithArrayFwd = express();
+      appWithArrayFwd.use(express.json());
+      appWithArrayFwd.use((req: any, _res, next) => {
+        req.headers['x-forwarded-for'] = ['10.0.0.1', '10.0.0.2'];
+        next();
+      });
+      appWithArrayFwd.use('/auth', authRoutes);
+      appWithArrayFwd.use(errorHandler);
+      const res = await request(appWithArrayFwd)
+        .post('/auth/login')
+        .send({ username: 'u', password: 'p' })
+        .expect(200);
+      expect(authService.login).toHaveBeenCalledWith(
+        { username: 'u', password: 'p' },
+        expect.objectContaining({ ipAddress: '10.0.0.1' })
+      );
+    });
+
+    it('should use first element when x-real-ip is array', async () => {
+      vi.mocked(authService.login).mockResolvedValue({
+        user: { id: 'u', username: 'u', status: 'active' },
+        tokens: { accessToken: 'a', refreshToken: 'r' },
+      });
+      const appWithArrayRealIp = express();
+      appWithArrayRealIp.use(express.json());
+      appWithArrayRealIp.use((req: any, _res, next) => {
+        req.headers['x-real-ip'] = ['172.16.0.1'];
+        next();
+      });
+      appWithArrayRealIp.use('/auth', authRoutes);
+      appWithArrayRealIp.use(errorHandler);
+      const res = await request(appWithArrayRealIp)
+        .post('/auth/login')
+        .send({ username: 'u', password: 'p' })
+        .expect(200);
+      expect(authService.login).toHaveBeenCalledWith(
+        { username: 'u', password: 'p' },
+        expect.objectContaining({ ipAddress: '172.16.0.1' })
+      );
+    });
+
+    it('should pass userAgent from array header when user-agent is array', async () => {
+      vi.mocked(authService.login).mockResolvedValue({
+        user: { id: 'u', username: 'u', status: 'active' },
+        tokens: { accessToken: 'a', refreshToken: 'r' },
+      });
+      const appWithArrayUa = express();
+      appWithArrayUa.use(express.json());
+      appWithArrayUa.use((req: any, _res, next) => {
+        req.headers['user-agent'] = ['CustomAgent/1.0'];
+        next();
+      });
+      appWithArrayUa.use('/auth', authRoutes);
+      appWithArrayUa.use(errorHandler);
+      const res = await request(appWithArrayUa)
+        .post('/auth/login')
+        .send({ username: 'u', password: 'p' })
+        .expect(200);
+      expect(res.body).toHaveProperty('user');
+      expect(authService.login).toHaveBeenCalledWith(
+        { username: 'u', password: 'p' },
+        expect.objectContaining({ userAgent: 'CustomAgent/1.0' })
+      );
+    });
+
     it('should pass session info with ip from socket when no forwarded/real-ip headers', async () => {
       vi.mocked(authService.login).mockResolvedValue({
         user: { id: 'u', username: 'u', status: 'active' },

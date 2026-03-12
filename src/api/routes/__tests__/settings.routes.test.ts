@@ -5,7 +5,22 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import request from 'supertest';
 import express from 'express';
+import { config as originalConfig } from '../../../config/index.js';
 import settingsRoutes from '../settings.routes.js';
+
+// Override config.githubWebhookSecret for health branch coverage (both configured / not configured)
+let mockWebhookSecret: string | undefined;
+vi.mock('../../../config/index.js', async (importOriginal) => {
+  const orig = await importOriginal<typeof import('../../../config/index.js')>();
+  return {
+    config: new Proxy(orig.config, {
+      get(target, prop) {
+        if (prop === 'githubWebhookSecret') return mockWebhookSecret ?? target.githubWebhookSecret;
+        return (target as any)[prop];
+      },
+    }),
+  };
+});
 
 // Mock authenticate middleware
 vi.mock('../../../middleware/auth.middleware', async () => {
@@ -129,6 +144,17 @@ describe('Settings Routes', () => {
       expect(response.body.health.system).toHaveProperty('nodeVersion');
       expect(response.body.health.system).toHaveProperty('uptime');
       expect(response.body.health.system).toHaveProperty('memory');
+      expect(response.body.health).toHaveProperty('services');
+      expect(['configured', 'not configured']).toContain(response.body.health.services.webhook);
+    });
+
+    it('should report webhook configured when githubWebhookSecret is set', async () => {
+      mockWebhookSecret = 'secret-key';
+      const response = await request(app)
+        .get('/api/settings/health')
+        .expect(200);
+      expect(response.body.health.services.webhook).toBe('configured');
+      mockWebhookSecret = undefined;
     });
 
     it('should return 500 when handler throws', async () => {

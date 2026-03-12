@@ -58,6 +58,10 @@ describe('parsePlanValidationOutput', () => {
     expect(parsePlanValidationOutput('No json here')).toBeNull();
   });
 
+  it('returns null when braces are unbalanced (depth never returns to zero)', () => {
+    expect(parsePlanValidationOutput('prefix {"gaps":[] unclosed')).toBeNull();
+  });
+
   it('parses valid JSON with all optional gap fields (severity, category, suggestedFix)', () => {
     const raw = '{"gaps":[{"description":"Risk not addressed","severity":"high","category":"risk","suggestedFix":"Add risk section"}]}';
     const result = parsePlanValidationOutput(raw);

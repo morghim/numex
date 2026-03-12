@@ -99,8 +99,26 @@ describe('planning.contract', () => {
       expect(out!.todos![0].title).toBe('Nested');
     });
 
+    it('extracts JSON with deeply nested braces (depth loop)', () => {
+      const raw = 'pre {"plan":"P","extra":{"inner":{"deep":1}}} post';
+      const out = parsePlanningOutput(raw);
+      expect(out).not.toBeNull();
+      expect(out!.plan).toBe('P');
+    });
+
+    it('returns null when extracted JSON fails schema validation', () => {
+      const raw = '```json\n{"risks":[]}\n```';
+      const out = parsePlanningOutput(raw);
+      expect(out).toBeNull();
+    });
+
     it('returns null when no JSON block', () => {
       expect(parsePlanningOutput('no brace here')).toBeNull();
+    });
+
+    it('returns null when braces are unbalanced (depth never returns to zero)', () => {
+      const raw = 'prefix { "plan": "unclosed';
+      expect(parsePlanningOutput(raw)).toBeNull();
     });
 
     it('returns null when JSON is invalid', () => {

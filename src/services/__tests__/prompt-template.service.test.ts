@@ -96,4 +96,18 @@ describe('Prompt Template Service', () => {
     expect(coding).not.toBeNull();
     expect(coding!.body).toContain('{{todos}}');
   });
+
+  it('resolveTemplate fills coding template placeholders', () => {
+    registerDefaultTemplates();
+    const result = resolveTemplate('coding', {
+      taskTitle: 'Fix bug',
+      workspacePath: '/repo',
+      taskDescription: 'Description',
+      todos: '- [ ] Step 1',
+    });
+    expect(result).not.toBeNull();
+    expect(result!.prompt).toContain('Fix bug');
+    expect(result!.prompt).toContain('/repo');
+    expect(result!.prompt).toContain('Step 1');
+  });
 });

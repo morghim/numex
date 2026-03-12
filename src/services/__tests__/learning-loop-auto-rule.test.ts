@@ -73,6 +73,11 @@ describe('learning-loop-auto-rule', () => {
     it('caps style/lint at 65', () => {
       expect(deriveRulePriority('high', 'lint')).toBeLessThanOrEqual(65);
     });
+
+    it('defaults to 50 for unknown severity', () => {
+      expect(deriveRulePriority('info', 'bug')).toBe(50);
+      expect(deriveRulePriority('', 'other')).toBe(50);
+    });
   });
 
   describe('deriveConflictDomain', () => {

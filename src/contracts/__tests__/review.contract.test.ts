@@ -69,8 +69,20 @@ describe('review.contract', () => {
       expect(out!.technical![0].file).toBe('f');
     });
 
+    it('extracts JSON with deeply nested object (depth loop)', () => {
+      const raw = 'x {"summary":"S","recommendation":"APPROVE","reviewBody":"B","businessLogic":[{"file":"a","line":1,"description":"d"}]} y';
+      const out = parseReviewOutput(raw);
+      expect(out).not.toBeNull();
+      expect(out!.summary).toBe('S');
+      expect(out!.recommendation).toBe('APPROVE');
+    });
+
     it('returns null when no JSON block', () => {
       expect(parseReviewOutput('no brace')).toBeNull();
+    });
+
+    it('returns null when braces are unbalanced (depth never returns to zero)', () => {
+      expect(parseReviewOutput('pre {"summary":"S","recommendation":"APPROVE","reviewBody":"unclosed')).toBeNull();
     });
 
     it('returns null when JSON is invalid', () => {

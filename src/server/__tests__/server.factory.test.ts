@@ -112,6 +112,18 @@ describe('Server Factory', () => {
       expect(response.body.raw).toBe(true);
       expect(response.body.length).toBeGreaterThan(0);
     });
+
+    it('should skip CORS for raw-body paths so webhook signature verification can read body', async () => {
+      const corsMiddlewareFn = vi.fn((_req: any, _res: any, next: any) => next());
+      vi.mocked(configureCORS).mockReturnValueOnce(corsMiddlewareFn);
+      const app = createServer({ rawBodyPaths: [(path) => path === '/api/webhook'] });
+      app.post('/api/webhook', (_req, res) => res.json({ ok: true }));
+      await request(app)
+        .post('/api/webhook')
+        .set('Content-Type', 'application/json')
+        .send('{}');
+      expect(corsMiddlewareFn).not.toHaveBeenCalled();
+    });
   });
 
   describe('applyHealthCheck', () => {
@@ -216,6 +228,48 @@ describe('Server Factory', () => {
 
       await request(app).get('/health');
       expect(apiRateLimit).not.toHaveBeenCalled();
+    });
+
+    it('should skip rate limiting for /assets and /', async () => {
+      const { apiRateLimit } = await import('../../middleware/security.middleware.js');
+      (apiRateLimit as any).mockClear();
+
+      const app = createServer();
+      app.get('/assets/logo.png', (_req, res) => res.status(204).send());
+      app.get('/', (_req, res) => res.json({ root: true }));
+      applyRateLimiting(app);
+      applyErrorHandling(app);
+
+      await request(app).get('/assets/logo.png');
+      await request(app).get('/');
+      expect(apiRateLimit).not.toHaveBeenCalled();
+    });
+
+    it('should skip rate limiting for non-API paths', async () => {
+      const { apiRateLimit } = await import('../../middleware/security.middleware.js');
+      (apiRateLimit as any).mockClear();
+
+      const app = createServer();
+      app.get('/some/other/path', (_req, res) => res.json({ ok: true }));
+      applyRateLimiting(app);
+      applyErrorHandling(app);
+
+      await request(app).get('/some/other/path');
+      expect(apiRateLimit).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('applyErrorHandling 404 guard', () => {
+    it('should not send 404 when response already sent', async () => {
+      const app = createServer();
+      app.use((_req, res, next) => {
+        res.status(200).end();
+        next();
+      });
+      applyErrorHandling(app);
+
+      const response = await request(app).get('/already-sent');
+      expect(response.status).toBe(200);
     });
   });
 });

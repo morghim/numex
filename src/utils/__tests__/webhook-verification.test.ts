@@ -59,6 +59,23 @@ describe('Webhook Verification', () => {
       expect(result).toBe(false);
     });
 
+    it('should return false when signature buffer length differs from expected (length mismatch)', () => {
+      const origFrom = Buffer.from.bind(Buffer);
+      let callIndex = 0;
+      vi.spyOn(Buffer, 'from').mockImplementation((...args: any[]) => {
+        callIndex += 1;
+        const buf = origFrom(...args);
+        if (args[1] === 'hex' && callIndex === 1) {
+          return Buffer.alloc(33);
+        }
+        return buf;
+      });
+      const sig = 'sha256=' + 'a'.repeat(64);
+      const result = verifyGitHubWebhook(payload, sig, secret);
+      expect(result).toBe(false);
+      vi.restoreAllMocks();
+    });
+
     it('should return false when no secret and not in test/insecure mode', () => {
       const orig = process.env.NODE_ENV;
       const origAllow = process.env.ALLOW_INSECURE_WEBHOOKS;
