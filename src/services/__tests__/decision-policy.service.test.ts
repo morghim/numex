@@ -75,4 +75,73 @@ describe('DecisionPolicyService', () => {
     expect(result.requiresEscalation).toBe(true);
     expect(result.escalationReason).toBe('high-risk');
   });
+
+  it('uses priority low and medium in impact and urgency', () => {
+    const lowResult = decisionPolicyService.evaluate({
+      task: createTask({ priority: 'LOW', title: 'Minor tweak', description: 'small' }),
+      candidateAgentId: 'agent-1',
+      candidateAgentScore: 0.8,
+      matchedSkillIds: ['s1'],
+    });
+    expect(lowResult.selectedAgentId).toBe('agent-1');
+    expect(lowResult.scoreBreakdown.impact).toBeLessThanOrEqual(1);
+
+    const mediumResult = decisionPolicyService.evaluate({
+      task: createTask({ priority: 'MEDIUM', title: 'Add feature' }),
+      candidateAgentId: 'agent-2',
+      candidateAgentScore: 0.6,
+      matchedSkillIds: [],
+    });
+    expect(mediumResult.selectedAgentId).toBe('agent-2');
+  });
+
+  it('normalizes agent score above 1 into [0,1]', () => {
+    const result = decisionPolicyService.evaluate({
+      task: createTask(),
+      candidateAgentId: 'agent-1',
+      candidateAgentScore: 25,
+      matchedSkillIds: ['s1'],
+    });
+    expect(result.score).toBeGreaterThanOrEqual(0);
+    expect(result.score).toBeLessThanOrEqual(1);
+  });
+
+  it('handles non-finite candidateAgentScore as 0', () => {
+    const result = decisionPolicyService.evaluate({
+      task: createTask(),
+      candidateAgentId: 'agent-1',
+      candidateAgentScore: NaN,
+      matchedSkillIds: ['s1'],
+    });
+    expect(result.score).toBeGreaterThanOrEqual(0);
+    expect(result.score).toBeLessThanOrEqual(1);
+  });
+
+  it('handles undefined candidateAgentScore as 0', () => {
+    const result = decisionPolicyService.evaluate({
+      task: createTask(),
+      candidateAgentId: 'agent-1',
+      matchedSkillIds: [],
+    });
+    expect(result.confidence).toBeGreaterThanOrEqual(0);
+  });
+
+  it('handles task with undefined filesToModify, filesToRead, dependencies, blockers and empty description', () => {
+    const result = decisionPolicyService.evaluate({
+      task: createTask({
+        filesToModify: undefined,
+        filesToRead: undefined,
+        dependencies: undefined,
+        blockers: undefined,
+        description: undefined,
+        title: 'Minimal task',
+      }),
+      candidateAgentId: 'agent-1',
+      candidateAgentScore: 0.5,
+      matchedSkillIds: [],
+    });
+    expect(result.selectedAgentId).toBe('agent-1');
+    expect(result.scoreBreakdown.risk).toBeGreaterThanOrEqual(0);
+    expect(result.scoreBreakdown.cost).toBeGreaterThanOrEqual(0);
+  });
 });

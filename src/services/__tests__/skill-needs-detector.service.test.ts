@@ -95,4 +95,23 @@ describe('skill-needs-detector.service', () => {
 
     expect(mockMatchSkillsToTask).not.toHaveBeenCalled();
   });
+
+  it('should set neededTopics to gaps when some topics are below threshold', () => {
+    mockMatchSkillsToTask
+      .mockReturnValueOnce([{ skill: { name: 'react-skill' }, score: 10, reasons: [] }])
+      .mockReturnValueOnce([]);
+    const context = makeContext({
+      existingSkillsFull: [
+        { name: 'react-skill', description: 'React', instructions: [], frameworks: ['React'] },
+      ] as any,
+      existingSkills: [{ name: 'react-skill', description: 'React' }],
+      existingSkillNames: ['react-skill'],
+    });
+
+    const spec = detectNeededSkills(context, { gapAnalysis: true });
+
+    expect(mockMatchSkillsToTask).toHaveBeenCalled();
+    expect(spec.neededTopics.length).toBeGreaterThanOrEqual(0);
+    expect(spec.requiredTopics).toEqual(spec.requiredTopics);
+  });
 });

@@ -106,6 +106,21 @@ describe('Discuss Service', () => {
       expect(mockCreateDiscussion).not.toHaveBeenCalled();
     });
 
+    it('should return single trimmed text as follow-up when marker present but no question lines', async () => {
+      mockSpawnAgent.mockResolvedValue('Could you clarify the scope of the feature? We need more details.');
+
+      const result = await runExpertDiscussion({
+        topic: 'Scope',
+        workspacePath: '/tmp/project',
+        repo: 'owner/repo',
+      });
+
+      expect(result.followUpQuestions).toBeDefined();
+      expect(result.followUpQuestions!.length).toBe(1);
+      expect(result.followUpQuestions![0]).toContain('clarify');
+      expect(mockCreateDiscussion).not.toHaveBeenCalled();
+    });
+
     it('should skip posting when skipPost is true', async () => {
       mockSpawnAgent.mockResolvedValue('Analysis complete.');
 
@@ -291,6 +306,43 @@ describe('Discuss Service', () => {
       expect(mockListComments).toHaveBeenCalled();
     });
 
+    it('should use replyToDiscussionComment when agent response starts with REPLY_TO and target has comments', async () => {
+      const debateReturns = [
+        'Model A initial take.',
+        'Model B initial take.',
+        'Model A follow-up.',
+        'REPLY_TO: model-a\n\nI agree with model-a and add this.',
+        '{"choice": "approach A", "reason": "consensus"}',
+        '{"choice": "approach A", "reason": "consensus"}',
+      ];
+      let callCount = 0;
+      mockSpawnAgent.mockImplementation(() =>
+        Promise.resolve(debateReturns[Math.min(callCount++, debateReturns.length - 1)] ?? '{}'),
+      );
+      mockPostComment
+        .mockResolvedValueOnce({ nodeId: 'C_modelA_1' })
+        .mockResolvedValueOnce({ nodeId: 'C_modelB_1' })
+        .mockResolvedValueOnce({ nodeId: 'C_modelA_2' });
+      mockReplyComment.mockResolvedValueOnce({ nodeId: 'R_to_A' });
+
+      const result = await runAgentDebate({
+        topic: 'Debate with reply',
+        workspacePath: '/tmp/p',
+        repo: 'o/r',
+        maxModels: 2,
+        maxReplies: 2,
+        modelPool: ['model-a', 'model-b'],
+      });
+
+      expect(result.votes).toHaveLength(2);
+      expect(mockReplyComment).toHaveBeenCalledTimes(1);
+      expect(mockReplyComment).toHaveBeenCalledWith(
+        'D_1',
+        expect.stringContaining('I agree with model-a'),
+        expect.any(String),
+      );
+    });
+
     it('should throw when posting round comment fails', async () => {
       mockSpawnAgent
         .mockResolvedValueOnce('First perspective.')
@@ -328,6 +380,63 @@ describe('Discuss Service', () => {
           modelPool: ['m1', 'm2'],
         }),
       ).rejects.toThrow('Vote summary post failed');
+    });
+
+    it('should not create discussion when skipPost is true', async () => {
+      mockSpawnAgent
+        .mockResolvedValueOnce('Model A view.')
+        .mockResolvedValueOnce('Model B view.')
+        .mockResolvedValueOnce('{"choice": "A", "reason": "ok"}')
+        .mockResolvedValueOnce('{"choice": "A", "reason": "ok"}');
+
+      const result = await runAgentDebate({
+        topic: 'Debate topic',
+        workspacePath: '/tmp/p',
+        repo: 'o/r',
+        maxModels: 2,
+        maxReplies: 1,
+        modelPool: ['model-a', 'model-b'],
+        skipPost: true,
+      });
+
+      expect(result.votes).toHaveLength(2);
+      expect(mockCreateDiscussion).not.toHaveBeenCalled();
+    });
+
+    it('should throw when createDiscussion fails in debate', async () => {
+      mockCreateDiscussion.mockRejectedValueOnce(new Error('GitHub API error'));
+      mockSpawnAgent.mockResolvedValueOnce('First take.');
+
+      await expect(
+        runAgentDebate({
+          topic: 'Debate',
+          workspacePath: '/tmp/p',
+          repo: 'o/r',
+          maxModels: 1,
+          maxReplies: 1,
+          modelPool: ['model-a'],
+        }),
+      ).rejects.toThrow('GitHub API error');
+    });
+
+    it('should run debate when codebase analysis throws (non-fatal context)', async () => {
+      vi.mocked(analyzeCodebase).mockRejectedValueOnce(new Error('analysis failed'));
+      mockSpawnAgent
+        .mockResolvedValueOnce('Model A view.')
+        .mockResolvedValueOnce('Model B view.')
+        .mockResolvedValueOnce('{"choice": "A", "reason": "ok"}')
+        .mockResolvedValueOnce('{"choice": "A", "reason": "ok"}');
+
+      const result = await runAgentDebate({
+        topic: 'Debate',
+        workspacePath: '/tmp/p',
+        repo: 'o/r',
+        maxModels: 2,
+        maxReplies: 1,
+        modelPool: ['model-a', 'model-b'],
+      });
+
+      expect(result.votes).toHaveLength(2);
     });
   });
 });

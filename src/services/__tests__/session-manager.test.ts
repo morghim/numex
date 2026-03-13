@@ -185,6 +185,14 @@ describe('SessionManager', () => {
 
       expect(result).toBeNull();
     });
+
+    it('should return null on load error', async () => {
+      vi.mocked(fs.readFile).mockRejectedValue(new Error('Read error'));
+
+      const result = await manager.getSessionInfo('owner/repo', 123);
+
+      expect(result).toBeNull();
+    });
   });
 
   describe('saveSession', () => {
@@ -257,5 +265,6 @@ describe('SessionManager', () => {
         'utf-8'
       );
     });
+
   });
 });

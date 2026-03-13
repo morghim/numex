@@ -32,6 +32,13 @@ describe('RetrievalRankingService', () => {
       expect(service.rank('query', [], [], {})).toEqual([]);
     });
 
+    it('handles empty query (jaccard with empty query set)', () => {
+      const e = entry({ id: '1', content: 'some content' });
+      const out = service.rank('', [e], [], {});
+      expect(out).toHaveLength(1);
+      expect(out[0].entry.id).toBe('1');
+    });
+
     it('ranks text results by position', () => {
       const e1 = entry({ id: '1' });
       const e2 = entry({ id: '2' });
@@ -106,6 +113,23 @@ describe('RetrievalRankingService', () => {
       const e = entry({ id: '1' });
       const out = service.rank('q', [], [{ ...e, distance: 0 }], {});
       expect(out[0].breakdown.semanticScore).toBe(1);
+    });
+
+    it('uses semantic rank when semantic result has no distance', () => {
+      const e = entry({ id: '1' });
+      const semanticNoDistance = [{ ...e }];
+      const out = service.rank('q', [], semanticNoDistance, {});
+      expect(out).toHaveLength(1);
+      expect(out[0].breakdown.semanticScore).toBe(1);
+    });
+
+    it('merges when both text and semantic have multiple entries', () => {
+      const e1 = entry({ id: 'a' });
+      const e2 = entry({ id: 'b' });
+      const out = service.rank('q', [e1, e2], [{ ...e1, distance: 0.2 }, { ...e2, distance: 0.5 }], {});
+      expect(out).toHaveLength(2);
+      expect(out[0].breakdown.textScore).toBeDefined();
+      expect(out[0].breakdown.semanticScore).toBeDefined();
     });
   });
 
