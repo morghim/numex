@@ -1,0 +1,173 @@
+name: Build Cursor CLI Docker Image
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Docker image tag (default: latest)'
+        required: false
+        default: 'latest'
+        type: string
+      push:
+        description: 'Push to registry (default: true)'
+        required: false
+        default: true
+        type: boolean
+      platforms:
+        description: 'Platforms to build (comma-separated, e.g., linux/amd64,linux/arm64)'
+        required: false
+        default: 'linux/amd64,linux/arm64'
+        type: string
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}-cursor-cli
+
+jobs:
+  build-cursor-docker:
+    name: Build Cursor CLI Docker Image
+    runs-on: self-hosted
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+        with:
+          driver-opts: |
+            image=moby/buildkit:latest
+            network=host
+
+      - name: Prepare Docker cache directory
+        run: mkdir -p /tmp/docker-buildx-cache-cursor-cli
+
+      - name: Log in to Container Registry
+        if: ${{ inputs.push == true }}
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          tags: |
+            type=raw,value=${{ inputs.tag || 'latest' }}
+
+      - name: Build Docker image
+        id: build
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: ./Dockerfile.cursur
+          platforms: ${{ inputs.platforms || 'linux/amd64,linux/arm64' }}
+          push: ${{ inputs.push == true }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: |
+            type=local,src=/tmp/docker-buildx-cache-cursor-cli
+            type=gha,scope=cursor-cli
+          cache-to: type=local,dest=/tmp/docker-buildx-cache-cursor-cli,mode=max
+          build-args: |
+            CURSOR_API_KEY=${{ secrets.CURSOR_API_KEY }}
+          # GH_TOKEN: use in Dockerfile with RUN --mount=type=secret,id=gh_token (e.g. private npm)
+          secrets: |
+            gh_token=${{ secrets.GH_TOKEN }}
+
+      - name: Save image info
+        if: steps.build.outputs.digest
+        run: |
+          echo "## 🐳 Cursor CLI Docker Image" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "- **Image Name:** \`${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "- **Digest:** \`${{ steps.build.outputs.digest }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "- **Tags:**" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          echo "${{ steps.meta.outputs.tags }}" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Pull Command" >> $GITHUB_STEP_SUMMARY
+          echo '```bash' >> $GITHUB_STEP_SUMMARY
+          echo "docker pull ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ inputs.tag || 'latest' }}" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Run Command" >> $GITHUB_STEP_SUMMARY
+          echo '```bash' >> $GITHUB_STEP_SUMMARY
+          echo "docker run -it --rm \\" >> $GITHUB_STEP_SUMMARY
+          echo "  -e CURSOR_API_KEY=your_key \\" >> $GITHUB_STEP_SUMMARY
+          echo "  -v \$(pwd):/workspace \\" >> $GITHUB_STEP_SUMMARY
+          echo "  ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ inputs.tag || 'latest' }}" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+
+      - name: Test Docker image
+        if: steps.build.outputs.digest && inputs.push == true
+        run: |
+          echo "🧪 Testing Docker image..."
+          
+          # Pull the pushed image to test it
+          IMAGE_TAG=$(echo "${{ steps.meta.outputs.tags }}" | head -n 1)
+          echo "Testing image: $IMAGE_TAG"
+          docker pull $IMAGE_TAG
+          
+          # Test basic functionality
+          docker run --rm $IMAGE_TAG cursor-info || echo "⚠️  cursor-info test failed (may be expected)"
+          
+          # Test agent command exists
+          docker run --rm $IMAGE_TAG which agent || echo "⚠️  agent command not found"
+          
+          echo "✅ Docker image test completed"
+
+      - name: Run Trivy vulnerability scanner
+        if: steps.build.outputs.digest
+        uses: aquasecurity/trivy-action@master
+        with:
+          image-ref: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${{ steps.build.outputs.digest }}
+          format: 'sarif'
+          output: 'trivy-results-cursor-cli.sarif'
+          severity: 'CRITICAL,HIGH'
+        continue-on-error: true
+
+      - name: Upload Trivy results to GitHub Security
+        if: always() && steps.build.outputs.digest
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: 'trivy-results-cursor-cli.sarif'
+        continue-on-error: true
+
+      - name: Log image info
+        if: always() && steps.build.outputs.digest
+        run: |
+          echo "✅ Image pushed to registry: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ inputs.tag || 'latest' }}"
+          echo "Digest: ${{ steps.build.outputs.digest }}"
+
+      - name: Image build summary
+        if: always()
+        run: |
+          echo "## 📊 Build Summary" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          if [ -n "${{ steps.build.outputs.digest }}" ]; then
+            echo "✅ **Build successful**" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "- **Image Digest:** \`${{ steps.build.outputs.digest }}\`" >> $GITHUB_STEP_SUMMARY
+            if [ "${{ github.event_name }}" != "pull_request" ] && [ "${{ inputs.push }}" != "false" ]; then
+              echo "- **Status:** ✅ Pushed to registry" >> $GITHUB_STEP_SUMMARY
+            else
+              echo "- **Status:** 🔍 Built locally (not pushed)" >> $GITHUB_STEP_SUMMARY
+            fi
+          else
+            echo "❌ **Build failed**" >> $GITHUB_STEP_SUMMARY
+          fi
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Build Details" >> $GITHUB_STEP_SUMMARY
+          echo "- **Platforms:** ${{ inputs.platforms || 'linux/amd64,linux/arm64' }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **Dockerfile:** \`Dockerfile.cursur\`" >> $GITHUB_STEP_SUMMARY
+          echo "- **Context:** \`.\`" >> $GITHUB_STEP_SUMMARY

@@ -1,0 +1,427 @@
+# version is obsolete in docker compose v2
+
+services:
+  temporal:
+    image: temporalio/auto-setup:latest
+#    container_name: temporal
+    ports:
+      - "7233:7233"  # gRPC
+      - "8088:8088"  # UI
+    environment:
+      - DB=postgres12
+      - DB_PORT=5432
+      - POSTGRES_USER=temporal
+      - POSTGRES_PWD=temporal
+      - POSTGRES_SEEDS=postgresql
+    volumes:
+      - temporal-data:/var/lib/temporal
+    networks:
+      - temporal-network
+    depends_on:
+      - postgresql
+    healthcheck:
+      test: ["CMD", "tctl", "--address", "localhost:7233", "cluster", "health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+
+  postgresql:
+    image: postgres:15-alpine
+ #   container_name: temporal-postgresql
+    environment:
+      - POSTGRES_USER=temporal
+      - POSTGRES_PASSWORD=temporal
+      - POSTGRES_DB=temporal
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks:
+      - temporal-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U temporal && psql -U temporal -d temporal -c 'SELECT 1'"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  temporal-ui:
+    image: temporalio/ui:latest
+  #  container_name: temporal-ui
+    ports:
+      - "8080:8080"
+    environment:
+      - TEMPORAL_ADDRESS=temporal:7233
+      - TEMPORAL_CORS_ORIGINS=http://localhost:3000
+    depends_on:
+      temporal:
+        condition: service_started
+    networks:
+      - temporal-network
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:8080"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+    restart: unless-stopped
+
+  # LLM Server - Local Qwen3-Coder-Next via llama-server (optional)
+  # Activate with Docker Compose profile:
+  #   docker compose --profile local-llm up -d
+  # Then set in .env:
+  #   LOCAL_MODEL_BASE_URL=http://llm:8080/v1
+  #   MODEL=local/Qwen3-Coder-Next
+  llm:
+    build:
+      context: .
+      dockerfile: Dockerfile.llm
+    profiles:
+      - local-llm
+    environment:
+      - N_GPU_LAYERS=${LLM_GPU_LAYERS:-0}
+      - CTX_SIZE=${LLM_CTX_SIZE:-40960}
+      - N_PARALLEL=${LLM_PARALLEL:-1}
+    ports:
+      - "${LLM_HOST_PORT:-8080}:8080"
+    volumes:
+      - llm-models:/models:ro
+    networks:
+      - temporal-network
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 15s
+      retries: 5
+      start_period: 180s
+
+  # DeepSeek (R1-Distill) via llama.cpp (llama-server) — OpenAI-compatible API on port 8000
+  # CPU and GPU friendly. Start: docker compose --profile deepseek up -d deepseek
+  # Test: SKIP_HEALTH=1 MODEL_NAME=deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B ./scripts/testing/test-llm-server.sh http://localhost:8000
+  deepseek:
+    build:
+      context: .
+      dockerfile: Dockerfile.deepseek
+    image: numex-deepseek:latest
+    profiles:
+      - deepseek
+    ports:
+      - "${DEEPSEEK_HOST_PORT:-8000}:8000"
+    environment:
+      - N_GPU_LAYERS=${DEEPSEEK_GPU_LAYERS:-0}
+      - CTX_SIZE=${DEEPSEEK_CTX_SIZE:-32768}
+      - LLAMA_PORT=8000
+      - N_PARALLEL=${DEEPSEEK_PARALLEL:-1}
+    networks:
+      - temporal-network
+    # Optional: uncomment for NVIDIA GPU
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: 1
+    #           capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 15s
+      retries: 5
+      start_period: 120s
+
+  temporal-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+    environment:
+      # Temporal connection
+      - TEMPORAL_ADDRESS=temporal:7233
+      - TEMPORAL_NAMESPACE=default
+      - TEMPORAL_TASK_QUEUE=opencode-tasks
+      # Worker scaling — each replica gets a unique identity from its hostname.
+      # Temporal uses this to distinguish workers and distribute tasks evenly.
+      # Sticky queue timeout (5s) ensures fast failover to other workers.
+      - TEMPORAL_STICKY_QUEUE_TIMEOUT=${TEMPORAL_STICKY_QUEUE_TIMEOUT:-5s}
+      - TEMPORAL_WORKFLOW_THREAD_POOL_SIZE=${TEMPORAL_WORKFLOW_THREAD_POOL_SIZE:-4}
+      - TEMPORAL_MAX_CONCURRENT_ACTIVITIES=${TEMPORAL_MAX_CONCURRENT_ACTIVITIES:-10}
+      - TEMPORAL_MAX_CONCURRENT_WORKFLOW_TASKS=${TEMPORAL_MAX_CONCURRENT_WORKFLOW_TASKS:-6}
+      # Workspace configuration (mapped path in Docker container)
+      # This is the path inside the container where workspace is mounted
+      - WORKSPACE_PATH=/workspace
+      # Workspaces directory (where multiple project workspaces are stored)
+      # Can be overridden with WORKSPACES_DIR environment variable
+      - WORKSPACES_DIR=/workspaces
+      # Agent command (if available on host, mount it)
+      - AGENT_CMD=${AGENT_CMD:-/usr/local/bin/agent}
+      # Node environment
+      - NODE_ENV=production
+      # Docker environment flag
+      - DOCKER_CONTAINER=true
+      - GH_TOKEN=${GITHUB_TOKEN:-inv}
+      - GITHUB_TOKEN=${GITHUB_TOKEN:-t}
+      # Cursor configuration
+      - CURSOR_API_KEY=${CURSOR_API_KEY:-}
+      - ENABLE_SUBAGENTS=${ENABLE_SUBAGENTS:-false}
+      - GITHUB_REVIEW_TOKEN=${GITHUB_REVIEW_TOKEN}
+      - GITHUB_TOOLSETS="all"
+      # Agent runtime routing
+      - AGENT_RUNTIME=${AGENT_RUNTIME:-auto}
+      - AGENT_RUNTIME_TRIAGE=${AGENT_RUNTIME_TRIAGE:-}
+      - AGENT_RUNTIME_PLANNING=${AGENT_RUNTIME_PLANNING:-}
+      - AGENT_RUNTIME_CODING=${AGENT_RUNTIME_CODING:-}
+      - AGENT_RUNTIME_REVIEW=${AGENT_RUNTIME_REVIEW:-}
+      - AGENT_RUNTIME_PLAN_VALIDATION=${AGENT_RUNTIME_PLAN_VALIDATION:-}
+      - OPENCODE_CMD=/usr/local/bin/opencode
+      - LOCAL_MODEL_BASE_URL=${LOCAL_MODEL_BASE_URL:-}
+      - OPENROUTER_API_KEY=${OPENROUTER_API_KEY:-}
+      - OPENCODE_API_KEY=${OPENCODE_API_KEY:-}
+      - ZEN_API_KEY=${ZEN_API_KEY:-}
+      # Snapshots directory - MUST be outside project root to prevent agent path traversal
+      - SNAPSHOTS_DIR=/app/workspace-snapshots
+      # Sandbox builds: run build/test/lint in ephemeral Docker containers
+      - ENABLE_SANDBOX_BUILDS=${ENABLE_SANDBOX_BUILDS:-false}
+      - SANDBOX_NETWORK=${SANDBOX_NETWORK:-none}
+      # Verify via agent: use agent to run build/lint/test in verify-fix loop (set true to enable)
+      - VERIFY_VIA_AGENT=${VERIFY_VIA_AGENT:-false}
+    volumes:
+      # Use named volumes to avoid permission issues
+      - worker-workspace:/workspace:rw
+      # Workspaces directory - use named volume (default) or host directory mount
+      # Option 1: Named volume (default - data persists in Docker volume)
+      - worker-workspaces:/workspaces:rw
+      # Option 2: Host directory mount (uncomment to use host directory instead)
+      # - ${WORKSPACES_HOST_DIR:-./workspaces}:/workspaces:rw
+      - worker-snapshots:/app/workspace-snapshots:rw
+      - worker-logs:/app/logs:rw
+      # Docker socket for sandbox builds (spawns sibling containers)
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      # Mount agent command if available (optional)
+#      - ${AGENT_CMD:-/home/github/.local/bin/agent}:/usr/local/bin/agent:ro
+      # Mount Cursor global config from host
+      - .cursur:/root/.cursor/
+#      - ${HOME}/cursor:/root/.cursor:ro
+      # Note: GitHub CLI (gh) and Cursor CLI are now installed in the image
+      # Mount from host only if you need a specific version
+      # - /usr/bin/gh:/usr/local/bin/gh:ro
+      # - /path/to/cursor:/usr/local/bin/cursor:ro
+    networks:
+      - temporal-network
+    depends_on:
+      - temporal
+      # Note: Temporarily removed condition: service_healthy due to Postgres disk space issue
+      # Restore after fixing: condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "const fs=require('fs');const dirs=fs.readdirSync('/proc');let ok=false;for(const d of dirs){if(!/^[0-9]+$/.test(d)) continue;try{const cmd=fs.readFileSync('/proc/'+d+'/cmdline','utf8');if(cmd.includes('main.worker.js')){ok=true;break;}}catch{}}process.exit(ok?0:1)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    deploy:
+      replicas: ${WORKER_REPLICA:-2}
+  # Scheduler starter - Starts task scheduler workflows for all workspaces (--all).
+  # Runs once at startup then exits. Scheduler workflows keep running on temporal-worker.
+  # To re-run: docker compose run --rm scheduler
+  scheduler:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    environment:
+      - NODE_ENV=production
+      - DOCKER_CONTAINER=true
+      - TEMPORAL_ADDRESS=temporal:7233
+      - TEMPORAL_NAMESPACE=default
+      - TEMPORAL_TASK_QUEUE=opencode-tasks
+      - WORKSPACES_DIR=/workspaces
+    volumes:
+      - worker-workspaces:/workspaces:ro
+    networks:
+      - temporal-network
+    depends_on:
+      temporal:
+        condition: service_healthy
+    entrypoint: ["node", "--enable-source-maps", "dist/src/cli/index.js"]
+    command: ["workflow", "scheduler:start", "--all"]
+    restart: "no"
+
+  # API Service - Dedicated API server for management operations
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+   # container_name: opencode-api
+    restart: unless-stopped
+    environment:
+      # Server configuration
+      - NODE_ENV=production
+      - API_PORT=3001
+      - PORT=3001
+      # Unbuffered logging for real-time console output in Docker
+      - NODE_OPTIONS=--no-warnings
+      - PYTHONUNBUFFERED=1
+      # GitHub configuration
+      - GITHUB_TOKEN=${GITHUB_TOKEN}
+      - GH_TOKEN=${GH_TOKEN}
+      - GITHUB_REVIEW_TOKEN=${GITHUB_REVIEW_TOKEN:-${GITHUB_TOKEN}}  # Separate token for PR reviews (falls back to main token)
+      - GITHUB_WEBHOOK_SECRET=${GITHUB_WEBHOOK_SECRET}
+      # Temporal configuration
+      - TEMPORAL_ADDRESS=temporal:7233
+      - TEMPORAL_NAMESPACE=default
+      - TEMPORAL_TASK_QUEUE=opencode-tasks
+      # Workspace configuration
+      - WORKSPACE_PATH=/workspace
+      # Workspaces directory (where multiple project workspaces are stored)
+      # Can be overridden with WORKSPACES_DIR environment variable
+      - WORKSPACES_DIR=/workspaces
+      - SESSIONS_FILE=/app/data/sessions.json
+      # Database configuration
+      # Agent command configuration
+      - AGENT_CMD=${AGENT_CMD:-/usr/local/bin/agent}
+      - DATABASE_PATH=/app/data/database.db
+      # Cursor configuration
+      - CURSOR_API_KEY=${CURSOR_API_KEY:-}
+      - GITHUB_TOOLSETS="all"
+      - SNAPSHOTS_DIR=/app/workspace-snapshots
+      # Verify via agent: use agent to run build/lint/test in verify-fix loop (set true to enable)
+      - VERIFY_VIA_AGENT=${VERIFY_VIA_AGENT:-false}
+
+    volumes:
+      # Use named volumes to avoid permission issues
+      - api-workspace:/workspace:rw
+      # Share workspaces directory with worker service
+      - worker-workspaces:/workspaces:rw
+      - api-data:/app/data:rw
+      - api-logs:/app/logs:rw
+      - worker-snapshots:/app/workspace-snapshots:rw
+ #     - ${AGENT_CMD:-/home/github/.local/bin/agent}:/usr/local/bin/agent:ro
+      # Mount Cursor global config from host
+#      - ~/.cursor:/root/.cursor:ro
+      # Note: GitHub CLI (gh) and Cursor CLI are now installed in the image
+      # Mount from host only if you need a specific version
+      # - /usr/bin/gh:/usr/local/bin/gh:ro
+      # - /path/to/cursor:/usr/local/bin/cursor:ro
+      - .cursur:/root/.cursor/
+
+    networks:
+      - temporal-network
+    depends_on:
+      - temporal
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3001/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # Frontend Service - Static file server for React application
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+    #container_name: opencode-frontend
+    restart: unless-stopped
+    networks:
+      - temporal-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+  # Nginx Reverse Proxy - Routes HTTP traffic to appropriate services
+  nginx:
+    image: nginx:alpine
+    #container_name: opencode-nginx
+    restart: unless-stopped
+    ports:
+      - "${NGINX_HTTP_PORT:-80}:80"
+    volumes:
+      - ./config/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./logs/nginx:/var/log/nginx:rw
+    networks:
+      - temporal-network
+    depends_on:
+      - api
+      - frontend
+      - webhook
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+  # Webhook Server - GitHub webhook handler
+  webhook:
+#    image: opencode-github-bridge:latest
+    # Alternative: build from Dockerfile (uncomment to build instead of using pre-built image)
+    build:
+       context: .
+       dockerfile: Dockerfile
+    #container_name: opencode-webhook
+    restart: unless-stopped
+    environment:
+      # Server configuration
+      - PORT=${PORT:-8081}
+      - NODE_ENV=production
+      # GitHub configuration
+      - GITHUB_TOKEN=${GITHUB_TOKEN}
+      - GITHUB_REVIEW_TOKEN=${GITHUB_REVIEW_TOKEN:-${GITHUB_TOKEN}}  # Separate token for PR reviews (falls back to main token)
+      - GITHUB_WEBHOOK_SECRET=${GITHUB_WEBHOOK_SECRET}
+      # Temporal configuration
+      - TEMPORAL_ADDRESS=temporal:7233
+      - TEMPORAL_NAMESPACE=default
+      - TEMPORAL_TASK_QUEUE=opencode-tasks
+      # Workspace configuration
+      - WORKSPACE_PATH=/workspace
+      # Workspaces directory (where multiple project workspaces are stored)
+      # Can be overridden with WORKSPACES_DIR environment variable
+      - WORKSPACES_DIR=/workspaces
+      - SESSIONS_FILE=/app/data/sessions.json
+      # Verify via agent: use agent to run build/lint/test in verify-fix loop (set true to enable)
+      - VERIFY_VIA_AGENT=${VERIFY_VIA_AGENT:-false}
+    volumes:
+      # Use named volumes to avoid permission issues
+      - webhook-workspace:/workspace:rw
+      # Share workspaces directory with worker service
+      - worker-workspaces:/workspaces:rw
+      - webhook-data:/app/data:rw
+      - webhook-logs:/app/logs:rw
+      - webhook-snapshots:/app/workspace-snapshots:rw
+    networks:
+      - temporal-network
+    depends_on:
+      - temporal
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8081/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+
+volumes:
+  temporal-data:
+  postgres-data:
+  llm-models:
+  # API service volumes
+  api-workspace:
+  api-data:
+  api-logs:
+  api-snapshots:
+  # Worker service volumes
+  worker-workspace:
+  worker-workspaces:
+  worker-snapshots:
+  worker-logs:
+  # Webhook service volumes
+  webhook-workspace:
+  webhook-data:
+  webhook-logs:
+  webhook-snapshots:
+
+networks:
+  temporal-network:
+    driver: bridge

@@ -1,0 +1,670 @@
+# Production Docker Compose Configuration
+# Optimized for production deployment with proper resource limits, health checks,
+# pinned versions, controlled migrations, monitoring, and security hardening.
+#
+# Usage:
+#   First run (initialize schema then start all):
+#     docker compose -f docker-compose.prod.yml up temporal-migrate
+#     docker compose -f docker-compose.prod.yml up -d
+#   (temporal-create-namespace runs once automatically after Temporal is healthy.)
+#
+# IMPORTANT: Set strong passwords in .env file before deploying!
+#   POSTGRES_USER, POSTGRES_PASSWORD, GRAFANA_PASSWORD
+
+services:
+  # ============================================================
+  # Infrastructure: Database
+  # ============================================================
+
+  # PostgreSQL Database - Primary persistence layer
+  postgresql:
+    image: postgres:15.6-alpine
+    container_name: opencode-postgresql
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-temporal}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
+      POSTGRES_DB: ${POSTGRES_DB:-temporal}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    # Do NOT expose PostgreSQL externally in production
+    # Uncomment only for debugging:
+    # ports:
+    #   - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./scripts/setup/init-db.sh:/docker-entrypoint-initdb.d/init-db.sh:ro
+    networks:
+      - opencode-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-temporal}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: '2'
+          memory: 2G
+        reservations:
+          cpus: '0.5'
+          memory: 512M
+
+  # ============================================================
+  # Infrastructure: Temporal (Workflow Engine)
+  # ============================================================
+  # We use temporalio/server (not auto-setup) so that:
+  #   - Schema and namespace are applied in controlled one-off steps (migrate + create-namespace).
+  #   - Server image is smaller and does not run setup logic on every start.
+  #   - Version alignment: server and admin-tools use the same release (e.g. 1.29.3).
+  # See: https://github.com/temporalio/samples-server/tree/main/compose
+
+  # Temporal Schema Migration - One-off: initialize/update PostgreSQL schema (temporal + visibility).
+  # Run once before starting Temporal server:
+  #   docker compose -f docker-compose.prod.yml up temporal-migrate
+  temporal-migrate:
+    image: temporalio/admin-tools:${TEMPORAL_ADMINTOOLS_VERSION:-}
+    container_name: opencode-temporal-migrate
+    environment:
+      - DB=postgres12
+      - DB_PORT=5432
+      - POSTGRES_USER=${POSTGRES_USER:-temporal}
+      - POSTGRES_PWD=${POSTGRES_PASSWORD}
+      - POSTGRES_SEEDS=postgresql
+    networks:
+      - opencode-network
+    depends_on:
+      postgresql:
+        condition: service_healthy
+    entrypoint: ["bash", "-c"]
+    command:
+      - |
+        echo '=== Running Temporal schema migrations ===' &&
+        temporal-sql-tool --plugin postgres12 --ep postgresql -u $${POSTGRES_USER:-temporal} -pw $${POSTGRES_PWD} -p 5432 setup-schema -v 0.0 2>/dev/null || true &&
+        temporal-sql-tool --plugin postgres12 --ep postgresql -u $${POSTGRES_USER:-temporal} -pw $${POSTGRES_PWD} -p 5432 update-schema -d /etc/temporal/schema/postgresql/v12/temporal/versioned &&
+        temporal-sql-tool --plugin postgres12 --ep postgresql -u $${POSTGRES_USER:-temporal} -pw $${POSTGRES_PWD} -p 5432 --db temporal_visibility setup-schema -v 0.0 2>/dev/null || true &&
+        temporal-sql-tool --plugin postgres12 --ep postgresql -u $${POSTGRES_USER:-temporal} -pw $${POSTGRES_PWD} -p 5432 --db temporal_visibility update-schema -d /etc/temporal/schema/postgresql/v12/visibility/versioned &&
+        echo '=== Schema migrations completed successfully ==='
+    restart: "no"
+
+  # Temporal Server - Workflow orchestration (temporalio/server; no schema or namespace creation).
+  # Expects DB schema from temporal-migrate and default namespace from temporal-create-namespace.
+  temporal:
+    image: temporalio/server:${TEMPORAL_VERSION:-1.29.1}
+    container_name: opencode-temporal
+    restart: unless-stopped
+    environment:
+      - DB=postgres12
+      - DB_PORT=5432
+      - POSTGRES_USER=${POSTGRES_USER:-temporal}
+      - POSTGRES_PWD=${POSTGRES_PASSWORD}
+      - POSTGRES_SEEDS=postgresql
+      - BIND_ON_IP=0.0.0.0
+    # Access via nginx only in production; uncomment for debugging:
+    # ports:
+    #   - "${TEMPORAL_PORT:-7233}:7233"
+    #   - "${TEMPORAL_METRICS_PORT:-8088}:8088"
+    volumes:
+      - temporal-data:/var/lib/temporal
+    networks:
+      - opencode-network
+    depends_on:
+      temporal-migrate:
+        condition: service_completed_successfully
+      postgresql:
+        condition: service_healthy
+    healthcheck:
+      # Server image does not include tctl/temporal CLI; use port check (samples-server pattern).
+      test: ["CMD", "nc", "-z", "localhost", "7233"]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 90s
+    deploy:
+      resources:
+        limits:
+          cpus: '2'
+          memory: 2G
+        reservations:
+          cpus: '0.5'
+          memory: 512M
+
+  # Create default namespace - One-off after Temporal is healthy (server does not create it).
+  temporal-create-namespace:
+    image: temporalio/admin-tools:${TEMPORAL_ADMINTOOLS_VERSION}
+    container_name: opencode-temporal-create-namespace
+    environment:
+      - TEMPORAL_ADDRESS=temporal:7233
+      - DEFAULT_NAMESPACE=${TEMPORAL_NAMESPACE:-default}
+    networks:
+      - opencode-network
+    volumes:
+      - ./scripts/setup/create-temporal-namespace.sh:/scripts/create-temporal-namespace.sh:ro
+    entrypoint: ["/bin/sh", "/scripts/create-temporal-namespace.sh"]
+    depends_on:
+      temporal:
+        condition: service_healthy
+    restart: "no"
+
+  # Temporal UI - Web interface for monitoring workflows
+  temporal-ui:
+    image: temporalio/ui:${TEMPORAL_UI_VERSION:-2.34.0}
+    container_name: opencode-temporal-ui
+    restart: unless-stopped
+    environment:
+      - TEMPORAL_ADDRESS=temporal:7233
+      - TEMPORAL_CORS_ORIGINS=http://localhost:3000,http://localhost:8081
+    # Only accessible through nginx in production
+    # Uncomment for direct access during debugging:
+    # ports:
+    #   - "${TEMPORAL_UI_PORT:-8080}:8080"
+    networks:
+      - opencode-network
+    depends_on:
+      temporal:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 512M
+        reservations:
+          cpus: '0.25'
+          memory: 256M
+
+  # ============================================================
+  # Infrastructure: Monitoring
+  # ============================================================
+
+  # Prometheus - Metrics collection and alerting (start with: --profile monitor)
+  prometheus:
+    image: prom/prometheus:v2.50.0
+    container_name: opencode-prometheus
+    restart: unless-stopped
+    profiles:
+      - monitor
+    volumes:
+      - ./config/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    networks:
+      - opencode-network
+    # Access via nginx only in production; uncomment for debugging:
+    # ports:
+    #   - "${PROMETHEUS_PORT:-9090}:9090"
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:9090/-/healthy"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 1G
+        reservations:
+          cpus: '0.25'
+          memory: 256M
+
+  # Grafana - Metrics visualization and dashboards (start with: --profile monitor)
+  grafana:
+    image: grafana/grafana:10.3.1
+    container_name: opencode-grafana
+    restart: unless-stopped
+    profiles:
+      - monitor
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_PASSWORD:-admin}
+      - GF_USERS_ALLOW_SIGN_UP=false
+      - GF_SERVER_ROOT_URL=%(protocol)s://%(domain)s:%(http_port)s/grafana/
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./config/grafana/provisioning:/etc/grafana/provisioning:ro
+    networks:
+      - opencode-network
+    # Access via nginx only in production; uncomment for debugging:
+    # ports:
+    #   - "${GRAFANA_PORT:-3002}:3000"
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:3000/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 512M
+        reservations:
+          cpus: '0.25'
+          memory: 256M
+
+  # ============================================================
+  # Application Services
+  # ============================================================
+
+  # LLM Server - Local Qwen3-Coder-Next via llama-server (optional)
+  # Only starts when LLM_ENABLED=true.  Provides an OpenAI-compatible API
+  # that opencode connects to via LOCAL_MODEL_BASE_URL=http://llm:8080/v1.
+  #
+  # Enable:  LLM_ENABLED=true docker compose -f docker-compose.prod.yml up -d
+  # GPU:     add `--env N_GPU_LAYERS=99` or set it in .env
+  #
+  # To skip the 48 GB in-image download, build with:
+  #   docker build --build-arg DOWNLOAD_MODEL=false -f Dockerfile.llm -t numex-llm .
+  # then mount the model directory:
+  #   volumes: [ "/your/models/Qwen3-Coder-Next-Q4_K_M:/models/Qwen3-Coder-Next-Q4_K_M" ]
+  llm:
+    build:
+      context: .
+      dockerfile: Dockerfile.llm
+    container_name: opencode-llm
+    restart: unless-stopped
+    profiles:
+      - local-llm
+    environment:
+      - N_GPU_LAYERS=${LLM_GPU_LAYERS:-0}
+      - CTX_SIZE=${LLM_CTX_SIZE:-40960}
+      - N_PARALLEL=${LLM_PARALLEL:-1}
+      - LLAMA_PORT=8080
+    # Expose on host only when debugging; services reach it via Docker network
+    # ports:
+    #   - "${LLM_HOST_PORT:-8080}:8080"
+    volumes:
+      # Mount a pre-downloaded model to avoid rebuilding the image after updates:
+      # - ${LLM_MODEL_DIR:-/models/Qwen3-Coder-Next-Q4_K_M}:/models/Qwen3-Coder-Next-Q4_K_M:ro
+      - llm-models:/models:ro
+    networks:
+      - opencode-network
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 15s
+      retries: 5
+      start_period: 180s
+    deploy:
+      resources:
+        limits:
+          cpus: '${LLM_CPU_LIMIT:-8}'
+          memory: ${LLM_MEM_LIMIT:-64G}
+        reservations:
+          cpus: '2'
+          memory: 16G
+      # Uncomment for GPU support (requires nvidia-container-toolkit):
+      # reservations:
+      #   devices:
+      #     - driver: nvidia
+      #       count: all
+      #       capabilities: [gpu]
+
+  # DeepSeek (R1-Distill) via llama.cpp (llama-server) — OpenAI-compatible API on port 8000 (optional)
+  # CPU and GPU friendly. Build: docker build -f Dockerfile.deepseek -t numex-deepseek .
+  # Start: docker compose -f docker-compose.prod.yml --profile deepseek up -d
+  # Set LOCAL_MODEL_BASE_URL=http://deepseek:8000/v1 and MODEL=deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B for temporal-worker.
+  # GPU: set N_GPU_LAYERS=99 and uncomment deploy.reservations.devices below.
+  # Test (from host): SKIP_HEALTH=1 MODEL_NAME=deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B ./scripts/testing/test-llm-server.sh http://localhost:8000
+  deepseek:
+    build:
+      context: .
+      dockerfile: Dockerfile.deepseek
+    image: numex-deepseek:latest
+    container_name: opencode-deepseek
+    restart: unless-stopped
+    profiles:
+      - deepseek
+    environment:
+      - N_GPU_LAYERS=${DEEPSEEK_GPU_LAYERS:-0}
+      - CTX_SIZE=${DEEPSEEK_CTX_SIZE:-32768}
+      - LLAMA_PORT=8000
+      - N_PARALLEL=${DEEPSEEK_PARALLEL:-1}
+    # Expose on host only when debugging; worker reaches it via http://deepseek:8000/v1
+    # ports:
+    #   - "${DEEPSEEK_HOST_PORT:-8000}:8000"
+    networks:
+      - opencode-network
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 15s
+      retries: 5
+      start_period: 120s
+    deploy:
+      resources:
+        limits:
+          cpus: '${DEEPSEEK_CPU_LIMIT:-8}'
+          memory: ${DEEPSEEK_MEM_LIMIT:-16G}
+        reservations:
+          cpus: '2'
+          memory: 4G
+      # Uncomment for GPU (requires nvidia-container-toolkit):
+      # reservations:
+      #   devices:
+      #     - driver: nvidia
+      #       count: 1
+      #       capabilities: [gpu]
+
+  # Temporal Worker - Processes workflow tasks
+  # When scaling with replicas, each worker gets a unique identity from its
+  # container hostname. The short sticky queue timeout (5s) ensures Temporal
+  # distributes workflow and activity tasks across all worker replicas evenly.
+  temporal-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+      args:
+        NODE_ENV: production
+    restart: unless-stopped
+    environment:
+      # Temporal connection
+      - TEMPORAL_ADDRESS=temporal:7233
+      - TEMPORAL_NAMESPACE=${TEMPORAL_NAMESPACE:-default}
+      - TEMPORAL_TASK_QUEUE=${TEMPORAL_TASK_QUEUE:-opencode-tasks}
+      # Worker scaling — each replica gets a unique identity from its hostname.
+      # Temporal uses this to distinguish workers and distribute tasks evenly.
+      - TEMPORAL_STICKY_QUEUE_TIMEOUT=${TEMPORAL_STICKY_QUEUE_TIMEOUT:-5s}
+      - TEMPORAL_WORKFLOW_THREAD_POOL_SIZE=${TEMPORAL_WORKFLOW_THREAD_POOL_SIZE:-4}
+      - TEMPORAL_MAX_CONCURRENT_ACTIVITIES=${TEMPORAL_MAX_CONCURRENT_ACTIVITIES:-10}
+      - TEMPORAL_MAX_CONCURRENT_WORKFLOW_TASKS=${TEMPORAL_MAX_CONCURRENT_WORKFLOW_TASKS:-6}
+      # Agent/activity timeouts (ms). Defaults: 5400000 = 90 min. Used by agent-coordination workflow.
+      - TEMPORAL_AGENT_ACTIVITY_TIMEOUT_MS=${TEMPORAL_AGENT_ACTIVITY_TIMEOUT_MS:-5400000}
+      - TEMPORAL_AGENT_PROCESS_TIMEOUT_MS=${TEMPORAL_AGENT_PROCESS_TIMEOUT_MS:-5400000}
+      # Verify-fix loop: build and lint step timeouts (ms). Defaults: 600000 (10 min), 300000 (5 min).
+      - VERIFY_BUILD_TIMEOUT_MS=${VERIFY_BUILD_TIMEOUT_MS:-600000}
+      - VERIFY_LINT_TIMEOUT_MS=${VERIFY_LINT_TIMEOUT_MS:-300000}
+      # Workspace configuration
+      - WORKSPACE_PATH=/workspaces
+      - WORKSPACES_DIR=/workspaces
+      - SNAPSHOTS_DIR=/app/workspace-snapshots
+      - AGENT_CMD=/usr/local/bin/agent
+      # Node environment
+      - NODE_ENV=production
+      - DOCKER_CONTAINER=true
+      # GitHub tokens
+      - GITHUB_TOKEN=${GITHUB_TOKEN}
+      - GH_TOKEN=${GITHUB_TOKEN}
+      - GITHUB_REVIEW_TOKEN=${GITHUB_REVIEW_TOKEN:-${GITHUB_TOKEN}}
+      - GITHUB_TOOLSETS=all
+      # Cursor configuration
+      - CURSOR_API_KEY=${CURSOR_API_KEY:-}
+      # Agent runtime routing
+      # cursor | opencode | auto (auto = opencode for coding/planning/triage, cursor for review)
+      - AGENT_RUNTIME=${AGENT_RUNTIME:-auto}
+      - AGENT_RUNTIME_TRIAGE=${AGENT_RUNTIME_TRIAGE:-}
+      - AGENT_RUNTIME_PLANNING=${AGENT_RUNTIME_PLANNING:-}
+      - AGENT_RUNTIME_CODING=${AGENT_RUNTIME_CODING:-}
+      - AGENT_RUNTIME_REVIEW=${AGENT_RUNTIME_REVIEW:-}
+      - AGENT_RUNTIME_PLAN_VALIDATION=${AGENT_RUNTIME_PLAN_VALIDATION:-}
+      - OPENCODE_CMD=/usr/local/bin/opencode
+      # Local LLM server — http://llm:8080/v1 (local-llm) or http://deepseek:8000/v1 (deepseek profile)
+      - LOCAL_MODEL_BASE_URL=${LOCAL_MODEL_BASE_URL:-}
+      - OPENROUTER_API_KEY=${OPENROUTER_API_KEY:-}
+      # OpenCode (opencode.ai) — for MODEL=opencode/... (e.g. opencode/gpt-5.2-codex). Get key at https://opencode.ai/auth
+      - OPENCODE_API_KEY=${OPENCODE_API_KEY:-}
+      # Zen API (api.zen.ai) — for MODEL=zen/... (e.g. zen/claude-3-5-sonnet-20241022)
+      - ZEN_API_KEY=${ZEN_API_KEY:-}
+      # OpenCode configuration
+      - MODEL=${MODEL:-anthropic/claude-3-5-sonnet-20241022}
+      - MODEL_FALLBACK=${MODEL_FALLBACK:-auto}
+      - OPENCODE_SERVER_URL=${OPENCODE_SERVER_URL:-http://localhost:8080}
+      # Git configuration
+      - GIT_USER_NAME=${GIT_USER_NAME:-numrh-saas}
+      - GIT_USER_EMAIL=${GIT_USER_EMAIL:-info@numrh.com}
+      # Feature flags
+      - ENABLE_SUBAGENTS=${ENABLE_SUBAGENTS:-false}
+      # Sandbox builds: run build/test/lint in ephemeral Docker containers (requires Docker socket mount below)
+      - ENABLE_SANDBOX_BUILDS=${ENABLE_SANDBOX_BUILDS:-false}
+      - SANDBOX_NETWORK=${SANDBOX_NETWORK:-none}
+      # Verify via agent: use agent to run build/lint/test in verify-fix loop (set true to enable)
+      - VERIFY_VIA_AGENT=${VERIFY_VIA_AGENT:-false}
+      # Learning loop
+      - EMBEDDING_MODEL=${EMBEDDING_MODEL:-BGESmallEN}
+      - LEARNING_PATTERN_THRESHOLD=${LEARNING_PATTERN_THRESHOLD:-3}
+      - LEARNING_RULE_THRESHOLD=${LEARNING_RULE_THRESHOLD:-3}
+      - NODE_OPTIONS=--max-old-space-size=1024
+      - ENABLE_DISCUSSION_QA=${ENABLE_DISCUSSION_QA:-false}
+      - NODE_AUTH_TOKEN=${NODE_AUTH_TOKEN:-}
+      - DISCUSS_MODEL_POOL=${DISCUSS_MODEL_POOL:-}
+    volumes:
+      - worker-workspace:/workspace:rw
+      - worker-workspaces:/workspaces:rw
+      - worker-snapshots:/app/workspace-snapshots:rw
+      - worker-logs:/app/logs:rw
+      # Docker socket for sandbox builds (spawns sibling containers; only used when ENABLE_SANDBOX_BUILDS=true)
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      # Mount Cursor global config from host
+      - .cursur:/root/.cursor/
+    networks:
+      - opencode-network
+    depends_on:
+      temporal:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "const fs=require('fs');const dirs=fs.readdirSync('/proc');let ok=false;for(const d of dirs){if(!/^[0-9]+$/.test(d)) continue;try{const cmd=fs.readFileSync('/proc/'+d+'/cmdline','utf8');if(cmd.includes('main.worker.js')){ok=true;break;}}catch{}}process.exit(ok?0:1)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    deploy:
+#      resources:
+#        limits:
+#          cpus: '1.5'
+#          memory: 2G
+#        reservations:
+#          cpus: '0.5'
+#          memory: 512M
+      replicas: ${WORKER_REPLICAS:-1}
+
+  # Scheduler starter - Starts task scheduler workflows for all workspaces (--all).
+  # Runs once at startup then exits. Scheduler workflows keep running on temporal-worker.
+  # To re-run: docker compose -f docker-compose.prod.yml run --rm scheduler
+  scheduler:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+      args:
+        NODE_ENV: production
+    restart: "no"
+    environment:
+      - NODE_ENV=production
+      - DOCKER_CONTAINER=true
+      - TEMPORAL_ADDRESS=temporal:7233
+      - TEMPORAL_NAMESPACE=${TEMPORAL_NAMESPACE:-default}
+      - TEMPORAL_TASK_QUEUE=${TEMPORAL_TASK_QUEUE:-opencode-tasks}
+      - WORKSPACES_DIR=/workspaces
+    volumes:
+      - worker-workspaces:/workspaces:ro
+    networks:
+      - opencode-network
+    depends_on:
+      temporal:
+        condition: service_healthy
+    entrypoint: ["node", "--enable-source-maps", "dist/src/cli/index.js"]
+    command: ["workflow", "scheduler:start", "--all"]
+
+  # API Service - Unified server (API + GitHub webhooks) on port 3001
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+      args:
+        NODE_ENV: production
+    restart: unless-stopped
+    command: ["node", "--enable-source-maps", "dist/src/webhook.js"]
+    environment:
+      # Server configuration
+      - NODE_ENV=production
+      - DOCKER_CONTAINER=true
+      - API_PORT=3001
+      - PORT=3001
+      # OpenCode configuration (for webhook-triggered workflows)
+      - OPENCODE_SERVER_URL=${OPENCODE_SERVER_URL:-http://localhost:8080}
+      - MODEL=${MODEL:-anthropic/claude-3-5-sonnet-20241022}
+      # GitHub configuration
+      - GITHUB_TOKEN=${GITHUB_TOKEN}
+      - GH_TOKEN=${GITHUB_TOKEN}
+      - GITHUB_REVIEW_TOKEN=${GITHUB_REVIEW_TOKEN:-${GITHUB_TOKEN}}
+      - GITHUB_WEBHOOK_SECRET=${GITHUB_WEBHOOK_SECRET}
+      # Temporal configuration
+      - TEMPORAL_ADDRESS=temporal:7233
+      - TEMPORAL_NAMESPACE=${TEMPORAL_NAMESPACE:-default}
+      - TEMPORAL_TASK_QUEUE=${TEMPORAL_TASK_QUEUE:-opencode-tasks}
+      - TEMPORAL_AGENT_ACTIVITY_TIMEOUT_MS=${TEMPORAL_AGENT_ACTIVITY_TIMEOUT_MS:-5400000}
+      - TEMPORAL_AGENT_PROCESS_TIMEOUT_MS=${TEMPORAL_AGENT_PROCESS_TIMEOUT_MS:-5400000}
+      - VERIFY_BUILD_TIMEOUT_MS=${VERIFY_BUILD_TIMEOUT_MS:-600000}
+      - VERIFY_LINT_TIMEOUT_MS=${VERIFY_LINT_TIMEOUT_MS:-300000}
+      # Workspace configuration
+      - WORKSPACE_PATH=/workspaces
+      - WORKSPACES_DIR=/workspaces
+      - SESSIONS_FILE=/app/data/sessions.json
+      - SNAPSHOTS_DIR=/app/workspace-snapshots
+      - SNAPSHOT_RETENTION_DAYS=${SNAPSHOT_RETENTION_DAYS:-7}
+      - SNAPSHOT_KEEP_LATEST=${SNAPSHOT_KEEP_LATEST:-3}
+      # Database configuration
+      - DATABASE_PATH=/app/data/database.db
+      # Cursor configuration
+      - CURSOR_API_KEY=${CURSOR_API_KEY:-}
+      - GITHUB_TOOLSETS=all
+      - ENABLE_DISCUSSION_QA=${ENABLE_DISCUSSION_QA:-false}
+      - VERIFY_VIA_AGENT=${VERIFY_VIA_AGENT:-false}
+      - DISCUSS_MODEL_POOL=${DISCUSS_MODEL_POOL:-}
+      - METRICS_ENABLED=${METRICS_ENABLED:-true}
+
+    volumes:
+      - api-workspace:/workspace:rw
+      - worker-workspaces:/workspaces:rw
+      - api-data:/app/data:rw
+      - api-logs:/app/logs:rw
+#      - api-snapshots:/app/workspace-snapshots:rw
+      - worker-snapshots:/app/workspace-snapshots
+      # Mount Cursor global config from host
+      - .cursur:/root/.cursor/
+    networks:
+      - opencode-network
+    depends_on:
+      temporal:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3001/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    deploy:
+      resources:
+        limits:
+          cpus: '2'
+          memory: 2G
+        reservations:
+          cpus: '0.5'
+          memory: 512M
+      replicas: ${API_REPLICAS:-1}
+
+  # Frontend Service - Static file server for React application
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+    restart: unless-stopped
+    networks:
+      - opencode-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 512M
+        reservations:
+          cpus: '0.25'
+          memory: 256M
+
+  # ============================================================
+  # Reverse Proxy
+  # ============================================================
+
+  # Nginx Reverse Proxy - Routes HTTP traffic to appropriate services
+  nginx:
+    image: nginx:1.25.4-alpine
+    container_name: opencode-nginx
+    restart: unless-stopped
+    ports:
+      - "${NGINX_HTTP_PORT:-80}:80"
+      - "${NGINX_HTTPS_PORT:-443}:443"
+    volumes:
+      - ./config/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./config/nginx/ssl:/etc/nginx/ssl:ro
+      - ./logs/nginx:/var/log/nginx:rw
+    networks:
+      - opencode-network
+    depends_on:
+      api:
+        condition: service_healthy
+      frontend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 512M
+        reservations:
+          cpus: '0.25'
+          memory: 128M
+
+# ============================================================
+# Volumes
+# ============================================================
+volumes:
+  # LLM model storage (populated at image build time or mounted from host)
+  llm-models:
+    driver: local
+  # Database
+  postgres-data:
+    driver: local
+  temporal-data:
+    driver: local
+  # Monitoring
+  prometheus-data:
+    driver: local
+  grafana-data:
+    driver: local
+  # API service volumes
+  api-workspace:
+    driver: local
+  api-data:
+    driver: local
+  api-logs:
+    driver: local
+  api-snapshots:
+    driver: local
+  # Worker service volumes
+  worker-workspace:
+    driver: local
+  worker-workspaces:
+    driver: local
+  worker-snapshots:
+    driver: local
+  worker-logs:
+    driver: local
+# ============================================================
+# Networks
+# ============================================================
+networks:
+  opencode-network:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.20.0.0/16

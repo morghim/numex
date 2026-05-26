@@ -1,0 +1,195 @@
+name: CD - Deploy to Production
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Deployment environment'
+        required: true
+        default: 'production'
+        type: choice
+        options:
+          - production
+          - staging
+
+env:
+  NODE_VERSION: '20'
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
+
+jobs:
+  # Build and Push Production Images
+  build-and-push:
+    name: Build and Push Production Images
+    runs-on: self-hosted
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        image: [webhook, worker]
+    outputs:
+      webhook-tag: ${{ steps.webhook-meta.outputs.tags }}
+      worker-tag: ${{ steps.worker-meta.outputs.tags }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Prepare Docker cache directory
+        run: mkdir -p /tmp/docker-buildx-cache-${{ matrix.image }}
+
+      - name: Log in to Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract metadata (webhook)
+        if: matrix.image == 'webhook'
+        id: webhook-meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}-webhook
+          tags: |
+            type=ref,event=branch
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=sha,prefix=prod-
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Extract metadata (worker)
+        if: matrix.image == 'worker'
+        id: worker-meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}-worker
+          tags: |
+            type=ref,event=branch
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=sha,prefix=prod-
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: ${{ matrix.image == 'webhook' && 'Dockerfile' || 'Dockerfile.worker' }}
+          push: true
+          tags: ${{ matrix.image == 'webhook' && steps.webhook-meta.outputs.tags || steps.worker-meta.outputs.tags }}
+          labels: ${{ matrix.image == 'webhook' && steps.webhook-meta.outputs.labels || steps.worker-meta.outputs.labels }}
+          cache-from: |
+            type=local,src=/tmp/docker-buildx-cache-${{ matrix.image }}
+            type=gha,scope=${{ matrix.image }}
+          cache-to: type=local,dest=/tmp/docker-buildx-cache-${{ matrix.image }},mode=max
+          build-args: |
+            NODE_ENV=production
+          platforms: linux/amd64,linux/arm64
+
+  # Deploy to Production Server
+  deploy:
+    name: Deploy to Production
+    runs-on: self-hosted
+    needs: [build-and-push]
+    environment:
+      name: ${{ github.event.inputs.environment || 'production' }}
+      url: https://${{ secrets.PRODUCTION_DOMAIN }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup SSH
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY }}
+
+      - name: Add server to known hosts
+        run: |
+          mkdir -p ~/.ssh
+          ssh-keyscan -H ${{ secrets.PRODUCTION_HOST }} >> ~/.ssh/known_hosts
+
+      - name: Deploy to server
+        env:
+          HOST: ${{ secrets.PRODUCTION_HOST }}
+          USER: ${{ secrets.PRODUCTION_USER }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH || '/opt/opencode-github-bridge' }}
+        run: |
+          # Copy deployment files
+          scp docker-compose.prod.yml $USER@$HOST:$DEPLOY_PATH/docker-compose.yml
+          echo "Using server-managed .env at $DEPLOY_PATH/.env"
+          
+          # Execute deployment script on server
+          ssh $USER@$HOST << 'ENDSSH'
+            cd ${{ secrets.DEPLOY_PATH || '/opt/opencode-github-bridge' }}
+            
+            # Pull latest images
+            docker-compose pull
+            
+            # Run database migrations if needed
+            docker-compose run --rm webhook npm run migrate || echo "No migrations"
+            
+            # Deploy with zero-downtime
+            docker-compose up -d --remove-orphans
+            
+            # Health check
+            sleep 10
+            curl -f http://localhost:8081/health || exit 1
+            
+            # Clean up old images
+            docker image prune -af --filter "until=168h"
+          ENDSSH
+
+      - name: Verify deployment
+        run: |
+          echo "Waiting for deployment to stabilize..."
+          sleep 30
+          
+          # Check if services are healthy
+          curl -f https://${{ secrets.PRODUCTION_DOMAIN }}/health || exit 1
+          
+          echo "✅ Deployment successful!"
+
+      - name: Notify deployment status
+        if: always()
+        uses: 8398a7/action-slack@v3
+        with:
+          status: ${{ job.status }}
+          text: |
+            Deployment to ${{ github.event.inputs.environment || 'production' }} ${{ job.status }}!
+            Commit: ${{ github.sha }}
+            Author: ${{ github.actor }}
+          webhook_url: ${{ secrets.SLACK_WEBHOOK_URL }}
+        continue-on-error: true
+
+  # Rollback (manual trigger)
+  rollback:
+    name: Rollback Deployment
+    runs-on: self-hosted
+    if: github.event_name == 'workflow_dispatch'
+    environment:
+      name: production-rollback
+    steps:
+      - name: Setup SSH
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY }}
+
+      - name: Rollback on server
+        env:
+          HOST: ${{ secrets.PRODUCTION_HOST }}
+          USER: ${{ secrets.PRODUCTION_USER }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH || '/opt/opencode-github-bridge' }}
+        run: |
+          ssh $USER@$HOST << 'ENDSSH'
+            cd ${{ secrets.DEPLOY_PATH || '/opt/opencode-github-bridge' }}
+            
+            # Rollback to previous version
+            docker-compose down
+            docker-compose up -d --force-recreate
+            
+            echo "✅ Rollback complete"
+          ENDSSH

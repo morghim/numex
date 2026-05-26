@@ -1,0 +1,99 @@
+{
+  "palette": {
+    "primary": {
+      "hex": "#2563eb",
+      "name": "Primary Blue"
+    },
+    "secondary": {
+      "hex": "#475569",
+      "name": "Slate"
+    },
+    "accent": {
+      "hex": "#06b6d4",
+      "name": "Accent Cyan"
+    },
+    "neutral": {
+      "50": "#f8fafc",
+      "100": "#f1f5f9",
+      "200": "#e2e8f0",
+      "300": "#cbd5e1",
+      "400": "#94a3b8",
+      "500": "#64748b",
+      "600": "#475569",
+      "700": "#334155",
+      "800": "#1e293b",
+      "900": "#0f172a"
+    },
+    "success": "#16a34a",
+    "warning": "#f59e0b",
+    "error": "#dc2626",
+    "info": "#0ea5e9"
+  },
+  "typography": {
+    "heading": {
+      "fontFamily": "Plus Jakarta Sans, system-ui, sans-serif",
+      "weights": [
+        400,
+        600,
+        700
+      ]
+    },
+    "body": {
+      "fontFamily": "Inter, system-ui, sans-serif",
+      "weights": [
+        400,
+        500
+      ]
+    },
+    "caption": {
+      "fontFamily": "Inter, system-ui, sans-serif",
+      "weights": [
+        400
+      ]
+    },
+    "scale": {
+      "xs": "0.75rem",
+      "sm": "0.875rem",
+      "base": "1rem",
+      "lg": "1.125rem",
+      "xl": "1.25rem",
+      "2xl": "1.5rem",
+      "3xl": "1.875rem",
+      "4xl": "2.25rem"
+    }
+  },
+  "spacing": {
+    "unit": "0.25rem",
+    "scale": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      8,
+      10,
+      12,
+      16,
+      20,
+      24
+    ]
+  },
+  "borderRadius": {
+    "sm": "0.25rem",
+    "md": "0.5rem",
+    "lg": "0.75rem",
+    "xl": "1rem",
+    "full": "9999px"
+  },
+  "logoUsage": {
+    "minSize": "32px",
+    "clearSpace": "1x height",
+    "donts": [
+      "Do not stretch",
+      "Do not change colors",
+      "Do not add effects"
+    ]
+  }
+}

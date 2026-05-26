@@ -1,0 +1,242 @@
+name: Build and Publish Cursor CLI Package
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Package version (e.g., 1.0.0)'
+        required: true
+        type: string
+      tag:
+        description: 'NPM tag (default: latest)'
+        required: false
+        default: 'latest'
+        type: choice
+        options:
+          - latest
+          - beta
+          - alpha
+      dry_run:
+        description: 'Dry run (build only, no publish)'
+        required: false
+        default: false
+        type: boolean
+
+env:
+  NODE_VERSION: '20'
+  REGISTRY_URL: 'npm.pkg.github.com'
+  PACKAGE_NAME: '@${{ github.repository_owner }}/cursor-cli'
+
+jobs:
+  build-and-publish:
+    name: Build and Publish Cursor CLI
+    runs-on: self-hosted
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Cache node modules
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: cursor-cli-node-${{ runner.os }}-${{ hashFiles('**/package-lock.json') }}
+          restore-keys: |
+            cursor-cli-node-${{ runner.os }}-
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          registry-url: https://${{ env.REGISTRY_URL }}
+          scope: '@${{ github.repository_owner }}'
+          cache: 'npm'
+
+      - name: Configure Git
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "github-actions[bot]@users.noreply.github.com"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run tests
+        run: npm test
+        continue-on-error: true
+
+      - name: Build TypeScript
+        run: npm run build
+
+      - name: Verify build output
+        run: |
+          if [ ! -d "dist" ]; then
+            echo "❌ Build failed: dist directory not found"
+            exit 1
+          fi
+          echo "✅ Build successful"
+          ls -la dist/
+
+      - name: Backup original package.json
+        run: cp package.json package.json.backup
+
+      - name: Prepare package.json for publishing
+        run: |
+          node << 'EOF'
+          const fs = require('fs');
+          const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+          
+          // Update package name and version
+          pkg.name = '${{ env.PACKAGE_NAME }}';
+          pkg.version = '${{ inputs.version }}';
+          
+          // Remove private flag for publishing
+          delete pkg.private;
+          
+          // Add publish config for GitHub Packages
+          pkg.publishConfig = {
+            registry: 'https://${{ env.REGISTRY_URL }}',
+            '@${{ github.repository_owner }}:registry': 'https://${{ env.REGISTRY_URL }}'
+          };
+          
+          // Ensure files field includes dist and necessary files
+          if (!pkg.files) {
+            pkg.files = [];
+          }
+          const filesToInclude = ['dist', 'src', 'README.md', 'LICENSE'];
+          filesToInclude.forEach(file => {
+            if (!pkg.files.includes(file)) {
+              pkg.files.push(file);
+            }
+          });
+          
+          // Update main entry point if it exists
+          if (pkg.bin) {
+            Object.keys(pkg.bin).forEach(key => {
+              if (!pkg.bin[key].startsWith('./')) {
+                pkg.bin[key] = './' + pkg.bin[key];
+              }
+            });
+          }
+          
+          // Add repository info
+          pkg.repository = {
+            type: 'git',
+            url: 'https://github.com/${{ github.repository }}.git'
+          };
+          
+          // Write updated package.json
+          fs.writeFileSync('package.json', JSON.stringify(pkg, null, 2));
+          console.log('✅ Package.json updated for publishing');
+          console.log('Package name:', pkg.name);
+          console.log('Package version:', pkg.version);
+          console.log('Files to include:', pkg.files.join(', '));
+          EOF
+
+      - name: Create .npmrc for GitHub Packages
+        run: |
+          echo "@${{ github.repository_owner }}:registry=https://${{ env.REGISTRY_URL }}/" >> .npmrc
+          echo "//${{ env.REGISTRY_URL }}/:_authToken=${{ secrets.GITHUB_TOKEN }}" >> .npmrc
+          echo "✅ .npmrc created"
+
+      - name: Validate package
+        run: |
+          echo "📦 Validating package..."
+          npm pack --dry-run
+          echo "✅ Package validation successful"
+
+      - name: Publish to GitHub Packages
+        if: ${{ !inputs.dry_run }}
+        run: |
+          echo "📦 Publishing package to GitHub Packages..."
+          echo "Version: ${{ inputs.version }}"
+          echo "Tag: ${{ inputs.tag }}"
+          npm publish --tag ${{ inputs.tag }}
+          echo "✅ Package published successfully!"
+
+      - name: Dry run output
+        if: ${{ inputs.dry_run }}
+        run: |
+          echo "🔍 Dry run mode - package not published"
+          echo "Package would be published with:"
+          echo "  - Name: ${{ env.PACKAGE_NAME }}"
+          echo "  - Version: ${{ inputs.version }}"
+          echo "  - Tag: ${{ inputs.tag }}"
+          npm pack --dry-run
+
+      - name: Create GitHub Release
+        if: ${{ !inputs.dry_run && inputs.tag == 'latest' }}
+        uses: softprops/action-gh-release@v1
+        with:
+          tag_name: v${{ inputs.version }}
+          name: Cursor CLI v${{ inputs.version }}
+          body: |
+            ## Cursor CLI Package v${{ inputs.version }}
+            
+            This release contains the Cursor CLI package built and published to GitHub Packages.
+            
+            ### Installation
+            
+            ```bash
+            npm install @${{ github.repository_owner }}/cursor-cli@${{ inputs.version }}
+            ```
+            
+            ### Usage
+            
+            ```bash
+            npx @${{ github.repository_owner }}/cursor-cli --help
+            ```
+            
+            ### Changes
+            
+            - Built from commit: ${{ github.sha }}
+            - Workflow run: ${{ github.run_id }}
+          draft: false
+          prerelease: ${{ inputs.tag != 'latest' }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Restore original package.json
+        if: always()
+        run: |
+          if [ -f package.json.backup ]; then
+            mv package.json.backup package.json
+            echo "✅ Restored original package.json"
+          fi
+
+      - name: Restore original package.json
+        if: always()
+        run: |
+          if [ -f package.json.backup ]; then
+            mv package.json.backup package.json
+            echo "✅ Restored original package.json"
+          fi
+
+      - name: Upload build artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cursor-cli-package-${{ inputs.version }}
+          path: |
+            dist/
+          retention-days: 30
+
+      - name: Package info
+        run: |
+          echo "## 📦 Package Information" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "- **Package Name:** \`${{ env.PACKAGE_NAME }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "- **Version:** \`${{ inputs.version }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "- **Tag:** \`${{ inputs.tag }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "- **Registry:** \`${{ env.REGISTRY_URL }}\`" >> $GITHUB_STEP_SUMMARY
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            echo "- **Status:** 🔍 Dry run (not published)" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "- **Status:** ✅ Published successfully" >> $GITHUB_STEP_SUMMARY
+          fi
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Installation" >> $GITHUB_STEP_SUMMARY
+          echo "\`\`\`bash" >> $GITHUB_STEP_SUMMARY
+          echo "npm install ${{ env.PACKAGE_NAME }}@${{ inputs.version }}" >> $GITHUB_STEP_SUMMARY
+          echo "\`\`\`" >> $GITHUB_STEP_SUMMARY

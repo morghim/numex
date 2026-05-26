@@ -1,0 +1,87 @@
+# Dockerfile.deepseek — DeepSeek (R1-Distill-Qwen-1.5B) via llama-server (llama.cpp)
+#
+# Serves an OpenAI-compatible HTTP API on port 8000. Works on CPU or GPU (-ngl).
+# opencode/worker: set LOCAL_MODEL_BASE_URL=http://deepseek:8000/v1
+#
+# Build:
+#   docker build -f Dockerfile.deepseek -t numex-deepseek .
+#
+# Run (CPU-only):
+#   docker run --rm -p 8000:8000 numex-deepseek
+#
+# Run (GPU):
+#   docker run --rm --gpus all -p 8000:8000 -e N_GPU_LAYERS=99 numex-deepseek
+#
+# Run with externally mounted GGUF (skip download at build):
+#   docker build --build-arg DOWNLOAD_MODEL=false -f Dockerfile.deepseek -t numex-deepseek .
+#   docker run --rm -p 8000:8000 \
+#     -v /path/to/DeepSeek-R1-Distill-Qwen-1.5B-Q4_K_M.gguf:/models/DeepSeek-R1-Distill-Qwen-1.5B-Q4_K_M.gguf:ro \
+#     numex-deepseek
+
+FROM ubuntu:22.04
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+# --- Tuneable at runtime ---
+ENV N_GPU_LAYERS=0
+ENV CTX_SIZE=32768
+ENV LLAMA_PORT=8000
+ENV N_PARALLEL=1
+ENV MODEL_FILE=/models/DeepSeek-R1-Distill-Qwen-1.5B-Q4_K_M.gguf
+
+ARG DOWNLOAD_MODEL=true
+
+# --- System dependencies ---
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    curl \
+    wget \
+    git \
+    ca-certificates \
+    cmake \
+    build-essential \
+    python3 \
+    python3-pip \
+    libcurl4-openssl-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN pip3 install --no-cache-dir huggingface-hub
+
+# --- Build llama.cpp (includes llama-server) ---
+ARG LLAMA_CPP_TAG=b4908
+RUN git clone --depth 1 --branch ${LLAMA_CPP_TAG} https://github.com/ggerganov/llama.cpp /llama.cpp \
+    && cd /llama.cpp \
+    && cmake -B build \
+        -DLLAMA_CURL=ON \
+        -DCMAKE_BUILD_TYPE=Release \
+    && cmake --build build --config Release -j$(nproc) \
+    && cp build/bin/llama-server /usr/local/bin/llama-server \
+    && rm -rf /llama.cpp
+
+# --- Download DeepSeek GGUF (Q4_K_M from bartowski) ---
+RUN mkdir -p /models
+
+RUN if [ "${DOWNLOAD_MODEL}" = "true" ]; then \
+        python3 -c "\
+from huggingface_hub import hf_hub_download; \
+hf_hub_download( \
+    repo_id='bartowski/DeepSeek-R1-Distill-Qwen-1.5B-GGUF', \
+    filename='DeepSeek-R1-Distill-Qwen-1.5B-Q4_K_M.gguf', \
+    local_dir='/models', \
+    repo_type='model' \
+)"; \
+    else \
+        echo "Skipping model download (DOWNLOAD_MODEL=false). Mount GGUF at /models and set MODEL_FILE."; \
+    fi
+
+EXPOSE 8000
+HEALTHCHECK --interval=30s --timeout=15s --start-period=120s --retries=5 \
+    CMD curl -fsS http://localhost:${LLAMA_PORT}/health | grep -q '"status":"ok"' || exit 1
+
+CMD llama-server \
+    --model "${MODEL_FILE}" \
+    --port "${LLAMA_PORT}" \
+    --host 0.0.0.0 \
+    --ctx-size "${CTX_SIZE}" \
+    -ngl "${N_GPU_LAYERS}" \
+    --parallel "${N_PARALLEL}" \
+    --log-format json

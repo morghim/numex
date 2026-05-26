@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>numex — Brand Guidelines</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: Inter, system-ui, sans-serif, system-ui, sans-serif; color: #0f172a; background: #f8fafc; line-height: 1.6; }
+  .container { max-width: 960px; margin: 0 auto; padding: 2rem; }
+  header { background: #2563eb; color: #fff; padding: 3rem 2rem; text-align: center; }
+  header h1 { font-family: Plus Jakarta Sans, system-ui, sans-serif, system-ui, sans-serif; font-size: 2.5rem; margin-bottom: 0.25rem; }
+  header p { opacity: 0.85; font-size: 1.1rem; }
+  section { background: #fff; border-radius: 8px; padding: 2rem; margin: 1.5rem 0; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+  h2 { font-family: Plus Jakarta Sans, system-ui, sans-serif, system-ui, sans-serif; color: #2563eb; font-size: 1.5rem; margin-bottom: 1rem; padding-bottom: 0.5rem; border-bottom: 2px solid #2563eb22; }
+  h3 { font-size: 1.1rem; margin: 1rem 0 0.5rem; color: #64748b; }
+  .muted { color: #64748b; }
+  .logo-display { text-align: center; padding: 2rem; background: #f8fafc; border-radius: 8px; margin-bottom: 1rem; }
+  .logo-display svg { max-width: 280px; max-height: 200px; }
+  .usage-rules { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; margin-top: 0.75rem; }
+  .usage-rules .rule { padding: 0.5rem 0.75rem; background: #f8fafc; border-radius: 4px; }
+  .donts-list { list-style: none; padding: 0; }
+  .donts-list li { padding: 0.35rem 0; padding-left: 1.25rem; position: relative; }
+  .donts-list li::before { content: "✕"; color: #dc2626; position: absolute; left: 0; font-weight: bold; }
+  .swatches { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 0.75rem; }
+  .swatch { width: 100px; height: 100px; border-radius: 8px; display: flex; align-items: flex-end; justify-content: center; padding: 0.5rem; box-shadow: 0 1px 2px rgba(0,0,0,0.1); }
+  .swatch-label { font-size: 0.7rem; text-align: center; line-height: 1.3; }
+  .type-sample { margin: 0.75rem 0; padding: 1rem; background: #f8fafc; border-radius: 4px; }
+  .type-scale-row { display: flex; align-items: baseline; gap: 1rem; padding: 0.35rem 0; border-bottom: 1px solid #f8fafc; }
+  .type-scale-name { width: 80px; font-size: 0.8rem; color: #64748b; }
+  .spacing-items { display: flex; flex-wrap: wrap; gap: 1rem; align-items: flex-end; margin-top: 0.75rem; }
+  .spacing-item { text-align: center; font-size: 0.75rem; }
+  .spacing-block { background: #0ea5e9; border-radius: 2px; }
+  .radius-items { display: flex; flex-wrap: wrap; gap: 1rem; margin-top: 0.75rem; }
+  .radius-item { text-align: center; font-size: 0.75rem; }
+  .radius-block { width: 60px; height: 60px; background: #2563eb; }
+</style>
+</head>
+<body>
+<header>
+  <h1>numex</h1>
+  <p>Brand Guidelines</p>
+</header>
+<div class="container">
+
+<section>
+  <h2>1. Logo</h2>
+  <p class="muted">No logo provided.</p>
+  <h3>Usage Rules</h3>
+  <div class="usage-rules">
+    <div class="rule"><strong>Minimum Size:</strong> 32px</div>
+    <div class="rule"><strong>Clear Space:</strong> 1x height</div>
+  </div>
+  <h3>Don'ts</h3>
+  <ul class="donts-list">
+    <li>Do not stretch</li>
+<li>Do not change colors</li>
+<li>Do not add effects</li>
+  </ul>
+</section>
+
+<section>
+  <h2>2. Color Palette</h2>
+  <h3>Brand Colors</h3>
+  <div class="swatches">
+    <div class="swatch" style="background:#2563eb"><span class="swatch-label" style="color:#fff">Primary Blue<br>#2563eb</span></div>
+    <div class="swatch" style="background:#475569"><span class="swatch-label">Slate<br>#475569</span></div>
+    <div class="swatch" style="background:#0ea5e9"><span class="swatch-label" style="color:#fff">Sky<br>#0ea5e9</span></div>
+  </div>
+  <h3>Neutral Scale</h3>
+  <div class="swatches"><div class="swatch" style="background:#f8fafc"><span class="swatch-label" style="color:#000">50<br>#f8fafc</span></div>
+<div class="swatch" style="background:#f1f5f9"><span class="swatch-label" style="color:#000">100<br>#f1f5f9</span></div>
+<div class="swatch" style="background:#e2e8f0"><span class="swatch-label" style="color:#000">200<br>#e2e8f0</span></div>
+<div class="swatch" style="background:#cbd5e1"><span class="swatch-label" style="color:#000">300<br>#cbd5e1</span></div>
+<div class="swatch" style="background:#94a3b8"><span class="swatch-label" style="color:#000">400<br>#94a3b8</span></div>
+<div class="swatch" style="background:#64748b"><span class="swatch-label" style="color:#fff">500<br>#64748b</span></div>
+<div class="swatch" style="background:#475569"><span class="swatch-label" style="color:#fff">600<br>#475569</span></div>
+<div class="swatch" style="background:#334155"><span class="swatch-label" style="color:#fff">700<br>#334155</span></div>
+<div class="swatch" style="background:#1e293b"><span class="swatch-label" style="color:#fff">800<br>#1e293b</span></div>
+<div class="swatch" style="background:#0f172a"><span class="swatch-label" style="color:#fff">900<br>#0f172a</span></div></div>
+  <h3>Semantic Colors</h3>
+  <div class="swatches"><div class="swatch" style="background:#16a34a"><span class="swatch-label" style="color:#fff">Success<br>#16a34a</span></div>
+<div class="swatch" style="background:#eab308"><span class="swatch-label" style="color:#fff">Warning<br>#eab308</span></div>
+<div class="swatch" style="background:#dc2626"><span class="swatch-label" style="color:#fff">Error<br>#dc2626</span></div>
+<div class="swatch" style="background:#2563eb"><span class="swatch-label" style="color:#fff">Info<br>#2563eb</span></div></div>
+</section>
+
+<section>
+  <h2>3. Typography</h2>
+  <h3>Heading — Plus Jakarta Sans, system-ui, sans-serif</h3>
+  <div class="type-sample" style="font-family:Plus Jakarta Sans, system-ui, sans-serif,system-ui,sans-serif; font-size:1.75rem; font-weight:700;">
+    The quick brown fox jumps over the lazy dog
+  </div>
+  <h3>Body — Inter, system-ui, sans-serif</h3>
+  <div class="type-sample" style="font-family:Inter, system-ui, sans-serif,system-ui,sans-serif;">
+    The quick brown fox jumps over the lazy dog. Pack my box with five dozen liquor jugs.
+  </div>
+  <h3>Caption — Inter, system-ui, sans-serif</h3>
+  <div class="type-sample" style="font-family:Inter, system-ui, sans-serif,system-ui,sans-serif; font-size:0.85rem; color:#64748b;">
+    The quick brown fox jumps over the lazy dog
+  </div>
+  <h3>Type Scale</h3>
+  <div class="type-scale-row"><span class="type-scale-name">xs</span><span class="type-scale-sample" style="font-size:0.75rem">0.75rem</span></div>
+<div class="type-scale-row"><span class="type-scale-name">sm</span><span class="type-scale-sample" style="font-size:0.875rem">0.875rem</span></div>
+<div class="type-scale-row"><span class="type-scale-name">base</span><span class="type-scale-sample" style="font-size:1rem">1rem</span></div>
+<div class="type-scale-row"><span class="type-scale-name">lg</span><span class="type-scale-sample" style="font-size:1.125rem">1.125rem</span></div>
+<div class="type-scale-row"><span class="type-scale-name">xl</span><span class="type-scale-sample" style="font-size:1.25rem">1.25rem</span></div>
+<div class="type-scale-row"><span class="type-scale-name">2xl</span><span class="type-scale-sample" style="font-size:1.5rem">1.5rem</span></div>
+<div class="type-scale-row"><span class="type-scale-name">3xl</span><span class="type-scale-sample" style="font-size:1.875rem">1.875rem</span></div>
+<div class="type-scale-row"><span class="type-scale-name">4xl</span><span class="type-scale-sample" style="font-size:2.25rem">2.25rem</span></div>
+</section>
+
+<section>
+  <h2>4. Spacing &amp; Border Radius</h2>
+  <h3>Spacing Scale (base unit: 0.25rem)</h3>
+  <div class="spacing-items"><div class="spacing-item"><div class="spacing-block" style="width:00.25rem;height:00.25rem"></div><span>00.25rem</span></div>
+<div class="spacing-item"><div class="spacing-block" style="width:10.25rem;height:10.25rem"></div><span>10.25rem</span></div>
+<div class="spacing-item"><div class="spacing-block" style="width:20.25rem;height:20.25rem"></div><span>20.25rem</span></div>
+<div class="spacing-item"><div class="spacing-block" style="width:30.25rem;height:30.25rem"></div><span>30.25rem</span></div>
+<div class="spacing-item"><div class="spacing-block" style="width:40.25rem;height:40.25rem"></div><span>40.25rem</span></div>
+<div class="spacing-item"><div class="spacing-block" style="width:50.25rem;height:50.25rem"></div><span>50.25rem</span></div>
+<div class="spacing-item"><div class="spacing-block" style="width:60.25rem;height:60.25rem"></div><span>60.25rem</span></div>
+<div class="spacing-item"><div class="spacing-block" style="width:80.25rem;height:80.25rem"></div><span>80.25rem</span></div>
+<div class="spacing-item"><div class="spacing-block" style="width:100.25rem;height:100.25rem"></div><span>100.25rem</span></div>
+<div class="spacing-item"><div class="spacing-block" style="width:120.25rem;height:120.25rem"></div><span>120.25rem</span></div>
+<div class="spacing-item"><div class="spacing-block" style="width:160.25rem;height:160.25rem"></div><span>160.25rem</span></div>
+<div class="spacing-item"><div class="spacing-block" style="width:200.25rem;height:200.25rem"></div><span>200.25rem</span></div>
+<div class="spacing-item"><div class="spacing-block" style="width:240.25rem;height:240.25rem"></div><span>240.25rem</span></div></div>
+  <h3>Border Radius</h3>
+  <div class="radius-items"><div class="radius-item"><div class="radius-block" style="border-radius:0.25rem"></div><span>sm: 0.25rem</span></div>
+<div class="radius-item"><div class="radius-block" style="border-radius:0.5rem"></div><span>md: 0.5rem</span></div>
+<div class="radius-item"><div class="radius-block" style="border-radius:0.75rem"></div><span>lg: 0.75rem</span></div>
+<div class="radius-item"><div class="radius-block" style="border-radius:1rem"></div><span>xl: 1rem</span></div>
+<div class="radius-item"><div class="radius-block" style="border-radius:9999px"></div><span>full: 9999px</span></div></div>
+</section>
+
+</div>
+</body>
+</html>

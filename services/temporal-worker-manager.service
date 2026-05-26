@@ -1,0 +1,19 @@
+[Unit]
+Description=OpenCode Bridge Temporal Worker Manager
+Documentation=https://github.com/opencode-ai/opencode-github-bridge
+After=network.target temporal.service
+Wants=temporal.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+User=github
+Group=github
+WorkingDirectory=/home/github/opencode-github-bridge
+
+# Start multiple worker instances
+ExecStart=/bin/bash -c 'systemctl start temporal-worker@1.service temporal-worker@2.service temporal-worker@3.service'
+ExecStop=/bin/bash -c 'systemctl stop temporal-worker@1.service temporal-worker@2.service temporal-worker@3.service'
+
+[Install]
+WantedBy=multi-user.target
