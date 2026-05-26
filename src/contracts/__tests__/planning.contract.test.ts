@@ -106,6 +106,13 @@ describe('planning.contract', () => {
       expect(out!.plan).toBe('P');
     });
 
+    it('extracts JSON when first closing brace returns depth to zero', () => {
+      const raw = 'x {"plan":"P"} y';
+      const out = parsePlanningOutput(raw);
+      expect(out).not.toBeNull();
+      expect(out!.plan).toBe('P');
+    });
+
     it('returns null when extracted JSON fails schema validation', () => {
       const raw = '```json\n{"risks":[]}\n```';
       const out = parsePlanningOutput(raw);
@@ -179,6 +186,21 @@ describe('planning.contract', () => {
       expect(md).toContain('- B1');
       expect(md).toContain('**HIGH**');
       expect(md).toContain('Do it (d)');
+    });
+
+    it('renders todo without description (no trailing paren)', () => {
+      const contract: PlanningOutputContract = {
+        plan: 'P',
+        risks: [],
+        testPlan: [],
+        rollback: [],
+        filesToInspect: [],
+        todos: [{ title: 'Validate scope', priority: 'medium' }],
+      };
+      const md = planningContractToMarkdown(contract);
+      expect(md).toContain('**MEDIUM**');
+      expect(md).toContain('Validate scope');
+      expect(md).not.toMatch(/Validate scope\s*\(/);
     });
   });
 });

@@ -142,6 +142,33 @@ describe('learning-loop.mappers', () => {
       expect(out.priority).toBe(50);
       expect(out.conflictDomain).toBe('correctness');
     });
+
+    it('maps conflict_domain style', () => {
+      const row: Record<string, unknown> = {
+        id: 'r3',
+        rule_name: 'Style',
+        rule_content: 'content',
+        source_type: 'lint',
+        source_pattern: 'p',
+        occurrence_count: 1,
+        project_id: 'p1',
+        scope: 'project',
+        file_glob: null,
+        confidence: 0.5,
+        priority: 50,
+        ttl_hours: null,
+        source: null,
+        last_hit_at: null,
+        impact_delta: 0,
+        conflict_domain: 'style',
+        disabled_reason: null,
+        status: 'active',
+        created_at: '2024-01-01',
+        updated_at: '2024-01-01',
+      };
+      const out = mapAutoRuleRow(row);
+      expect(out.conflictDomain).toBe('style');
+    });
   });
 
   describe('mapPatternRow', () => {
@@ -179,6 +206,26 @@ describe('learning-loop.mappers', () => {
         last_task_id: '',
         last_task_title: '',
         project_id: 'p2',
+        created_at: '2024-01-01',
+        updated_at: '2024-01-01',
+      };
+      const out = mapPatternRow(row);
+      expect(out.patternKeywords).toEqual([]);
+      expect(out.patternFiles).toEqual([]);
+      expect(out.patternCommands).toEqual([]);
+    });
+
+    it('parses pattern_keywords when empty string uses fallback []', () => {
+      const row: Record<string, unknown> = {
+        id: 'p3',
+        pattern_hash: 'h',
+        pattern_keywords: '',
+        pattern_files: '',
+        pattern_commands: '',
+        occurrence_count: 0,
+        last_task_id: '',
+        last_task_title: '',
+        project_id: 'p1',
         created_at: '2024-01-01',
         updated_at: '2024-01-01',
       };

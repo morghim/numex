@@ -19,9 +19,9 @@ const router = Router();
 router.use(cookieParser());
 
 /**
- * Get client IP and user agent
+ * Get client IP and user agent (exported for tests)
  */
-function getSessionInfo(req: Request): { ipAddress?: string; userAgent?: string } {
+export function getSessionInfo(req: Request): { ipAddress?: string; userAgent?: string } {
   const forwarded = req.headers['x-forwarded-for'];
   const realIp = req.headers['x-real-ip'];
   const ua = req.headers['user-agent'];

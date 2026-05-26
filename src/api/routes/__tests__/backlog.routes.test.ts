@@ -130,5 +130,13 @@ describe('Backlog Routes', () => {
       expect(res.body.error).toContain('Workflow not found or not completed');
       expect(res.body.message).toContain('Workflow failed');
     });
+
+    it('calls getHandle with workflowId from params', async () => {
+      mockGetHandle.mockReturnValue({
+        result: vi.fn().mockResolvedValue({ done: true }),
+      });
+      await request(app).get('/api/backlog/status/my-workflow-id').expect(200);
+      expect(mockGetHandle).toHaveBeenCalledWith('my-workflow-id');
+    });
   });
 });

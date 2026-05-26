@@ -86,6 +86,26 @@ describe('validateSvg', () => {
     expect(result.errors.some((e) => e.includes('unbalanced') && e.includes('opening'))).toBe(true);
   });
 
+  it('adds error when opening and closing tag counts do not match self-closing', () => {
+    const noClose = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><g><rect /></svg>';
+    const result = validateSvg(noClose);
+    expect(result.errors.some((e) => e.includes('unbalanced'))).toBe(true);
+  });
+
+  it('adds error with opening, closing, and self-closing counts when tags are unbalanced', () => {
+    const extraOpen =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><g><g><path /></g></svg>';
+    const result = validateSvg(extraOpen);
+    expect(result.errors.some((e) => e.includes('unbalanced') && e.includes('self-closing'))).toBe(true);
+  });
+
+  it('handles SVG with no closing tags (match returns null for closeTags)', () => {
+    const noClosing = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><path d="M0 0"/>';
+    const result = validateSvg(noClosing);
+    expect(result.valid).toBe(false);
+    expect(result.errors.some((e) => e.includes('unbalanced') || e.includes('Missing'))).toBe(true);
+  });
+
   it('adds error when missing viewBox and missing width/height', () => {
     const noViewBoxNoSize = '<svg xmlns="http://www.w3.org/2000/svg"><rect /></svg>';
     const result = validateSvg(noViewBoxNoSize);
@@ -97,6 +117,19 @@ describe('validateSvg', () => {
     const result = validateSvg(viewBoxOnly);
     expect(result.valid).toBe(true);
     expect(result.errors.some((e) => e.includes('viewBox') && e.includes('width'))).toBe(false);
+  });
+
+  it('accepts SVG with width and height but no viewBox', () => {
+    const widthHeightOnly = '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="10" height="10"/></svg>';
+    const result = validateSvg(widthHeightOnly);
+    expect(result.valid).toBe(true);
+    expect(result.errors.some((e) => e.includes('viewBox') || e.includes('width/height'))).toBe(false);
+  });
+
+  it('reports balanced tags (no unbalanced error) when open/close/self-closing match', () => {
+    const balanced = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><path d="M0 0"/></svg>';
+    const result = validateSvg(balanced);
+    expect(result.errors.some((e) => e.includes('unbalanced'))).toBe(false);
   });
 
   it('reports unbalanced tags and includes self-closing count in message', () => {

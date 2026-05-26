@@ -64,6 +64,16 @@ describe('generateBrandGuideHtml', () => {
     const html = generateBrandGuideHtml('TestProject', mockBrandKit, logoSvg);
     expect(html).toContain(logoSvg);
   });
+
+  it('shows "No logo provided" when logoSvgContent is omitted', () => {
+    const html = generateBrandGuideHtml('TestProject', mockBrandKit);
+    expect(html).toContain('No logo provided');
+  });
+
+  it('shows "No logo provided" when logoSvgContent is empty string', () => {
+    const html = generateBrandGuideHtml('TestProject', mockBrandKit, '');
+    expect(html).toContain('No logo provided');
+  });
 });
 
 describe('generateBrandGuideMarkdown', () => {

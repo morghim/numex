@@ -91,4 +91,33 @@ describe('ui-generator', () => {
 
     expect(result.filename).toBe('Card.vue');
   });
+
+  it('extracts code from generic fenced block when language is not tsx/vue/svelte/html', async () => {
+    const code = 'const x = 1;';
+    vi.mocked(agentRuntimeRouter.spawnAgentAndCollectResponse).mockResolvedValue(
+      `Output:\n\`\`\`javascript\n${code}\n\`\`\``
+    );
+
+    const result = await generateUIComponent(workspacePath, {
+      componentType: 'snippet',
+      framework: 'react',
+    });
+
+    expect(result.code).toContain(code);
+    expect(result.filename).toBe('Snippet.tsx');
+  });
+
+  it('uses .tsx extension when framework is not in EXTENSION_MAP', async () => {
+    vi.mocked(agentRuntimeRouter.spawnAgentAndCollectResponse).mockResolvedValue(
+      `\`\`\`tsx\n${MOCK_COMPONENT}\n\`\`\``
+    );
+
+    const result = await generateUIComponent(workspacePath, {
+      componentType: 'widget',
+      framework: 'angular' as any,
+    });
+
+    expect(result.filename).toBe('Widget.tsx');
+    expect(result.framework).toBe('angular');
+  });
 });

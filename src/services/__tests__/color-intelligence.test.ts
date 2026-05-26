@@ -69,6 +69,15 @@ describe('generateHarmoniousPalette', () => {
     });
     expect(hasReddish).toBe(true);
   });
+
+  it('uses default complementary-like hues when harmony is unknown', () => {
+    const result = generateHarmoniousPalette({
+      baseColor: '#2563eb',
+      harmony: 'unknown' as 'complementary',
+    });
+    expect(result.colors.length).toBeGreaterThanOrEqual(2);
+    expect(result.harmony).toBe('unknown');
+  });
 });
 
 describe('checkContrast', () => {
@@ -125,5 +134,10 @@ describe('suggestAccessiblePair', () => {
   it('returns a hex when contrast requires darken/brighten path for mid tone', () => {
     const result = suggestAccessiblePair('#808080');
     expect(result).toMatch(/^#[0-9a-fA-F]{6}$/);
+  });
+
+  it('returns black or white when neither darken nor brighten gives sufficient contrast', () => {
+    const result = suggestAccessiblePair('#4a4a4a');
+    expect(['#000000', '#ffffff']).toContain(result);
   });
 });

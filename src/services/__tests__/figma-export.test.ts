@@ -75,4 +75,60 @@ describe('exportToFigma', () => {
 
     vi.unstubAllGlobals();
   });
+
+  it('returns error result when API returns non-ok status', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: false,
+      status: 403,
+      text: () => Promise.resolve('Forbidden'),
+    }));
+
+    const result = await exportToFigma(mockBrandKit, {
+      accessToken: 'bad-token',
+      projectName: 'TestProject',
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('403');
+    expect(result.error).toContain('Forbidden');
+    expect(result.colorsCreated).toBe(0);
+
+    vi.unstubAllGlobals();
+  });
+
+  it('returns success with fileUrl when API returns key', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({ key: 'abc123xyz' }),
+    }));
+
+    const result = await exportToFigma(mockBrandKit, {
+      accessToken: 'token',
+      projectName: 'MyApp',
+    });
+
+    expect(result.success).toBe(true);
+    expect(result.fileUrl).toBe('https://www.figma.com/file/abc123xyz');
+    expect(result.colorsCreated).toBeGreaterThan(0);
+
+    vi.unstubAllGlobals();
+  });
+
+  it('returns success with undefined fileUrl when API returns no key', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({}),
+    }));
+
+    const result = await exportToFigma(mockBrandKit, {
+      accessToken: 'token',
+      projectName: 'MyApp',
+    });
+
+    expect(result.success).toBe(true);
+    expect(result.fileUrl).toBeUndefined();
+    expect(result.colorsCreated).toBeGreaterThan(0);
+
+    vi.unstubAllGlobals();
+  });
 });

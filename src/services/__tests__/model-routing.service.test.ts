@@ -37,4 +37,27 @@ describe('ModelRoutingService', () => {
     expect(route.stage).toBe('planValidation');
     expect(route.reason).toBe('stage-default');
   });
+
+  it('routes coding with risk at boundary 0.75 to review model', () => {
+    const route = modelRoutingService.route('coding', { risk: 0.75 });
+    expect(route.reason).toBe('high-risk-coding-route-to-review-model');
+    expect(route.model).toBeDefined();
+  });
+
+  it('does not route to review model when risk just below 0.75', () => {
+    const route = modelRoutingService.route('coding', { risk: 0.74 });
+    expect(route.reason).toBe('stage-default');
+  });
+
+  it('routes review with costSensitivity at boundary 0.8 to triage', () => {
+    const route = modelRoutingService.route('review', { costSensitivity: 0.8 });
+    expect(route.reason).toBe('cost-sensitive-route');
+    expect(route.model).toBeDefined();
+  });
+
+  it('routeAllStages with context passes context to each stage', () => {
+    const all = modelRoutingService.routeAllStages({ risk: 0.9 });
+    const codingRoute = all.find((r) => r.stage === 'coding');
+    expect(codingRoute!.reason).toBe('high-risk-coding-route-to-review-model');
+  });
 });

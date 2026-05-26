@@ -82,6 +82,17 @@ describe('Learning Routes', () => {
       expect(res.body).toEqual({ success: true, data: rules });
     });
 
+    it('uses workspacePath as projectId when projectId not in query', async () => {
+      vi.mocked(learningLoopService.getActiveAutoRules).mockResolvedValue([]);
+
+      await request(app)
+        .get('/api/learning/rules')
+        .query({ workspacePath: '/single-wp' })
+        .expect(200);
+
+      expect(learningLoopService.getActiveAutoRules).toHaveBeenCalledWith('/single-wp', '/single-wp');
+    });
+
     it('passes projectId when provided in query', async () => {
       vi.mocked(learningLoopService.getActiveAutoRules).mockResolvedValue([]);
 

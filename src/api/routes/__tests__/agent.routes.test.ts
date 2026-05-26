@@ -6,6 +6,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import request from 'supertest';
 import express from 'express';
 import agentRoutes from '../agent.routes.js';
+import { normalizeAgentIdParam } from '../agent.routes.js';
 import { agentService } from '../../../services/agent.service.js';
 import { projectService } from '../../../services/project.service.js';
 
@@ -173,6 +174,13 @@ describe('Agent Routes', () => {
 
       expect(response.body.agent).toBeDefined();
       expect(agentService.getAgent).toHaveBeenCalledWith('/path/one', 'agent-1');
+    });
+
+    it('normalizeAgentIdParam returns first element when id is array', () => {
+      expect(normalizeAgentIdParam({ id: ['agent-1', 'agent-2'] })).toBe('agent-1');
+    });
+    it('normalizeAgentIdParam returns value when id is string', () => {
+      expect(normalizeAgentIdParam({ id: 'agent-1' })).toBe('agent-1');
     });
 
     it('should return 500 when getAgent throws', async () => {

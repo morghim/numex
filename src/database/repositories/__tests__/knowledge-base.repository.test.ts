@@ -20,7 +20,10 @@ describe('KnowledgeBaseRepository', () => {
     const dbManager = await testDb.initialize();
     kbRepo = new KnowledgeBaseRepository(dbManager);
 
-    const project = createTestProject(dbManager, { workspacePath: testWorkspace });
+    const project = createTestProject(dbManager, {
+      workspacePath: testWorkspace,
+      name: `kb-repo-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
+    });
     projectId = project.id;
     
     // Create test agents and tasks to satisfy foreign key constraints

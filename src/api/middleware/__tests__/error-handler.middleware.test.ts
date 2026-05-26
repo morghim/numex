@@ -4,7 +4,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Request, Response } from 'express';
 import { ZodError } from 'zod';
-import { errorHandler, ApiError } from '../error-handler.middleware.js';
+import { errorHandler, ApiError, asyncHandler } from '../error-handler.middleware.js';
 
 vi.mock('../../../utils/logger.js', () => ({
   logger: { error: vi.fn() },
@@ -30,6 +30,16 @@ describe('error-handler.middleware', () => {
   });
 
   describe('errorHandler', () => {
+    it('omits stack in response when NODE_ENV is production', () => {
+      process.env.NODE_ENV = 'production';
+      const err = new Error('Server error');
+      errorHandler(err, mockReq as Request, mockRes as Response, vi.fn());
+      expect(mockRes.status).toHaveBeenCalledWith(500);
+      const payload = (mockRes.json as ReturnType<typeof vi.fn>).mock.calls[0][0];
+      expect(payload.stack).toBeUndefined();
+      expect(payload.error).toBe('Internal server error');
+    });
+
     it('includes stack in response when NODE_ENV is development (ZodError)', () => {
       process.env.NODE_ENV = 'development';
       const zodErr = new ZodError([{ path: ['x'], message: 'bad', code: 'invalid_type' }]);
@@ -70,6 +80,19 @@ describe('error-handler.middleware', () => {
           stack: expect.any(String),
         })
       );
+    });
+  });
+
+  describe('asyncHandler', () => {
+    it('forwards async errors to next', async () => {
+      const next = vi.fn();
+      const handler = asyncHandler(async () => {
+        throw new Error('async fail');
+      });
+      handler(mockReq as Request, mockRes as Response, next);
+      await new Promise((r) => setImmediate(r));
+      expect(next).toHaveBeenCalledWith(expect.any(Error));
+      expect((next.mock.calls[0][0] as Error).message).toBe('async fail');
     });
   });
 

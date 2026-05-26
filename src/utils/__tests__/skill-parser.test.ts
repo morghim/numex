@@ -330,6 +330,44 @@ describe('Skill Parser', () => {
       expect(result.commands).toEqual(['npm install', 'npm test', 'npm build']);
     });
 
+    it('should deduplicate and normalize empty commands, scripts, triggers via Set', () => {
+      const skill1: SkillDefinition = {
+        name: 'A',
+        description: 'A',
+        instructions: ['i1'],
+      };
+      const skill2: SkillDefinition = {
+        name: 'B',
+        description: 'B',
+        instructions: ['i2'],
+      };
+      const result = composeSkills([skill1, skill2]);
+      expect(result.instructions).toEqual(['i1', 'i2']);
+      expect(result.commands).toEqual([]);
+      expect(result.scripts).toEqual([]);
+      expect(result.triggers).toEqual([]);
+    });
+
+    it('should deduplicate duplicate commands and triggers via Set', () => {
+      const skill1: SkillDefinition = {
+        name: 'S1',
+        description: 'First',
+        instructions: ['i1'],
+        commands: ['lint', 'test'],
+        triggers: ['push', 'pr'],
+      };
+      const skill2: SkillDefinition = {
+        name: 'S2',
+        description: 'Second',
+        instructions: ['i2'],
+        commands: ['test', 'build'],
+        triggers: ['pr', 'issue'],
+      };
+      const result = composeSkills([skill1, skill2]);
+      expect(result.commands).toEqual(['lint', 'test', 'build']);
+      expect(result.triggers).toEqual(['push', 'pr', 'issue']);
+    });
+
     it('should handle skills with missing optional fields', () => {
       const skill1: SkillDefinition = {
         name: 'Skill 1',

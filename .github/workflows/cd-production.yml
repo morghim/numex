@@ -1,10 +1,6 @@
 name: CD - Deploy to Production
 
 on:
-  push:
-    branches: [ main ]
-    tags:
-      - 'v*'
   workflow_dispatch:
     inputs:
       environment:
@@ -124,7 +120,7 @@ jobs:
         run: |
           # Copy deployment files
           scp docker-compose.prod.yml $USER@$HOST:$DEPLOY_PATH/docker-compose.yml
-          scp .env.production $USER@$HOST:$DEPLOY_PATH/.env || echo "No .env.production file"
+          echo "Using server-managed .env at $DEPLOY_PATH/.env"
           
           # Execute deployment script on server
           ssh $USER@$HOST << 'ENDSSH'

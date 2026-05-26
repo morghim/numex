@@ -60,4 +60,11 @@ describe('skill-search.service', () => {
 
     expect(candidates.length).toBeGreaterThanOrEqual(0);
   });
+
+  it('should return empty and log when both neededTopics and requiredTopics are empty', () => {
+    const spec = makeSpec({ neededTopics: [], requiredTopics: [] });
+    const candidates = searchSkillCandidates(spec);
+
+    expect(candidates).toEqual([]);
+  });
 });

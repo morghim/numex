@@ -74,6 +74,15 @@ describe('Prompt Template Service', () => {
     expect(fillPlaceholders('{{a}}', { a: undefined })).toBe('');
   });
 
+  it('getTemplate sorts by createdAt then version when multiple same name', () => {
+    const t1 = registerTemplate({ name: 'same', version: 'v1', body: 'first' });
+    const t2 = registerTemplate({ name: 'same', version: 'v2', body: 'second' });
+    const got = getTemplate('same');
+    expect(got).not.toBeNull();
+    expect(got!.version).toBe('v2');
+    expect(got!.body).toBe('second');
+  });
+
   it('listTemplates returns all registered', () => {
     registerTemplate({ name: 'a', version: '1', body: 'x' });
     registerTemplate({ name: 'b', version: '1', body: 'y' });

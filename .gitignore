@@ -12,12 +12,16 @@ workspace-snapshots/
 # Environment files
 .env
 .env.local
+.env.*
+!.env.example
 
 # Logs
 *.log
 server.log
 server_output.log
 test_*.log
+logs/
+logs-*/
 
 # Node modules
 node_modules/
@@ -33,6 +37,7 @@ Thumbs.db
 
 # Project workspaces and databases
 workspaces/
+data/
 **/.opencode/
 *.db
 *.db-shm
@@ -47,5 +52,7 @@ coverage/opencode-github-bridge/
 .yarn/install-state.gz
 coverage/
 coverage/coverage-final.json
-.cursur/projects/
+.cursor/hooks/
+.cursur/
 local_cache/
+eslint-out.txt

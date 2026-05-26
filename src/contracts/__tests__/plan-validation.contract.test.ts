@@ -38,6 +38,14 @@ describe('parsePlanValidationOutput', () => {
     expect(result!.gaps[0].description).toBe('One gap');
   });
 
+  it('parses JSON from generic code block (no json fence label)', () => {
+    const raw = '```\n{"gaps":[{"description":"From generic block"}]}\n```';
+    const result = parsePlanValidationOutput(raw);
+    expect(result).not.toBeNull();
+    expect(result!.gaps).toHaveLength(1);
+    expect(result!.gaps[0].description).toBe('From generic block');
+  });
+
   it('returns null for invalid JSON', () => {
     const raw = '```json\n{ gaps: [ ] }\n```';
     const result = parsePlanValidationOutput(raw);
@@ -60,6 +68,11 @@ describe('parsePlanValidationOutput', () => {
 
   it('returns null when braces are unbalanced (depth never returns to zero)', () => {
     expect(parsePlanValidationOutput('prefix {"gaps":[] unclosed')).toBeNull();
+  });
+
+  it('returns null when extracted string is invalid JSON (parse throws)', () => {
+    const raw = '```json\n{ invalid json here }\n```';
+    expect(parsePlanValidationOutput(raw)).toBeNull();
   });
 
   it('parses valid JSON with all optional gap fields (severity, category, suggestedFix)', () => {

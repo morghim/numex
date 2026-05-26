@@ -5,6 +5,8 @@
  */
 
 import fetch from 'node-fetch';
+import { readFile } from 'fs/promises';
+import { fileURLToPath } from 'url';
 
 const DEFAULT_MAX_BYTES = 512 * 1024; // 512 KB
 const GITHUB_RAW_BASE = 'https://raw.githubusercontent.com';
@@ -17,7 +19,7 @@ export interface RemoteFetchResult {
 
 /**
  * Resolve source to a fetchable URL.
- * - If source is a full URL (http/https), return as-is.
+ * - If source is a full URL (http/https/file), return as-is.
  * - If source matches owner/repo or owner/repo/path, build raw GitHub URL.
  *   defaultPath is used when no path is given (e.g. SKILL.md for skills, rule.mdc for rules).
  */
@@ -27,7 +29,7 @@ export function resolveSourceToUrl(
   defaultPath = 'SKILL.md'
 ): string {
   const trimmed = source.trim();
-  if (/^https?:\/\//i.test(trimmed)) {
+  if (/^(https?|file):\/\//i.test(trimmed)) {
     return trimmed;
   }
   const withBranch = trimmed.match(/^([^/@]+)\/([^/@]+)@([^/]+)(?:\/(.*))?$/);
@@ -42,7 +44,7 @@ export function resolveSourceToUrl(
     const pathSegment = pathPart && pathPart.trim() ? pathPart.trim() : defaultPath;
     return `${GITHUB_RAW_BASE}/${owner}/${repo}/${defaultBranch}/${pathSegment}`;
   }
-  throw new Error(`Invalid source: "${source}". Use a URL or owner/repo or owner/repo/path`);
+  throw new Error(`Invalid source: "${source}". Use a URL, file URL, owner/repo, or owner/repo/path`);
 }
 
 /**
@@ -88,6 +90,21 @@ export async function fetchRemoteContent(
   const defaultBranch = options.defaultBranch ?? 'HEAD';
   const defaultPath = options.defaultPath ?? 'SKILL.md';
   const sourceUrl = resolveSourceToUrl(source, defaultBranch, defaultPath);
+
+  if (sourceUrl.startsWith('file://')) {
+    const content = await readFile(fileURLToPath(sourceUrl), 'utf-8');
+    const bytes = Buffer.byteLength(content, 'utf-8');
+    if (bytes > maxBytes) {
+      throw new Error('Content too large (' + bytes + ' bytes). Max allowed: ' + maxBytes + ' bytes.');
+    }
+    const trimmed = content.trim();
+    if (trimmed.length === 0) {
+      throw new Error('Fetched content is empty or whitespace-only. Refusing to add.');
+    }
+    const urlName = inferNameFromUrl(sourceUrl);
+    const inferredName = inferNameFromContent(content, urlName);
+    return { content, inferredName, sourceUrl };
+  }
 
   const response = await fetch(sourceUrl, {
     redirect: 'follow',

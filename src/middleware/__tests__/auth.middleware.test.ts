@@ -71,6 +71,18 @@ describe('Authentication Middleware', () => {
       expect(mockNext).toHaveBeenCalled();
     });
 
+    it('should authenticate when Authorization header is array (uses first element)', async () => {
+      const token = 'array-header-token';
+      mockReq.headers.authorization = ['Bearer ' + token];
+      vi.mocked(authService.verifyAccessToken).mockReturnValue({ userId: 'user-arr' });
+      vi.mocked(authService.getUserById).mockResolvedValue({ id: 'user-arr', status: 'active' });
+
+      await authenticate(mockReq, mockRes, mockNext);
+
+      expect(authService.verifyAccessToken).toHaveBeenCalledWith(token);
+      expect(mockNext).toHaveBeenCalled();
+    });
+
     it('should reject request with no token', async () => {
       await authenticate(mockReq, mockRes, mockNext);
 
@@ -157,6 +169,24 @@ describe('Authentication Middleware', () => {
         })
       );
       expect(mockNext).not.toHaveBeenCalled();
+    });
+
+    it('should use fallback message when thrown value has no message', async () => {
+      mockReq.headers.authorization = 'Bearer token';
+      vi.mocked(authService.verifyAccessToken).mockImplementation(() => {
+        throw { code: 'CUSTOM' };
+      });
+
+      await authenticate(mockReq, mockRes, mockNext);
+
+      expect(mockRes.status).toHaveBeenCalledWith(401);
+      expect(mockRes.json).toHaveBeenCalledWith(
+        expect.objectContaining({
+          error: 'Authentication failed',
+          code: 'AUTH_ERROR',
+          message: 'An error occurred during authentication',
+        })
+      );
     });
 
     it('should extract token when Authorization header is array', async () => {

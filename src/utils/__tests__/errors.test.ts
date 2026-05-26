@@ -110,4 +110,18 @@ describe('execErrorDetails', () => {
     expect(result.stderr).toBe('');
     expect(result.message).toBe('null');
   });
+
+  it('should use err.message when stderr empty and err is Error', () => {
+    const err = new Error('custom message');
+    const result = execErrorDetails(err);
+    expect(result.message).toBe('custom message');
+  });
+
+  it('should use String(err) when stderr empty and err is not Error', () => {
+    const err = { stdout: Buffer.from('out'), stderr: '' };
+    const result = execErrorDetails(err);
+    expect(result.stdout).toBe('out');
+    expect(result.stderr).toBe('');
+    expect(result.message).toBe('[object Object]');
+  });
 });

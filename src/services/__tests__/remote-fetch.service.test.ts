@@ -43,6 +43,15 @@ describe('Remote Fetch Service', () => {
       expect(out).toBe('https://raw.githubusercontent.com/owner/repo/main/skills/ts.md');
     });
 
+    it('supports owner/repo@branch with default path when no path part', () => {
+      const out = resolveSourceToUrl('owner/repo@main');
+      expect(out).toBe('https://raw.githubusercontent.com/owner/repo/main/SKILL.md');
+    });
+
+    it('trims whitespace in source', () => {
+      expect(resolveSourceToUrl('  https://example.com/skill  ')).toBe('https://example.com/skill');
+    });
+
     it('throws for invalid source', () => {
       expect(() => resolveSourceToUrl('not-a-url')).toThrow('Invalid source');
     });
@@ -59,6 +68,10 @@ describe('Remote Fetch Service', () => {
 
     it('replaces non-alphanumeric with hyphen', () => {
       expect(inferNameFromUrl('https://x.com/My Skill.md')).toMatch(/My-Skill/);
+    });
+
+    it('returns unknown for invalid URL', () => {
+      expect(inferNameFromUrl('not-a-valid-url')).toBe('unknown');
     });
   });
 
@@ -86,6 +99,13 @@ globs: "**/*.ts"
     it('returns empty when no frontmatter', () => {
       expect(parseRuleSummaryForPreview('# No frontmatter')).toEqual({});
     });
-  });
 
+    it('extracts quoted description from frontmatter', () => {
+      const content = `---
+description: "Quoted value"
+---
+# Body`;
+      expect(parseRuleSummaryForPreview(content).description).toBe('Quoted value');
+    });
+  });
 });

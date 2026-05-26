@@ -67,6 +67,24 @@ describe('design-context.service', () => {
     expect(ctx.framework).toBe('nextjs');
   });
 
+  it('detects Vue framework', async () => {
+    writeFileSync(
+      join(workspacePath, 'package.json'),
+      JSON.stringify({ dependencies: { vue: '^3.0.0' } })
+    );
+    const ctx = await collectWorkspaceContext(workspacePath);
+    expect(ctx.framework).toBe('vue');
+  });
+
+  it('detects Svelte framework', async () => {
+    writeFileSync(
+      join(workspacePath, 'package.json'),
+      JSON.stringify({ dependencies: { svelte: '^4.0.0' } })
+    );
+    const ctx = await collectWorkspaceContext(workspacePath);
+    expect(ctx.framework).toBe('svelte');
+  });
+
   it('returns cssFramework unknown when deps have no tailwind or css-modules', async () => {
     writeFileSync(
       join(workspacePath, 'package.json'),

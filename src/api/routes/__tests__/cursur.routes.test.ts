@@ -194,6 +194,30 @@ describe('Cursur Routes', () => {
         })
       );
     });
+
+    it('uses name as description when description is not a string', async () => {
+      await request(app)
+        .post('/api/cursur/skills')
+        .send({ name: 'no-desc-skill', description: 123 })
+        .expect(201);
+      expect(mockCreateSkill).toHaveBeenCalledWith(
+        expect.any(String),
+        'no-desc-skill',
+        expect.objectContaining({ description: 'no-desc-skill' })
+      );
+    });
+
+    it('omits content when not a string', async () => {
+      await request(app)
+        .post('/api/cursur/skills')
+        .send({ name: 'no-content', content: null })
+        .expect(201);
+      expect(mockCreateSkill).toHaveBeenCalledWith(
+        expect.any(String),
+        'no-content',
+        expect.objectContaining({ body: undefined })
+      );
+    });
   });
 
   describe('POST /api/cursur/rules', () => {
@@ -300,6 +324,30 @@ describe('Cursur Routes', () => {
       expect(mockCreateCommand).not.toHaveBeenCalled();
     });
 
+    it('uses name as description when description is not a string', async () => {
+      await request(app)
+        .post('/api/cursur/commands')
+        .send({ name: 'fallback-desc', description: 123 })
+        .expect(201);
+      expect(mockCreateCommand).toHaveBeenCalledWith(
+        expect.any(String),
+        'fallback-desc',
+        expect.objectContaining({ description: 'fallback-desc', body: undefined })
+      );
+    });
+
+    it('omits body when content is not a string', async () => {
+      await request(app)
+        .post('/api/cursur/commands')
+        .send({ name: 'no-body', content: { x: 1 } })
+        .expect(201);
+      expect(mockCreateCommand).toHaveBeenCalledWith(
+        expect.any(String),
+        'no-body',
+        expect.objectContaining({ description: 'no-body', body: undefined })
+      );
+    });
+
     it('returns 500 when createCommand throws', async () => {
       mockCreateCommand.mockRejectedValue(new Error('Command create failed'));
       const res = await request(app)
@@ -312,6 +360,18 @@ describe('Cursur Routes', () => {
   });
 
   describe('POST /api/cursur/migrate', () => {
+    it('calls migrateToSkills with deleteOriginals true when body has deleteOriginals true', async () => {
+      mockMigrateToSkills.mockResolvedValue({ migrated: [] });
+      await request(app)
+        .post('/api/cursur/migrate')
+        .send({ deleteOriginals: true })
+        .expect(200);
+      expect(mockMigrateToSkills).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({ deleteOriginals: true })
+      );
+    });
+
     it('runs migrate and returns result', async () => {
       mockMigrateToSkills.mockResolvedValue({ migrated: [{ type: 'rule', from: '/a.mdc', to: '/b/SKILL.md' }] });
       const res = await request(app).post('/api/cursur/migrate').send({ deleteOriginals: false }).expect(200);
@@ -330,6 +390,19 @@ describe('Cursur Routes', () => {
       mockMigrateToSkills.mockRejectedValue(new Error('Migration failed'));
       const res = await request(app).post('/api/cursur/migrate').send({}).expect(500);
       expect(res.body.error).toBe('Failed to migrate');
+    });
+
+    it('returns 500 with string message when migrate rejects with non-Error', async () => {
+      mockMigrateToSkills.mockRejectedValue('plain string failure');
+      const res = await request(app).post('/api/cursur/migrate').send({}).expect(500);
+      expect(res.body.error).toBe('Failed to migrate');
+      expect(res.body.message).toBe('plain string failure');
+    });
+
+    it('uses deleteOriginals false when body value is not boolean', async () => {
+      mockMigrateToSkills.mockResolvedValue({ migrated: [] });
+      await request(app).post('/api/cursur/migrate').send({ deleteOriginals: 'true' }).expect(200);
+      expect(mockMigrateToSkills).toHaveBeenCalledWith(expect.any(String), { deleteOriginals: false });
     });
   });
 });

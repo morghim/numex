@@ -158,6 +158,26 @@ describe('consistency-engine', () => {
       expect(out.issues.filter((i) => i.message.includes('differs from brand kit'))).toHaveLength(0);
     });
 
+    it('collects hex from nested palette objects (no top-level hex)', async () => {
+      vi.mocked(fs.readdir).mockResolvedValueOnce(['brand1']);
+      vi.mocked(fs.readFile)
+        .mockResolvedValueOnce(
+          JSON.stringify({ id: 'brand1', type: 'branding', params: {} })
+        )
+        .mockResolvedValueOnce(
+          JSON.stringify({
+            palette: {
+              primary: { light: { hex: '#ffffff' }, dark: { hex: '#000000' } },
+            },
+          })
+        );
+      const palette = await getDesignPalette(workspacePath);
+      expect(palette.colors).toContain('#ffffff');
+      expect(palette.colors).toContain('#000000');
+      expect(palette.sources['#ffffff']).toContain('brand1');
+      expect(palette.sources['#000000']).toContain('brand1');
+    });
+
     it('reports logo secondary color differing from brand kit secondary', async () => {
       vi.mocked(fs.readdir).mockResolvedValueOnce(['logo1', 'brand1']);
       vi.mocked(fs.readFile)

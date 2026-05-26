@@ -451,6 +451,33 @@ describe('Context Pack Service', () => {
       expect(result.prompt).toBeDefined();
     });
 
+    it('handles knowledge entry with non-stringifiable content (safeStringify fallback)', async () => {
+      const circular: Record<string, unknown> = { id: 'circ' };
+      circular.self = circular;
+      vi.mocked(knowledgeBaseService.searchEntriesWithTrace).mockResolvedValue({
+        entries: [
+          {
+            id: 'kb-circ',
+            projectId: 'proj-1',
+            taskId: 'task-1',
+            agentId: 'agent-1',
+            contentType: 'documentation',
+            content: circular,
+            metadata: null,
+            createdAt: new Date(Date.now() - 86400000),
+          },
+        ],
+        retrievalEventId: 'ret-1',
+      });
+      const result = await contextPackService.buildContextPack({
+        workspacePath: '/ws',
+        taskId: 'task-1',
+        agentId: 'agent-1',
+      });
+      expect(result.pack.sections.knowledge).toBeDefined();
+      expect(result.pack.selectedKnowledgeEntryIds).toContain('kb-circ');
+    });
+
     it('should include file hints in sections when task has files', async () => {
       const result = await contextPackService.buildContextPack({
         workspacePath: '/ws',

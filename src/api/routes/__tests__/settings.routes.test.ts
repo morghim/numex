@@ -157,6 +157,15 @@ describe('Settings Routes', () => {
       mockWebhookSecret = undefined;
     });
 
+    it('should report webhook not configured when githubWebhookSecret is unset', async () => {
+      mockWebhookSecret = '';
+      const response = await request(app)
+        .get('/api/settings/health')
+        .expect(200);
+      expect(response.body.health.services.webhook).toBe('not configured');
+      mockWebhookSecret = undefined;
+    });
+
     it('should return 500 when handler throws', async () => {
       const failingApp = express();
       failingApp.use(express.json());

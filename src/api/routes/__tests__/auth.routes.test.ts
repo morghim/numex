@@ -6,6 +6,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import request from 'supertest';
 import express from 'express';
 import authRoutes from '../auth.routes.js';
+import { getSessionInfo } from '../auth.routes.js';
 import { authService } from '../../../services/auth.service.js';
 import { errorHandler } from '../../middleware/error-handler.middleware.js';
 
@@ -78,6 +79,35 @@ describe('Auth Routes', () => {
       );
     });
 
+    it('passes session info with x-forwarded-for and user-agent to login', async () => {
+      vi.mocked(authService.login).mockResolvedValue({
+        user: { id: 'u1', username: 'u', status: 'active' },
+        tokens: { accessToken: 'a', refreshToken: 'r' },
+      });
+
+      await request(app)
+        .post('/auth/login')
+        .set('x-forwarded-for', '10.0.0.1, 10.0.0.2')
+        .set('user-agent', 'TestAgent/1.0')
+        .send({ username: 'u', password: 'p' })
+        .expect(200);
+
+      expect(authService.login).toHaveBeenCalledWith(
+        { username: 'u', password: 'p' },
+        expect.objectContaining({ ipAddress: '10.0.0.1', userAgent: 'TestAgent/1.0' })
+      );
+    });
+
+    it('getSessionInfo uses first element when x-forwarded-for is array', () => {
+      const req = {
+        headers: { 'x-forwarded-for': ['192.168.1.1', '10.0.0.1'], 'user-agent': ['UA/1'] },
+        socket: { remoteAddress: '127.0.0.1' },
+      } as any;
+      const info = getSessionInfo(req);
+      expect(info.ipAddress).toBe('192.168.1.1');
+      expect(info.userAgent).toBe('UA/1');
+    });
+
     it('should reject invalid credentials', async () => {
       vi.mocked(authService.login).mockRejectedValue(new Error('Invalid username or password'));
 
@@ -141,6 +171,29 @@ describe('Auth Routes', () => {
       );
     });
 
+    it('should use socket.remoteAddress when no x-forwarded-for or x-real-ip', async () => {
+      vi.mocked(authService.login).mockResolvedValue({
+        user: { id: 'u', username: 'u', status: 'active' },
+        tokens: { accessToken: 'a', refreshToken: 'r' },
+      });
+      const appWithSocket = express();
+      appWithSocket.use(express.json());
+      appWithSocket.use((req: any, _res, next) => {
+        req.socket = { remoteAddress: '127.0.0.1' };
+        next();
+      });
+      appWithSocket.use('/auth', authRoutes);
+      appWithSocket.use(errorHandler);
+      const res = await request(appWithSocket)
+        .post('/auth/login')
+        .send({ username: 'u', password: 'p' })
+        .expect(200);
+      expect(authService.login).toHaveBeenCalledWith(
+        { username: 'u', password: 'p' },
+        expect.objectContaining({ ipAddress: '127.0.0.1' })
+      );
+    });
+
     it('should use first element when x-real-ip is array', async () => {
       vi.mocked(authService.login).mockResolvedValue({
         user: { id: 'u', username: 'u', status: 'active' },
@@ -186,6 +239,26 @@ describe('Auth Routes', () => {
         { username: 'u', password: 'p' },
         expect.objectContaining({ userAgent: 'CustomAgent/1.0' })
       );
+    });
+
+    it('getSessionInfo uses realIp when x-real-ip is string', () => {
+      const req = {
+        headers: { 'x-real-ip': '203.0.113.1', 'user-agent': 'Agent/1' },
+        socket: { remoteAddress: undefined },
+      } as any;
+      const info = getSessionInfo(req);
+      expect(info.ipAddress).toBe('203.0.113.1');
+      expect(info.userAgent).toBe('Agent/1');
+    });
+
+    it('getSessionInfo uses realIp[0] when x-real-ip is array', () => {
+      const req = {
+        headers: { 'x-real-ip': ['10.0.0.1'], 'user-agent': ['Custom/1'] },
+        socket: { remoteAddress: undefined },
+      } as any;
+      const info = getSessionInfo(req);
+      expect(info.ipAddress).toBe('10.0.0.1');
+      expect(info.userAgent).toBe('Custom/1');
     });
 
     it('should pass session info with ip from socket when no forwarded/real-ip headers', async () => {

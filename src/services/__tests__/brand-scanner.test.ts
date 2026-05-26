@@ -1,9 +1,31 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'fs';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
 
-import { scanBrandAssets, extractColorsFromSvg } from '../brand-scanner.service.js';
+import {
+  scanBrandAssets,
+  extractColorsFromSvg,
+  extractColorsFromPng,
+} from '../brand-scanner.service.js';
+
+const sharpBehavior = vi.hoisted(() => ({
+  current: 'success' as 'success' | 'throw',
+}));
+vi.mock('sharp', () => ({
+  default: () => {
+    if (sharpBehavior.current === 'throw') {
+      throw new Error('sharp not available');
+    }
+    return {
+      stats: () =>
+        Promise.resolve({
+          channels: [{ mean: 100 }, { mean: 150 }, { mean: 200 }],
+          dominant: { r: 50, g: 100, b: 200 },
+        }),
+    };
+  },
+}));
 
 function makeWorkspace(): string {
   return mkdtempSync(join(tmpdir(), 'brand-scan-'));
@@ -58,6 +80,21 @@ describe('extractColorsFromSvg', () => {
     const svg = `<svg>${fills}</svg>`;
     const colors = extractColorsFromSvg(svg);
     expect(colors.length).toBeLessThanOrEqual(10);
+  });
+});
+
+describe('extractColorsFromPng', () => {
+  it('returns colors from sharp stats (channels and dominant)', async () => {
+    sharpBehavior.current = 'success';
+    const colors = await extractColorsFromPng('/tmp/any.png');
+    expect(Array.isArray(colors)).toBe(true);
+    expect(colors.length).toBeGreaterThan(0);
+  });
+
+  it('returns empty array when sharp throws', async () => {
+    sharpBehavior.current = 'throw';
+    const colors = await extractColorsFromPng('/nonexistent.png');
+    expect(colors).toEqual([]);
   });
 });
 
@@ -138,5 +175,32 @@ describe('scanBrandAssets', () => {
 
     const result = await scanBrandAssets(ws);
     expect(result.assets.length).toBe(0);
+  });
+
+  it('returns empty result when workspace path is a file (readdir throws)', async () => {
+    const filePath = join(ws, 'file.txt');
+    writeFileSync(filePath, 'x');
+    const result = await scanBrandAssets(filePath);
+    expect(result.assets.length).toBe(0);
+    expect(result.dominantColors.length).toBe(0);
+  });
+
+  it('skips entry when stat throws (e.g. broken symlink)', async () => {
+    mkdirSync(join(ws, 'public'), { recursive: true });
+    const brokenTarget = join(ws, 'public', 'nonexistent.png');
+    symlinkSync(brokenTarget, join(ws, 'public', 'logo.png'));
+    const result = await scanBrandAssets(ws);
+    expect(result.assets.length).toBe(0);
+  });
+
+  it('extracts colors from PNG when sharp is available', async () => {
+    sharpBehavior.current = 'success';
+    mkdirSync(join(ws, 'public'), { recursive: true });
+    writeFileSync(join(ws, 'public', 'logo.png'), Buffer.alloc(100));
+    const result = await scanBrandAssets(ws);
+    expect(result.assets.length).toBe(1);
+    expect(result.assets[0].format).toBe('png');
+    expect(result.assets[0].colors.length).toBeGreaterThan(0);
+    expect(result.dominantColors.length).toBeGreaterThan(0);
   });
 });

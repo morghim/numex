@@ -6,6 +6,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import request from 'supertest';
 import express from 'express';
 import workflowRoutes from '../workflow.routes.js';
+import { normalizeWorkflowIdParam } from '../workflow.routes.js';
 import { createTemporalClient } from '../../../temporal/client.js';
 
 // Mock Temporal client
@@ -94,6 +95,18 @@ describe('Workflow Routes', () => {
         .expect(500);
       expect(response.body).toHaveProperty('error', 'Failed to list workflows');
       expect(response.body).toHaveProperty('message', 'list workflows throw');
+    });
+  });
+
+  describe('normalizeWorkflowIdParam', () => {
+    it('returns first element when workflowId is array', () => {
+      expect(normalizeWorkflowIdParam({ workflowId: ['wf-1', 'wf-2'] })).toBe('wf-1');
+    });
+    it('returns value when workflowId is string', () => {
+      expect(normalizeWorkflowIdParam({ workflowId: 'wf-1' })).toBe('wf-1');
+    });
+    it('returns undefined when params undefined', () => {
+      expect(normalizeWorkflowIdParam(undefined)).toBeUndefined();
     });
   });
 

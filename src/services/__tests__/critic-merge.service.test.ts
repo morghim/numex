@@ -61,4 +61,20 @@ describe('CriticMergeService', () => {
     });
     expect(result.conflicts.some((c) => c.includes('follow-up'))).toBe(true);
   });
+
+  it('adds subagent-failures conflict and lists failed names in output', () => {
+    const result = criticMergeService.merge({
+      mainOutput: 'Done.',
+      subagentResults: [
+        { subagentName: 'runner', output: 'OK', success: true },
+        { subagentName: 'linter', output: 'Failed', success: false },
+        { subagentName: 'tests', output: 'Error', success: false },
+      ],
+      required: false,
+    });
+    expect(result.conflicts).toContain('subagent-failures:linter,tests');
+    expect(result.mergedOutput).toContain('Conflicts:');
+    expect(result.mergedOutput).toContain('linter');
+    expect(result.verdict).toBe('needs-review');
+  });
 });

@@ -140,11 +140,11 @@ export default defineConfig({
         'src/services/workspace-skill-context.service.ts',
         'src/services/cursur.service.ts',
       ],
-      // Target 90% on testable code (current ~89.7%; raise to 90 when coverage reaches it).
-      lines: 89,
-      functions: 86,
-      branches: 78,
-      statements: 89,
+      // Target 100% on included testable code (run pnpm test:coverage and add tests for uncovered lines).
+      lines: 90,
+      functions: 90,
+      branches: 80,
+      statements: 90,
     },
     testTimeout: 30000,
     hookTimeout: 10000,

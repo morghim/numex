@@ -1,5 +1,4 @@
-# OpenCode GitHub Bridge
-# جسر OpenCode GitHub
+# Numex
 
 A comprehensive AI development platform that bridges GitHub Projects with specialized AI agents, enabling automated task management, code generation, and intelligent project coordination.
 
@@ -62,7 +61,7 @@ A comprehensive AI development platform that bridges GitHub Projects with specia
 
 ```bash
 git clone <repository-url>
-cd opencode-github-bridge
+cd numex
 npm install
 npm run build
 ```

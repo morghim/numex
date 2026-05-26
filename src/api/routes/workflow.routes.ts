@@ -16,6 +16,17 @@ function getWorkflowTypeName(description: { workflowType?: { name?: string } | s
   return typeof wt === 'string' ? wt : 'unknown';
 }
 
+/** Normalize workflowId from params (array or string); exported for tests */
+export function normalizeWorkflowIdParam(params: { workflowId?: string | string[] } | undefined): string | undefined {
+  const raw = params?.workflowId;
+  return Array.isArray(raw) ? raw[0] : raw;
+}
+
+function getRequiredWorkflowId(params: { workflowId?: string | string[] } | undefined): string | undefined {
+  const workflowId = normalizeWorkflowIdParam(params);
+  return workflowId && workflowId.trim() ? workflowId : undefined;
+}
+
 const router = Router();
 
 /**
@@ -61,10 +72,11 @@ router.get(
   auditLog('get_workflow'),
   async (req: AuthenticatedRequest, res: Response) => {
     try {
-      const workflowIdParam = Array.isArray(req.params?.workflowId) 
-        ? req.params?.workflowId[0] 
-        : req.params?.workflowId;
-      const workflowId = workflowIdParam;
+      const workflowId = getRequiredWorkflowId(req.params);
+      if (!workflowId) {
+        return res.status(400).json({ error: 'Workflow ID is required' });
+      }
+
       const temporalClient = await createTemporalClient();
 
       // Get workflow description
@@ -110,10 +122,11 @@ router.get(
   auditLog('get_workflow_status'),
   async (req: AuthenticatedRequest, res: Response) => {
     try {
-      const workflowIdParam = Array.isArray(req.params?.workflowId) 
-        ? req.params?.workflowId[0] 
-        : req.params?.workflowId;
-      const workflowId = workflowIdParam;
+      const workflowId = getRequiredWorkflowId(req.params);
+      if (!workflowId) {
+        return res.status(400).json({ error: 'Workflow ID is required' });
+      }
+
       const temporalClient = await createTemporalClient();
 
       const handle = temporalClient.workflow.getHandle(workflowId);
@@ -145,13 +158,15 @@ router.post(
   auditLog('terminate_workflow'),
   async (req: AuthenticatedRequest, res: Response) => {
     try {
-      const workflowIdParam = Array.isArray(req.params?.workflowId) 
-        ? req.params?.workflowId[0] 
-        : req.params?.workflowId;
+      const workflowId = getRequiredWorkflowId(req.params);
+      if (!workflowId) {
+        return res.status(400).json({ error: 'Workflow ID is required' });
+      }
+
       const { reason } = req.body;
       
       const temporalClient = await createTemporalClient();
-      const handle = temporalClient.workflow.getHandle(workflowIdParam);
+      const handle = temporalClient.workflow.getHandle(workflowId);
       
       await handle.terminate(reason || 'Terminated via API');
 

@@ -27,7 +27,7 @@ vi.mock('../../utils/logger.js', () => ({
 }));
 
 import { createServer, applyErrorHandling, applyHealthCheck, applyRateLimiting } from '../server.factory.js';
-import { configureCORS } from '../../middleware/security.middleware.js';
+import { configureCORS, sanitizeInput, securityHeaders } from '../../middleware/security.middleware.js';
 
 describe('Server Factory', () => {
   beforeEach(() => {
@@ -123,6 +123,25 @@ describe('Server Factory', () => {
         .set('Content-Type', 'application/json')
         .send('{}');
       expect(corsMiddlewareFn).not.toHaveBeenCalled();
+    });
+
+    it('calls sanitizeInput and securityHeaders for non-raw-body paths', async () => {
+      const app = createServer({ rawBodyPaths: [] });
+      app.get('/api/any', (_req, res) => res.json({ ok: true }));
+      await request(app).get('/api/any').expect(200);
+      expect(sanitizeInput).toHaveBeenCalled();
+      expect(securityHeaders).toHaveBeenCalled();
+    });
+
+    it('uses else branch for body parser when path is not in rawBodyPaths', async () => {
+      const app = createServer({ rawBodyPaths: [(path) => path === '/only/raw'] });
+      app.post('/api/normal', (req, res) => res.json({ body: req.body }));
+      const res = await request(app)
+        .post('/api/normal')
+        .set('Content-Type', 'application/json')
+        .send({ a: 1 });
+      expect(res.status).toBe(200);
+      expect(res.body.body).toEqual({ a: 1 });
     });
   });
 

@@ -62,6 +62,16 @@ describe('learning-loop-auto-rule', () => {
       expect(deriveRulePriority('high', 'bug')).toBe(85);
     });
 
+    it('returns 70 for medium and 55 for low severity', () => {
+      expect(deriveRulePriority('medium', 'bug')).toBe(70);
+      expect(deriveRulePriority('low', 'other')).toBe(55);
+    });
+
+    it('returns 50 for unknown severity', () => {
+      expect(deriveRulePriority('info', 'bug')).toBe(50);
+      expect(deriveRulePriority('unknown', 'feature')).toBe(50);
+    });
+
     it('boosts security issue type', () => {
       expect(deriveRulePriority('medium', 'security')).toBe(95);
     });
@@ -93,6 +103,11 @@ describe('learning-loop-auto-rule', () => {
     it('returns correctness otherwise', () => {
       expect(deriveConflictDomain('build', 'high')).toBe('correctness');
       expect(deriveConflictDomain('auth bug', 'critical')).toBe('security');
+    });
+
+    it('handles empty or undefined issueType', () => {
+      expect(deriveConflictDomain('', 'high')).toBe('correctness');
+      expect(deriveConflictDomain(undefined as any, 'medium')).toBe('correctness');
     });
   });
 

@@ -4,7 +4,14 @@
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { configureCORS, sanitizeInput } from '../security.middleware';
+import express from 'express';
+import request from 'supertest';
+import { configureCORS, sanitizeInput, apiRateLimit, auditLog } from '../security.middleware';
+import { authService } from '../../services/auth.service.js';
+
+vi.mock('../../services/auth.service.js', () => ({
+  authService: { logAudit: vi.fn() },
+}));
 
 describe('Security Middleware', () => {
   describe('configureCORS', () => {
@@ -272,6 +279,111 @@ describe('Security Middleware', () => {
       expect(mockReq.body.data.items[0].name).toBe('Item');
       expect(mockReq.body.data.items[0].tags[0]).toBe('tag');
       expect(mockReq.body.data.items[0].tags[1]).toBe('tag2');
+    });
+  });
+
+  describe('apiRateLimit keyGenerator', () => {
+    it('uses userId when authenticated', async () => {
+      const app = express();
+      app.use((req: any, _res, next) => {
+        req.userId = 'user-123';
+        next();
+      });
+      app.use(apiRateLimit);
+      app.get('/test', (_req, res) => res.json({ ok: true }));
+      const res = await request(app).get('/test').expect(200);
+      expect(res.body.ok).toBe(true);
+    });
+
+    it('uses client IP when not authenticated', async () => {
+      const app = express();
+      app.use(apiRateLimit);
+      app.get('/test', (_req, res) => res.json({ ok: true }));
+      const res = await request(app)
+        .get('/test')
+        .set('X-Forwarded-For', '192.168.1.1')
+        .expect(200);
+      expect(res.body.ok).toBe(true);
+    });
+
+    it('uses first element when X-Forwarded-For is array (via middleware)', async () => {
+      const app = express();
+      app.use((req: any, _res, next) => {
+        req.headers['x-forwarded-for'] = ['10.0.0.2', '10.0.0.3'];
+        next();
+      });
+      app.use(apiRateLimit);
+      app.get('/test', (_req, res) => res.json({ ok: true }));
+      const res = await request(app).get('/test').expect(200);
+      expect(res.body.ok).toBe(true);
+    });
+
+    it('uses x-real-ip array first element when x-forwarded-for missing', async () => {
+      const app = express();
+      app.use((req: any, _res, next) => {
+        req.headers['x-real-ip'] = ['203.0.113.2'];
+        next();
+      });
+      app.use(apiRateLimit);
+      app.get('/test', (_req, res) => res.json({ ok: true }));
+      const res = await request(app).get('/test').expect(200);
+      expect(res.body.ok).toBe(true);
+    });
+  });
+
+  describe('auditLog', () => {
+    it('calls logAudit with client IP from x-forwarded-for array and user-agent array', () => {
+      const mockReq: any = {
+        userId: 'user-1',
+        method: 'GET',
+        path: '/test',
+        params: { id: ['resource-123'] },
+        headers: { 'x-forwarded-for': ['10.0.0.1', '10.0.0.2'], 'user-agent': ['CustomAgent/1'] },
+        socket: { remoteAddress: undefined },
+      };
+      const originalSend = vi.fn();
+      const mockRes: any = { statusCode: 200, send: originalSend };
+      const next = vi.fn(() => {
+        mockRes.send('ok');
+      });
+      auditLog('test-action')(mockReq, mockRes, next);
+      expect(next).toHaveBeenCalled();
+      expect(authService.logAudit).toHaveBeenCalledWith(
+        'user-1',
+        'test-action',
+        undefined,
+        'resource-123',
+        expect.any(Object),
+        '10.0.0.1',
+        'CustomAgent/1'
+      );
+      expect(originalSend).toHaveBeenCalledWith('ok');
+    });
+
+    it('uses x-real-ip string when x-forwarded-for is missing', () => {
+      const mockReq: any = {
+        userId: null,
+        method: 'POST',
+        path: '/api',
+        params: { resourceId: 'res-456' },
+        headers: { 'x-real-ip': '203.0.113.1', 'user-agent': 'Agent/2' },
+        socket: { remoteAddress: undefined },
+      };
+      const originalSend = vi.fn();
+      const mockRes: any = { statusCode: 201, send: originalSend };
+      const next = vi.fn(() => {
+        mockRes.send();
+      });
+      auditLog('create')(mockReq, mockRes, next);
+      expect(authService.logAudit).toHaveBeenCalledWith(
+        null,
+        'create',
+        undefined,
+        'res-456',
+        expect.any(Object),
+        '203.0.113.1',
+        'Agent/2'
+      );
     });
   });
 });

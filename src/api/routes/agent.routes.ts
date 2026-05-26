@@ -14,6 +14,12 @@ import type { Agent } from '../../database/repositories/agent.repository.js';
 
 const router = Router();
 
+/** Normalize id from params (array or string); exported for tests */
+export function normalizeAgentIdParam(params: { id?: string | string[] } | undefined): string | undefined {
+  const raw = params?.id;
+  return Array.isArray(raw) ? raw[0] : raw;
+}
+
 /**
  * GET /api/agents
  * List all agents with their status
@@ -73,8 +79,8 @@ router.get(
       }
 
       const workspacePathStr = Array.isArray(workspacePath) ? workspacePath[0] : workspacePath;
-      const agentId = Array.isArray(req.params?.id) ? req.params?.id[0] : req.params?.id;
-      const agent = await agentService.getAgent(workspacePathStr as string, agentId);
+      const agentId = normalizeAgentIdParam(req.params);
+      const agent = await agentService.getAgent(workspacePathStr as string, agentId as string);
       if (!agent) {
         return res.status(404).json({ error: 'Agent not found' });
       }

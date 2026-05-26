@@ -98,5 +98,13 @@ describe('learning-loop-auto-skill', () => {
       expect(md).not.toContain('## Commands');
       expect(md).toContain('## Triggers');
     });
+
+    it('handles skill with undefined triggers (empty Triggers list)', () => {
+      const skill = buildAutoSkillDefinition(samplePattern);
+      const skillNoTriggers = { ...skill, triggers: undefined };
+      const md = formatAutoSkillMarkdown(skillNoTriggers, { occurrenceCount: 1 });
+      expect(md).toContain('## Triggers');
+      expect(md).toContain('## Instructions');
+    });
   });
 });
