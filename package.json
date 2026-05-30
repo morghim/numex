@@ -77,7 +77,7 @@
     "@svgdotjs/svg.js": "^3.2.5",
     "@temporalio/activity": "^1.8.0",
     "@temporalio/client": "^1.8.0",
-    "@temporalio/worker": "^1.8.0",
+    "@temporalio/worker": "^1.17.2",
     "@temporalio/workflow": "^1.8.0",
     "archiver": "^7.0.1",
     "bcryptjs": "^2.4.3",
