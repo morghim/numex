@@ -98,7 +98,7 @@
     "inquirer": "^9.2.0",
     "js-tiktoken": "^1.0.21",
     "node-fetch": "^3.3.2",
-    "p-retry": "^6.0.0",
+    "p-retry": "^8.0.0",
     "sharp": "^0.34.5",
     "sqlite-vec": "^0.1.7-alpha.2",
     "tsx": "^4.7.0",
