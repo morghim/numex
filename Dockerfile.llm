@@ -18,7 +18,7 @@
 #     -v /your/models/Qwen3-Coder-Next-Q4_K_M:/models/Qwen3-Coder-Next-Q4_K_M \
 #     numex-llm
 
-FROM ubuntu:22.04
+FROM ubuntu:26.04
 
 ENV DEBIAN_FRONTEND=noninteractive
 

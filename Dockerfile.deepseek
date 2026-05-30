@@ -18,7 +18,7 @@
 #     -v /path/to/DeepSeek-R1-Distill-Qwen-1.5B-Q4_K_M.gguf:/models/DeepSeek-R1-Distill-Qwen-1.5B-Q4_K_M.gguf:ro \
 #     numex-deepseek
 
-FROM ubuntu:22.04
+FROM ubuntu:26.04
 
 ENV DEBIAN_FRONTEND=noninteractive
 
