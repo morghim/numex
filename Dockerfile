@@ -1,6 +1,6 @@
 # Multi-stage Dockerfile for OpenCode GitHub Bridge (Production Optimized)
 # Stage 1: Build Frontend
-FROM node:20-alpine AS frontend-builder
+FROM node:26-alpine AS frontend-builder
 
 WORKDIR /frontend
 
@@ -17,7 +17,7 @@ COPY frontend/ ./
 RUN npm run build
 
 # Stage 2: Build Backend
-FROM node:20-alpine AS backend-builder
+FROM node:26-alpine AS backend-builder
 
 WORKDIR /app
 
@@ -39,7 +39,7 @@ COPY tsconfig.json ./
 RUN npm run build
 
 # Stage 3: Production Runtime
-FROM node:20-alpine AS production
+FROM node:26-alpine AS production
 
 # Install runtime dependencies
 RUN apk add --no-cache \
